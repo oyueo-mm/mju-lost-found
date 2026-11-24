@@ -2,6 +2,9 @@ import type { Dictionary } from "../translate";
 
 // Tiếng Việt. 부분 사전 -- 여기에 없는 키는 한국어로 떨어진다.
 export const vi: Dictionary = {
+  "form.deferred.back": "Quay lại bản nháp",
+  "form.deferred.notice": "Bạn cần đăng nhập Google khi đăng bài. Bản nháp và ảnh được lưu tạm trong thẻ này.",
+  "form.deferred.storageFailed": "Không thể lưu bản nháp trong trình duyệt. Hãy kiểm tra dung lượng và cài đặt quyền riêng tư rồi thử lại.",
   "chatThread.pollingStatus": "Đang kết nối lại với trò chuyện trực tiếp. Trong lúc chờ, tin nhắn mới được kiểm tra định kỳ.",
   "thanks.error.rateLimited": "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
   "thanks.error.unavailable": "Dịch vụ giới hạn yêu cầu tạm thời không khả dụng. Vui lòng thử lại sau.",

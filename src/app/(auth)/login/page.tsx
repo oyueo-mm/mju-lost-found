@@ -1,3 +1,4 @@
+import { DeferredLoginForm } from "@/components/post/DeferredLoginForm";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { onboardingUrl } from "@/lib/auth/onboardingUrl";
@@ -146,21 +147,24 @@ export default async function LoginPage({
           </p>
         )}
 
-        <form
-          className="w-full"
-          action={async () => {
+        <DeferredLoginForm
+          callbackUrl={callbackUrl}
+          backLabel={t("form.deferred.back")}
+          action={async (data: FormData) => {
             "use server";
             // callbackUrl was already validated as same-origin-relative by
             // sanitizeCallbackUrl() above -- signIn's redirectTo accepts it
             // as-is, sending the user back to the page they came from
             // instead of always landing on "/".
-            await signIn("google", callbackUrl ? { redirectTo: callbackUrl } : undefined);
+            const draftReturn = data.get("draftReturn");
+            const returnTo = callbackUrl ?? (draftReturn === "/lost/new" || draftReturn === "/found/new" ? draftReturn : undefined);
+            await signIn("google", returnTo ? { redirectTo: returnTo } : undefined);
           }}
         >
           <Button type="submit" variant="secondary" className="w-full">
             {t("auth.login.google")}
           </Button>
-        </form>
+        </DeferredLoginForm>
 
         {/* No MJU account yet: its own box right under the Google button
             (it used to be one small line further down), the guide as a

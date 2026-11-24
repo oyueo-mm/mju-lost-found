@@ -9,6 +9,9 @@ import { KOREAN_SITE_NAME } from "@/lib/brand";
 // 작업에서 한국어 카피를 새로 쓰거나 다듬지 않았다(기존 동작 보존).
 // `{name}` 형태의 자리표시자만 지원한다(translate.ts의 interpolate).
 export const ko = {
+  "form.deferred.back": "작성 중인 게시글로 돌아가기",
+  "form.deferred.notice": "게시글 등록 시 Google 로그인이 필요해요. 작성 내용과 사진은 이 탭에 임시 보관됩니다.",
+  "form.deferred.storageFailed": "이 브라우저에 작성 내용을 보관할 수 없어요. 저장 공간·개인정보 보호 설정을 확인한 뒤 다시 시도해주세요.",
   "chatThread.pollingStatus": "실시간 연결을 다시 시도하고 있습니다. 그동안 새 메시지를 주기적으로 확인합니다.",
   "search.unified.placeholder": "물건 이름이나 상황을 입력하세요",
   "search.sort.relevance": "관련도순",

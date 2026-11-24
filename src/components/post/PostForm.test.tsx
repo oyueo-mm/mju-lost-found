@@ -1,3 +1,5 @@
+vi.mock("@/app/postSubmissionActions", () => ({ preparePostSubmission: vi.fn() }));
+vi.mock("@/app/postFunnelActions", () => ({ recordPostFunnelAction: vi.fn() }));
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 

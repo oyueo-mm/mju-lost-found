@@ -1,3 +1,5 @@
+import { recordPostFunnel } from "@/lib/metrics/postFunnelRecord";
+import { parsePostFunnel } from "@/lib/metrics/postFunnel";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { timingSafeEqual } from "node:crypto";
@@ -324,6 +326,7 @@ export const POST = withErrorHandling(async (request: NextRequest) => {
     const limited = await enforceRateLimit("postCreate", { userId: auth.user.id, tier: await rateLimitTierFor(auth.user) });
     if (limited) return limited;
     const result = await createLostPost(auth.user, parsed.data);
+    if (result.kind === "ok") after(() => recordCompletion(request, type));
     return postMutationResultToResponse(result, 201);
   }
 
@@ -336,5 +339,15 @@ export const POST = withErrorHandling(async (request: NextRequest) => {
   const limited = await enforceRateLimit("postCreate", { userId: auth.user.id, tier: await rateLimitTierFor(auth.user) });
   if (limited) return limited;
   const result = await createFoundPost(auth.user, parsed.data);
+  if (result.kind === "ok") after(() => recordCompletion(request, type));
   return postMutationResultToResponse(result, 201);
 });
+
+async function recordCompletion(request: NextRequest, board: "lost" | "found") {
+  try {
+    const raw = request.headers.get("x-post-funnel");
+    if (!raw || raw.length > 512) return;
+    const flow = parsePostFunnel(JSON.parse(raw));
+    if (flow?.board === board) await recordPostFunnel(flow, "complete", true);
+  } catch { /* no measurement can fail a committed post */ }
+}

@@ -5,6 +5,10 @@ import { custodyInputOf, custodyInputSchema, type CustodyInput } from "@/lib/pos
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { clearDeferredDraft, readDeferredDraft, saveDeferredDraft } from "@/lib/posts/deferredDraft";
+import { preparePostSubmission } from "@/app/postSubmissionActions";
+import { postFunnel, trackPostFunnel } from "@/lib/metrics/postFunnelClient";
+import { POST_FUNNEL_KEY, type PostFunnel } from "@/lib/metrics/postFunnel";
 
 import {
   CAMPUSES,
@@ -197,6 +201,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [deferredReady, setDeferredReady] = useState(postId !== undefined);
+  const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const funnelRef = useRef<PostFunnel | null>(null);
   // Set synchronously on submit, before `pending` re-renders the button
   // disabled -- a quick double tap must not create the same post twice.
   const submittingRef = useRef(false);
@@ -247,7 +254,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // the same post. Only the photos stay editable, and the submit button
   // retries them.
   const createdAlready = postId === undefined && savedPostId !== null;
-  const fieldsLocked = pending || createdAlready;
+  const fieldsLocked = pending || createdAlready || (postId === undefined && !deferredReady);
   // Phase H-3: 위치 stays an uncontrolled native input (read via FormData
   // in handleSubmit, unchanged) -- this ref only lets a suggestion chip
   // write into it directly, the same way a user's own typing would,
@@ -363,6 +370,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     dateUnknown,
     exactTime,
     organizationId,
+    ...(savedPostId !== null && { createdPostId: savedPostId, attachedImages: items.filter((item): item is Extract<GalleryItem, { kind: "existing" }> => item.kind === "existing").map(item => ({ id: item.id, imageUrl: item.url })) }),
     ...(type === "found" && custody && { custody }),
     photoCount: items.filter((item) => item.kind === "new").length,
   });
@@ -372,7 +380,50 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // so merely opening the page never replaces an earlier draft.
   const [draftTick, setDraftTick] = useState(0);
   useEffect(() => {
-    if (!draftStorageKey || draftClosedRef.current) return;
+    if (postId !== undefined) return;
+    let active = true;
+    funnelRef.current = postFunnel(type, draftOwnerId !== null);
+    void trackPostFunnel(funnelRef.current, "enter");
+    void readDeferredDraft(type, draftOwnerId).then(async restored => {
+      if (!active) return;
+      if (!restored) {
+        try {
+          const receipt = JSON.parse(sessionStorage.getItem(`mju-find:post-receipt:${type}`) ?? "null");
+          if (receipt?.owner === draftOwnerId && Number.isSafeInteger(receipt.id) && receipt.id > 0 && receipt.expires > Date.now()) router.replace(`/post/${receipt.id}/edit?type=${type}`);
+          else sessionStorage.removeItem(`mju-find:post-receipt:${type}`);
+        } catch {}
+        return;
+      }
+      applyDraft(restored.draft);
+      setRestoredPhotoCount(0);
+      if (restored.draft.createdPostId) setSavedPostId(restored.draft.createdPostId);
+      setItems([
+        ...(restored.draft.attachedImages ?? []).map(image => ({ kind: "existing" as const, id: image.id, url: image.imageUrl })),
+        ...restored.photos.map(file => ({ kind: "new" as const, localId: crypto.randomUUID(), file, previewUrl: URL.createObjectURL(file) })),
+      ]);
+      if (restored.authenticated) await trackPostFunnel(funnelRef.current, "login_success");
+    }).catch(() => { if (active) setDraftStorageFailed(true); }).finally(() => { if (active) setDeferredReady(true); });
+    return () => { active = false; };
+    // Initial restore only. Changes are persisted by the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, postId, draftOwnerId]);
+
+  useEffect(() => {
+    if (postId !== undefined || !deferredReady || draftClosedRef.current) return;
+    const snapshot = { ...currentDraft(), savedAt: Date.now() };
+    const photos = items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file);
+    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || snapshot.custody || snapshot.campus !== DEFAULT_CAMPUS || snapshot.organizationId !== null) void trackPostFunnel(funnelRef.current, "start");
+    const save = () => draftClosedRef.current ? Promise.resolve() : saveDeferredDraft(type, draftOwnerId, snapshot, photos);
+    // Persist on every edit, including photos, and flush on pagehide. Encryption
+    // of unchanged files is cached; text changes only encrypt the small fields.
+    void save().catch(() => setDraftStorageFailed(true));
+    const flush = () => { void save().catch(() => {}); };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredReady, draftTick, type, postId, draftOwnerId, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody, savedPostId]);
+  useEffect(() => {
+    if (!draftStorageKey || !deferredReady || draftClosedRef.current) return;
     const snapshot = JSON.stringify(currentDraft());
     if (draftBaselineRef.current === null) {
       draftBaselineRef.current = snapshot;
@@ -392,7 +443,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     // currentDraft() reads exactly these values (plus the uncontrolled
     // inputs, which bump draftTick through the form's onInput).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftStorageKey, draftTick, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody]);
+  }, [deferredReady, draftStorageKey, draftTick, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody]);
 
   function setFieldValue(name: string, value: string) {
     const input = formRef.current?.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -400,8 +451,11 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   }
 
   function restoreDraft() {
-    const d = pendingDraft;
-    if (!d) return;
+    if (pendingDraft) applyDraft(pendingDraft);
+  }
+
+  function applyDraft(d: PostDraft) {
+    if (Number.isSafeInteger(d.createdPostId) && d.createdPostId! > 0) setSavedPostId(d.createdPostId!);
     const storedCustody = custodyInputSchema.safeParse(d.custody);
     if (storedCustody.success) setCustody(storedCustody.data);
     setFieldValue("title", d.title);
@@ -428,6 +482,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   }
 
   function discardDraft() {
+    void clearDeferredDraft(type).catch(() => {});
     // A save still waiting from the last edit must not bring it back; the
     // current form becomes the new starting point (the next edit saves again).
     if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
@@ -442,6 +497,8 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // The post exists now: its draft is done (also stops any pending save).
   function closeDraft() {
     draftClosedRef.current = true;
+    void clearDeferredDraft(type).catch(() => {});
+    try { sessionStorage.removeItem(POST_FUNNEL_KEY + type); } catch {}
     if (draftStorageKey) clearDraft(browserStorage(), draftStorageKey);
   }
 
@@ -626,7 +683,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || !deferredReady) return;
     if (createdAlready) {
       await handleRetryImage();
       return;
@@ -642,7 +699,38 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     setError(null);
     setPending(true);
 
+    // Capture before any asynchronous work or navigation.
     const formData = new FormData(event.currentTarget);
+    if (postId === undefined) {
+      await trackPostFunnel(funnelRef.current, "start");
+      await trackPostFunnel(funnelRef.current, "submit");
+      try {
+        await saveDeferredDraft(type, draftOwnerId, { ...currentDraft(), savedAt: Date.now() }, items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file), true);
+      } catch {
+        // A guest must not be sent away when the photos cannot be recovered.
+        if (draftOwnerId === null) {
+          setError(t("form.deferred.storageFailed"));
+          setPending(false); submittingRef.current = false; return;
+        }
+      }
+      try {
+        const owner = await preparePostSubmission(type);
+        if (owner === null) {
+          sessionStorage.setItem("mju-find:deferred-login-board", type);
+          router.push(`/login?reason=write&callbackUrl=${encodeURIComponent(`/${type}/new`)}`);
+          setPending(false); submittingRef.current = false; return;
+        }
+        if (owner !== draftOwnerId) {
+          // Login completed in another tab: re-render and restore under the
+          // verified account, then require another explicit submit.
+          router.refresh();
+          setPending(false); submittingRef.current = false; return;
+        }
+      } catch {
+        setError(t("common.networkError"));
+        setPending(false); submittingRef.current = false; return;
+      }
+    }
     const title = String(formData.get("title") ?? "");
     const description = String(formData.get("description") ?? "");
     // Phase P-5: null (never an empty string or a "미상" placeholder) when
@@ -695,7 +783,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     try {
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(postId === undefined && funnelRef.current ? { "X-Post-Funnel": JSON.stringify(funnelRef.current) } : {}) },
         body: JSON.stringify(body),
       });
       const json = await res.json();
@@ -715,7 +803,14 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
       const id = postId ?? json.data.id;
       setSavedPostId(id);
-      if (postId === undefined) closeDraft();
+      if (postId === undefined) {
+        try { sessionStorage.setItem(`mju-find:post-receipt:${type}`, JSON.stringify({ id, owner: draftOwnerId, expires: Date.now() + 86400000 })); } catch {}
+      }
+      if (postId === undefined) {
+        // Persist the receipt before uploading: a refresh must retry only the
+        // photos, never create a second post with the same draft.
+        try { await saveDeferredDraft(type, draftOwnerId, { ...currentDraft(), createdPostId: id, savedAt: Date.now() }, items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file)); } catch {}
+      }
 
       const imageError = await applyImageChanges(id);
       if (imageError) {
@@ -734,7 +829,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       // -- see post/[id]/page.tsx's own comment on what this turns on
       // (the "게시글이 등록되었습니다" banner + PendingRecommendations
       // polling), both purely cosmetic and both skipped on an edit.
+      if (postId === undefined) closeDraft();
       router.push(`/post/${id}?type=${type}${postId === undefined ? "&created=1" : ""}`);
+      try { sessionStorage.removeItem(`mju-find:post-receipt:${type}`); } catch {}
       router.refresh();
     } catch {
       setError(t("common.networkError"));
@@ -767,7 +864,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       return;
     }
 
+    if (postId === undefined) closeDraft();
     router.push(`/post/${savedPostId}?type=${type}${postId === undefined ? "&created=1" : ""}`);
+    try { sessionStorage.removeItem(`mju-find:post-receipt:${type}`); } catch {}
     router.refresh();
   }
 
@@ -780,7 +879,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       // before `change`, and re-rendering on `input` put a controlled select
       // (카테고리) back to its old value before its own onChange ran -- the
       // choice never stuck. onChange runs in the same update as the field's own.
-      onChange={draftStorageKey ? () => setDraftTick((n) => n + 1) : undefined}
+      onChange={postId === undefined ? () => { setDraftTick((n) => n + 1); void trackPostFunnel(funnelRef.current, "start"); } : undefined}
       className="flex flex-col gap-5"
     >
       {pendingDraft && (
@@ -1171,7 +1270,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
         </div>
       </details>
 
-      <Button type="submit" disabled={pending} className="w-full sm:w-auto sm:self-start">
+      {postId === undefined && draftOwnerId === null && <p className="text-xs text-muted-foreground">{t("form.deferred.notice")}</p>}
+      {draftStorageFailed && <p role="status" className="text-xs text-muted-foreground">{t("form.deferred.storageFailed")}</p>}
+      <Button type="submit" disabled={pending || !deferredReady} className="w-full sm:w-auto sm:self-start">
         {pending
           ? t("form.saving")
           : postId
