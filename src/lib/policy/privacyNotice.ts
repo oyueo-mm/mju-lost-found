@@ -24,6 +24,8 @@ import { LATEST_PRIVACY_POLICY_REVISION, PRIVACY_POLICY_EFFECTIVE_DATE } from "@
 // A new 시행일 shows again. A close is per site address.
 
 export const PRIVACY_NOTICE_DAYS = 30;
+// Retire individual banners early without changing the policy revision or its consent settings.
+const RETIRED_NOTICE_DATES = new Set(["2026-11-05"]);
 export const PRIVACY_NOTICE_STORAGE_KEY = "mju-find:privacy-notice";
 export const PRIVACY_NOTICE_COOKIE = "mju-find-privacy-notice";
 export const PRIVACY_NOTICE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
@@ -54,8 +56,9 @@ export type PrivacyNotice = { id: string; text: string; summary: string; href: s
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-// `today`: the KST day. Null once the notice period is over.
+// `today`: the KST day. Retired or expired notices have no layout element.
 export function privacyNotice(today: string, effective = PRIVACY_POLICY_EFFECTIVE_DATE): PrivacyNotice {
+  if (RETIRED_NOTICE_DATES.has(effective)) return null;
   if (today >= addDays(effective, PRIVACY_NOTICE_DAYS)) return null;
   const date = formatEffectiveDate(effective);
   return {
