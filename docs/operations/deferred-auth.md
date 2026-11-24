@@ -84,3 +84,12 @@ Production 반영은 별도 승인 대상이다. Preview 배포는 기존 `scrip
 - Production DB·환경 변수·배포 변경 없음. 다음 인수 항목은 실제 Google 계정의 동의/콜백 전체 왕복, 실제 iOS Safari, 결과 불명 POST의 서버 멱등성 설계 여부다. 성능 수치는 별도 측정하지 않았다.
 
 주요 변경 파일은 새 등록 페이지 두 곳, `PostForm`, `DeferredLoginForm`, `DraftJanitor`, `deferredDraft`, 서버 제출 준비 액션, 로그인 페이지, 기존 게시글 API의 응답 후 완료 집계, `postFunnel*`, `PostFunnelStats`와 관리자 통계 화면, 7개 언어 사전 및 관련 단위/E2E 테스트다. 인증·업로드/RLS·CSRF·DB TLS·Prisma/배포 게이트 구현은 유지했다.
+
+## 2026-11-24 공지 배너 후속 변경
+
+- `65c5d10`에서 2026-11-05 시행 공지를 종료했다. 공지 선택 함수가 `null`을 반환하므로 공용 레이아웃에 배너와 배너 공간이 생기지 않는다. 정책 본문, 개정 이력, 동의 기록과 다음 시행일 공지 로직을 유지한다. 별도 성능 측정은 하지 않았으며 스키마 변경은 없다.
+- 지연 인증과 함께 배포한 커밋은 `484db6b`다. Preview 배포 `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM`은 `READY`이며 버전 API로 커밋을 확인했다. https://mju-lost-found-vercel-ug7q1wzmz-oyueo.vercel.app
+- 전체 Vitest 3,254개, 변경 범위 ESLint, 타입 검사와 Preview 빌드, 기존 Prisma 클라이언트 및 Preview DB 호환성 검사를 통과했다. 배포된 홈과 두 작성 화면에서 배너가 없고, 정책 본문과 변경 이력에 11월 5일 개정이 남아 있음을 확인했다.
+- `DEFERRED_CHECK_NO_POLICY_BANNER=1`로 Chromium 데스크톱·모바일 지연 인증 회귀를 실행했다. 14개 흐름이 통과했으며 로그인 전후에 배너가 없고 페이지 맨 위에서 헤더와 본문 사이에 추가 공간이 없음을 확인했다. 실제 Google 계정 인증과 iOS Safari는 앞선 검증 범위와 같다.
+- Preview 테스트 계정 `824`–`827`, 분실물 `384`–`389`, 습득물 `278`–`281`을 정리했다. 합성 사진은 기존 Storage 삭제 경로로 정리했고 캐시 사본은 TTL에 따라 만료된다.
+- 이 변경의 Preview 롤백 대상은 지연 인증을 포함하는 직전 검증 배포 `dpl_7MUgSxgoKK46QmyRbaKChQvndLr3`다. Production 배포, DB 및 환경 변수 변경은 없다.
