@@ -93,3 +93,10 @@ Production 반영은 별도 승인 대상이다. Preview 배포는 기존 `scrip
 - `DEFERRED_CHECK_NO_POLICY_BANNER=1`로 Chromium 데스크톱·모바일 지연 인증 회귀를 실행했다. 14개 흐름이 통과했으며 로그인 전후에 배너가 없고 페이지 맨 위에서 헤더와 본문 사이에 추가 공간이 없음을 확인했다. 실제 Google 계정 인증과 iOS Safari는 앞선 검증 범위와 같다.
 - Preview 테스트 계정 `824`–`827`, 분실물 `384`–`389`, 습득물 `278`–`281`을 정리했다. 합성 사진은 기존 Storage 삭제 경로로 정리했고 캐시 사본은 TTL에 따라 만료된다.
 - 이 변경의 Preview 롤백 대상은 지연 인증을 포함하는 직전 검증 배포 `dpl_7MUgSxgoKK46QmyRbaKChQvndLr3`다. Production 배포, DB 및 환경 변수 변경은 없다.
+
+## 2026-11-24 고정 Preview 도메인과 Google 로그인
+
+- `mju-lost-found-preview.vercel.app`을 통합 Preview `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM`에 연결했다. 고정 주소의 `/api/version`에서 `preview`와 커밋 `484db6b`를 확인했다. 변경 전 고정 주소의 배포는 `dpl_HhiFtMtTunBzmQ3axHWHSMG73ehv`였다.
+- 두 주소에서 Auth.js가 생성한 Google 요청을 검사했다. 같은 Preview OAuth 클라이언트를 사용하며 콜백의 호스트는 로그인 시작 주소를 따른다. 고유 배포 주소에서는 `redirect_uri_mismatch`가 재현됐고, 고정 주소의 `https://mju-lost-found-preview.vercel.app/api/auth/callback/google`은 Google 계정 입력 화면까지 도달했다. 실제 계정 인증과 앱 복귀는 계정 소유자가 확인한다.
+- Preview 범위에 Google OAuth, Auth.js 세션 및 DB 연결 변수가 별도로 설정돼 있고 `AUTH_URL`, `NEXTAUTH_URL`, `AUTH_REDIRECT_PROXY_URL`은 설정 목록에 없다. Vercel 환경 변수와 Production 도메인, 배포 및 DB를 변경하지 않았다. Google 로그인 검증은 고정 Preview 도메인에서 시작한다.
+- Google 설정을 다시 확인할 때는 Google Auth Platform의 Clients에서 Preview 웹 애플리케이션 클라이언트를 열고 Authorized redirect URIs에 고정 Preview 콜백이 정확히 등록돼 있는지 확인한다. 현재 Google 응답에서 고정 URI가 수락되므로 Console 변경은 필요하지 않았다.
