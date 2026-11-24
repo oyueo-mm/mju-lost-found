@@ -100,3 +100,14 @@ Production 반영은 별도 승인 대상이다. Preview 배포는 기존 `scrip
 - 두 주소에서 Auth.js가 생성한 Google 요청을 검사했다. 같은 Preview OAuth 클라이언트를 사용하며 콜백의 호스트는 로그인 시작 주소를 따른다. 고유 배포 주소에서는 `redirect_uri_mismatch`가 재현됐고, 고정 주소의 `https://mju-lost-found-preview.vercel.app/api/auth/callback/google`은 Google 계정 입력 화면까지 도달했다. 실제 계정 인증과 앱 복귀는 계정 소유자가 확인한다.
 - Preview 범위에 Google OAuth, Auth.js 세션 및 DB 연결 변수가 별도로 설정돼 있고 `AUTH_URL`, `NEXTAUTH_URL`, `AUTH_REDIRECT_PROXY_URL`은 설정 목록에 없다. Vercel 환경 변수와 Production 도메인, 배포 및 DB를 변경하지 않았다. Google 로그인 검증은 고정 Preview 도메인에서 시작한다.
 - Google 설정을 다시 확인할 때는 Google Auth Platform의 Clients에서 Preview 웹 애플리케이션 클라이언트를 열고 Authorized redirect URIs에 고정 Preview 콜백이 정확히 등록돼 있는지 확인한다. 현재 Google 응답에서 고정 URI가 수락되므로 Console 변경은 필요하지 않았다.
+
+## 2026-11-24 실사용 인수 및 Production 배포 보류
+
+- 운영자는 고정 Preview에서 비로그인 작성, 실제 Google OAuth, 로그인 후 입력 복원, 수동 최종 등록과 테스트 게시글 삭제까지 완료했다. 운영자의 실사용 확인에는 사진 첨부가 포함되지 않았다.
+- 실제 배포를 대조했다. Production은 `109545e` (`dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR`), 고정 Preview는 `484db6b` (`dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM`)다. 앱 차이는 지연 인증, 퍼널, 11월 5일 공지 종료다. 전체 배포 소스에는 그 밖에 `0d3fd89`의 롤백 금지 대상 추가와 `d1b0802`의 회원 성공 감시 집계 변경도 들어 있다. 운영 도구 변경이 이번 승인 범위와 섞였으므로 Production을 배포하지 않았다.
+- 두 커밋 사이 Prisma 스키마·마이그레이션·DB 접근 가드·인증·CSRF·이미지 업로드 보호 및 배포 실행기의 변경은 없다. 기존 게시글 등록 API의 인증 경계와 등록 제한은 유지되고 성공 후 퍼널 기록이 추가됐다. 승인 실행기의 TLS 읽기 전용 Production 검사에서 테이블 57개, 컬럼 520개, enum 19개가 모두 호환됐으며 누락과 경고는 0이었다.
+- 롤백 후보는 현재 서비스 중인 Production `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR`이다. 기존 롤백 실행기의 dry run에서 `READY`와 허용을 확인했다. 실행기의 TLS 계보 판정은 `false`였으나, 해당 커밋의 `PrismaPg`가 `pgPoolSettings`를 사용하고 Supabase 인증서 검증을 강제하는 코드를 직접 확인했다. 실제 롤백은 실행하지 않았다.
+- 고정 Preview의 11월 24일 집계에서 습득물 비로그인 진입·작성 시작·등록 클릭·로그인 시작은 각 1이고, 로그인 성공·등록 완료는 기록이 없었다. 집계에는 계정 식별자가 없어 운영자의 실사용 시도와 연결할 수 없다. 현재 규칙은 관리자·내부 운영자·외부 테스트 계정의 인증 이후 이벤트를 제외한다. 제외 대상인지 확인되지 않아 이 숫자만으로 전체 퍼널의 정확성을 확정하지 않았다.
+- Preview PostgreSQL에서 양쪽 게시판의 비로그인 6단계와 로그인 4단계를 검증했다. 순서를 건너뛴 보고는 0건, 정상 단계는 각 1건, 같은 단계를 세 번 보내도 증가는 각 1건이었다. 실험 트랜잭션은 전부 롤백했다. 이는 저장·집계 로직 검증이며 실제 브라우저가 모든 이벤트를 전송했다는 증거는 아니다.
+- Preview DB/Storage를 사용하는 로컬 최적화 빌드에서 Chromium 데스크톱·모바일 14개 흐름을 다시 통과했다. 두 게시판의 사진 새로고침 복원, 테스트 세션을 통한 OAuth 복귀 모사, 사진 업로드와 실패 후 재시도, 비로그인 업로드 차단, 11월 5일 공지 및 여백 제거를 확인했다. 합성 계정 `828`–`829`, 분실물 `390`–`395`, 습득물 `283`–`286`을 정리했다. 실제 Google OAuth와 사진을 한 번의 흐름에서 검증한 결과는 아직 없다.
+- Production 사후 검증은 배포가 보류되어 실행하지 않았다. 다음 릴리스는 승인 범위만 들어 있는 소스 차이를 확인하고, 통계 집계 대상 계정으로 브라우저에서 여섯 단계가 모두 기록되는지 확인한 뒤 진행한다.
