@@ -5,7 +5,7 @@ import { assertDatabaseEnvironment, assertScriptSupabaseAccess } from "../../src
 import { createJiti } from "jiti";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 if (!process.argv.includes("--confirm-preview") || assertDatabaseEnvironment(process.env, { usage: "operation" }) !== "preview" || assertScriptSupabaseAccess(process.env) !== "preview") throw new Error("Preview confirmation required");
@@ -19,6 +19,16 @@ const { deleteLostPost, deleteFoundPost } = await jiti.import("../../src/lib/pos
 const { postFunnelTransition } = await jiti.import("../../src/lib/metrics/postFunnelSql.ts");
 const PORT = 3116;
 const marker = `deferred-${randomUUID()}`;
+const { FUNNEL_STEPS } = await jiti.import("../../src/lib/metrics/postFunnel.ts");
+const funnel = process.argv.includes("--check-browser-funnel") ? {
+  id: randomUUID(), board: "lost", cohort: "guest",
+  day: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10),
+  expires: Date.now() + 20 * 60000,
+} : null;
+const funnelKey = funnel && {
+  key: `post-funnel:${createHash("sha256").update(`${funnel.id}:${funnel.board}:${funnel.cohort}:${funnel.day}`).digest("hex")}`,
+  windowStart: new Date(`${funnel.day}T00:00:00Z`),
+};
 const users = [], sessions = [];
 let server, ok = false;
 try {
@@ -52,10 +62,38 @@ try {
     if (index === 29) throw new Error("local server did not start");
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
-  const result = spawnSync("python", ["-I", "scripts/regression/deferred-auth.py"], { env: { ...process.env, DEFERRED_BASE: `http://127.0.0.1:${PORT}`, DEFERRED_SESSIONS: JSON.stringify(sessions), DEFERRED_MARKER: marker, PYTHONUTF8: "1" }, stdio: "inherit", timeout: 600000, windowsHide: true });
+  const result = spawnSync("python", ["-I", "scripts/regression/deferred-auth.py"], { env: { ...process.env, DEFERRED_BASE: `http://127.0.0.1:${PORT}`, DEFERRED_SESSIONS: JSON.stringify(sessions), DEFERRED_MARKER: marker, DEFERRED_FUNNEL: JSON.stringify(funnel), PYTHONUTF8: "1" }, stdio: "inherit", timeout: 600000, windowsHide: true });
   ok = result.status === 0;
+  if (funnelKey && ok) {
+    const allStages = (1 << FUNNEL_STEPS.length) - 1;
+    let count = 0;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      count = (await prisma.rateLimitCounter.findUnique({ where: { key_windowStart: funnelKey } }))?.count ?? 0;
+      if (count === allStages) break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    const observed = FUNNEL_STEPS.filter((_, index) => count & (1 << index));
+    console.log(JSON.stringify({ browserFunnel: observed }));
+    ok = count === allStages;
+  }
 } finally {
   server?.kill();
+  if (funnelKey) {
+    try {
+      // The bitset and aggregate increment were committed together by the app.
+      // Subtract only this known attempt, preserving concurrent Preview traffic.
+      await prisma.$transaction(async tx => {
+        const [row] = await tx.$queryRaw`DELETE FROM "RateLimitCounter" WHERE "key" = ${funnelKey.key} AND "window_start" = ${funnelKey.windowStart} RETURNING "count"`;
+        if (!row) return;
+        for (const [index, step] of FUNNEL_STEPS.entries()) {
+          if (!(row.count & (1 << index))) continue;
+          const metric = `post_funnel.v1.${funnel.board}.${funnel.cohort}.${step}`;
+          if (await tx.$executeRaw`UPDATE "MetricDaily" SET "value" = "value" - 1 WHERE "day" = ${funnel.day}::date AND "metric" = ${metric} AND "value" > 0` !== 1) throw new Error("Fixture metric missing");
+        }
+      });
+      console.log("Browser funnel fixture counters removed");
+    } catch (error) { console.error(`Funnel fixture cleanup failed: ${error.name}`); process.exitCode = 1; }
+  }
   for (const user of users) {
     try {
       if ((await prisma.user.findUnique({ where: { id: user.id } }))?.email !== user.email) throw new Error("fixture ownership mismatch");

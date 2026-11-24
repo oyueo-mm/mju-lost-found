@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright, expect
 base = os.environ["DEFERRED_BASE"]
 sessions = json.loads(os.environ["DEFERRED_SESSIONS"])
 marker = os.environ["DEFERRED_MARKER"]
+funnel_fixture = json.loads(os.environ.get("DEFERRED_FUNNEL", "null"))
 checks = []
 
 
@@ -31,12 +32,20 @@ def ready(page):
 
 try:
     with sync_playwright() as playwright:
-        for engine, mobile in [(playwright.chromium, False), (playwright.chromium, True)]:
+        for mobile in ([False] if funnel_fixture else [False, True]):
+            engine = playwright.chromium
             profile = "chromium-mobile" if mobile else "chromium-desktop"
             browser = engine.launch()
             context = browser.new_context(viewport={"width": 390 if mobile else 1280, "height": 844 if mobile else 900}, locale="ko-KR", is_mobile=mobile, has_touch=mobile)
             # Do not contaminate visitor statistics with synthetic E2E traffic.
-            context.add_init_script("localStorage.setItem('mju-find:stats-opt-out','1')")
+            if funnel_fixture:
+                # Seed a known synthetic attempt so the runner can inspect and remove only its counters.
+                context.add_init_script(f"""if (location.origin === {json.dumps(base)} && !sessionStorage.getItem('fixture-seeded')) {{
+                    sessionStorage.setItem('fixture-seeded', '1');
+                    sessionStorage.setItem('mju-find:post-funnel:v1:lost', {json.dumps(json.dumps(funnel_fixture))});
+                }}""")
+            else:
+                context.add_init_script("localStorage.setItem('mju-find:stats-opt-out','1')")
             page = context.new_page()
             def record_fixture(response):
                 if response.request.method != "POST" or response.status not in (200, 201):
@@ -116,6 +125,8 @@ try:
                 assert page.evaluate(f"sessionStorage.getItem('mju-find:deferred:v1:{board}')") is None
                 checks.append(f"{profile}/{board}: anonymous refresh/photo/cancel/restore/manual-submit/double-submit/upload")
                 page.remove_listener("request", on_request)
+                if funnel_fixture:
+                    break
                 # Signed-in creation keeps the ordinary submit experience.
                 page.goto(f"{base}/{board}/new")
                 ready(page)
@@ -124,6 +135,10 @@ try:
                 page.get_by_role("button", name="등록하기", exact=True).click()
                 page.wait_for_url(re.compile(r".*/post/\d+\?type=" + board), timeout=90000)
                 checks.append(f"{profile}/{board}: existing member submission")
+            if funnel_fixture:
+                context.close()
+                browser.close()
+                continue
             # A committed post whose image upload fails must survive refresh
             # as a photo-only retry, with no second create request.
             page.goto(f"{base}/lost/new")
