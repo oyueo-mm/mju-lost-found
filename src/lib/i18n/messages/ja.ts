@@ -1,6 +1,9 @@
 import type { Dictionary } from "../translate";
 
 export const ja: Dictionary = {
+  "form.deferred.back": "作成中の投稿に戻る",
+  "form.deferred.notice": "投稿時にGoogleログインが必要です。入力内容と写真はこのタブに一時保存されます。",
+  "form.deferred.storageFailed": "このブラウザに下書きを保存できません。ストレージとプライバシー設定を確認してください。",
   "chatThread.pollingStatus": "リアルタイム接続を再試行しています。その間は新着メッセージを定期的に確認します。",
   "thanks.error.rateLimited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "thanks.error.unavailable": "リクエスト制限サービスを一時的に利用できません。しばらくしてから再試行してください。",

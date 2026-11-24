@@ -19,6 +19,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const RATE_LIMITS = {
+  postFunnel: { user: [], anonymous: [{ windowSeconds: MINUTE, max: 60 }, { windowSeconds: DAY, max: 2000 }], global: [{ windowSeconds: MINUTE, max: 300 }, { windowSeconds: DAY, max: 20000 }] },
   realtimeToken: { user: [{ windowSeconds: MINUTE, max: 30 }, { windowSeconds: HOUR, max: 1000 }], staff: [{ windowSeconds: MINUTE, max: 60 }, { windowSeconds: HOUR, max: 3000 }] },
   chatSync: { user: [{ windowSeconds: MINUTE, max: 240 }], staff: [{ windowSeconds: MINUTE, max: 720 }] },
   embeddingRecompute: { user: [{ windowSeconds: MINUTE, max: 5 }, { windowSeconds: DAY, max: 50 }], staff: [{ windowSeconds: MINUTE, max: 20 }, { windowSeconds: DAY, max: 500 }] },
