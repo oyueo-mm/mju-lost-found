@@ -68,3 +68,19 @@ Production 반영은 별도 승인 대상이다. Preview 배포는 기존 `scrip
 등록 요청이 DB에 커밋된 직후 **응답 자체가 유실되어 브라우저가 ID를 받지 못한 경우**까지 포괄하는 서버 멱등성 키는 이번에 추가하지 않았다. 동시 클릭과 ID를 받은 뒤 새로고침/사진 재시도는 차단하지만, 결과 불명 요청을 사용자가 재전송하면 기존 API와 같은 중복 생성 위험이 남는다. 이를 완전히 제거하려면 게시글 생성과 영수증을 같은 DB 트랜잭션으로 묶는 별도 설계가 필요하다.
 
 롤백은 이전 검증된 앱 배포로 되돌린다. DB 역마이그레이션은 필요 없다. 이전 앱은 새 암호화 초안을 읽지 못하므로 진행 중 초안의 연속성은 보장하지 못한다. 브라우저 암호화 데이터는 키 소멸/TTL로 만료되고 새 퍼널 집계는 보존한다. 테스트 사진 원본은 Preview Storage에서 삭제하지만 기존 이미지 캐시/CDN 사본은 TTL 동안 남을 수 있다.
+
+## 완료 결과
+
+- 구현 커밋: `840d7e2908162c221247fce93cbae552e277498d` (`feat/deferred-post-auth`). 원격 Push는 하지 않았다.
+- Preview: https://mju-lost-found-vercel-915rbdmqx-oyueo.vercel.app
+- 배포 ID: `dpl_7MUgSxgoKK46QmyRbaKChQvndLr3`, Vercel inspect `READY`, target `preview`. `/api/version`의 gitSha와 위 구현 커밋 일치. 기존 고정 Preview 별칭 변경 없음.
+- 배포 스크립트의 Prisma 재생성, 체크아웃 스키마 일치, Preview DB 호환성 검사 모두 통과. 누락 테이블/컬럼/enum 없음. 배포 자체 READY와 CSP report-only 확인에도 래퍼 실행은 종료 코드 1을 반환했다. 원인을 단정하지 않고 inspect/버전 API/실제 페이지 응답으로 배포 성공을 별도 확인했다. 재배포로 덮어쓰지 않았다.
+- Preview `/lost/new`, `/found/new`: 기존 Deployment Protection을 유지한 `vercel curl`로 각각 HTTP 200, 제목 입력·사진 입력 폼 존재, 로그인 리다이렉트 없음 확인. 해당 호스팅 환경에서 실제 계정 OAuth 전체 왕복은 미검증.
+- 전체 Vitest: **293개 파일, 3,253개 테스트 통과**. 운영 등록부 검증: 16개 정의 통과. TypeScript, 전체 소스/스크립트 ESLint, Preview 환경 최적화 빌드, `git diff --check` 통과. 기존 Vite 설정의 native-loader 예고 경고는 남아 있으나 테스트 오류는 없다.
+- 실제 Preview Postgres에서 원자적 퍼널 선행 단계·중복 완료 방지 검증 통과. 검증 트랜잭션은 전체 롤백했다.
+- Chromium 데스크톱/390px 모바일의 **14개 흐름 통과**: 게시판별 익명 입력/사진 새로고침/Google 로그인 시작 URL/실패 복구/인증 복귀 후 수동 등록/동시 submit 방지/실제 Storage 업로드, 게시판별 기존 회원 등록, 사진 실패 후 새로고침 재시도, 계정 격리, 저장소 차단 시 안전한 이동 중단. 모바일 가로 넘침 없음 및 화면 이미지 확인.
+- 마지막 E2E fixture 사용자 `822`, `823`; 분실물 `378`–`383`, 습득물 `274`–`277` 정리 완료. marker `deferred-da28ddfa-e874-457e-9f45-3e7f2042e67b`. 앞선 스크립트 수정/엔진 실패 실행의 사용자 `816`–`821`, 분실물 `375`–`377`, 습득물 `272`–`273`도 각 실행의 finally에서 정리했다. 등록한 사진은 해당 글의 기존 Storage 삭제 경로로 정리했고, 캐시 purge를 수행할 수 없다는 기존 경고는 TTL 제한으로 기록한다.
+- 재실행용 스크립트는 생성 응답 시점에 fixture 글 ID/업로드 경로를 기록하며 signed token은 출력하지 않는다. 정확히 계산 가능한 해당 실행의 ActivityDay 표식도 계정 정리 시 삭제한다. 기존 API 응답시간 등 공유 집계에는 합성 테스트 호출이 포함될 수 있어 Preview 전체 통계를 초기화하거나 일괄 차감하지 않는다.
+- Production DB·환경 변수·배포 변경 없음. 다음 인수 항목은 실제 Google 계정의 동의/콜백 전체 왕복, 실제 iOS Safari, 결과 불명 POST의 서버 멱등성 설계 여부다. 성능 수치는 별도 측정하지 않았다.
+
+주요 변경 파일은 새 등록 페이지 두 곳, `PostForm`, `DeferredLoginForm`, `DraftJanitor`, `deferredDraft`, 서버 제출 준비 액션, 로그인 페이지, 기존 게시글 API의 응답 후 완료 집계, `postFunnel*`, `PostFunnelStats`와 관리자 통계 화면, 7개 언어 사전 및 관련 단위/E2E 테스트다. 인증·업로드/RLS·CSRF·DB TLS·Prisma/배포 게이트 구현은 유지했다.
