@@ -5,7 +5,7 @@ import { assertDatabaseEnvironment, assertScriptSupabaseAccess } from "../../src
 import { createJiti } from "jiti";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 if (!process.argv.includes("--confirm-preview") || assertDatabaseEnvironment(process.env, { usage: "operation" }) !== "preview" || assertScriptSupabaseAccess(process.env) !== "preview") throw new Error("Preview confirmation required");
@@ -68,6 +68,8 @@ try {
         }
       }
       await prisma.userIdentityInfo.deleteMany({ where: { userId: user.id } });
+      const actor = createHmac("sha256", `activity-day:v1:${process.env.AUTH_SECRET}`).update(String(user.id)).digest("base64url").slice(0, 22);
+      await prisma.activityDay.deleteMany({ where: { actor } });
       await prisma.rateLimitCounter.deleteMany({ where: { OR: ["postCreate", "imageUpload", "embeddingAutomatic", "embeddingLostPost", "embeddingFoundPost"].map(action => ({ key: { startsWith: `${action}:u:${user.id}:` } })) } });
       await prisma.user.delete({ where: { id: user.id } });
       console.log(`fixture user=${user.id} removed`);

@@ -31,6 +31,16 @@ try:
             # Do not contaminate visitor statistics with synthetic E2E traffic.
             context.add_init_script("localStorage.setItem('mju-find:stats-opt-out','1')")
             page = context.new_page()
+            def record_fixture(response):
+                if response.request.method != "POST" or response.status not in (200, 201):
+                    return
+                if response.url == base + "/api/posts":
+                    data = response.json().get("data", {})
+                    print(json.dumps({"fixturePostId": data.get("id"), "marker": marker}), flush=True)
+                elif response.url == base + "/api/upload":
+                    # Log only our fixture path, never the signed upload token.
+                    print(json.dumps({"fixtureUploadPath": response.json().get("data", {}).get("path")}), flush=True)
+            page.on("response", record_fixture)
             for board in ["lost", "found"]:
                 context.clear_cookies()
                 page.goto(f"{base}/{board}/new")
