@@ -22,7 +22,10 @@ def ready(page):
     expect(page.locator('input[name="title"]')).to_be_enabled(timeout=30000)
     if os.environ.get("DEFERRED_CHECK_NO_POLICY_BANNER") == "1":
         expect(page.locator('[data-privacy-notice-bar]')).to_have_count(0)
-        gap = page.evaluate("document.querySelector('main').getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom")
+        gap = page.evaluate("""() => {
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            return document.querySelector('main').getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom;
+        }""")
         assert abs(gap) < 1, f"extra space between header and main: {gap}px"
 
 
