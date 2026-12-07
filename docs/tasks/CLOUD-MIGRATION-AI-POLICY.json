@@ -82,14 +82,14 @@
     "detail": "PR 검토·병합(독립 검증 뒤)",
     "action": "PR 병합"
   },
-  "checkpoint": "PR #5 생성, CI 대기, 독립 검증 요청",
+  "checkpoint": "독립 검증 1차 fail(blockers 2: 이름 변경, 블록 주석) 수정 완료, 재검증 대기",
   "remaining": [
     "독립 검증(Sonnet Medium 별도 스레드)",
     "소유자 병합",
     "선택: MJU Find 전용 클라우드 환경 생성"
   ],
   "next_steps": [
-    "독립 검증 스레드(Sonnet Medium)가 PR #5 HEAD에 MJU-FIND-VERIFY 기록",
+    "새 HEAD로 독립 검증 재실행",
     "소유자 병합"
   ],
   "decisions": [
@@ -104,6 +104,10 @@
     {
       "what": "verify.sh가 Node 24를 자동 선택하고 작업 기록을 검사",
       "why": "프로젝트 스레드에서는 SessionStart 훅이 돌지 않음"
+    },
+    {
+      "what": "pr-risk: 이름 변경은 양쪽 경로로 판정, 주석 판정은 // 와 한 줄 /* */ 만 인정, SVG·원격 CSS는 medium",
+      "why": "독립 검증(e59730c) 차단 2건 재현 결과"
     }
   ],
   "metrics": {
@@ -111,5 +115,5 @@
     "manual_interventions": 0,
     "usage": "토큰 미측정(프로젝트 스레드에 transcript 없음). get_session 5시간 한도 allowed, 컨텍스트 최대 500k"
   },
-  "updated_at": "2026-12-07T21:15:40Z"
+  "updated_at": "2026-12-07T21:19:39Z"
 }

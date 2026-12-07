@@ -40,6 +40,24 @@ describe("pr-risk (MJU paths)", () => {
     expect(classifyRisk([file("src/lib/posts/list.ts", "+// note\n-// old")]).risk).toBe("low");
     expect(classifyRisk([{ filename: "src/lib/posts/list.ts" }]).risk).toBe("medium");
   });
+  it("renames are judged by both names (verification blocker 1, PR #5)", () => {
+    const ren = (from: string, to: string, patch?: string) => ({ filename: to, previous_filename: from, status: "renamed", ...(patch === undefined ? {} : { patch }) });
+    expect(classifyRisk([ren(".github/workflows/ci.yml", "docs/ci.md")]).risk).toBe("high");
+    expect(classifyRisk([ren("src/lib/auth/a.ts", "src/lib/x.ts", "+// note")]).risk).toBe("high");
+    expect(classifyRisk([ren("src/lib/posts/a.ts", "src/lib/posts/b.ts", "+// note")]).risk).toBe("medium");
+    expect(classifyRisk([ren("docs/a.md", "docs/b.md")]).risk).toBe("low");
+  });
+  it("block-comment delimiters and *-lines are not comment-only (verification blocker 2, PR #5)", () => {
+    expect(classifyRisk([file("src/app/api/posts/list.ts", "+/*\n+*/")]).risk).not.toBe("low");
+    expect(classifyRisk([file("src/lib/posts/limits.ts", "-  * 100\n+  * 100000")]).risk).not.toBe("low");
+    expect(classifyRisk([file("src/lib/posts/limits.ts", "-  if (!ok) throw e;\n+  // if (!ok) throw e;")]).risk).not.toBe("low");
+    expect(classifyRisk([file("src/lib/posts/limits.ts", "+/* one-line note */")]).risk).toBe("low");
+  });
+  it("SVG and CSS that loads remote resources are not low", () => {
+    expect(classifyRisk([file("public/icon.svg", "+<svg/>")]).risk).toBe("medium");
+    expect(classifyRisk([file("src/app/globals.css", "+@import url(https://x.example/a.css);")]).risk).toBe("medium");
+    expect(classifyRisk([file("src/app/globals.css", "+.a { color: red; }")]).risk).toBe("low");
+  });
   it("empty list is high", () => {
     expect(classifyRisk([]).risk).toBe("high");
   });

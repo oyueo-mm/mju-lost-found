@@ -31,8 +31,8 @@ export const HIGH_PATHS = [
   [/^(package|package-lock)\.json$/, "의존성"],
   [/^(vercel\.json|next\.config\.ts)$/, "배포·보안 헤더 설정"],
   [/^src\/proxy\.ts$/, "요청 프록시(인증·보안 헤더)"],
-  [/^src\/lib\/(auth|permissions|security|identity|externalAccess|rateLimit|retention|db)\//, "인증·권한·개인정보·보안"],
-  [/^src\/app\/api\/(auth|admin|upload|me)\//, "인증·관리자·업로드 API"],
+  [/^src\/lib\/(auth|permissions|security|identity|externalAccess|rateLimit|retention|db|supabase|storage|moderation)\//, "인증·권한·개인정보·보안·저장소"],
+  [/^src\/app\/api\/(auth|admin|upload|me|chat)\//, "인증·관리자·업로드·채팅 API"],
   [/^src\/app\/\(auth\)\//, "인증 화면"],
   [/^src\/app\/\(main\)\/admin\//, "관리자 화면"],
 ];
@@ -40,7 +40,10 @@ export const HIGH_PATHS = [
 /** Changed-line content that makes application code high risk whatever its path. */
 export const HIGH_CONTENT = /\b(session|token|secret|password|credential|cookie|csrf|AUTH_SECRET|SERVICE_ROLE|hasPermission|requirePermission|isAdmin|GRANT|REVOKE|deleteMany|\$executeRaw(Unsafe)?|\$queryRaw(Unsafe)?|DELETE\s+FROM|DROP\s+(TABLE|COLUMN|INDEX)|TRUNCATE|studentId|phone|email|realName|withdraw)\b/i;
 
-const COMMENT_ONLY = /^\s*(\/\/|\/\*|\*\/?(\s|$)|\{\s*\/\*.*\*\/\s*\}\s*$)/;
+// Only line comments and block comments that open AND close on the same line. A bare `/*`, `*/` or a line starting with
+// `*` is NOT treated as a comment: it can wrap live code in a comment, or be a multiplication continuation line.
+const COMMENT_ONLY = /^\s*(\/\/.*|\/\*.*\*\/\s*|\{\s*\/\*.*\*\/\s*\}\s*)$/;
+const BLOCK_DELIMITER = /\/\*|\*\//;
 
 export function changedLines(patch) {
   return String(patch ?? "").split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l)).map((l) => l.slice(1));
@@ -50,13 +53,15 @@ export function changedLines(patch) {
 export function isNoBehaviourChange(file) {
   if (typeof file.patch !== "string" || !file.patch) return false;
   if (!/\.(m?[jt]sx?|css)$/i.test(file.filename)) return false;
-  return changedLines(file.patch).every((l) => !l.trim() || COMMENT_ONLY.test(l));
+  return changedLines(file.patch).every((l) => !l.trim() || (COMMENT_ONLY.test(l) && !BLOCK_DELIMITER.test(l.replace(/^\s*\/\*.*?\*\//, ""))));
 }
 
 export const isDocPath = (p) => /^docs\//.test(p) || (/\.md$/i.test(p) && !/^(src|public|prisma)\//.test(p) && !/^(AGENTS|CLAUDE)\.md$/.test(p));
 /** AGENTS.md/CLAUDE.md change what agents may do: policy text, reviewed like code (medium), never low. */
 export const isPolicyDoc = (p) => /^(AGENTS|CLAUDE)\.md$/.test(p);
-const isStyleAsset = (p) => /\.(css|svg|png|webp|jpe?g|gif|woff2?|ico)$/i.test(p);
+// SVG can carry script and CSS can load remote resources (`@import`, `url()`), so those are judged by content below.
+const isStyleAsset = (p) => /\.(css|png|webp|jpe?g|gif|woff2?|ico)$/i.test(p);
+const CSS_REMOTE = /@import|url\s*\(/i;
 const isTestOnly = (p) => /\.test\.(m?[jt]sx?)$/.test(p) || /^tests?\//.test(p);
 
 /**
@@ -74,11 +79,16 @@ export function classifyRisk(files) {
   };
   for (const f of list) {
     const p = f.filename;
-    const high = HIGH_PATHS.find(([re]) => re.test(p));
-    if (high) { raise("high", `${high[1]}: ${p}`); continue; }
-    if (isPolicyDoc(p)) { raise("medium", `에이전트 정책 문서: ${p}`); continue; }
+    // A rename is judged by BOTH names: moving a trust-boundary file out of its directory must not lower the class.
+    const names = [p, f.previous_filename].filter((n) => typeof n === "string" && n);
+    const high = names.map((n) => [n, HIGH_PATHS.find(([re]) => re.test(n))]).find(([, h]) => h);
+    if (high) { raise("high", `${high[1][1]}: ${high[0]}${names.length > 1 ? ` (이름 변경 ${names[1]} → ${p})` : ""}`); continue; }
+    if (names.some(isPolicyDoc)) { raise("medium", `에이전트 정책 문서: ${names.find(isPolicyDoc)}`); continue; }
+    if (names.length > 1 && !names.every((n) => isDocPath(n) || isTestOnly(n) || isStyleAsset(n))) { raise("medium", `코드 파일 이름 변경: ${names[1]} → ${p}`); continue; }
     if (isDocPath(p) || isTestOnly(p)) continue;
+    if (/\.css$/i.test(p) && (typeof f.patch !== "string" || changedLines(f.patch).some((l) => CSS_REMOTE.test(l)))) { raise("medium", `CSS 외부 자원·import 변경: ${p}`); continue; }
     if (isStyleAsset(p)) { raise("low", `스타일·자원: ${p}`); continue; }
+    if (/\.svg$/i.test(p)) { raise("medium", `SVG(스크립트 포함 가능): ${p}`); continue; }
     if (isNoBehaviourChange(f)) { raise("low", "주석·공백만 바뀐 파일 있음"); continue; }
     if (typeof f.patch !== "string") { raise("medium", `차이를 읽지 못해 low로 보지 않음: ${p}`); continue; }
     if (f.status === "removed" && /^src\/app\/api\//.test(p)) { raise("high", `API 삭제: ${p}`); continue; }

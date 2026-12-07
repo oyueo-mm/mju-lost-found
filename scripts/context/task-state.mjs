@@ -42,7 +42,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z$/;
 export const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000;
 // Cheap guard against pasting private material into a public record. Not a secret scanner.
 const PRIVATE = [/\/mnt\/project-files\//i, /\bghp_[A-Za-z0-9]{20,}/, /\bgithub_pat_[A-Za-z0-9_]{20,}/, /\bsk-[A-Za-z0-9-]{20,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b[A-Z0-9_]*(?:TOKEN|SECRET|API_KEY|PASSWORD)\s*[=:]\s*['"]?[A-Za-z0-9_\-.]{12,}/, /postgres(?:ql)?:\/\/[^\s@/]+:[^\s@/]+@/, /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/, /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/];
+  /\b[A-Z0-9_]*(?:TOKEN|SECRET|API_KEY|PASSWORD)\s*[=:]\s*['"]?[A-Za-z0-9_\-.]{12,}/, /postgres(?:ql)?:\/\/[^\s@/]+:[^\s@/]+@/, /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/, /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
+  /\bsb_secret_[A-Za-z0-9_-]{10,}/, /(?<!\d)01[016789][- .]?\d{3,4}[- .]?\d{4}(?!\d)/, /(학번|student[_ ]?id)\s*[:=]?\s*\d{6,10}/i];
 
 const isStr = (v) => typeof v === "string" && v.trim().length > 0;
 const strList = (v) => Array.isArray(v) && v.every(isStr);

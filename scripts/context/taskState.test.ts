@@ -55,6 +55,10 @@ describe("task-state validate", () => {
   it("rejects secrets and e-mail addresses (public repository)", () => {
     expect(validate({ ...good(), goal: "DATABASE_PASSWORD=abcdefghijklmnop" }, null, NOW).join()).toMatch(/private material/);
     expect(validate({ ...good(), goal: "someone@example.com" }, null, NOW).join()).toMatch(/private material/);
+    expect(validate({ ...good(), goal: "연락처 010-1234-5678" }, null, NOW).join()).toMatch(/private material/);
+    expect(validate({ ...good(), goal: "학번 60201234" }, null, NOW).join()).toMatch(/private material/);
+    expect(validate({ ...good(), goal: "key sb_secret_abcdefghijklmnop" }, null, NOW).join()).toMatch(/private material/);
+    expect(validate({ ...good(), goal: "2026-12-08 기준 3277 tests" }, null, NOW)).toEqual([]);
   });
   it("flags two active tasks on one branch", () => {
     const a = good(), b = { ...good(), id: "OTHER-TASK" };

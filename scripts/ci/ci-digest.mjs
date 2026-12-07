@@ -13,7 +13,7 @@ import { ghGet, ghGetText, repoFromArgs } from "./github-read.mjs";
 
 const FAIL_RE = /(✘|✗|×|\bFAIL\b|\bFAILED\b|AssertionError|Error:|error TS\d+|\berror\b.*\(.*\)|expect\(|Expected|Received|Timeout|timed out|##\[error\]|exit code [1-9]|BUILD FAILED|verify\.sh: )/;
 const NOISE_RE = /(^\s*$|##\[(group|endgroup|debug|warning)\]|node_modules\/|^\s+at |npm warn|Download|Cache (hit|saved)|^ok: )/;
-const SECRETISH = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|\b[A-Z0-9_]*(TOKEN|SECRET|KEY|PASSWORD)\s*[=:]\s*\S{8,})/g;
+const SECRETISH = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sb_secret_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|\b[A-Z0-9_]*(TOKEN|SECRET|KEY|PASSWORD)\s*[=:]\s*\S{8,})/g;
 const DB_URL_AUTH = /(postgres(?:ql)?:\/\/)[^\s@/]+@/g;
 
 export const mask = (line) => line.replace(DB_URL_AUTH, "$1***@").replace(SECRETISH, "***");
