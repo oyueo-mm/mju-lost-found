@@ -28,7 +28,25 @@ Vercel·Supabase 도메인은 추가하지 않는다(세션이 운영 자원에 
 
 같은 파일의 `permissions.ask`가 Production 배포·롤백·승인 실행기·마이그레이션 적용·강제 Push 명령을 실행 전에 확인하게 한다.
 
+### 2-1. 실제 검증 결과 (2026-12-08, 프로젝트 스레드, `vercel` = `65bef53`)
+
+| 항목 | 결과 |
+| --- | --- |
+| CI | `65bef53` push 실행 `verify` 성공(2분 24초). Dependabot PR #2~#4도 CI 성공 |
+| Node | 이미지 기본 PATH는 Node 22(`/opt/node22`). **이미지에 `/opt/node24`(v24.22.3)가 이미 있다** → 설정 스크립트 없이도 Node 24 사용 가능. `setup.sh`는 24.x가 있으면 건너뛰도록 수정 |
+| 실행 환경 | 이 프로젝트의 스레드는 **Built-in 환경**(설정 없음, 네트워크 Limited + 패키지 관리자)에서 실행됐다. 계정의 다른 환경은 `Default`·`YachtLab`뿐이며 MJU Find용 환경이 없다 |
+| SessionStart 훅 | 프로젝트 스레드는 저장소 밖(`/home/claude`)에서 시작해 **훅이 실행되지 않았다**(`node_modules` 없음). 수동 실행 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh` → Node 24, `npm ci`, unshallow, `prisma generate`, `next typegen` 모두 성공(38초) |
+| 품질 게이트 | `verify.sh --skip-install`: prisma generate·QR 등록부·라우트 타입·타입 검사·린트·단위 테스트(289 파일, 3,232 테스트) 통과(약 1분 30초). **`next build`는 실패**: `huggingface.co` DNS 차단(Built-in 환경에 허용 도메인 없음). 빌드는 CI(GitHub Actions)에서 통과한다 |
+| GitHub API | `gh api` REST GET 동작(check-runs, actions/runs, pulls, compare, job logs). YachtLab(공개)은 git 읽기만 가능 |
+| 권한 차단 | 프로젝트 스레드에서는 저장소 `.claude/settings.json`이 로드되지 않아 deny 규칙이 적용되지 않는다(deny 패턴 문자열을 포함한 무해한 `echo`가 실행됨). 보호는 플랫폼 Auto 모드와 GitHub 쪽 장치(Ruleset, CODEOWNERS, Environments 승인, 시크릿 분리)가 담당. 에이전트는 AGENTS.md 승인 정책을 스스로 지킨다 |
+| 실행 모델 | `get_session`: `claude-opus-5-5[1m]`, effort `medium`, 5시간 한도 `allowed` |
+
+빌드까지 세션에서 돌리려면 사용자가 MJU Find 전용 환경을 만들고 프로젝트에 지정한다(웹 UI 전용): 이름 `MJU Find`, Network **Limited** + Allow package managers, Allowed domains `huggingface.co`, `*.huggingface.co`, `*.hf.co`, 환경 변수 없음, Setup script 비움(Node 24가 이미지에 있음. 넣으려면 `scripts/cloud/setup.sh`). 그 뒤 claude.ai 프로젝트 설정에서 이 환경을 선택한다. 빌드 확인은 CI가 하므로 필수는 아니다.
+
 ## 3. 세션에서 하는 일
+
+프로젝트 스레드는 먼저 저장소에서 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 한 번 실행하고, 이후 명령은 `export PATH=/opt/node24/bin:$PATH`를 붙인다(`verify.sh`는 자동으로 Node 24로 바꾼다).
+
 
 ```bash
 bash scripts/ci/verify.sh --skip-install --skip-build   # 빠른 검사(약 1~2분)

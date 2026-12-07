@@ -15,8 +15,9 @@ set -uo pipefail
 NODE_VERSION=24.19.0
 DEST=/opt/node24
 
-if [ -x "$DEST/bin/node" ] && [ "$("$DEST/bin/node" -v)" = "v$NODE_VERSION" ]; then
-  echo "node v$NODE_VERSION already installed"
+# The Claude Code Web image already ships a Node 24 under /opt/node24 (v24.22.3 on 2026-12-08); keep any 24.x.
+if [ -x "$DEST/bin/node" ] && "$DEST/bin/node" -v | grep -q '^v24\.'; then
+  echo "node $("$DEST/bin/node" -v) already installed"
 else
   arch=$(uname -m)
   case "$arch" in x86_64) a=x64 ;; aarch64) a=arm64 ;; *) echo "unsupported arch $arch"; exit 0 ;; esac

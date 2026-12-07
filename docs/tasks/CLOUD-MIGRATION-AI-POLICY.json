@@ -1,0 +1,47 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "CLOUD-MIGRATION-AI-POLICY",
+  "goal": "PR #1 병합 뒤 Claude Code Web 환경(CI, Node 24, 의존성, 훅, 품질 게이트, GitHub API, 권한 차단)을 실제 검증하고, YachtLab의 모델 배정·컨텍스트·토큰 효율·위험도별 검증·작업 상태 정책과 읽기 전용 도구를 MJU Find에 이식해 문서에 영구 반영한다",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "Claude Code Web 이전 검증 및 AI 자원 정책 이식",
+  "branch": "claude/project-thread-t63kf5",
+  "prs": [],
+  "head": null,
+  "scope": { "files": ["scripts/ci/", "scripts/context/", "scripts/cloud/setup.sh", "docs/operations/AI-RESOURCE-POLICY.md", "docs/operations/TOKEN-EFFICIENCY.md", "docs/operations/DELIVERY-POLICY.md", "docs/tasks/", "AGENTS.md", "CLAUDE.md"] },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-medium",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "rationale": "총괄의 주요 통합·기술 판단(환경 검증 + 정책 이식). 문서만 남는 후속은 Sonnet Low로 하향",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "verify.sh --skip-install (빌드 제외 전 단계, 3232 tests)", "result": "pass", "sha": "65bef53aecd5dbf992ae482921c68d58ad842b75" },
+    { "name": "next build in Built-in cloud env", "result": "fail", "sha": "65bef53aecd5dbf992ae482921c68d58ad842b75" },
+    { "name": "CI verify on vercel push", "result": "pass", "sha": "65bef53aecd5dbf992ae482921c68d58ad842b75" },
+    { "name": "vitest scripts/ci/agentTools + scripts/context/taskState", "result": "pass" },
+    { "name": "도구 실사용: merge-readiness #2, merge-watch plan/drain --dry-run, pr-events once, ci-digest #2/--sha vercel, pr-risk --pr 1, delivery-metrics", "result": "pass" }
+  ],
+  "verification": { "scope": "scripts/ci 읽기 전용 도구(쓰기 API 없음), 위험도 규칙, 작업 기록 검사기, verify.sh 변경", "status": "pending" },
+  "approvals": [
+    { "item": "PR 병합", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "verification-missing: 독립 검증 기록 없음(high), 이후 소유자 병합" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": { "kind": "user_action", "detail": "PR 검토·병합(독립 검증 뒤)", "action": "PR 병합" },
+  "checkpoint": "환경 검증 완료, 도구·문서 작성, 단위 테스트·실사용 통과",
+  "remaining": ["독립 검증(Sonnet Medium 별도 스레드)", "소유자 병합", "선택: MJU Find 전용 클라우드 환경 생성"],
+  "next_steps": ["PR 생성 후 독립 검증 요청"],
+  "decisions": [
+    { "what": "병합 도구는 읽기 전용(쓰기 API 없는 github-read.mjs)으로만 이식, drain은 dry-run만", "why": "AGENTS.md: 병합은 소유자, 자동 병합 정책 비적용" },
+    { "what": "작업 기록은 docs/tasks, 스키마 mju-find-task-v1", "why": "MJU 문서 구조에 docs/context가 없고, 사용자 지정 필드(승인 근거, 배포 대상, 사용량) 반영" },
+    { "what": "verify.sh가 Node 24를 자동 선택하고 작업 기록을 검사", "why": "프로젝트 스레드에서는 SessionStart 훅이 돌지 않음" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "토큰 미측정(프로젝트 스레드에 transcript 없음). get_session 5시간 한도 allowed, 컨텍스트 최대 500k" },
+  "updated_at": "2026-12-07T21:12:57Z"
+}

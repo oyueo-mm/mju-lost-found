@@ -1,0 +1,64 @@
+# 개발 전달 정책: 병렬 작업, 위험도별 검증, 병합 준비
+
+2026-12-08 제정. YachtLab `DEVELOPMENT-DELIVERY-POLICY.md`(DEVOPS-5)와 `DEVOPS-6-THROUGHPUT.md`에서 MJU Find에 맞는 부분만 이식했다. 배포 절차는 [CI_CD.md](../CI_CD.md), 승인 범위는 [AGENTS.md](../../AGENTS.md).
+
+## 1. YachtLab과 다른 점 (의도적)
+
+| YachtLab | MJU Find |
+| --- | --- |
+| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | **소유자가 병합**. 에이전트는 병합·리뷰 승인·자동 병합 켜기를 하지 않는다. 도구는 읽기 전용·dry-run |
+| 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel`에서 워크플로 실행 + 소유자 Environment 승인, Production은 별도 승인 릴리스 |
+| strict main(브랜치 최신 필수) → 직렬 병합 큐 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 병합 요청 순서와 파일 겹침 안내만 |
+| `ci-result`, `YACHTLAB-VERIFY` | `verify`, `MJU-FIND-VERIFY` |
+| 게임 경제·AI 연구·Cloudflare Worker 정책 | 해당 없음(이식하지 않음) |
+
+## 2. 작업 흐름
+
+1. 작업 시작: `docs/tasks/<ID>.json` 작성(목표, 우선순위, 위험도, 모델·Effort와 근거, 주요 변경 파일 `scope.files`, 선행 작업).
+2. 구현 → `bash scripts/ci/verify.sh --skip-install [--skip-build]` → 작업 브랜치 Push → PR(`vercel` 대상) → PR 구독.
+3. CI와 독립 검증을 **동시에** 시작한다(검증자는 CI 결과를 기다리지 않는다).
+4. `merge-readiness.mjs`가 `ready`가 되면 총괄이 소유자에게 병합 가능한 PR을 **묶어서 한 번** 알린다.
+5. 병합 뒤 작업 기록의 `merge`·`deploy`를 같은 날 갱신한다. Preview·Production 배포는 [CI_CD.md](../CI_CD.md) 절차와 승인을 따른다.
+
+## 3. 위험도 (`scripts/ci/pr-risk.mjs`)
+
+| 위험도 | 대상 | 필요한 것 |
+| --- | --- | --- |
+| low | 문서, 문구, 단순 스타일, 주석만, 테스트만 | 필수 CI |
+| medium | 일반 기능, UI/UX, 검색, 통계, 관리자 조회, 일반 스크립트, AGENTS.md·CLAUDE.md | 필수 CI + 대상 SHA의 독립 검증 |
+| high | 인증·권한·개인정보, 관리자 쓰기·관리자 화면, DB 스키마·마이그레이션·원시 SQL·삭제, 시크릿, CI/CD·배포·`.claude/`·백업·DB 도구, 의존성, `proxy.ts`·`next.config.ts`·`vercel.json` | 필수 CI + 심층 독립 검증 + 기존 승인 절차(마이그레이션 순서, Production 승인 등) |
+
+변경 줄에 세션·토큰·비밀번호·쿠키·권한 검사·`deleteMany`·원시 SQL·이메일·학번·전화번호 등이 있으면 경로와 관계없이 high. 차이를 읽지 못한 파일은 low로 보지 않는다. 판정은 최소선이며 검증자가 더 높게 볼 수 있다.
+
+## 4. 독립 검증 기록
+
+PR 댓글 한 줄(클라우드 세션은 소유자 계정으로 댓글을 쓰므로 `OWNER`로 인정된다):
+
+```
+MJU-FIND-VERIFY sha=<40자리 HEAD> risk=<low|medium|high> result=pass blockers=0 scope=<검증_범위>
+```
+
+- 구현과 검증은 다른 스레드가 한다. 검증자는 구현 보고서만 믿지 않고 대상 SHA의 코드·CI·재현으로 확인한다.
+- CI가 이미 수행한 같은 시험을 이유 없이 전부 반복하지 않는다. 검증자는 설계, 경계 조건, 재현, 보안, 요구사항 충족을 추가로 본다.
+- 새 커밋이 생기면 기록은 자동으로 낡는다. **다른 SHA로의 승계**는 PR 자체 변경(base 대비 diff)이 두 SHA에서 같다고 증명될 때만(`github-read.inheritedRecord`: 뒤 커밋이 `vercel`을 병합한 것뿐이고, diff를 모두 읽을 수 있고, 가장 최근 기록이 clean pass) 허용한다.
+- 실패나 차단 사항이 있으면 `result=fail` 또는 `blockers=<n>`으로 남긴다. 기준을 낮추거나 기대값을 바꿔 통과시키지 않는다.
+
+## 5. 병합 준비 판정 (`scripts/ci/merge-readiness.mjs`, 읽기 전용)
+
+`ready` = 열림·Draft 아님·보류 라벨 없음·대상 `vercel`·충돌 없음·현재 HEAD의 `verify` 성공·(medium/high) 현재 HEAD의 검증 기록(위험도 이상, pass, blockers=0). `ready`의 다음 조치는 항상 `owner-merge`다. 대기 코드: `ci-missing`, `ci-running`, `verification-missing/stale/weaker`, `mergeable-unknown`. 차단 코드: `closed`, `draft`, `wrong-base`, `hold-label`, `conflict`, `ci-failed`, `verification-failed`, `open-blockers`.
+
+`merge-watch.mjs plan`은 병합 가능한 PR을 문서 먼저, 준비된 순서로 나열하고 앞 PR과 겹치는 파일을 표시한다(앞 PR 병합 뒤 재확인). 확인할 수 없으면 병합 가능으로 보지 않는다.
+
+## 6. 병렬 작업 조율
+
+- 총괄은 같은 핵심 파일(예: `prisma/schema.prisma`, `src/proxy.ts`, 공용 레이아웃, `AGENTS.md`)을 여러 스레드가 동시에 바꾸지 않게 한다. 작업 기록 `scope.files`와 `plan`의 겹침 표시로 확인한다.
+- 구현 스레드는 PR 뒤 병합을 기다리며 조회하지 않는다. 파일이 겹치지 않는 다음 작업을 하거나 종료한다.
+- 문서·작업 기록만 바꾸는 PR은 건건이 열지 않고 같은 스레드의 제품 PR에 넣거나 종료 때 묶는다. 불필요한 통합 PR은 만들지 않는다.
+- **UI/UX 작업**은 구현 전에 목표, 완료 조건, 사용자 흐름, 상태별 화면(빈·로딩·오류·권한 없음), 뷰포트(최소 360×640, 데스크톱), 성능 예산을 작업 기록 또는 PR 본문에 적는다. 검증은 완료 조건을 실제 화면으로 대조한다.
+- 긴급 장애(로그인 불가, 게시·검색 불가, 개인정보 노출, 보안)는 다른 작업을 기다리지 않는다.
+
+## 7. 대기와 승인
+
+- 대기 사유는 작업 기록 `wait.kind`로 구분한다: `ci`, `external_reply`, `dependency`, `user_action`. 사용자에게는 `user_action`만, 총괄이 모아서 한 번에 보고한다(`task-state.mjs waiting`).
+- 이미 받은 승인은 `approvals[].basis`(누가, 어디서, 언제)와 함께 기록하고 다시 요청하지 않는다.
+- 승인이 필요한 작업(AGENTS.md "반드시 별도 승인이 필요한 작업", Production 배포·롤백, 운영 DB, 시크릿, 병합·배포 승인, Ruleset·권한, 강제 Push, 협업자 제거, 클라우드 백업 활성화, 유료 전환, 중요한 데이터 삭제)은 이 정책으로 바뀌지 않는다.
