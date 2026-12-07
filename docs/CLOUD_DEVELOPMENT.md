@@ -43,6 +43,16 @@ Vercel·Supabase 도메인은 추가하지 않는다(세션이 운영 자원에 
 
 빌드까지 세션에서 돌리려면 사용자가 MJU Find 전용 환경을 만들고 프로젝트에 지정한다(웹 UI 전용): 이름 `MJU Find`, Network **Limited** + Allow package managers, Allowed domains `huggingface.co`, `*.huggingface.co`, `*.hf.co`, 환경 변수 없음, Setup script 비움(Node 24가 이미지에 있음. 넣으려면 `scripts/cloud/setup.sh`). 그 뒤 claude.ai 프로젝트 설정에서 이 환경을 선택한다. 빌드 확인은 CI가 하므로 필수는 아니다.
 
+### 2-2. MJU Find 전용 환경에서 재검증 (2026-12-08, `vercel` = `160e637`)
+
+| 항목 | 결과 |
+| --- | --- |
+| CI | PR #5 병합 커밋 push 실행 성공 |
+| 환경 | 전용 환경(Limited, 패키지 관리자, Hugging Face 3개, 시크릿·변수 없음). 저장소는 `/home/user/mju-lost-found`, 기본 Node는 22이고 `/opt/node24`에 24가 있다 |
+| 훅 | **SessionStart 훅은 여전히 실행되지 않았다**(`node_modules` 없음). 수동 `session-start.sh`는 성공 |
+| 허용 규칙 | `claude -p`가 "Ignoring 55 permissions.allow entries from .claude/settings.json: no workspace trust record"를 출력한다. 저장소 설정의 allow는 작업 공간 신뢰 기록이 없어 무시된다. 해결은 사용자·관리 설정에 두는 것(소유자 작업) |
+| 품질 게이트 | `verify.sh --skip-install`(빌드 포함) 통과. 빌드는 38초, Hugging Face 허용으로 세션에서도 통과 |
+
 ## 3. 세션에서 하는 일
 
 프로젝트 스레드는 먼저 저장소에서 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 한 번 실행하고, 이후 명령은 `export PATH=/opt/node24/bin:$PATH`를 붙인다(`verify.sh`는 자동으로 Node 24로 바꾼다).

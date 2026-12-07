@@ -91,8 +91,8 @@
 | `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
 | PR #1 병합 | 사용자 클릭 | 완료 2026-12-08(`65bef53`) |
 | 클라우드 첫 세션 검증 | 작업자 | 완료 2026-12-08: CI·Node 24·의존성·타입/린트/테스트 통과, 빌드는 Built-in 환경의 Hugging Face 차단으로 세션에서만 실패(CI에서는 통과). 프로젝트 스레드는 저장소 `.claude/settings.json`(훅·deny)을 읽지 않음([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) 2-1) |
-| MJU Find 전용 클라우드 환경 생성·프로젝트에 지정 | 사용자 작업(웹 UI) | 선택 사항(세션 내 빌드용). 값은 CLOUD_DEVELOPMENT.md 2-1 |
-| AI 자원·전달 정책, 읽기 전용 상태 도구 | 작업자 | PR 검토 대기([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY.md](TOKEN-EFFICIENCY.md), [DELIVERY-POLICY.md](DELIVERY-POLICY.md)) |
+| MJU Find 전용 클라우드 환경 생성·프로젝트에 지정 | 사용자 작업(웹 UI) | 완료 2026-12-08(Limited, 패키지 관리자, Hugging Face 3개, 시크릿·변수 없음). 세션에서 빌드 포함 `verify.sh` 통과([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) 2-2) |
+| AI 자원·전달 정책, 읽기 전용 상태 도구 | 작업자 | 완료 2026-12-08: PR #5 병합(`160e637`), push CI 성공([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY.md](TOKEN-EFFICIENCY.md), [DELIVERY-POLICY.md](DELIVERY-POLICY.md)) |
 | `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
