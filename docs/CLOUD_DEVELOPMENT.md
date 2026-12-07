@@ -43,6 +43,17 @@ Vercel·Supabase 도메인은 추가하지 않는다(세션이 운영 자원에 
 
 빌드까지 세션에서 돌리려면 사용자가 MJU Find 전용 환경을 만들고 프로젝트에 지정한다(웹 UI 전용): 이름 `MJU Find`, Network **Limited** + Allow package managers, Allowed domains `huggingface.co`, `*.huggingface.co`, `*.hf.co`, 환경 변수 없음, Setup script 비움(Node 24가 이미지에 있음. 넣으려면 `scripts/cloud/setup.sh`). 그 뒤 claude.ai 프로젝트 설정에서 이 환경을 선택한다. 빌드 확인은 CI가 하므로 필수는 아니다.
 
+### 2-2. 관리 설정 Setup script (초안, 2026-12-08)
+
+프로젝트 스레드는 저장소 밖에서 시작해 저장소 `.claude/settings.json`(훅·allow)이 적용되지 않는다. 이를 **작업 공간 신뢰를 우회하지 않고** 해결하는 방법으로, 환경 Setup script가 root로 두 파일을 고정 설치한다(Claude Code 관리 설정 경로 `/etc/claude-code/managed-settings.json`은 저장소가 바꿀 수 없다).
+
+- 원본(검토 대상): [`managed/managed-settings.json`](../scripts/cloud/managed/managed-settings.json), [`managed/session-init.sh`](../scripts/cloud/managed/session-init.sh), Node 설치 [`setup.sh`](../scripts/cloud/setup.sh). 붙여 넣을 완성본은 `node scripts/cloud/build-env-setup.mjs`가 만드는 [`env-setup.sh`](../scripts/cloud/env-setup.sh)(헤더에 두 파일의 SHA-256 12자리).
+- 관리 설정의 규칙은 저장소 설정을 **런타임에 복사하지 않고** 검토 후 고정 포함한 것이다. deny·ask는 저장소와 같거나 더 엄격하고, allow는 저장소 allow의 부분집합이다(`scripts/cloud/managedSettings.test.ts`가 검사. 저장소 규칙을 바꾸면 이 테스트가 실패하므로 관리 설정을 다시 검토해 `build-env-setup.mjs`로 재생성한다). Read/Edit 규칙의 `/x`는 어디서나 맞는 `**/x`로 바꿨다.
+- SessionStart 훅은 `bash /opt/mju/session-init.sh`(고정본)만 실행한다. 저장소 파일은 실행하지 않는다. 한 블록 요약 `MJU-INIT node=… repo=… npm_ci=… history=… prisma=… typegen=… managed=<해시>`만 출력하고 상세 로그는 `/tmp/mju-init/`에 둔다. 저장소가 없으면 `repo=not-found`.
+- 갱신: 관리 설정·init를 바꾸면 소유자가 새 `env-setup.sh`를 환경 Setup script에 다시 붙여 넣는다(환경 캐시 약 7일).
+- 검증(컨테이너, root): 스크립트 실행 → JSON 유효, `/opt/mju/session-init.sh` 실행 40초에 전 항목 ok, 단위 테스트 5건 통과.
+- **미검증**: 관리 설정의 deny/allow가 실제 세션에서 적용되는지. 컨테이너에 claude 로그인이 없어 `claude -p`로 판정을 못 돌렸다. 환경 적용 뒤 새 스레드에서 `/etc/claude-code/managed-settings.json`이 읽히고(해시가 `MJU-INIT managed=`와 같음) 훅 요약이 자동 출력되는지, 무해한 deny 대상 명령(예: `cat .env.local`)이 거부되는지를 확인한다. 안 되면 관리 설정이 클라우드 하네스에서 무시되는 것이므로 이 방식은 폐기하고 소유자 사용자 설정(`~/.claude`) 방식을 쓴다.
+
 ## 3. 세션에서 하는 일
 
 프로젝트 스레드는 먼저 저장소에서 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 한 번 실행하고, 이후 명령은 `export PATH=/opt/node24/bin:$PATH`를 붙인다(`verify.sh`는 자동으로 Node 24로 바꾼다).
