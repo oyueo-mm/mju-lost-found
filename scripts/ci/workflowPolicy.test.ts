@@ -48,4 +48,20 @@ describe("workflow policy", () => {
   it("no workflow turns auto-merge on or merges", () => {
     for (const w of workflows) expect(code(w.text)).not.toMatch(/enablePullRequestAutoMerge|merge-watch\.mjs (enable|drain)|pulls\/[^\s]*\/merge(\s|$)/);
   });
+
+  it("merge-guard: one cancel-in-progress group per PR for all events, owner comments only, vercel PRs only", () => {
+    const t = code(workflows.find((w) => w.name === "merge-guard.yml")!.text);
+    const group = /group:\s*(.+)/.exec(t)![1];
+    for (const k of ["github.event.pull_request.number", "github.event.issue.number", "github.event.workflow_run.pull_requests[0].number"]) expect(group).toContain(k);
+    expect(t).toMatch(/cancel-in-progress:\s*true/);
+    expect(t).toMatch(/author_association == 'OWNER'/);
+    expect(t).toMatch(/pull_request_target:\s*\n\s*types:[^\n]*\n\s*branches:\s*\[vercel\]/);
+    expect(t).toMatch(/workflows:\s*\[CI\]/);
+  });
+
+  it("only the three automation scripts import the write helpers", () => {
+    const dir = join(process.cwd(), "scripts", "ci");
+    const users = readdirSync(dir).filter((f) => /\.mjs$/.test(f) && f !== "github-write.mjs" && /github-write\.mjs/.test(readFileSync(join(dir, f), "utf8"))).sort();
+    expect(users).toEqual(["dependabot-cleanup.mjs", "merge-guard.mjs", "merge-watch.mjs"]);
+  });
 });

@@ -26,7 +26,7 @@ import { evaluate } from "./merge-readiness.mjs";
 
 /**
  * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
- * first-run check (AUTO-MERGE.md 6장 2) shows that GitHub does not apply the owner's ruleset bypass inside auto-merge,
+ * behaviour is confirmed in practice (AUTO-MERGE.md 4-2) — GitHub does not apply the owner's ruleset bypass inside auto-merge —
  * auto-merge is enabled only after `verify` succeeded on the current head, and a new push turns it off again.
  */
 export const ENABLE_WAITS = new Set(["mergeable-unknown"]);
@@ -39,23 +39,90 @@ export const OWNER_MERGE_PATHS = [
   /^docs\/operations\/(DELIVERY-POLICY|AI-RESOURCE-POLICY|TOKEN-EFFICIENCY|AUTO-MERGE)\.md$/,
 ];
 
-/** Why a PR needs the owner's merge (empty = it may merge automatically). */
-export function ownerMergeReasons(readiness, { author, files }) {
+export const TASK_RECORD = /^docs\/tasks\/[^/]+\.json$/;
+
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
+
+/**
+ * Pure. Compare the `approvals` array of one task record at the merge base and at the PR head (texts; null = file
+ * absent). Any difference at all — one changed field, reordered entries, an added or removed entry — is reported, so a
+ * PR cannot edit part of an approval record and still merge without the owner. A new record may only carry entries
+ * that grant nothing (state pending / not_needed, no basis). Unparsable JSON counts as a change (fail-closed).
+ * @returns {string|null} reason, or null when the approvals are untouched
+ */
+export function approvalChange(path, baseText, headText) {
+  const parse = (t) => { if (t === null || t === undefined) return { absent: true }; try { const j = JSON.parse(t); return { approvals: j?.approvals ?? null }; } catch { return { bad: true }; } };
+  const base = parse(baseText), head = parse(headText);
+  if (base.bad || head.bad) return `approvals-unreadable:${path}`;
+  if (head.absent) return base.absent || !(base.approvals?.length) ? null : `approvals-removed:${path}`;
+  if (base.absent) {
+    const grants = (head.approvals ?? []).some((a) => !["pending", "not_needed"].includes(a?.state) || (a?.basis !== undefined && a?.basis !== null && a?.basis !== ""));
+    return grants ? `approvals-granted:${path}` : null;
+  }
+  return canonical(base.approvals ?? null) === canonical(head.approvals ?? null) ? null : `approvals-changed:${path}`;
+}
+
+/**
+ * Read every task record the PR touches at the merge base and at the head (contents API) and compare its approvals.
+ * Any read error other than "file absent" is a reason (fail-closed). Returns [] when no task record is touched.
+ */
+export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
+  const paths = [...new Set((files ?? []).flatMap((f) => [f.filename, f.previous_filename]).filter((p) => p && TASK_RECORD.test(p)))];
+  if (!paths.length) return [];
+  const read = async (path, ref) => {
+    try {
+      const c = await ghGetAsync(`repos/${repo}/contents/${path}?ref=${ref}`);
+      return Buffer.from(String(c.content ?? ""), c.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+    } catch (e) {
+      if (/HTTP 404|Not Found/i.test(String(e?.stderr ?? e?.message ?? ""))) return null;
+      throw e;
+    }
+  };
+  try {
+    const cmp = await ghGetAsync(`repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
+    const mergeBase = cmp.merge_base_commit?.sha;
+    if (!/^[0-9a-f]{40}$/.test(mergeBase ?? "")) return ["approvals-unreadable:merge-base"];
+    const out = [];
+    for (const p of paths) {
+      const r = approvalChange(p, await read(p, mergeBase), await read(p, pr.head.sha));
+      if (r) out.push(r);
+    }
+    return out;
+  } catch {
+    return ["approvals-unreadable:api"];
+  }
+}
+
+/**
+ * Why a PR needs the owner's merge (empty = it may merge automatically). `approvals` = loadApprovalChanges() result
+ * (every GitHub-reading caller passes it). Without it (pure callers) a coarse line check stands in: any +/- line that
+ * mentions approvals in a task record, or a task record whose patch is unreadable.
+ * @param {any} readiness
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null }} opts
+ */
+export function ownerMergeReasons(readiness, { author, files, approvals = null }) {
   const reasons = [];
   if (readiness.risk === "high") reasons.push("high");
   const names = (files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
   const policy = names.filter((p) => OWNER_MERGE_PATHS.some((re) => re.test(p)));
   if (policy.length) reasons.push(`policy:${policy[0]}${policy.length > 1 ? `+${policy.length - 1}` : ""}`);
   if (!AUTO_AUTHORS.has(author ?? "")) reasons.push(`author:${author ?? "unknown"}`);
-  // Task records carry approvals (AGENTS.md): a changed or unreadable approval line is the owner's to merge.
-  const approval = (files ?? []).find((f) => /^docs\/tasks\/[^/]+\.json$/.test(f.filename) && (typeof f.patch !== "string" || f.patch.split("\n").some((l) => /^[+-]/.test(l) && /approv|"basis"/i.test(l))));
-  if (approval) reasons.push(`approvals:${approval.filename}`);
+  // Task records carry approvals (AGENTS.md): changing them is the owner's to merge.
+  if (Array.isArray(approvals)) reasons.push(...approvals);
+  else {
+    const approval = (files ?? []).find((f) => TASK_RECORD.test(f.filename) && (typeof f.patch !== "string" || f.patch.split("\n").some((l) => /^[+-]/.test(l) && /approv|"basis"/i.test(l))));
+    if (approval) reasons.push(`approvals:${approval.filename}`);
+  }
   return reasons;
 }
 
-/** Pure. `readiness` = merge-readiness.evaluate(...). */
-export function guardDecision(readiness, { author, files }) {
-  const owner = ownerMergeReasons(readiness, { author, files });
+/**
+ * Pure. `readiness` = merge-readiness.evaluate(...).
+ * @param {any} readiness
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null }} opts
+ */
+export function guardDecision(readiness, { author, files, approvals = null }) {
+  const owner = ownerMergeReasons(readiness, { author, files, approvals });
   const codes = (list) => list.map((x) => x.code).join(",");
   let state, description;
   if (readiness.blockers.length) { state = "failure"; description = `차단: ${codes(readiness.blockers)}`; }
@@ -86,19 +153,20 @@ export async function automationArmed(repo, ghGetAsync) {
   return { armed: reasons.length === 0, reasons };
 }
 
-async function guardOne(repo, n, { apply, loadPr, write }) {
+export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000 }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
   // so the status does not stay pending only because nobody asked again.
   for (let i = 0; i < 3 && loaded.pr.state === "open" && (loaded.pr.mergeable === null || loaded.pr.mergeable === undefined); i += 1) {
-    await new Promise((r) => setTimeout(r, 4000));
+    await new Promise((r) => setTimeout(r, retryDelayMs));
     loaded = await loadPr(repo, n);
   }
   const { pr, files } = loaded;
   if (pr.state !== "open") return `#${n}: closed, skipped`;
   if (pr.head?.repo?.full_name !== repo) return `#${n}: fork PR, no status written (required check stays missing: owner merge)`;
   const r = evaluate(loaded);
-  const d = guardDecision(r, { author: pr.user?.login, files });
+  const approvals = await loadApprovalChanges(repo, pr, files, ghGetAsync);
+  const d = guardDecision(r, { author: pr.user?.login, files, approvals });
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;
@@ -124,7 +192,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
-  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, write }));
+  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write }));
   if (!numbers.length) lines.push("no open PR for this commit");
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));

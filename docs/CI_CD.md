@@ -112,8 +112,8 @@ node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVI
   - 코드 소유자 승인 필수, 최종 Push 후 재승인
   - 소유자는 **PR 병합에서만** 규칙을 우회한다. 자기 PR은 "bypass rules" 체크로 병합할 수 있지만 직접 Push는 못 한다.
 - `claude/*` = Ruleset `claude/*: 관리자만 생성·갱신`(id 28936459). 지금은 Preview 배포 브랜치가 아니다. 개발 브랜치 Preview 허용 시 쓸 준비로 남긴다. 허용 조건은 권한 분리 검증이며, 예를 들어 두 번째 승인자 계정이나 Preview 전용 Vercel 프로젝트 분리 후 `preview` 배포 브랜치에 `claude/*`를 추가한다.
-- 쓰기 권한 협업자 3명(`unttle`, `jihwan26`, `junbro07`, 2026-08~09 팀 프로젝트 시기)이 남아 있다. 정리는 보류 중이다(사용자 결정, 2026-12-08). 3장의 장치로 시크릿과 배포 계보는 보호된다. 자동 병합을 켜려면 먼저 읽기로 낮춰야 한다([AUTO-MERGE.md](operations/AUTO-MERGE.md) 5장 항목 1).
-- 자동 병합 설계와 Ruleset 변경안(승인 1→0, 코드 소유자 필수 해제, 필수 상태 `merge-guard` 추가): [AUTO-MERGE.md](operations/AUTO-MERGE.md). 적용 전까지는 위 규칙이 그대로다.
+- 쓰기 권한 협업자 3명(`unttle`, `jihwan26`, `junbro07`, 2026-08~09 팀 프로젝트 시기)이 남아 있다. 정리는 보류 중이다(사용자 결정, 2026-12-08). 3장의 장치로 시크릿과 배포 계보는 보호된다. 개인 저장소라 읽기로 낮출 수 없어(공식 문서), 자동 병합 활성화 때 vercel 외 모든 브랜치·태그의 생성·Push를 Admin만 하도록 Ruleset을 추가한다([AUTO-MERGE.md](operations/AUTO-MERGE.md) 4-1, 5장).
+- 자동 병합 설계와 초기 설정 스크립트(브랜치·태그 잠금 Ruleset, 승인 1→0, 코드 소유자 필수 해제, 필수 상태 `merge-guard` 추가): [AUTO-MERGE.md](operations/AUTO-MERGE.md) 5장. 소유자가 실행하기 전까지는 위 규칙이 그대로다.
 - 작업 브랜치: `feat/*`, `fix/*`, `chore/*`, `ops/*`, 클라우드 세션의 `claude/*`. 마이그레이션이 있는 작업은 동시에 하나만 Production에 올린다.
 - `main`은 무관한 과거 이력이다. PR·병합 대상이 아니다.
 

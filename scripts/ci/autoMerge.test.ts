@@ -193,3 +193,127 @@ describe("pr-risk: files the deploy job runs with the token", () => {
     expect(low).toEqual([]);
   });
 });
+
+describe("task-record approvals: base/head JSON comparison", async () => {
+  const { approvalChange } = await import("./merge-guard.mjs");
+  const rec = (approvals: unknown) => JSON.stringify({ id: "X", approvals, checkpoint: "c" });
+  const pending = [{ item: "PR 병합", state: "pending" }];
+  it("untouched approvals pass even when other fields change", () => {
+    expect(approvalChange("docs/tasks/X.json", rec(pending), JSON.stringify({ id: "X", approvals: pending, checkpoint: "other" }))).toBeNull();
+    expect(approvalChange("docs/tasks/X.json", rec([{ state: "pending", item: "PR 병합" }]), rec(pending))).toBeNull(); // key order only
+  });
+  it("any partial edit is a change", () => {
+    expect(approvalChange("docs/tasks/X.json", rec(pending), rec([{ item: "PR 병합", state: "approved" }]))).toMatch(/^approvals-changed:/);
+    expect(approvalChange("docs/tasks/X.json", rec(pending), rec([{ item: "PR 병합 ", state: "pending" }]))).toMatch(/^approvals-changed:/);
+    expect(approvalChange("docs/tasks/X.json", rec(pending), rec([...pending, { item: "배포", state: "pending" }]))).toMatch(/^approvals-changed:/);
+    expect(approvalChange("docs/tasks/X.json", rec([...pending, { item: "b", state: "pending" }]), rec([{ item: "b", state: "pending" }, ...pending]))).toMatch(/^approvals-changed:/);
+    expect(approvalChange("docs/tasks/X.json", rec(pending), JSON.stringify({ id: "X" }))).toMatch(/^approvals-changed:/);
+  });
+  it("new records may only carry approvals that grant nothing", () => {
+    expect(approvalChange("docs/tasks/N.json", null, rec(pending))).toBeNull();
+    expect(approvalChange("docs/tasks/N.json", null, rec([{ item: "a", state: "not_needed" }]))).toBeNull();
+    expect(approvalChange("docs/tasks/N.json", null, rec([{ item: "a", state: "approved", basis: "x" }]))).toMatch(/^approvals-granted:/);
+    expect(approvalChange("docs/tasks/N.json", null, rec([{ item: "a", state: "pending", basis: "owner said ok" }]))).toMatch(/^approvals-granted:/);
+  });
+  it("removal and unreadable JSON are changes (fail-closed)", () => {
+    expect(approvalChange("docs/tasks/X.json", rec(pending), null)).toMatch(/^approvals-removed:/);
+    expect(approvalChange("docs/tasks/X.json", rec([]), null)).toBeNull();
+    expect(approvalChange("docs/tasks/X.json", rec(pending), "{not json")).toMatch(/^approvals-unreadable:/);
+  });
+  it("loaded approval changes make the PR owner-merge", () => {
+    const files = [file("docs/tasks/X.json", '+  "checkpoint": "y"')];
+    const d = decideFor(files, { comments: [record("medium")] });
+    expect(d.autoEligible).toBe(true);
+    const p = pr();
+    const r = evaluate({ pr: p, files, checkRuns: green, comments: [record("medium")] });
+    expect(guardDecision(r, { author: "oyueo-mm", files, approvals: ["approvals-changed:docs/tasks/X.json"] })).toMatchObject({ state: "pending", autoEligible: false });
+    expect(guardDecision(r, { author: "oyueo-mm", files, approvals: [] }).autoEligible).toBe(true);
+  });
+});
+
+describe("owner setup script (pure parts)", async () => {
+  const s = await import("../../.github/tools/setup/delivery-setup.mjs");
+  const current = {
+    id: 28936456, name: "vercel: PR + CI 필수", target: "branch", enforcement: "active",
+    conditions: { ref_name: { include: ["refs/heads/vercel"], exclude: [] } },
+    bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }],
+    rules: [{ type: "deletion" }, { type: "non_fast_forward" },
+      { type: "pull_request", parameters: { allowed_merge_methods: ["merge", "squash"], dismiss_stale_reviews_on_push: true, require_code_owner_review: true, require_extra_approval_for_unattributed_changes: true, require_last_push_approval: true, required_approving_review_count: 1, required_review_thread_resolution: false, required_reviewers: [] } },
+      { type: "required_status_checks", parameters: { do_not_enforce_on_create: false, required_status_checks: [{ context: "verify", integration_id: 15368 }], strict_required_status_checks_policy: false } }],
+  };
+  it("changes only reviews and required checks of the vercel ruleset", () => {
+    const next = s.nextVercelRuleset(current);
+    expect(s.checkVercelRuleset(next)).toEqual([]);
+    expect(s.checkVercelRuleset(current).length).toBeGreaterThan(0);
+    expect(s.checkVercelBefore(current)).toEqual([]);
+    expect(next.bypass_actors).toEqual(current.bypass_actors);
+    expect(next.rules.filter((r: { type: string }) => ["deletion", "non_fast_forward"].includes(r.type))).toHaveLength(2);
+    const prRule = next.rules.find((r: { type: string }) => r.type === "pull_request");
+    expect(prRule.parameters).toMatchObject({ allowed_merge_methods: ["merge", "squash"], dismiss_stale_reviews_on_push: true, required_approving_review_count: 0, require_code_owner_review: false, require_last_push_approval: false });
+    expect(current.rules[2].parameters?.required_approving_review_count).toBe(1); // input not mutated
+  });
+  it("refuses an unexpected vercel ruleset shape", () => {
+    const widened = { ...current, bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }] };
+    expect(s.checkVercelBefore(widened).length).toBe(1);
+    expect(s.checkVercelBefore({ ...current, rules: current.rules.filter((r) => r.type !== "non_fast_forward") }).length).toBe(1);
+  });
+  it("lock rulesets: every branch but vercel, every tag, admin (+Dependabot) bypass only", () => {
+    const b = s.branchLockRuleset(29110);
+    expect(s.checkLock(b, "branch")).toEqual([]);
+    expect(b.conditions.ref_name).toEqual({ include: ["~ALL"], exclude: ["refs/heads/vercel"] });
+    expect(b.bypass_actors.map((a: { actor_type: string }) => a.actor_type)).toEqual(["RepositoryRole", "Integration"]);
+    expect(s.checkLock(s.tagLockRuleset(), "tag")).toEqual([]);
+    expect(s.checkLock({ ...b, conditions: { ref_name: { include: ["~ALL"], exclude: ["refs/heads/main"] } } }, "branch")).not.toEqual([]);
+    expect(s.checkLock({ ...b, bypass_actors: [...b.bypass_actors, { actor_id: 2, actor_type: "RepositoryRole", bypass_mode: "always" }] }, "branch")).not.toEqual([]);
+    expect(s.checkLock(null, "tag")).toEqual(["missing"]);
+  });
+});
+
+describe("merge-guard runtime: what it writes, where, and when (threat checks)", async () => {
+  const { guardOne } = await import("./merge-guard.mjs");
+  const REPO = "oyueo-mm/mju-lost-found";
+  const setup = (over: Record<string, unknown> = {}, { files = [file("docs/x.md")], checkRuns = green as unknown[], comments = [] as unknown[] } = {}) => {
+    const calls: string[] = [];
+    let current = pr({ head: { sha: SHA, repo: { full_name: REPO } }, node_id: "PR_x", auto_merge: null, ...over });
+    const loadPr = async () => ({ pr: current, files, checkRuns, comments, commentsComplete: true, inherited: null });
+    const write = {
+      postGuardStatus: (_r: string, sha: string, s: { state: string }) => calls.push(`status ${sha.slice(0, 1)} ${s.state}`),
+      disableAutoMerge: () => calls.push("disable"),
+    };
+    return { calls, loadPr, write, move: (sha: string) => { current = { ...current, head: { ...current.head, sha } }; } };
+  };
+  const run = (t: ReturnType<typeof setup>, apply = true) => guardOne(REPO, 11, { apply, loadPr: t.loadPr, ghGetAsync: async () => { throw new Error("no network"); }, write: t.write, retryDelayMs: 0 });
+
+  it("dry run writes nothing", async () => {
+    const t = setup();
+    await run(t, false);
+    expect(t.calls).toEqual([]);
+  });
+  it("fork PRs are never written to (required status stays missing)", async () => {
+    const t = setup({ head: { sha: SHA, repo: { full_name: "someone/fork" } } });
+    expect(await run(t)).toMatch(/fork PR/);
+    expect(t.calls).toEqual([]);
+  });
+  it("the status goes to the head it evaluated, never to a newer one", async () => {
+    const t = setup();
+    await run(t);
+    expect(t.calls).toEqual(["status a success"]);
+    t.move(SHA2); // a push after evaluation: the new head has no status until its own run (fail-closed)
+    expect(t.calls.some((c) => c.startsWith("status b"))).toBe(false);
+  });
+  it("auto-merge on + new head without CI result: pending and auto-merge switched off", async () => {
+    const t = setup({ auto_merge: { merge_method: "merge" } }, { checkRuns: running });
+    await run(t);
+    expect(t.calls).toEqual(["status a pending", "disable"]);
+  });
+  it("auto-merge on + high risk: pending and switched off", async () => {
+    const t = setup({ auto_merge: { merge_method: "merge" } }, { files: [file(".github/workflows/x.yml")], comments: [record("high")] });
+    await run(t);
+    expect(t.calls).toEqual(["status a pending", "disable"]);
+  });
+  it("unreadable task-record approvals (API error) are owner-merge, not success", async () => {
+    const t = setup({ base: { ref: "vercel", sha: SHA2 } }, { files: [file("docs/tasks/X.json", '+  "checkpoint": "y"')], comments: [record("medium")] });
+    await run(t);
+    expect(t.calls).toEqual(["status a pending"]);
+  });
+});

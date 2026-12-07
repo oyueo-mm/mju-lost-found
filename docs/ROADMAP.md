@@ -14,7 +14,7 @@
 | 0-8 | AI 자원·토큰 효율·전달 정책, 작업 기록 체계, 읽기 전용 상태 도구(YachtLab 이식) | 완료 2026-12-08 (PR #5 병합) | AGENTS.md "AI 자원·전달 정책", `docs/tasks/`, `scripts/ci/*`·`scripts/context/*` |
 | 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료. Preview 시크릿은 소유자가 등록 도구 1회 실행(dry-run 통과 2026-12-08) | CI_CD.md 전환 단계 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
-| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview) | 구현(휴면), 소유자 권한 변경 대기 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
+| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | 통합 PR(#6~#10) 검증·병합 → 소유자 설정 스크립트 1회. 이후 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 

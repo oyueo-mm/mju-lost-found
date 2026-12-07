@@ -2,18 +2,18 @@
 
 2026-12-08 작성. 소유자 지시: PR마다 소유자가 직접 병합하는 방식을 YachtLab의 자동 병합·지속적 배포 방식으로 바꾸되, Production·운영 DB·시크릿·고위험 보안 정책의 승인 절차는 유지한다. 참고: YachtLab `merge-guard.yml`, `merge-watch.mjs`, `merge-readiness.mjs`, `DEVELOPMENT-DELIVERY-POLICY.md`(DEVOPS-5).
 
-이 문서의 코드는 **권한 변경 없이** 들어간다. 쓰기 동작은 모두 저장소 변수로 꺼져 있고(휴면), 소유자가 5장의 변경안을 한 번 승인·적용하면 켜진다.
+이 문서의 코드는 **권한 변경 없이** 들어간다. 쓰기 동작은 모두 저장소 변수로 꺼져 있고(휴면), 소유자가 5장의 초기 설정 스크립트를 한 번 실행하면 켜진다. 2026-12-08 소유자 승인: 구현 방향 동의, PR #6~#10을 하나의 통합 PR로 정리, 설정은 단일 스크립트로, 협업자 제외와 `preview` 승인 제거는 보류.
 
 ## 1. 요약
 
 | 목표 | 방법 | 상태 |
 | --- | --- | --- |
-| 위험도별 검증 후 일반 PR 자동 병합 | GitHub 기본 auto-merge + 필수 상태 `merge-guard` | 구현(휴면), 5장 적용 필요 |
+| 위험도별 검증 후 일반 PR 자동 병합 | GitHub 기본 auto-merge + 필수 상태 `merge-guard` | 구현(휴면), 5장 스크립트로 활성화 |
 | 최신 SHA·CI 기반 적격 판정 | `merge-guard.mjs`가 **현재 HEAD**의 `verify`와 그 SHA의 `MJU-FIND-VERIFY` 기록으로 판정 | 구현 |
 | 검증 안 된 커밋 자동 병합 차단 | 새 커밋엔 상태가 없음(필수 검사 미충족) + 가드가 auto-merge를 끔 | 구현(휴면) |
 | 병합 대기열·충돌 관리 | `merge-watch plan`(순서·겹침), 충돌은 작성 스레드가 `vercel` 병합 → 검증 승계 | 기존 도구 + 보강 |
 | Preview 배포 자동화 | `vercel` push CI 성공 → 앱 변경이 있을 때만 Deploy Preview(일일 상한) | 구현(휴면) |
-| 승인 요청 묶음 | 고위험 PR 병합·Preview 승인·사용자 조작을 총괄이 한 번에 | 정책 |
+| 승인 요청 묶음 | 고위험 PR 병합·Preview 승인·사용자 조작을 총괄이 한 번에. 작업 기록 `approvals` 변경은 base/head JSON 비교로 소유자 병합 | 정책 + 구현 |
 | 완료된 Dependabot PR 정리 | 그룹 PR 1개로 통합 + `vercel`에 이미 반영된 PR 자동 닫기 | 구현(휴면) |
 | 반복 조회·토큰 최소화 | 판정은 Actions가 이벤트로, 에이전트는 상태 1개·PR 구독만 | 구현 |
 
@@ -25,7 +25,8 @@
 - Ruleset `vercel: PR + CI 필수`(28936456): 삭제·강제 Push 금지, PR 필수(승인 1명, 코드 소유자 승인, 최종 Push 후 재승인, 새 Push 시 기존 승인 무효), 필수 검사 `verify`(GitHub Actions 앱 15368, strict 아님), 병합 방식 merge·squash, 우회: Admin 역할(PR 병합에서만).
 - Ruleset `claude/*`(28936459): `claude/**` 생성·갱신·삭제는 Admin만.
 - CODEOWNERS: `* @oyueo-mm`.
-- 쓰기 권한 협업자 3명(2026 팀 프로젝트 시기, CI_CD.md 5장). 클라우드 세션에서는 협업자·Actions 설정 API가 막혀 있어 재확인하지 못했다.
+- 쓰기 권한 협업자 3명(2026 팀 프로젝트 시기, CI_CD.md 5장). 클라우드 세션에서는 협업자·Actions 설정 API가 막혀 있어 재확인하지 못했다(설정 스크립트가 소유자 계정으로 확인해 출력한다).
+- **개인 소유 저장소의 협업자는 읽기 권한으로 낮출 수 없다.** GitHub 공식 문서(github/docs `permission-levels-for-a-personal-account-repository.md`, 2026-12-07 판): "A repository owned by a personal account has two permission levels: the repository owner and collaborators", "Collaborators on a personal repository can pull (read) the contents of the repository and push (write) changes", "Collaborators can't have read-only access to repositories owned by a personal account." 협업자 API의 `permission` 값도 조직 저장소에서만 의미가 있다. (docs.github.com은 이 클라우드 환경에서 DNS가 막혀 있어 github/docs 원본을 git으로 읽었다.)
 
 **지금 소유자가 모든 PR을 직접 병합해야 하는 실제 원인**: 에이전트가 소유자 계정으로 PR을 만들기 때문에 GitHub 규칙상 작성자는 자기 PR을 승인할 수 없다. 코드 소유자(소유자 본인) 승인이 필수이므로 어떤 PR도 규칙을 만족하지 못하고, 소유자가 "bypass rules"로 병합하는 것만 가능하다. 즉 사람 리뷰 요건이 실제로는 리뷰가 아니라 "소유자 클릭"으로만 작동하고 있다. 자동화는 이 요건을 **검증 기록 + 가드 상태**라는 기계적으로 확인 가능한 요건으로 바꾸는 것이다.
 
@@ -72,7 +73,7 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 
 - 에이전트(소유자 계정)만 켠다. Actions의 `GITHUB_TOKEN`이 병합하면 `vercel` push 워크플로(CI, Preview)가 시작되지 않기 때문이다(YachtLab 실측).
 - 도구가 두 가지를 직접 확인하고 아니면 거부한다: (a) 소유자가 5장을 적용했는지(`allow_auto_merge=true` + `vercel`의 활성 Ruleset이 `merge-guard`를 필수로 요구), (b) PR이 적격인지(차단 없음, 소유자 병합 대상 아님, **현재 HEAD의 `verify` 성공**, 남은 대기는 GitHub 병합 가능 계산뿐).
-- **CI 성공 뒤에만 켠다.** 소유자 우회 권한이 auto-merge에도 적용되는지 확인되지 않았기 때문이다(적용된다면 CI 전에 켜는 순간 병합될 수 있다). 새 커밋이 오면 가드가 auto-merge를 끄고, CI 성공 뒤 다시 켠다. 6장 2번에서 적용되지 않음이 확인되면 CI 전에 켜도록 완화할 수 있다(`merge-guard.mjs`의 `ENABLE_WAITS`, 별도 PR·검증).
+- **CI 성공 뒤에만 켠다.** 소유자 우회 권한이 auto-merge에도 적용되는지 확인되지 않았기 때문이다(적용된다면 CI 전에 켜는 순간 병합될 수 있다). 새 커밋이 오면 가드가 auto-merge를 끄고, CI 성공 뒤 다시 켠다. 적용되지 않음이 실제로 확인되면(4-2) CI 전에 켜도록 완화할 수 있다(`merge-guard.mjs`의 `ENABLE_WAITS`, 별도 PR·검증).
 - 누가 언제: low = 개발 스레드가 PR 구독으로 CI 성공 이벤트를 받은 뒤. medium = 검증 스레드가 기록을 남긴 뒤(CI 성공이면 바로). 총괄은 `drain --apply` 한 번으로 남은 적격 PR을 모두 켠다. 병합 방식은 `merge`(병합 커밋).
 - `--apply` 없이는 무엇을 할지만 출력한다.
 
@@ -88,7 +89,7 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 - 시크릿 없는 `gate`가 기존 신뢰된 커밋 검사를 그대로 하고, 마지막으로 성공한 `preview` 배포 이후 **앱 파일**이 바뀌었는지(문서·테스트·CI 도구·워크플로만 바뀌면 건너뜀)와 24시간 배포 수(`MJU_AUTO_PREVIEW_DAILY_MAX`, 기본 3)를 본다. Function Storage(배포당 약 0.31GB)와 Active CPU 예산 때문이다. `deploy` 작업의 Storage 가드(`MAX_DEPLOYMENTS`)도 그대로다.
 - 자동 실행은 고정 별칭을 옮기지 않고 CSP는 report-only다.
 - `concurrency: deploy-preview`(취소 없음)로 실행 1개 + 대기 1개만 남는다. 여러 병합이 몰리면 최신 커밋 하나로 묶인다.
-- `preview` 환경 승인은 그대로 걸린다. 승인 없이 완전 자동으로 하려면 5장 항목 6(선택).
+- `preview` 환경 승인은 그대로 걸린다. 승인 제거와 `MJU_AUTO_PREVIEW` 켜기는 토큰 권한·배포 신뢰 경계 검증 뒤로 보류(5장 끝).
 
 ### 3-7. Dependabot
 
@@ -108,83 +109,92 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 
 ## 4. 신뢰 경계와 잔여 위험
 
+### 4-1. 협업자 쓰기 권한의 대안 비교 (2장의 공식 문서 결과)
+
+| 대안 | 효과 | 단점 | 판단 |
+| --- | --- | --- | --- |
+| 읽기로 낮추기 | — | 개인 저장소에서는 **불가**(공식 문서) | 제외 |
+| 협업자 제외 | 쓰기 권한 자체가 사라짐(가장 단순) | 사용자 결정 보류 사항, 되돌리려면 재초대 | 보류(별도 승인) |
+| 저장소를 조직으로 이전 후 Read 역할 | 세분화된 권한 | 이전은 URL·Actions·Vercel·설정 전반에 영향, 범위 불명확 | 제외 |
+| **전체 브랜치·태그 쓰기 제한 Ruleset**(vercel 제외 모든 브랜치, 모든 태그: 생성·Push·삭제는 Admin과 Dependabot만) | 협업자는 브랜치·태그를 만들거나 Push할 수 없어 **자기 워크플로를 실행할 수 없다**(상태 위조 경로 차단). 포크 PR 워크플로는 읽기 전용 토큰. 협업자 PAT로 만든 상태는 소스가 GitHub Actions가 아니라 필수 검사로 인정되지 않음 | 협업자의 PR 병합 버튼·라벨·auto-merge 토글·워크플로 재실행은 남음(모두 `verify`·`merge-guard`·환경 승인에 막힘). 기존 `claude/*` Ruleset과 겹침(무해) | **채택**(5장 스크립트 1·2단계) |
+
+### 4-2. merge-guard 추가 검증 (실행 출처·위조·동시성·SHA 경합·소유자 우회)
+
+| 질문 | 근거 | 결과 |
+| --- | --- | --- |
+| 가드는 어느 코드로 실행되나 | `pull_request_target`은 **PR의 대상 브랜치**의 워크플로, `workflow_run`·`issue_comment`는 기본 브랜치(`vercel`)의 워크플로를 실행한다. `branches: [vercel]`이라 `vercel` 대상 PR만. 체크아웃은 기본 ref(헤드 아님), 시크릿 없음 | `vercel`에 병합된(소유자 검토) 코드만 실행. `workflowPolicy.test.ts`가 고정 |
+| 다른 대상 브랜치를 만든 PR로 가드를 바꿔치기 | 그 브랜치의 워크플로가 실행되지만, 브랜치 생성·Push가 Admin만(4-1) | 차단(5장 적용 후). 적용 전에는 휴면이라 영향 없음 |
+| 상태 위조: 협업자 브랜치·태그의 워크플로 | 4-1 Ruleset | 차단 |
+| 상태 위조: PAT·다른 앱 | 필수 검사 소스를 GitHub Actions(15368)로 고정 | 차단 |
+| 상태 위조: 포크 PR 워크플로 | 포크의 `pull_request`는 읽기 전용 토큰. 가드는 포크 PR에 쓰지 않음 | 차단(소유자 병합) |
+| 상태 위조: PR 자체의 워크플로 변경 | `.github/` = high → 가드 pending, 새 커밋마다 `vercel` 가드가 auto-merge를 끔 | 차단 |
+| 동시성 취소 악용 | `issue_comment`는 OWNER 댓글만 실행. 라벨·커밋 이벤트는 쓰기 권한자만 발생, 취소돼도 마지막 실행이 그 시점 PR을 다시 읽어 판정 | 지연만 가능, 잘못된 success 불가 |
+| 늦은 실행이 새 상태를 덮어씀 | 세 이벤트 모두 PR 번호 하나의 그룹(`cancel-in-progress`). 상태는 **평가한 SHA에만** 쓴다(`guardOne` 시험) | 차단 |
+| SHA 경합(평가 중 새 Push) | 상태는 평가한 SHA X에 붙는다. 새 HEAD Y는 상태가 없어 필수 검사 미충족 → Y의 실행이 판정. auto-merge는 병합 시점 HEAD의 필수 검사를 본다 | 차단(fail-closed). 시험: `merge-guard runtime` |
+| 소유자 우회가 auto-merge에 적용되나 | 공식 문서: "Auto-merge merges a pull request automatically after all required reviews and status checks pass." 우회 언급 없음. 커뮤니티 보고는 엇갈림 | 확정하지 않음. **auto-merge는 CI 성공·적격일 때만 켜고, 새 Push면 가드가 끈다** → 적용되더라도 검증되지 않은 커밋은 병합되지 않는다 |
+| 작업 기록 승인 위조 | `approvals` 배열을 merge-base와 head의 JSON으로 비교(키 순서 무관, 필드 하나·순서·추가·삭제 모두 변경). 새 기록은 pending·not_needed·basis 없음만 허용. 읽기 실패는 소유자 병합 | 차단 |
+| 댓글 폭주로 fail 기록 누락 | 댓글 3,000개까지, 다 못 읽으면 대기 | 차단 |
+
+### 4-3. 잔여 위험
+
 | 경로 | 막는 장치 | 결과 |
 | --- | --- | --- |
-| 검증 안 된 새 커밋이 auto-merge로 들어감 | 새 SHA엔 `merge-guard` 없음(필수) + `vercel`의 가드가 auto-merge 끔 | 차단 |
-| PR이 가드 워크플로를 고쳐 success 위조 | PR 이벤트는 `pull_request_target`(vercel 코드). `.github/` 변경은 high → pending | 차단 |
-| 다른 브랜치의 워크플로가 상태 위조(Actions 앱 이름으로) | 쓰기 협업자가 없으면 브랜치 Push 주체는 소유자뿐 | **5장 항목 1이 전제**. 적용 전에는 자동 병합을 켜지 않는다 |
-| 협업자 검증 기록·협업자 PR | 검증 기록 OWNER만, 작성자 `oyueo-mm`만 자동 | 차단 |
-| 정책 문서 수정으로 자기 권한 확대 | 정책 파일은 소유자 병합 | 차단 |
-| 자동 병합 코드가 배포 토큰 경로에 닿음 | 배포 도구·그 import·`.vercelignore`·`.npmrc`·`prisma/`·`package*.json` = high | 차단 |
 | 에이전트가 소유자 계정으로 우회 병합·위조 | 정책(AGENTS.md)과 로컬 deny. 계정이 하나라 기계적 차단 불가 | **잔여(기존과 동일)**. 완전 차단은 두 번째 계정 |
-| 소유자 우회가 auto-merge에도 적용되는지 | 문서 미확인 → 에이전트는 CI 성공·적격일 때만 켜고, 새 커밋이면 가드가 끔 | 6장 첫 검증에서 확인 |
-| 공개 저장소 댓글 폭주로 검증 기록 누락·가드 취소 | 댓글 전부 못 읽으면 대기, 가드는 소유자 댓글에만 실행 | 차단 |
-| 에이전트가 작업 기록에 "승인" 기록을 넣고 자동 병합 | `approvals` 줄 변경 = 소유자 병합, 작업 기록·지시 문서 = medium | 차단 |
 | 검증자 독립성 | 다른 스레드가 쓰는 관례(같은 계정) | 잔여(YachtLab과 동일) |
+| 협업자의 운영성 방해(라벨로 보류, auto-merge 끄기, 워크플로 재실행) | 병합·배포 권한은 없음 | 잔여(가용성만). 협업자 제외 시 해소 |
 
-## 5. 권한 변경안 (한 번에 승인)
+## 5. 초기 설정 (소유자 1회 실행, `.github/tools/setup/delivery-setup.mjs`)
 
-에이전트는 아래를 직접 하지 않는다(설정·Ruleset·변수 변경은 소유자). 순서대로 적용하면 된다. 이 PR이 병합된 뒤에 적용한다.
-
-| # | 대상 | 변경 | 이유 | 되돌리기 |
-| --- | --- | --- | --- | --- |
-| 1 | 협업자 `unttle`, `jihwan26`, `junbro07` | 쓰기 → **읽기**(제거 아님) | 쓰기 권한자는 아무 브랜치에 워크플로를 올려 Actions 이름으로 상태를 위조할 수 있다. 리뷰 필수를 없애려면 먼저 막아야 한다 | 권한 다시 Write |
-| 2 | 저장소 변수(Settings → Secrets and variables → Actions → Variables) | `MJU_MERGE_GUARD=on`, `MJU_DEPENDABOT_CLEANUP=on` | 휴면 워크플로 켜기 | 변수 삭제 |
-| 3 | 저장소 설정 General → Pull Requests | **Allow auto-merge** 켜기 | GitHub 기본 auto-merge 사용 | 끄기 |
-| 3b | (선택) 같은 화면 | Automatically delete head branches | 병합된 작업 브랜치 정리 | 끄기 |
-| 4 | Ruleset 28936456 `vercel: PR + CI 필수` | Required approvals **1 → 0**, Require review from Code Owners **끄기**, Require approval of the most recent push **끄기**. Required status checks에 **`merge-guard`(소스: GitHub Actions)** 추가, `verify` 유지, strict 꺼짐 유지. 삭제·강제 Push 금지, PR 필수, 병합 방식(merge·squash), Admin 우회(PR 병합만) **그대로** | 사람 리뷰 요건을 기계 판정(`verify` + `merge-guard`)으로 대체. 고위험은 가드가 pending이라 소유자 우회 병합만 가능 | 이전 값으로 복원 |
-| 5 | CODEOWNERS | 변경 없음 | 리뷰 필수 해제 후에는 리뷰 요청 알림 용도 | — |
-| 6 | (선택, 권장은 1~4 안정화 + 첫 Preview 성공 뒤) Environment `preview` | Required reviewers 제거. 배포 브랜치 `vercel`만·관리자 우회 금지는 유지. 변수 `MJU_AUTO_PREVIEW=on` | Preview 완전 자동. 토큰은 `vercel` 끝 커밋의 고위험(소유자 병합) 배포 코드만 실행한다 | 승인자 다시 추가 |
-| — | 유지 | `production` 환경 승인, Production 배포·롤백 워크플로, 시크릿, 운영 DB, `claude/*` Ruleset, 고위험 PR 소유자 병합 | 사용자 승인 절차 유지 | — |
-
-API로 적용하려면(소유자 터미널, `gh` 로그인):
+통합 PR 병합 뒤 `vercel` CI가 성공하면 소유자 터미널(`gh auth login` = `oyueo-mm`, Node 22+, `vercel` 최신 체크아웃)에서:
 
 ```bash
-R=oyueo-mm/mju-lost-found
-for u in unttle jihwan26 junbro07; do gh api -X PUT repos/$R/collaborators/$u -f permission=pull; done
-gh api -X POST repos/$R/actions/variables -f name=MJU_MERGE_GUARD -f value=on
-gh api -X POST repos/$R/actions/variables -f name=MJU_DEPENDABOT_CLEANUP -f value=on
-gh api -X PATCH repos/$R -F allow_auto_merge=true
-# (선택 3b) gh api -X PATCH repos/$R -F delete_branch_on_merge=true
-gh api repos/$R/rulesets/28936456 > /tmp/ruleset.json   # 변경 전 백업(되돌리기용)
-node -e '
-const r = require("/tmp/ruleset.json");
-const pr = r.rules.find((x) => x.type === "pull_request").parameters;
-Object.assign(pr, { required_approving_review_count: 0, require_code_owner_review: false, require_last_push_approval: false });
-const sc = r.rules.find((x) => x.type === "required_status_checks").parameters;
-if (!sc.required_status_checks.some((c) => c.context === "merge-guard")) sc.required_status_checks.push({ context: "merge-guard", integration_id: 15368 });
-require("fs").writeFileSync("/tmp/ruleset-new.json", JSON.stringify({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors }));'
-gh api -X PUT repos/$R/rulesets/28936456 --input /tmp/ruleset-new.json
-# (선택 6) Preview 완전 자동: Settings → Environments → preview → Required reviewers 해제, 그리고
-# gh api -X POST repos/$R/actions/variables -f name=MJU_AUTO_PREVIEW -f value=on
+node .github/tools/setup/delivery-setup.mjs                          # dry run: 사전 확인 + 계획(읽기만)
+node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + Preview 시크릿(없으면) + 첫 Preview
 ```
 
-적용 확인(에이전트, 읽기 전용): `node scripts/ci/merge-watch.mjs enable <PR>`가 "자동 병합 비활성" 대신 적격 여부만 출력하면 2~4가 반영된 것이다.
+| 단계 | 변경 | 비고 |
+| --- | --- | --- |
+| 사전 확인 | 로그인 계정·관리자 권한·기본 브랜치·병합 커밋 허용, `vercel` 끝에 가드 파일 존재, 그 커밋 CI 성공, Ruleset 28936456이 검토된 형태인지, Dependabot 앱 id | 하나라도 실패하면 아무것도 바꾸지 않고 종료 |
+| 백업 | 저장소 설정, 모든 Ruleset 전체, 변수 → `~/.mju-find/delivery-setup/<시각>/before.json` | 시크릿 값 없음 |
+| 1 | Ruleset "delivery: branches admin-only": `vercel` 외 모든 브랜치 생성·Push·삭제 = Admin·Dependabot만 | 강화 |
+| 2 | Ruleset "delivery: tags admin-only": 모든 태그 = Admin만 | 강화 |
+| 3 | 변수 `MJU_MERGE_GUARD=on`, `MJU_DEPENDABOT_CLEANUP=on` | 휴면 해제 |
+| 4 | `allow_auto_merge=true` | |
+| 5 | Ruleset 28936456: 승인 1→0, 코드 소유자·최종 Push 승인 해제, 필수 검사 `verify`+`merge-guard`(GitHub Actions). 삭제·강제 Push 금지, PR 필수, 병합 방식, 우회(Admin, PR만) 유지 | 마지막에 완화 |
+| 단계별 확인 | 각 단계 직후 다시 읽어 기대값과 비교. 실패하면 **이미 한 단계를 역순으로 되돌리고** 종료 | `undo.json` 저장 |
+| 사후 확인 | `rules/branches/<이름>`으로 main·임의 브랜치·`claude/x`·`dependabot/x`에 생성·Push·삭제 제한이 실제 적용됐는지, `vercel`에 PR·필수 검사가 있는지, 협업자 실제 권한(write로 표시되고 Ruleset으로 막힘), 워크플로 활성 | `after.json` |
+| 첫 Preview(`--first-preview`) | `preview` 시크릿이 없으면 기존 등록 도구(dry-run → y/N → 실행). Deploy Preview 실행 → 게이트 통과 후 커밋을 보여 주고 y/N → 승인 → 완료 확인 | 환경 승인 규칙은 그대로(소유자가 터미널에서 승인) |
+| 되돌리기 | `node .github/tools/setup/delivery-setup.mjs restore <백업 폴더>` | |
 
-## 6. 적용 후 첫 검증 (에이전트가 하고 handover에 기록)
+바꾸지 않는 것: 협업자(제외는 별도 승인), `production`·`preview` 환경 승인 규칙, 시크릿(첫 Preview의 Preview 시크릿 등록은 기존 도구와 소유자 y/N), CODEOWNERS, `claude/*` Ruleset, high·정책·승인 PR의 소유자 병합.
 
-1. low PR 1개(예: `docs/ROADMAP.md`만)로: 새 커밋에 `merge-guard`가 pending으로 붙는지 → CI 성공 뒤 success로 바뀌는지 → Ruleset이 이 상태를 필수 검사로 인정하는지(소스 GitHub Actions 고정이 `GITHUB_TOKEN` 상태에 맞는지. 아니면 소스를 '모든 소스'로 바꾸지 말고 보고) → `enable --apply` 뒤 병합되는지, 병합 주체가 소유자 계정이고 `vercel` push CI가 시작되는지.
-2. 소유자 우회가 auto-merge에 적용되는지 확인: **소유자가 직접**(도구는 CI 전에 켜지 않는다) 문서 PR의 CI 실행 중에 Enable auto-merge를 눌러 CI 완료 전에 병합되는지 본다. 병합되지 않으면 CI 전 켜기 완화를 별도 PR로 제안하고, 병합되면 지금 규칙(CI 성공 뒤에만)을 유지한다.
-3. medium PR: 기록 전 pending, 기록 후 success. 기록 뒤 새 커밋을 Push하면 auto-merge가 꺼지는지.
-4. high PR: pending 유지, 소유자 우회 병합 가능.
-5. Preview(항목 6 적용 시): 문서 병합은 건너뛰고 앱 변경 병합은 배포되는지, `/api/version` 커밋 대조.
+**보류: `preview` 환경 승인자 제거.** `VERCEL_TOKEN`이 Production 배포 권한도 가지므로, (a) 프로젝트 한정 토큰으로 Preview 배포가 되는지(첫 Preview), (b) 토큰이 닿는 코드가 모두 high인지(`autoMerge.test.ts`의 배포 도구 import 시험), (c) Preview 전용 Vercel 프로젝트 분리 여부를 검증한 뒤 별도로 제안한다. 그 전까지 자동 Preview(`MJU_AUTO_PREVIEW`)도 켜지 않는다(켜면 병합마다 승인 요청이 생김).
 
-문제가 생기면 변수 `MJU_MERGE_GUARD`를 지우고 Ruleset을 백업 JSON으로 되돌린다(5장 되돌리기). 이미 병합된 커밋은 revert PR로 되돌린다.
+## 6. 적용 후 첫 검증 (에이전트, 소유자 조작 없음)
 
-## 7. 대기 PR #6~#9 일괄 병합 계획
+1. 다음 low PR(예: `docs/ROADMAP.md`만): 새 커밋에 `merge-guard` pending → CI 성공 뒤 success → 필수 검사로 인정되는지(소스 고정이 `GITHUB_TOKEN` 상태와 맞는지) → `enable --apply` → 병합 주체가 소유자 계정이고 `vercel` push CI가 시작되는지.
+2. medium PR: 기록 전 pending, 기록 후 success. 기록 뒤 새 커밋을 Push하면 auto-merge가 꺼지는지.
+3. high PR: pending 유지, 소유자 우회 병합 가능.
+4. Dependabot 정리가 dry-run이 아닌 실제로 동작하는지(대상이 있을 때).
+결과는 handover에 남긴다. 실패하면 변수 `MJU_MERGE_GUARD`를 지우고(또는 `restore`) 보고한다.
 
-2026-12-08 08시(KST) 기준. 네 PR 모두 `vercel` = `160e637`에서 갈라졌고 충돌 검사는 `git merge-tree`로 했다.
+## 7. 통합 PR (#6~#10)
 
-| 순서 | PR | 위험도 | 상태 | 비고 |
-| --- | --- | --- | --- | --- |
-| 1 | #7 Actions 갱신 통합 | high | ready(8f37cc0, 심층 검증 pass) | 워크플로 4개. 병합 뒤 #2~#4는 대체됨 |
-| 2 | #9 Preview 시크릿 도구 | high | ready(fdb32ab, pass) | #7과 `docs/CI_CD.md`를 함께 바꾸지만 자동 병합됨(충돌 없음 확인) |
-| 3 | #8 관리 설정 Setup script | high | ready(6d92b2e, pass) | — |
-| 4 | #6 문서 | low(현재 규칙) | ready(e96f4dd) | **#8과 `docs/CLOUD_DEVELOPMENT.md` 2-2절 충돌**. #6을 마지막에 두어 low PR 쪽에서 해결: 절 번호를 2-3으로 바꿔 `vercel` 병합 → CI만 다시(재검증 불필요). 이 PR(#10) 병합 뒤라면 handover·작업 기록 때문에 medium이 되어 검증이 필요하므로 #10보다 먼저 병합한다 |
-| 5 | #2~#4 Dependabot | high | 대체됨 | #7 병합 뒤 닫기(`dependabot-cleanup.mjs`가 "close"로 판정 확인, 이 PR 병합 전이면 총괄이 수동으로 닫음) |
-| 6 | 이 PR | high | 검증 대기 | #7·#9와 `docs/CI_CD.md`, #7과 `deploy-preview.yml`을 함께 바꾼다. 맨 마지막에 `vercel`을 병합하고, diff가 바뀌면 그 부분만 재검증 |
+2026-12-08 소유자 지시로 #6~#10을 `vercel` 최신(`160e637`) 기준 한 PR로 합쳤다(이 브랜치, PR #10을 통합 PR로 전환). 원래 PR #6~#9는 열어 두고 "통합 PR로 대체" 표시만 한다(병합하지 않음).
 
-- #7·#9·#8은 순서대로 바로 병합해도 서로 충돌하지 않는다. 각 병합 뒤 다음 PR은 `behind`가 되지만 Ruleset이 strict가 아니라 그대로 병합할 수 있다. CI는 `vercel` push에서 병합 결과를 다시 검증한다.
-- 재검증은 SHA가 바뀐 PR만: #6(low, CI만). 나머지는 현재 HEAD 그대로라 기존 기록이 유효하다.
-- #8·#9의 기록은 `scope`에 공백이 있어 기존 파서가 인정하지 않았다(`verification-missing`). 이 PR의 파서 수정으로 인정된다. 고위험이라 어차피 소유자 병합이므로 병합을 막지 않는다.
-- 병합 뒤 `vercel` push CI가 성공하면 handover·작업 기록을 갱신한다.
+| 포함 | 원래 HEAD | 기존 검증 | 통합에서 바뀐 것 |
+| --- | --- | --- | --- |
+| #7 Actions 갱신 | 8f37cc0 | 심층 pass | 없음(충돌 없이 병합) |
+| #9 Preview 시크릿 도구 | fdb32ab | pass | 없음 |
+| #8 관리 설정 Setup script | 6d92b2e | pass | `docs/CLOUD_DEVELOPMENT.md` 절 번호 2-2 → 2-3(충돌 해결, 내용 동일) |
+| #6 문서 | e96f4dd | low(CI만) | 충돌 해결로 #8 절과 나란히 배치 |
+| #10 자동 병합 | 49a5b46 | 심층 pass(휴면 병합), 활성화 전제 4건 수정 | 이번 추가: approvals JSON 비교, 설정 스크립트, merge-guard 런타임 시험, 문서 |
+
+- 원래 커밋을 병합 커밋으로 보존해 각 PR 고유 변경은 그대로다. 독립 검증은 통합 HEAD 전체에 대해 다시 하되, #7·#8·#9의 내용은 기존 기록을 근거로 재사용하고 통합으로 생긴 차이(충돌 해결, #10 추가분)를 중점 검증한다.
+- Dependabot #2~#4는 #7 내용이 `vercel`에 들어가면 `dependabot-cleanup`이 닫는다(변수가 켜진 뒤). 그 전에 닫으려면 총괄이 닫는다.
+
+## 8. 사용자가 할 일 (전부)
+
+1. 통합 PR 병합(독립 검증 통과 뒤).
+2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번).
+3. claude.ai/code → 환경 "MJU Find" → Setup script에 `scripts/cloud/env-setup.sh` 전체 붙여 넣기(프로젝트 파일 `cloud-setup/env-setup.sh`와 같은 파일).
