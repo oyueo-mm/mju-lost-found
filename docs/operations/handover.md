@@ -1,36 +1,128 @@
-# 운영 인수인계
+# 운영 인수인계 (현재 상태)
 
-인계자·인수자는 아래 항목을 실제 상태와 대조해 기록합니다. 이 문서는 계정 생성·권한 부여·설치가 이미 완료됐다는 뜻이 아닙니다.
+**기준 시각: 2026-12-08 (자동화 준비 반영).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
-## 접근과 권한
+이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
-- GitHub 저장소, Vercel 프로젝트, Production/Preview DB·Storage의 관리 주체와 접근 가능 여부를 확인합니다. 비밀값 자체는 문서·CSV·채팅에 옮기지 않고 조직이 사용하는 안전한 비밀 관리 경로로 전달합니다.
-- [권한 지침](../ADMIN_PERMISSIONS.md)에 따라 필요한 기능만 부여합니다. QR 생성은 `promotion.manage`, 운영 통계는 `stats.operations`로 구분됩니다. 홍보 권한만으로 통계를 읽을 수 있다고 가정하지 않습니다.
-- 개인별 계정을 사용하고 공용 계정이나 실제 계정의 세션 쿠키를 등록부에 공유하지 않습니다. 담당 변경 시 불필요한 권한 회수 여부를 확인합니다.
+## 1. 현재 배포 상태 (2026-12-07 확인)
 
-## QR와 현장
+| 구분 | 배포 ID | 커밋 | 확인 방법 |
+| --- | --- | --- | --- |
+| Production (`mju-find.vercel.app`) | `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR` (2026-11-22 18:15) | `109545e` 보안 하드닝(P-5, A-3, A-4, A-5) | 공개 `/api/version`, `vercel inspect` |
+| Production 롤백 대상 | `dpl_ZNj7p6cLTuiKJESDE8ZYWiWf6znD` | `dede9ce` (DB TLS) | `rollback.mjs --dry-run`: READY, TLS 코드 포함, 허용 |
+| 롤백 금지 | `dpl_HbJbyTZF…`, `dpl_JBZN…` | | `scripts/deployments/rollbackPolicy.mjs` |
+| Preview 고정 별칭 (`mju-lost-found-preview.vercel.app`) | `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM` (2026-11-24) | `484db6b` 지연 인증 + 공지 종료 | `vercel curl /api/version` |
 
-- [등록부](qr-registry.csv)와 [건물 코드](buildings.json)를 인계합니다. 종합관·학생회관·미래관·국제관·행정동·방목학술정보관·MCC 통합 경비실·인문생활관의 8곳, 각 `find`/`reg` 2종입니다.
-- 현재 각 QR의 발급 준비·실제 설치·회수 상태를 확인합니다. 세부 위치 미확정이나 설치일 공란을 인계 시 확실히 전달합니다. 설치를 추정해 완료 처리하지 않습니다.
-- 과거 guard01~guard08의 실물과 실제 장소 대응 자료가 있으면 기존 기록으로 함께 보관하되, 대응을 모르는데 새 건물 코드로 치환하지 않습니다.
-- 최종 인쇄 파일, 실제 QR URL, 버전·용도, 승인된 CSV와 파일 내용 일치 검증, 현장 미결 사항을 전달합니다. 이미 발급된 Content를 다른 장소로 재사용하지 않습니다.
+- 보관 중인 배포 7개(Production 5, Preview 2). Function Storage 한도(10GB, 배포당 약 0.31GB) 여유 있음.
+- Vercel 프로젝트는 GitHub와 연동되지 않음(Push가 배포를 일으키지 않음). Git 자동 배포 설정 `createDeployments: enabled`는 연결된 저장소가 없어 효과 없음.
+- Production 공개 페이지 200 응답 확인(2026-12-07 20:10 KST).
 
-## 통계 읽기
+## 2. DB·마이그레이션 상태
 
-- [UTM 표준](utm-standard.md)의 ‘첫 유입 세션’ 의미와 같은 세션의 QR 재스캔이 새 유입이 아닌 점을 설명합니다.
-- 관리자·자동화·통계 제외 설정에 따른 제외를 확인합니다. UI 복귀 성공, 비콘 전송, DB 기록, 통계 표시는 각각 별도 확인합니다.
-- Content 측정 전 기간은 미측정이며 기존 source/campaign 데이터와 소급 결합하지 않습니다. 미등록 Content·조합 범주는 등록 누락이나 비정상 유입을 조사하는 신호입니다.
-- 기존 30종 제한과 등록부 1,024행 한도는 서로 다른 범위입니다. 한도를 피하려고 과거 행을 삭제하지 않습니다.
+- 저장소 마이그레이션 83개, 마지막 `20261125010000_upload_intents`.
+- **Production**: 2026-11-22 하드닝 릴리스 때 마지막 두 마이그레이션(`…_user_sessions_valid_after`, `…_upload_intents`)까지 적용됨(릴리스 기록 [security-hardening-2026-11-22.md](security-hardening-2026-11-22.md)). 2026-11-24 승인 실행기 읽기 전용 검사에서 Preview 코드(484db6b)와 테이블 57·컬럼 520·enum 19 호환 확인. 이번 세션은 Production DB에 접속하지 않았다.
+- **Preview**: 2026-12-07 사용자 Restore 후 확인. `prisma migrate status` → 83개 모두 적용("up to date"). 읽기 전용 조회(`BEGIN READ ONLY`): `_prisma_migrations` 85행 = 적용 84 + 롤백 기록 1(`20261123000000_chat_realtime_grants`의 실패 시도, 이후 재적용).
+  - 적용 84 중 1개는 이 계보에 없는 `20261102000000_identity_access_purpose`(보류 브랜치 `hold/admin-identity-views`, 과거 Preview에만 적용, [THANK_NOTES.md](../THANK_NOTES.md)에 기록). `IdentityAccessLog.purpose`(기본값 `'report'`)와 `report_id` NULL 허용이 남아 있으나 현재 코드의 INSERT와 호환된다. Production에는 없다.
+  - `migrate diff`(DB → `schema.prisma`)의 나머지 차이는 Prisma 스키마로 표현하지 않는 마이그레이션 SQL 항목(HNSW 벡터 인덱스 6, 부분 인덱스, 수동 FK, `imageEmbeddingDino` 컬럼, 시간대 기본값)이다. 원격 DB에 `migrate dev`·`db push`를 쓰면 이것들이 지워지므로 금지 정책을 유지한다.
+  - 확장: `vector` 0.8.2, `pgcrypto` 1.3.
+- 지연 인증 브랜치는 스키마·마이그레이션 변경이 없다.
 
-## 배포와 장애
+## 3. Git 저장소와 브랜치 (공개 저장소 `oyueo-mm/mju-lost-found`)
 
-- 현재 Production/Preview URL·배포 ID·커밋, 최근 검증 결과, DB 마이그레이션 상태, 이전 롤백 대상을 기록합니다. 실행 절차는 [배포 문서](deployment.md)를 연결합니다.
-- 백업 파일의 실제 위치·복원 검증 여부, 보유기간 정리와 오류 관찰 방법은 [기존 운영 가이드](../operations.md)를 확인합니다. 오래된 환경 가정을 재확인합니다.
-- 장애 시각(KST), 영향 화면·QR·캠페인, 개인정보를 제거한 오류, 대응·복구·추가 조치 담당 역할을 남깁니다.
+| 브랜치 | 상태 |
+| --- | --- |
+| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 승인에 따라 `7c27b60`(Production 소스)로 fast-forward. PR #1(환경 이전, CI 통과)은 소유자 병합 대기. Ruleset으로 보호(아래) |
+| `main` | **무관한 과거 Streamlit 이력. 병합·PR 대상으로 쓰지 않는다** |
+| `security/hardening-2026-11-22` | Production 소스 + 기록 문서(`7c27b60`) |
+| `chore/cloud-dev-migration` | 이번 환경 이전 작업(CI, 클라우드 설정, 문서, 테스트 시계 수정). `7c27b60` 기반 |
+| `feat/deferred-post-auth` | 지연 인증(Preview 검증 완료, Production 보류). 2026-12-07 원격 Push로 보존 |
+| `ops/backup` | 노트북 예약 백업이 실행하는 코드(`0ff6a70`). 2026-12-07 원격 동기화 |
+| `hotfix/callback-url-backslash` | 수정 내용은 이미 Production에 별도 반영됨(`src/lib/auth/callbackUrl.ts`). 정리 후보 |
+| `hold/admin-identity-views` | 2026-10 보류(이름·소속 관리자 열람). 재개 시 정책·동의 재검토 |
+| 그 외 `feat/*`, `fix/*`, `perf/*`, `release/*` | Production에 포함 완료(조사 2026-12-07) |
 
-## 다음 담당자에게 남길 미결 사항
+로컬 PC에만 있던 자료(이전 전 확인):
+- 오래된 worktree 8곳(`mju-lost-found-vercel-phase16-*`, `phase23`, `phase28-verify`)에 9월 실험(DINO 이미지 임베딩, 다중 사진 초기안)의 미커밋 변경이 있다. 해당 기능은 이후 다른 구현으로 Production에 반영됐으며 보존 가치는 낮다. 삭제하지 않았다.
+- 클라우드 백업 코드(로컬 `mju-find-backup-cloud`, `36f2c69`)는 2026-12-07 비공개 저장소 `oyueo-mm/mju-find-backup`(`main`)에 Push했다(11-22에 만들어 둔 빈 저장소). 실제 시크릿 값 대조 0건. **이 저장소의 Actions는 꺼 두었다**(일정 실행 방지). 활성화 절차 때 켠다.
+
+### GitHub 보안 설정 (2026-12-07 적용, API)
+
+- Ruleset `vercel: PR + CI 필수`: 직접 Push·삭제·강제 Push 금지, PR 필수, CI `verify` 통과, 코드 소유자 승인(`.github/CODEOWNERS` = `oyueo-mm`), 저장소 관리자는 PR 병합에서만 우회.
+- Ruleset `claude/*: 관리자만 생성·갱신`: 관리자(소유자, 클라우드 세션 포함)만 만든다. 지금은 Preview 배포 브랜치가 아니며, 개발 브랜치 Preview 허용 시를 위한 준비다.
+- Environments(2026-12-08 보완): `preview`·`production` 모두 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel`만. vars 등록됨, **secrets는 아직 없다.**
+- 워크플로 보안 보완(2026-12-08): 시크릿 없는 `gate` 작업 분리, 신뢰된 커밋 검사(`vercel` 끝 + CI 통과), 토큰은 사용 단계에만, `--ignore-scripts` 설치와 lockfile 고정 Vercel CLI, Actions SHA 고정, Dependabot, 에이전트의 배포 승인·Production 실행 API 호출 deny. 상세 [CI_CD.md](../CI_CD.md) 3장.
+- 포크 PR 워크플로: 모든 외부 기여자 승인 필요. 기본 `GITHUB_TOKEN` 권한 read.
+- **쓰기 권한 협업자 3명**(`unttle`, `jihwan26`, `junbro07`)이 있다. 정리는 보류(사용자 결정 2026-12-08). 위 장치로 시크릿·배포 계보는 보호된다.
+- 공개 이력 점검(2026-12-07): 원격 브랜치 39개의 모든 blob(5,356개)과 커밋 메시지에서 로컬 `.env*`의 실제 비밀값 19개 대조 0건, 비밀 패턴은 테스트 픽스처뿐. 이메일은 공개 연락처(`src/lib/contact.ts`)와 테스트용 가짜 주소뿐.
+
+## 4. 운영 이슈 (2026-12-07 조사)
+
+### 4-1. Vercel Fluid Active CPU 75% 경고 (2026-12-03 메일)
+
+- Hobby 한도는 월 4시간 Active CPU. 초과하면 Hobby는 해당 기능을 **다음 주기까지 중단**한다(초과 과금 없음) → 함수가 멈추면 서비스 전체 장애. CLI(`vercel usage`)는 Hobby에서 404로 조회 불가해 대시보드로 확인한다.
+- **2026-12-07 대시보드(사용자 확인):** Fluid Active CPU 2h 37m / 4h(65.4%), Function Invocations 81,945 / 1,000,000(8.19%), Deployment Storage 15.88MB / 10GB. Hobby 사용량은 **최근 30일 이동 기간** 기준으로 본다(사용자 지시 2026-12-08). 12-03 경고 75% → 12-07 65.4%로 내려간 것은 30일 이전 사용분이 기간 밖으로 빠졌기 때문으로 해석한다. 이동 기간에서는 하루 평균 소비가 약 8분(4시간/30일)을 넘으면 비율이 올라간다. 사용자 결정(2026-12-07): 무료 플랜 유지, 본격 최적화 보류. 2~3일마다 대시보드 수치를 아래에 기록하고, 85%를 넘거나 계속 오르면 즉시 보고한다.
+  - 기록: 2026-12-03 75%(경고 메일) · 2026-12-07 65.4%(2h 37m)
+- 2026-12-07 최근 1시간 Production 요청은 6건(확인 요청 포함)으로 평시 트래픽은 적다. 사용량은 특정 시기의 몰림, 봇/크롤러, AI 모델 콜드 스타트(텍스트 110MB+이미지 모델 로딩), 매일 cron(임베딩 유지보수), prefetch 중 하나일 가능성이 있으나 **원인 미확인**(Hobby 로그 보관 약 1시간).
+- 대시보드에서 볼 것: Usage → Fluid Active CPU의 일별 추이와 함수(경로)별 비중, 주기 시작일. Observability의 상위 경로.
+- 무료 범위 대응 후보(별도 승인 작업): 홈 카테고리 링크 prefetch 끄기, 봇 경로 `robots` 점검, 콜드 스타트 시 불필요한 모델 로딩 여부 측정. 유료 전환은 사용자 결정.
+
+### 4-2. Supabase Preview 프로젝트 일시정지 (2026-12-07)
+
+- 확인: Preview DB 접속 시 `tenant/user not found`(일시정지 상태의 응답). Free 프로젝트는 1주 비활성 시 일시정지되며 Preview에는 cron이 없다(예상된 위험, [operations.md](../operations.md) 13장).
+- 영향: Preview 배포의 DB 기능, 로컬 개발(Preview DB 사용), CI의 Preview 배포 DB 게이트. **Production에는 영향 없음**(별도 프로젝트, 매일 cron이 접근).
+- 조치(사용자): Supabase 대시보드 → Preview 프로젝트 → Restore. 무료이며 데이터는 유지된다. 오래 방치하면 복원이 불가능해질 수 있으니 미루지 않는다.
+- 재발 방지 후보: 주 1회 Preview DB에 `SELECT 1`만 하는 GitHub Actions 작업(Preview 자격증명이 Actions에 등록된 뒤, 승인 후 추가). 또는 개발 재개 시마다 Restore.
+
+## 5. 백업
+
+- 현재: **운영자 노트북**의 작업 스케줄러가 매일 04:00 Production 백업 + 암호화 + WSL 복원 검증(`ops/backup` worktree). 노트북이 꺼져 있거나 덮개가 닫히면 실행되지 않는다. 노트북 없이 운영하려면 클라우드 백업 활성화가 선행되어야 한다.
+- 클라우드 백업(GitHub Actions + R2 + Worker): 코드·Runbook 완료, Preview 검증 완료, Production `backup_reader` 역할 생성 완료. 사용자 인프라 설정(비공개 저장소, R2, 비용 경보)과 활성화 승인이 남음. 기록 [cloud-backup-2026-11-22.md](cloud-backup-2026-11-22.md), [backup-strategy-review-2026-11-22.md](backup-strategy-review-2026-11-22.md).
+- 활성화 준비(2026-12-08): 남은 것은 모두 소유자 조작 또는 비용 결정이다 — Cloudflare R2 활성화(결제 수단 등록 필요, 사용량 과금 경보 확인), 이 PC에서 `npx wrangler login`, 복구 키 2개 생성·오프라인 보관, 감시용 GitHub 토큰, Supabase S3 키, 백업 저장소 Environments 시크릿, Actions 켜기. 이후 `tools/setup-r2.sh`와 설정 대조(RUNBOOK 3-6)는 작업자가 한다. 순서는 백업 저장소 `docs/RUNBOOK.md` 3장.
+- 최근 노트북 백업: `auto-2026-12-07` 복원 검증 완료(`backup-status.json` lastSuccessAt 2026-12-07 16:11 KST, 오류 없음, 코드 `ops/backup` `0ff6a70`). 이것이 이전 작업 전의 최신 백업·복원 검증 지점이다.
+
+## 6. 미결 사항과 필요한 승인 (요약)
+
+| 항목 | 성격 | 상태 |
+| --- | --- | --- |
+| Vercel Usage 확인 | 사용자 확인 | 완료 2026-12-07: Active CPU 2h37m/4h(65.4%), 호출 8.19%, 저장 15.88MB. 중단 임박 아님 |
+| Supabase Preview Restore | 사용자 조작 | 완료 2026-12-07, 연결·마이그레이션 확인(2장) |
+| `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
+| PR #1 병합 | 사용자 클릭 | 대기(CI 통과). 에이전트의 API 병합 시도는 `.claude/settings.json` deny에 막힘(2026-12-08, 의도된 동작) |
+| `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
+| `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
+| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
+| Claude Code Web 환경 생성 | 사용자 작업(웹 UI 전용, API·CLI 없음 — 공식 문서 확인 2026-12-08) | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md). 로컬 `claude --cloud`로 검증 세션을 띄우는 시도는 권한 정책에 거부되어 하지 않음 |
+| 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
+| 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
+| Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |
+
+## 7. 접근과 권한
+
+- GitHub 저장소, Vercel 팀 `oyueo`, Supabase 프로젝트 2개, Google Cloud OAuth 클라이언트(Production, Preview 별도), 운영 메일함. 각 자원의 관리 주체를 최소 2명으로 둔다([operations.md](../operations.md) 15장).
+- 비밀값의 원본은 Vercel Environment Variables(Sensitive)다. 로컬 사본은 개인 기기에만 두고, 클라우드 세션 환경변수에는 넣지 않는다([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md)).
+- [권한 지침](../ADMIN_PERMISSIONS.md)에 따라 필요한 기능만 부여한다. QR 생성은 `promotion.manage`, 운영 통계는 `stats.operations`로 구분된다.
+- 개인별 계정을 쓰고 공용 계정이나 실제 계정의 세션 쿠키를 공유하지 않는다.
+
+## 8. QR와 현장 (기존 인계 항목)
+
+- [등록부](qr-registry.csv)와 [건물 코드](buildings.json)를 인계한다. 종합관·학생회관·미래관·국제관·행정동·방목학술정보관·MCC 통합 경비실·인문생활관의 8곳, 각 `find`/`reg` 2종이다.
+- 각 QR의 발급 준비·실제 설치·회수 상태를 확인한다. 세부 위치 미확정이나 설치일 공란을 인계 시 전달한다. 설치를 추정해 완료 처리하지 않는다.
+- 과거 guard01~guard08의 실물과 장소 대응 자료가 있으면 기존 기록으로 보관하되, 대응을 모르는데 새 건물 코드로 치환하지 않는다.
+- 최종 인쇄 파일, 실제 QR URL, 버전·용도, 승인된 CSV와 파일 내용 일치 검증, 현장 미결 사항을 전달한다. 이미 발급된 Content를 다른 장소로 재사용하지 않는다.
+
+## 9. 통계 읽기
+
+- [UTM 표준](utm-standard.md)의 '첫 유입 세션' 의미와 같은 세션의 QR 재스캔이 새 유입이 아닌 점을 설명한다.
+- 관리자·자동화·통계 제외 설정에 따른 제외를 확인한다. UI 복귀 성공, 비콘 전송, DB 기록, 통계 표시는 각각 별도 확인한다.
+- Content 측정 전 기간은 미측정이며 기존 source/campaign 데이터와 소급 결합하지 않는다.
+- 기존 30종 제한과 등록부 1,024행 한도는 서로 다른 범위다. 한도를 피하려고 과거 행을 삭제하지 않는다.
+
+## 10. 장애 시 기록
+
+장애 시각(KST), 영향 화면·QR·캠페인, 개인정보를 제거한 오류, 대응·복구·추가 조치 담당 역할을 [operations.md](../operations.md) "장애 기록"에 남긴다. 실행 절차는 [배포 문서](deployment.md)와 [CI_CD.md](../CI_CD.md).
+
+## 11. 현장 미결 사항
 
 - 현장 세부 설치 위치·실제 설치일·점검 주기와 담당 역할.
 - 실제 휴대전화 스캔 여부, 최신 OAuth/가입·집계 검증 여부.
-- v1.0의 Production 반영 여부. 이번 변경은 Preview 검증까지만 수행합니다.
 - 향후 게시판 장소 승인과 신규 캠페인 등록, 용량 검토 일정.

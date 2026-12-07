@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/cloud/session-start.sh\"",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)",
+      "Bash(sed -n *)", "Bash(diff *)", "Bash(sort *)", "Bash(jq *)", "Bash(which *)", "Bash(node -v)", "Bash(npm -v)",
+      "Bash(git status)", "Bash(git status *)", "Bash(git log *)", "Bash(git diff)", "Bash(git diff *)", "Bash(git show *)",
+      "Bash(git branch)", "Bash(git branch -a)", "Bash(git rev-parse *)", "Bash(git ls-files *)", "Bash(git fetch *)",
+      "Bash(git blame *)", "Bash(git grep *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git switch *)",
+      "Bash(git checkout -b *)", "Bash(git push -u origin claude/*)", "Bash(git push origin claude/*)",
+      "Bash(npm test)", "Bash(npm test *)", "Bash(npm run lint)", "Bash(npm run lint *)", "Bash(npm run build)",
+      "Bash(npm ci)", "Bash(npx vitest *)", "Bash(npx eslint *)", "Bash(npx tsc *)", "Bash(npx next typegen *)",
+      "Bash(npx prisma generate)", "Bash(npx prisma validate *)", "Bash(npx playwright test *)",
+      "Bash(bash scripts/ci/verify.sh)", "Bash(bash scripts/ci/verify.sh *)",
+      "Bash(node scripts/dev/gh-get.mjs *)",
+      "Edit(/src/**)", "Edit(/docs/**)", "Edit(/scripts/**)", "Edit(/public/**)", "Edit(/prisma/schema.prisma)", "Edit(/*.md)"
+    ],
+    "deny": [
+      "Read(/.env)", "Read(/.env.local)", "Read(/.env.*.local)", "Read(/.env.operations-*)", "Read(/.env.production*)",
+      "Bash(cat *.env*)", "Bash(head *.env*)", "Bash(tail *.env*)", "Bash(less *.env*)", "Bash(more *.env*)",
+      "Bash(grep * .env*)", "Bash(rg * .env*)", "Bash(sed * .env*)", "Bash(awk * .env*)", "Bash(cut * .env*)",
+      "Bash(sort * .env*)", "Bash(diff * .env*)", "Bash(strings *.env*)", "Bash(base64 *.env*)", "Bash(xxd *.env*)",
+      "Bash(od *.env*)", "Bash(cp *.env*)", "Bash(*auth.json*)",
+      "Bash(*pending_deployments*)",
+      "Bash(*deploy-production*)",
+      "Bash(*rollback-production*)",
+      "Bash(*/environments*)",
+      "Bash(*/rulesets*)",
+      "Bash(*/branches/*/protection*)",
+      "Bash(*/actions/secrets*)",
+      "Bash(*/actions/permissions*)",
+      "Bash(*/collaborators*)",
+      "Bash(*pulls/*/merge*)",
+      "Bash(*pulls/*/reviews*)",
+      "Bash(gh secret:*)",
+      "Bash(gh variable:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr review:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh workflow run deploy-production:*)",
+      "Bash(gh workflow run rollback-production:*)"
+    ],
+    "ask": [
+      "Bash(gh api *-X*)", "Bash(gh api *--method*)", "Bash(gh api *-f*)", "Bash(gh api *-F*)", "Bash(gh api *--input*)",
+      "Bash(sed *-i*)", "Bash(*.env.*local*)", "Bash(*.env.operations*)", "Bash(npm run deploy:preview*)",
+      "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/.env*)", "Edit(/prisma/migrations/**)",
+      "Bash(*deploy-preview*)",
+      "Bash(node scripts/deployments/deploy.mjs production:*)",
+      "Bash(node scripts/deployments/rollback.mjs:*)",
+      "Bash(npm run operations:production:*)",
+      "Bash(node scripts/db/approved-operation.mjs:*)",
+      "Bash(vercel deploy --prod:*)",
+      "Bash(npx vercel deploy --prod:*)",
+      "Bash(vercel rollback:*)",
+      "Bash(npx vercel rollback:*)",
+      "Bash(vercel promote:*)",
+      "Bash(npx vercel promote:*)",
+      "Bash(vercel env:*)",
+      "Bash(npx vercel env:*)",
+      "Bash(npx prisma migrate deploy:*)",
+      "Bash(npx prisma migrate resolve:*)",
+      "Bash(npx prisma db push:*)",
+      "Bash(npx prisma migrate reset:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin --delete:*)"
+    ]
+  }
+}

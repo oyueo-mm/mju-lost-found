@@ -40,6 +40,8 @@
 
 ## 3. 배포 절차 (Preview 검증 후 Production 승격)
 
+> 2026-12-07: 아래는 초기 절차다. 현행 명령은 게이트가 포함된 `scripts/deployments/deploy.mjs`([operations/deployment.md](operations/deployment.md))이며, GitHub Actions 전환은 [CI_CD.md](CI_CD.md)를 따른다. `vercel deploy --prod`를 직접 실행하지 않는다.
+
 배포는 Vercel CLI로 한다(Git 연동 자동 배포 없음). 작업 트리가 깨끗하고 commit/push된 상태에서 진행한다.
 
 1. 테스트: `npx vitest run`, `npx tsc --noEmit`, `npm run lint`

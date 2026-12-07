@@ -1,0 +1,127 @@
+# CI/CD와 배포 체계
+
+2026-12-07 작성, 2026-12-08 보안 보완. 로컬 Vercel CLI 배포를 GitHub Actions로 옮기는 설계와 현재 상태다. **새 체계가 실제 배포로 검증될 때까지 기존 CLI 절차([operations/deployment.md](operations/deployment.md))가 비상 복구 수단으로 그대로 유효하다.**
+
+## 1. 목표 흐름
+
+```text
+Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
+   └─ 작업 브랜치 Push → PR (대상: vercel)
+        ├─ CI: scripts/ci/verify.sh (시크릿 없음, 자동, 빌드 포함)
+        └─ 소유자 검토·병합 → vercel (CI는 병합 커밋에서 다시 실행)
+              ├─ Deploy Preview: vercel에서 수동 실행 → 소유자 승인(environment preview)
+              └─ Deploy Production: vercel에서 수동 실행 + 승인 참조 + 검증된 Preview ID
+                   → 소유자 승인(environment production)
+                   └─ 문제 시 Rollback Production (같은 승인)
+```
+
+## 2. 워크플로 (`.github/workflows/`)
+
+| 파일 | 트리거 | 작업 구성 | 상태 |
+| --- | --- | --- | --- |
+| `ci.yml` | 모든 PR, `vercel` Push, 수동 | `verify` 1개. 시크릿 없음, `contents: read` | 동작 중(PR #1에서 통과) |
+| `deploy-preview.yml` | 수동, `vercel`만 | `gate`(시크릿 없음): 신뢰된 커밋 검사 + 품질 게이트 → `deploy`(environment `preview`, 소유자 승인): Storage 가드 → `deploy.mjs preview` → `/api/version` 커밋 대조 | 시크릿 등록 후 1회 검증 필요 |
+| `deploy-production.yml` | 수동, `vercel`만 | `gate`(시크릿 없음): 입력 검증 + 신뢰된 커밋 + 품질 게이트 → `deploy`(environment `production`, 소유자 승인): Preview 커밋 일치 → 직전 Production 기록 → `deploy.mjs production --csp-mode=report-only --approval-reference` → 40분 로그 감시 | **준비만 됨. 활성화는 별도 승인** |
+| `rollback-production.yml` | 수동, `vercel`만 | `rollback`(environment `production`, 소유자 승인): `rollback.mjs`(금지 대상 차단, 도메인 확인), 기본 dry-run. 비상용이라 CI·최신 커밋 조건은 두지 않는다 | 준비만 됨 |
+| `.github/dependabot.yml` | 매월 | GitHub Actions SHA 고정값 갱신 PR(CI만 실행, 소유자 검토) | |
+
+설계 결정:
+- **자동 Preview 배포를 하지 않는다.** 배포마다 Function Storage 약 0.31GB를 쓴다. 10GB를 넘었을 때 Vercel이 롤백 대상까지 정리한 전례가 있다(2026-10-20). Hobby Active CPU도 30일 이동 기간 기준으로 관리 중이다.
+- **DB 마이그레이션을 워크플로에 넣지 않는다.** 마이그레이션은 트랜잭션으로 묶이지 않아 부분 적용될 수 있다. 운영자가 별도 승인으로 적용하고, 배포의 DB 호환 게이트가 스키마 불일치 배포를 막는다.
+- **Production DB 게이트는 읽기 전용 자격증명을 쓴다.** `backup_reader` URL(`PRODUCTION_DB_GATE_URL`)이며, `accessPolicy.mjs`가 이 역할만 인정한다.
+- **기존 스크립트를 재사용하고 우회하지 않는다.** 자격증명 파일은 실행 중에만 만들고(umask 077) 끝나면 지운다. `.vercelignore`가 `.env.*` 업로드를 막는다.
+
+## 3. 시크릿 격리와 보안 검토 (2026-12-08)
+
+전제: `VERCEL_TOKEN`은 Preview·Production 범위로 나눌 수 없어 **Preview 토큰도 Production 배포·롤백 권한을 가진다**. 저장소는 공개이고, 쓰기 권한 협업자 3명이 있다(5장).
+
+### 3-1. 시크릿을 쓰는 작업과 일반 작업의 분리
+- `ci.yml`과 각 배포 워크플로의 `gate` 작업에는 시크릿이 없다. 의존성 설치(설치 스크립트 포함), 테스트, 린트, 타입 검사는 모두 여기서 한다.
+- 시크릿은 environment가 걸린 `deploy`·`rollback` 작업에만 있다.
+  - 이 작업들은 `scripts/ci/install-deploy-tools.sh`로 **시크릿이 환경에 없는 상태에서** `npm ci --ignore-scripts`(패키지 설치 스크립트 실행 안 함)와 고정된 Vercel CLI를 설치한다. 스크립트는 시크릿이 환경에 있으면 실행을 거부한다.
+  - npm 캐시도 쓰지 않는다. 다른 실행이 만든 캐시를 시크릿 작업이 복원하지 않기 위해서다.
+- `VERCEL_TOKEN`은 작업 전체 `env`가 아니라 **토큰을 쓰는 단계에만** 준다: Storage 가드, 배포, 커밋 확인, Preview 확인, 로그 감시, 롤백. DB URL도 자격증명 파일을 쓰는 단계에만 준다.
+- 워크플로 최상위 권한은 `permissions: {}`이고, 작업별로 `contents: read`만 준다(`gate`는 CI 결과 조회용 `actions: read` 추가).
+- `deploy.mjs`·`record.mjs`의 `npx vercel` 호출에 `--no-install`을 넣었다. 이전에는 CLI를 찾지 못하면 npm에서 **버전 고정 없는 최신판**을 내려받아 토큰과 함께 실행할 수 있었다.
+
+### 3-2. 신뢰된 커밋
+`scripts/ci/trusted-commit.sh`(Preview·Production의 `gate`)는 아래를 모두 만족해야 시크릿 작업으로 넘어간다.
+1. 실행 ref가 `refs/heads/vercel`이다. environment 배포 브랜치 정책도 `vercel`만 허용한다.
+2. 실행 커밋이 **지금의 `vercel` 끝**이다. 승인 대기 중에 다른 커밋이 끼어들 수 없다.
+3. 그 커밋에서 `ci.yml`(빌드 포함)이 성공했다.
+
+`vercel`은 Ruleset으로 PR, CI, 코드 소유자 승인 없이 바뀌지 않는다. 따라서 시크릿 작업에서 실행되는 워크플로·스크립트 코드는 소유자가 검토한 것뿐이다.
+
+### 3-3. 공급망
+- 외부 Actions는 `actions/checkout`·`setup-node`·`cache`뿐이며 모두 **커밋 SHA로 고정**했다(Dependabot이 매월 갱신 PR).
+- 앱 의존성은 `package-lock.json`의 무결성 해시로 고정(`npm ci`)한다. Vercel CLI는 `.github/tools/vercel-cli/package-lock.json`이 하위 의존성 387개까지 무결성 해시로 고정한다. 전역 `npm install -g vercel@…`(하위 의존성 비고정)은 없앴다.
+- 시크릿 작업에서는 설치 스크립트를 실행하지 않는다. 남은 위험: 배포 단계에서 `deploy.mjs`가 고정된 의존성(Prisma, pg, Vercel CLI)의 코드를 토큰과 함께 실행한다. lockfile 변경은 PR 검토 대상이다.
+
+### 3-4. 승인 우회 검토
+
+| 경로 | 막는 장치 | 결과 |
+| --- | --- | --- |
+| 포크 PR로 시크릿 획득 | 포크에는 시크릿 미전달, 외부 기여자 워크플로는 모두 승인 필요 | 차단 |
+| 협업자가 브랜치에서 워크플로를 고쳐 시크릿 획득 | environment 브랜치 정책 = `vercel`만, 소유자 승인 필요 | 차단 |
+| 협업자가 `vercel`을 직접 변경 | Ruleset: 직접 Push 금지, PR·CI·코드 소유자 승인 필요 | 차단 |
+| 협업자 간 상호 승인으로 병합 | CODEOWNERS = 소유자, 코드 소유자 승인 필수, 최종 Push 후 재승인 | 차단 |
+| 협업자가 배포·롤백 워크플로를 실행 | 실행은 가능하지만 environment 승인자는 소유자뿐 | 소유자 승인 없이는 진행 불가 |
+| 승인 대기 중 `vercel`에 새 커밋 | 배포는 실행 시점 SHA로 고정, `gate`가 최신 커밋인지 확인 | 차단 |
+| 관리자 우회 | environment `can_admins_bypass=false`. Ruleset 우회는 PR 병합에서만 | 직접 Push 불가 |
+| **에이전트가 소유자 권한으로 직접 승인** | 클라우드 세션의 `gh api`는 소유자 계정으로 동작한다. 승인자가 한 명이라 GitHub의 "본인 승인 금지"를 켤 수 없다. 대신 `.claude/settings.json`의 `deny`로 배포 승인 API(`pending_deployments`), Production 배포·롤백 실행, PR 병합·리뷰, 환경·Ruleset·시크릿·협업자 변경 호출을 막는다. Preview 배포 실행은 `ask` | **소프트 통제(남은 위험)**. 완전 차단에는 두 번째 승인자 계정이 필요하다 |
+| 스크립트 주입 | 입력은 모두 `env:`로 전달, `pull_request_target` 미사용 | 차단 |
+
+## 4. 시크릿·변수
+
+Settings → Environments. 보호 규칙과 vars는 2026-12-07~08 API로 적용했고, **secrets는 비어 있다**(사용자가 등록).
+
+| 환경 | 보호 규칙(적용됨) | secrets(사용자 등록) | vars(등록됨) |
+| --- | --- | --- | --- |
+| `preview` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PREVIEW_DATABASE_URL`(6543 풀러), `PREVIEW_DIRECT_URL`(5432) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PREVIEW_SUPABASE_URL`, (선택) `MAX_DEPLOYMENTS` |
+| `production` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PRODUCTION_DB_GATE_URL`(backup_reader, 5432), `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PRODUCTION_SUPABASE_URL`, `PREVIEW_SUPABASE_URL` |
+
+- `VERCEL_TOKEN`: **환경별로 따로**, 만료 기간을 두고 발급한다(회수 범위 축소). Vercel API `POST /v3/user/tokens`에 `teamId`와 `projectId`를 주면 **이 프로젝트 하나로 제한된 토큰**을 만들 수 있다(CLI 59.11.7에 들어 있는 공식 OpenAPI 명세로 확인). 같은 프로젝트 안의 Preview와 Production을 나누지는 못한다. 로컬 CLI 로그인은 비상 수단으로 유지한다.
+
+### 4-1. 시크릿 등록 도구 (소유자 실행 전용)
+
+`.github/tools/secrets/register-preview-secrets.mjs`. 에이전트는 dry-run만 실행한다. 실제 등록은 `.claude/settings.json`의 deny(Environment·시크릿 API)를 에이전트가 우회하지 않도록 **소유자가 직접** 실행한다.
+
+```bash
+npm ci --ignore-scripts --prefix .github/tools/secrets          # libsodium-wrappers 0.8.4 (lockfile 고정)
+node .github/tools/secrets/register-preview-secrets.mjs --dry-run
+node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW --days=90
+```
+
+- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지, GitHub 자격증명이 저장소 관리자인지.
+- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일)을 만든다. 그 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있는지 확인한 뒤, 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다.
+- 실패하면 만든 토큰을 바로 삭제한다. 값은 출력·기록·파일 저장하지 않는다.
+- 갱신: 만료 전에 같은 명령을 다시 실행하고, 이전 토큰은 https://vercel.com/account/settings/tokens 에서 삭제한다.
+- 미검증: 프로젝트 한정 토큰으로 `vercel deploy`·`vercel curl`이 되는지는 첫 Preview 배포에서 확인한다. 안 되면 토큰을 지우고 팀 범위 토큰으로 바꾼다(도구 수정 필요).
+
+## 5. 브랜치 정책
+
+- `vercel` = 배포 계보이자 PR 대상. Ruleset `vercel: PR + CI 필수`(id 28936456):
+  - 직접 Push·삭제·강제 Push 금지
+  - PR 필수, CI `verify` 통과 필수
+  - 코드 소유자 승인 필수, 최종 Push 후 재승인
+  - 소유자는 **PR 병합에서만** 규칙을 우회한다. 자기 PR은 "bypass rules" 체크로 병합할 수 있지만 직접 Push는 못 한다.
+- `claude/*` = Ruleset `claude/*: 관리자만 생성·갱신`(id 28936459). 지금은 Preview 배포 브랜치가 아니다. 개발 브랜치 Preview 허용 시 쓸 준비로 남긴다. 허용 조건은 권한 분리 검증이며, 예를 들어 두 번째 승인자 계정이나 Preview 전용 Vercel 프로젝트 분리 후 `preview` 배포 브랜치에 `claude/*`를 추가한다.
+- 쓰기 권한 협업자 3명(`unttle`, `jihwan26`, `junbro07`, 2026-08~09 팀 프로젝트 시기)이 남아 있다. 정리는 보류 중이다(사용자 결정, 2026-12-08). 3장의 장치로 시크릿과 배포 계보는 보호된다.
+- 작업 브랜치: `feat/*`, `fix/*`, `chore/*`, `ops/*`, 클라우드 세션의 `claude/*`. 마이그레이션이 있는 작업은 동시에 하나만 Production에 올린다.
+- `main`은 무관한 과거 이력이다. PR·병합 대상이 아니다.
+
+## 6. 전환 단계
+
+1. ✅ PR #1 생성, CI 통과, Ruleset·Environments·vars 적용, 보안 보완(2026-12-08).
+2. 소유자: PR #1 병합 → `preview` secrets 등록(4-1 도구, 명령 1개). 에이전트의 병합 API 호출은 deny 규칙에 막히는 것을 2026-12-08에 확인했다(의도된 동작).
+3. Deploy Preview를 `vercel`에서 1회 실행(별칭 이동 없이) → 소유자 승인 → 결과를 handover에 기록.
+4. `production` secrets 등록(별도 승인: Production 읽기 전용 자격증명을 GitHub에 등록).
+5. 다음 승인된 Production 릴리스를 워크플로로 배포하고, 같은 날 롤백 워크플로 dry-run을 확인한다.
+6. 두 번 연속 정상 배포 후 이 문서를 "기본 경로"로 바꾼다. CLI는 비상 수단으로 계속 문서화한다.
+
+## 7. 범위 밖(별도 설계·승인)
+
+- Production 마이그레이션 자동화(백업 → 적용 → 권한 검사 → 배포 순서를 Actions로).
+- 로그인 상태 자동 스모크(전용 스모크 계정과 짧은 세션).
+- Preview DB keep-alive(주 1회 `SELECT 1`).
+- 두 번째 승인자 계정(에이전트 자기 승인의 완전 차단), Preview 전용 Vercel 프로젝트(토큰 범위 분리).

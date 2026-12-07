@@ -1,5 +1,7 @@
 # 배포·검증·롤백
 
+**2026-12-07:** GitHub Actions 배포 체계(`.github/workflows/`)를 준비했다. 실제 배포로 검증될 때까지 이 문서의 CLI 절차가 기본이자 비상 복구 수단이다. 전환 상태는 [CI_CD.md](../CI_CD.md). 아래 검사 명령은 `bash scripts/ci/verify.sh` 하나로 실행할 수 있다(`next typegen` 포함).
+
 환경·비밀 관리·백업·마이그레이션의 상세 기준은 [기존 운영 가이드](../operations.md)를 따릅니다. 본 문서는 현재 저장소의 CLI 스크립트와 UTM 검증 항목을 연결합니다. 이번 UTM 표준 작업에서는 **Production 배포를 수행하지 않습니다**.
 
 ## 배포 전

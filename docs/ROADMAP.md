@@ -1,0 +1,42 @@
+# 로드맵과 백로그
+
+2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
+
+## 단계 0 — 개발 환경 이전 (진행 중)
+
+| # | 항목 | 상태 | 비고 |
+| --- | --- | --- | --- |
+| 0-1 | 현재 상태 조사, 미푸시 브랜치 보존, 최신 백업·롤백 대상 확인 | 완료 2026-12-07 | handover 1~5장 |
+| 0-2 | 맥락 문서(PROJECT_CONTEXT, ROADMAP, CLOUD_DEVELOPMENT, CI_CD), CLAUDE.md/AGENTS.md 정비 | 완료 2026-12-07 | |
+| 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료 2026-12-07 | GitHub Actions에서 통과(PR #1, 얕은 클론 문제 수정) |
+| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 병합만 남음 | fast-forward `fcb36c1`→`7c27b60`, PR #1(CI 통과, 소유자 병합 대기), Ruleset 2개, CODEOWNERS |
+| 0-5 | Claude Code Web 환경 생성·첫 세션 검증 | 사용자 작업 대기 | CLOUD_DEVELOPMENT.md 절차 |
+| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료. Preview 시크릿은 소유자가 등록 도구 1회 실행(dry-run 통과 2026-12-08) | CI_CD.md 전환 단계 |
+| 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
+
+## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
+
+1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정).
+2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
+3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
+4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부(보류), 두 번째 승인자 계정 또는 Preview 전용 Vercel 프로젝트(개발 브랜치 Preview 허용 조건), Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
+5. 로그인 상태 자동 스모크(전용 Production 스모크 계정) 설계 승인 여부.
+
+## 단계 2 — 보류된 릴리스
+
+- **지연 인증 + 등록 퍼널**(`feat/deferred-post-auth`): Preview 검증 완료. 운영 도구 변경과 섞인 배포 범위 정리, 실제 Google+사진 단일 흐름, iOS Safari 확인 후 승인 배포. 결과 불명 POST 멱등성은 별도 설계.
+- 웹 푸시(Production VAPID 설정, [CHAT_PUSH.md](CHAT_PUSH.md) 체크리스트).
+- 관리자 이름·소속 열람(`hold/admin-identity-views`): 정책·동의 재검토 필요.
+
+## 단계 3 — 신규 기능 (환경 이전 완료 후)
+
+UI/UX 개선, 캠퍼스 개인화, 지연 로그인 확대, 에브리타임 연계, 게시글 공유, 검색어 분석, 사용자 행동 분석, 관리자 분석 센터 개편. 각 항목은 개인정보 영향(수집 항목·보관 기간·동의)을 먼저 검토한다.
+
+## 백로그 (작은 개선·기술 부채)
+
+- 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
+- GitHub Actions의 액션을 커밋 SHA로 고정(현재 GitHub 공식 액션의 메이저 태그).
+- `isCurrentlySuspended()`가 실제 시계를 읽는 구조: 보유기간 정리처럼 `now`를 받는 호출부와 일관되게 시각 인자 지원 검토.
+- 쓰지 않는 `imageEmbeddingDino` 컬럼·인덱스 제거(마이그레이션, 승인 필요).
+- 오래된 로컬 worktree·브랜치 정리(`hotfix/callback-url-backslash` 등).
+- 공지 등 운영 문서에 남은 오래된 환경 가정(`.env` 기반 명령 예시) 정리.
