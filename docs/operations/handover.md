@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-07 20:30 KST.** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-07 23:00 KST.** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
@@ -21,14 +21,17 @@
 
 - 저장소 마이그레이션 83개, 마지막 `20261125010000_upload_intents`.
 - **Production**: 2026-11-22 하드닝 릴리스 때 마지막 두 마이그레이션(`…_user_sessions_valid_after`, `…_upload_intents`)까지 적용됨(릴리스 기록 [security-hardening-2026-11-22.md](security-hardening-2026-11-22.md)). 2026-11-24 승인 실행기 읽기 전용 검사에서 Preview 코드(484db6b)와 테이블 57·컬럼 520·enum 19 호환 확인. 이번 세션은 Production DB에 접속하지 않았다.
-- **Preview**: 2026-12-07 `prisma migrate status` 시도 → `tenant/user … not found` (프로젝트 일시정지). 일시정지 전까지 Production과 같은 83개 적용 상태로 기록되어 있음. Restore 후 `migrate status`로 재확인한다.
+- **Preview**: 2026-12-07 사용자 Restore 후 확인. `prisma migrate status` → 83개 모두 적용("up to date"). 읽기 전용 조회(`BEGIN READ ONLY`): `_prisma_migrations` 85행 = 적용 84 + 롤백 기록 1(`20261123000000_chat_realtime_grants`의 실패 시도, 이후 재적용).
+  - 적용 84 중 1개는 이 계보에 없는 `20261102000000_identity_access_purpose`(보류 브랜치 `hold/admin-identity-views`, 과거 Preview에만 적용, [THANK_NOTES.md](../THANK_NOTES.md)에 기록). `IdentityAccessLog.purpose`(기본값 `'report'`)와 `report_id` NULL 허용이 남아 있으나 현재 코드의 INSERT와 호환된다. Production에는 없다.
+  - `migrate diff`(DB → `schema.prisma`)의 나머지 차이는 Prisma 스키마로 표현하지 않는 마이그레이션 SQL 항목(HNSW 벡터 인덱스 6, 부분 인덱스, 수동 FK, `imageEmbeddingDino` 컬럼, 시간대 기본값)이다. 원격 DB에 `migrate dev`·`db push`를 쓰면 이것들이 지워지므로 금지 정책을 유지한다.
+  - 확장: `vector` 0.8.2, `pgcrypto` 1.3.
 - 지연 인증 브랜치는 스키마·마이그레이션 변경이 없다.
 
 ## 3. Git 저장소와 브랜치 (공개 저장소 `oyueo-mm/mju-lost-found`)
 
 | 브랜치 | 상태 |
 | --- | --- |
-| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 기준 `fcb36c1`로 Production(`109545e`)보다 뒤처져 있음. `security/hardening-2026-11-22`(`7c27b60`)로 fast-forward 가능(승인 후 처리 예정, 6장) |
+| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 승인에 따라 `7c27b60`(Production 소스)로 fast-forward, 이어서 PR #1(환경 이전) 병합. Ruleset으로 보호(아래) |
 | `main` | **무관한 과거 Streamlit 이력. 병합·PR 대상으로 쓰지 않는다** |
 | `security/hardening-2026-11-22` | Production 소스 + 기록 문서(`7c27b60`) |
 | `chore/cloud-dev-migration` | 이번 환경 이전 작업(CI, 클라우드 설정, 문서, 테스트 시계 수정). `7c27b60` 기반 |
@@ -40,13 +43,23 @@
 
 로컬 PC에만 있던 자료(이전 전 확인):
 - 오래된 worktree 8곳(`mju-lost-found-vercel-phase16-*`, `phase23`, `phase28-verify`)에 9월 실험(DINO 이미지 임베딩, 다중 사진 초기안)의 미커밋 변경이 있다. 해당 기능은 이후 다른 구현으로 Production에 반영됐으며 보존 가치는 낮다. 삭제하지 않았다.
-- 별도 저장소 `mju-find-backup-cloud`(클라우드 백업 코드, `36f2c69`)는 **원격이 없다**. 비공개 GitHub 저장소 생성 후 Push가 필요하다(사용자 작업).
+- 클라우드 백업 코드(로컬 `mju-find-backup-cloud`, `36f2c69`)는 2026-12-07 비공개 저장소 `oyueo-mm/mju-find-backup`(`main`)에 Push했다(11-22에 만들어 둔 빈 저장소). 실제 시크릿 값 대조 0건. **이 저장소의 Actions는 꺼 두었다**(일정 실행 방지). 활성화 절차 때 켠다.
+
+### GitHub 보안 설정 (2026-12-07 적용, API)
+
+- Ruleset `vercel: PR + CI 필수`: 직접 Push·삭제·강제 Push 금지, PR 필수, CI `verify` 통과, 코드 소유자 승인(`.github/CODEOWNERS` = `oyueo-mm`), 저장소 관리자는 PR 병합에서만 우회.
+- Ruleset `claude/*: 관리자만 생성·갱신`: Preview 시크릿을 쓰는 브랜치를 관리자(소유자, 클라우드 세션 포함)만 만들게 한다.
+- Environments: `preview`(배포 브랜치 `vercel`, `claude/*`), `production`(승인자 `oyueo-mm`, `vercel`만, 관리자 우회 금지). **시크릿은 아직 없다.**
+- 포크 PR 워크플로: 모든 외부 기여자 승인 필요. 기본 `GITHUB_TOKEN` 권한 read.
+- **쓰기 권한 협업자 3명**(`unttle`, `jihwan26`, `junbro07`)이 있다. 위 장치로 시크릿·배포 계보는 막았지만 필요 없으면 제거 또는 Read로 낮춘다(사용자 결정).
+- 공개 이력 점검(2026-12-07): 원격 브랜치 39개의 모든 blob(5,356개)과 커밋 메시지에서 로컬 `.env*`의 실제 비밀값 19개 대조 0건, 비밀 패턴은 테스트 픽스처뿐. 이메일은 공개 연락처(`src/lib/contact.ts`)와 테스트용 가짜 주소뿐.
 
 ## 4. 운영 이슈 (2026-12-07 조사)
 
 ### 4-1. Vercel Fluid Active CPU 75% 경고 (2026-12-03 메일)
 
-- Hobby 한도는 월 4시간 Active CPU. 초과하면 Hobby는 해당 기능을 **다음 주기까지 중단**한다(초과 과금 없음) → 함수가 멈추면 서비스 전체 장애. **현재 사용률과 주기 초기화 날짜를 대시보드(Usage)에서 즉시 확인해야 한다.** CLI(`vercel usage`)는 Hobby에서 404로 조회 불가.
+- Hobby 한도는 월 4시간 Active CPU. 초과하면 Hobby는 해당 기능을 **다음 주기까지 중단**한다(초과 과금 없음) → 함수가 멈추면 서비스 전체 장애. CLI(`vercel usage`)는 Hobby에서 404로 조회 불가해 대시보드로 확인한다.
+- **2026-12-07 대시보드(사용자 확인):** Fluid Active CPU 2h 37m / 4h(65.4%), Function Invocations 81,945 / 1,000,000(8.19%), Deployment Storage 15.88MB / 10GB. 12-03 경고(75%)보다 낮으므로 그 사이 주기가 바뀐 것으로 보인다. **판단에는 주기 시작일이 필요하다**: 주기가 며칠 전 시작됐다면 65%는 빠른 소진 속도이고 주기 안에 4시간을 넘을 수 있다. 사용자 결정(2026-12-07): 무료 플랜 유지, 본격 최적화 보류. 대시보드 Usage 상단의 주기 기간과 함께 수치를 2~3일마다 기록하고, 남은 일수 대비 소진 속도로 초과가 예상되면 즉시 보고한다.
 - 2026-12-07 최근 1시간 Production 요청은 6건(확인 요청 포함)으로 평시 트래픽은 적다. 사용량은 특정 시기의 몰림, 봇/크롤러, AI 모델 콜드 스타트(텍스트 110MB+이미지 모델 로딩), 매일 cron(임베딩 유지보수), prefetch 중 하나일 가능성이 있으나 **원인 미확인**(Hobby 로그 보관 약 1시간).
 - 대시보드에서 볼 것: Usage → Fluid Active CPU의 일별 추이와 함수(경로)별 비중, 주기 시작일. Observability의 상위 경로.
 - 무료 범위 대응 후보(별도 승인 작업): 홈 카테고리 링크 prefetch 끄기, 봇 경로 `robots` 점검, 콜드 스타트 시 불필요한 모델 로딩 여부 측정. 유료 전환은 사용자 결정.
@@ -68,11 +81,11 @@
 
 | 항목 | 성격 | 상태 |
 | --- | --- | --- |
-| Vercel Usage 확인(CPU, 주기) | 사용자 확인 | 긴급 |
-| Supabase Preview Restore | 사용자 조작 | 필요 |
-| `vercel` 브랜치 fast-forward(`fcb36c1`→`7c27b60`) | GitHub 기본 브랜치 변경(배포 영향 없음) | 승인 대기 |
-| `chore/cloud-dev-migration` PR 생성·병합 | 사용자 검토 | 대기 |
-| GitHub Environments·Secrets 등록, `vercel` 브랜치 보호 | 시크릿 등록 | 사용자 작업 |
+| Vercel Usage 확인 | 사용자 확인 | 완료 2026-12-07: Active CPU 2h37m/4h(65.4%), 호출 8.19%, 저장 15.88MB. 중단 임박 아님 |
+| Supabase Preview Restore | 사용자 조작 | 완료 2026-12-07, 연결·마이그레이션 확인(2장) |
+| `vercel` fast-forward, PR #1, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
+| Environments 시크릿 등록(preview, production) | 시크릿 등록 | 사용자 작업 대기([CI_CD.md](../CI_CD.md) 3장) |
+| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 사용자 결정 |
 | Claude Code Web 환경 생성 | 사용자 작업 | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |

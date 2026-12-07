@@ -8,18 +8,18 @@
 | --- | --- | --- | --- |
 | 0-1 | 현재 상태 조사, 미푸시 브랜치 보존, 최신 백업·롤백 대상 확인 | 완료 2026-12-07 | handover 1~5장 |
 | 0-2 | 맥락 문서(PROJECT_CONTEXT, ROADMAP, CLOUD_DEVELOPMENT, CI_CD), CLAUDE.md/AGENTS.md 정비 | 완료 2026-12-07 | |
-| 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료(로컬 WSL 검증) | GitHub 실행은 PR 생성 후 확인 |
-| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 승인·사용자 작업 대기 | |
+| 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료 2026-12-07 | GitHub Actions에서 통과(PR #1, 얕은 클론 문제 수정) |
+| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 완료 2026-12-07 | fast-forward `fcb36c1`→`7c27b60`, PR #1, Ruleset 2개, CODEOWNERS |
 | 0-5 | Claude Code Web 환경 생성·첫 세션 검증 | 사용자 작업 대기 | CLOUD_DEVELOPMENT.md 절차 |
-| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 사용자 작업 대기 | CI_CD.md 전환 단계 |
+| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료, 시크릿 등록 사용자 대기 | CI_CD.md 전환 단계 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 
 1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정).
-2. Supabase Preview Restore, 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore).
-3. 클라우드 백업 활성화(비공개 저장소, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
-4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, `vercel` 브랜치 보호, Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
+2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
+3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
+4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부, Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
 5. 로그인 상태 자동 스모크(전용 Production 스모크 계정) 설계 승인 여부.
 
 ## 단계 2 — 보류된 릴리스
