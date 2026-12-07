@@ -1,0 +1,41 @@
+# Quality gate for every pull request and every push to the deploy line.
+# No secrets, no database, no deployment: scripts/ci/verify.sh is the same
+# gate that Claude Code Web sessions and WSL run (docs/CI_CD.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [vercel]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # ~200 MB of pinned ONNX models (scripts/downloadModel.mjs checks every
+      # file's SHA-256, so a cached copy is verified before it is trusted).
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/downloadModel.mjs') }}
+
+      - name: Quality gate (install, prisma generate, QR registry, route types, typecheck, lint, unit tests, build)
+        run: bash scripts/ci/verify.sh

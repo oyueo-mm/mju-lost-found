@@ -1,0 +1,69 @@
+# Production rollback through scripts/deployments/rollback.mjs, which refuses
+# forbidden targets (scripts/deployments/rollbackPolicy.mjs) and confirms
+# mju-find.vercel.app afterwards. No database access; a rollback never undoes
+# a migration. Same `production` environment approval as a deploy.
+#
+# The local CLI path stays as the emergency fallback (docs/CI_CD.md):
+#   node scripts/deployments/rollback.mjs <dpl_...> --confirm-production [--dry-run]
+name: Rollback Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "dpl_... to roll back to (checked against the forbidden list)"
+        required: true
+        type: string
+      dry_run:
+        description: "Only check the target"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/vercel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      TARGET: ${{ inputs.target }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Input
+        run: '[[ "$TARGET" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::target must be a dpl_ id"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # rollback.mjs checks the target commit's ancestry (TLS code)
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the Vercel CLI only
+        run: npm install --global vercel@59.11.7 --no-audit --no-fund
+
+      - name: Link the project
+        run: |
+          mkdir -p .vercel
+          node -e 'require("fs").writeFileSync(".vercel/project.json", JSON.stringify({ orgId: process.env.VERCEL_ORG_ID, projectId: process.env.VERCEL_PROJECT_ID }))'
+
+      - name: Rollback
+        run: |
+          args=("$TARGET" --confirm-production)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node scripts/deployments/rollback.mjs "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

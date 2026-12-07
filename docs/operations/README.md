@@ -20,7 +20,9 @@
 | [D-2 Production 최종 결과](release-d2-production-2026-11-16.md) | 현재 Production 8baa381·공존 보완·53개 테이블 복원·성능 비교 |
 | [D-3 상세 계획](release-d3-plan-2026-11-16.md) | Auth.js 연결·private 수신·참여자 권한·읽음 검증·이벤트 합치기, 미구현 |
 | [보안 후속 항목](security-followups.md) | 삭제 이미지 CDN 잔존·백업 snapshot 일관성 문제 |
-| [인수인계](handover.md) | 계정·권한·등록부·현장 상태·미결 사항 전달 |
+| [인수인계](handover.md) | **현재 배포·DB·브랜치 상태**, 운영 이슈, 승인 대기, 계정·등록부·현장 미결 사항 |
+| [프로젝트 맥락](../PROJECT_CONTEXT.md) · [로드맵](../ROADMAP.md) | 새 세션 진입점, 우선순위와 백로그 |
+| [클라우드 개발](../CLOUD_DEVELOPMENT.md) · [CI/CD](../CI_CD.md) | Claude Code Web 환경, GitHub Actions 배포 체계와 전환 단계 |
 
 기존 상세 지침은 복제하지 않고 아래 원문을 연결합니다.
 

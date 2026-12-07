@@ -1,0 +1,140 @@
+# Preview deployment through the existing deploy tooling
+# (scripts/deployments/deploy.mjs: prisma generate -> client gate -> Preview
+# DB compatibility gate -> vercel deploy -> DeploymentRecord -> CSP check).
+#
+# Runs only on request, never on every push: each deployment costs ~0.31 GB of
+# the Hobby plan's 10 GB Function Storage, and going over it once made Vercel
+# prune old deployments, rollback targets included (docs/CI_CD.md).
+#
+#   - Actions > Deploy Preview > Run workflow (pick the branch), or
+#   - label a same-repository pull request `deploy-preview`
+#     (REST: POST /repos/{owner}/{repo}/issues/{pr}/labels).
+#
+# GitHub environment `preview` holds (docs/CI_CD.md, "시크릿"):
+#   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
+#   vars     VERCEL_ORG_ID, VERCEL_PROJECT_ID, PREVIEW_SUPABASE_URL,
+#            MAX_DEPLOYMENTS (optional, default 20)
+name: Deploy Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      alias:
+        description: "Also move the fixed alias mju-lost-found-preview.vercel.app (Google login works only there)"
+        type: boolean
+        default: false
+      csp_mode:
+        description: "MJU_CSP_MODE for this build (Production runs report-only)"
+        type: choice
+        options: [report-only, off]
+        default: report-only
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'deploy-preview' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: preview
+    defaults:
+      run:
+        shell: bash # -eo pipefail: a failed deploy.mjs is not hidden by tee
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      ALIAS: ${{ github.event_name == 'workflow_dispatch' && inputs.alias || false }}
+      CSP_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.csp_mode || 'report-only' }}
+    steps:
+      - name: Required settings present
+        env:
+          HAS_DB: ${{ secrets.PREVIEW_DIRECT_URL != '' && secrets.PREVIEW_DATABASE_URL != '' }}
+        run: |
+          missing=0
+          for v in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set in the 'preview' environment"; missing=1; fi
+          done
+          if [ "$HAS_DB" != "true" ]; then echo "::error::PREVIEW_DATABASE_URL / PREVIEW_DIRECT_URL are not set"; missing=1; fi
+          exit $missing
+
+      - uses: actions/checkout@v4
+        with:
+          # the PR head for a label event; the dispatched branch otherwise
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --global vercel@59.11.7 --no-audit --no-fund
+
+      - name: Quality gate (no build: Vercel builds the upload)
+        run: bash scripts/ci/verify.sh --skip-install --skip-build
+
+      - name: Link the Vercel project and write the Preview DB file
+        env:
+          PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+          PREVIEW_DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+          PREVIEW_SUPABASE_URL: ${{ vars.PREVIEW_SUPABASE_URL }}
+        run: |
+          umask 077
+          mkdir -p .vercel
+          node -e 'require("fs").writeFileSync(".vercel/project.json", JSON.stringify({ orgId: process.env.VERCEL_ORG_ID, projectId: process.env.VERCEL_PROJECT_ID }))'
+          {
+            printf 'DATABASE_URL=%s\n' "$PREVIEW_DATABASE_URL"
+            printf 'DIRECT_URL=%s\n' "$PREVIEW_DIRECT_URL"
+            if [ -n "$PREVIEW_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PREVIEW_SUPABASE_URL"; fi
+          } > .env.preview.local
+          vercel whoami
+
+      - name: Function Storage guard (Hobby 10 GB)
+        env:
+          MAX_DEPLOYMENTS: ${{ vars.MAX_DEPLOYMENTS || '20' }}
+        run: |
+          vercel api "/v6/deployments?projectId=${VERCEL_PROJECT_ID}&limit=100" > "$RUNNER_TEMP/deployments.json"
+          node -e '
+            const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).deployments ?? [];
+            const kept = list.filter((d) => d.state === "READY" || d.readyState === "READY").length;
+            const max = Number(process.env.MAX_DEPLOYMENTS);
+            console.log(`kept deployments: ${kept} (limit ${max}, ~0.31 GB each)`);
+            if (kept >= max) { console.error("::error::too many kept deployments; remove expired Previews first (never the Production rollback target)"); process.exit(1); }
+          ' "$RUNNER_TEMP/deployments.json"
+
+      - name: Deploy (scripts/deployments/deploy.mjs preview)
+        run: |
+          args=(preview "--csp-mode=${CSP_MODE}")
+          if [ "$ALIAS" = "true" ]; then args+=(--alias); fi
+          node scripts/deployments/deploy.mjs "${args[@]}" | tee "$RUNNER_TEMP/deploy.log"
+
+      - name: Confirm the deployed commit
+        run: |
+          url=$(grep -oE 'https://[a-z0-9-]+-[a-z0-9]{9}-oyueo\.vercel\.app' "$RUNNER_TEMP/deploy.log" | head -1)
+          sha=$(vercel curl /api/version --deployment "$url" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
+          expected=$(git rev-parse HEAD)
+          {
+            echo "### Preview deployment"
+            echo "- URL: $url"
+            echo "- commit: \`$sha\` (expected \`$expected\`)"
+            echo "- fixed alias moved: $ALIAS, CSP: $CSP_MODE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$sha" = "$expected"
+
+      - name: Remove credential files
+        if: always()
+        run: rm -f .env.preview.local

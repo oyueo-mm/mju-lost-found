@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/cloud/session-start.sh\"",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(node scripts/deployments/deploy.mjs production:*)",
+      "Bash(node scripts/deployments/rollback.mjs:*)",
+      "Bash(npm run operations:production:*)",
+      "Bash(node scripts/db/approved-operation.mjs:*)",
+      "Bash(vercel deploy --prod:*)",
+      "Bash(npx vercel deploy --prod:*)",
+      "Bash(vercel rollback:*)",
+      "Bash(npx vercel rollback:*)",
+      "Bash(vercel promote:*)",
+      "Bash(npx vercel promote:*)",
+      "Bash(vercel env:*)",
+      "Bash(npx vercel env:*)",
+      "Bash(npx prisma migrate deploy:*)",
+      "Bash(npx prisma migrate resolve:*)",
+      "Bash(npx prisma db push:*)",
+      "Bash(npx prisma migrate reset:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin --delete:*)"
+    ]
+  }
+}

@@ -8,6 +8,25 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+# MJU Find 작업 시작점
+
+새 세션은 아래 순서로 읽고 시작한다. 기존 대화 기록 없이 작업을 이어갈 수 있도록 상태는 문서에 남긴다.
+
+1. `docs/PROJECT_CONTEXT.md` — 서비스 목적, 아키텍처, 기능, 결정 배경, 장애 사례, 정책 요약
+2. `docs/operations/handover.md` — 현재 Production/Preview 배포 ID·커밋, DB 상태, 브랜치, 진행 중 운영 이슈, 승인 대기 항목
+3. `docs/ROADMAP.md` — 우선순위, 보류 릴리스, 백로그
+4. `docs/CLOUD_DEVELOPMENT.md`, `docs/CI_CD.md` — 클라우드 개발·검증, GitHub Actions 배포 체계
+5. 작업 영역의 상세 문서: `docs/operations.md`, `docs/operations/*.md`
+
+반드시 지킬 사실:
+
+- 품질 게이트: `bash scripts/ci/verify.sh` (`--skip-install`, `--skip-build` 선택). 비밀값·DB 없이 동작한다.
+- 저장소는 **공개**다. 비밀값·세션 쿠키·실사용자 정보·개인 사정을 커밋·문서·PR에 쓰지 않는다.
+- GitHub 기본 브랜치이자 배포 계보는 `vercel`이다. `main`은 무관한 과거 이력이므로 병합·PR 대상으로 쓰지 않는다.
+- Vercel은 GitHub와 연동되어 있지 않다. 배포는 `scripts/deployments/deploy.mjs`(로컬 CLI, 비상 수단) 또는 GitHub Actions(`docs/CI_CD.md`)로만 한다. 게이트를 우회하지 않는다.
+- 마이그레이션은 백업 → Preview → (승인) Production → 앱 배포 순서다. 원격 DB에 `prisma migrate dev/reset`, `db push`, `SET SESSION`을 쓰지 않는다.
+- 작업을 마치면 `docs/operations/handover.md`의 현재 상태와 `docs/ROADMAP.md`를 갱신한다.
+
 # MJU Find 자율 작업 및 운영 안전 정책
 
 아래 정책은 승인된 목표와 작업 범위 안에서 적용한다. 최신 사용자 지시와 플랫폼 권한 정책을 우선하며, 상시 허용 목록 자체가 새로운 Production 작업의 승인을 뜻하지 않는다.
