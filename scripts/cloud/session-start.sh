@@ -39,6 +39,13 @@ else
   echo "npm ci: skipped (lockfile unchanged)"
 fi
 
+# Policy archive tests read past revisions (git rev-parse <sha>:<path>); a
+# shallow clone fails them, so fetch the full history once.
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+  git fetch --unshallow --quiet >/tmp/mju-unshallow.log 2>&1 \
+    && echo "git history: unshallowed" || { echo "WARNING: git fetch --unshallow failed"; tail -5 /tmp/mju-unshallow.log; }
+fi
+
 npx --no-install prisma generate --config prisma7.config.ts >/tmp/mju-prisma.log 2>&1 \
   && echo "prisma generate: ok" || { echo "WARNING: prisma generate failed"; tail -20 /tmp/mju-prisma.log; }
 npx --no-install next typegen >/tmp/mju-typegen.log 2>&1 \

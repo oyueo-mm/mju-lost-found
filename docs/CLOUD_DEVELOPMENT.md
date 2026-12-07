@@ -38,7 +38,13 @@ npx vitest run <경로>                                    # 부분 테스트
 
 - PR: 세션 화면의 **Create PR** 버튼을 쓴다. 클라우드의 GitHub 프록시는 GraphQL을 막아 `gh pr`·`gh issue`가 실패한다. REST(`gh api repos/oyueo-mm/mju-lost-found/...`)는 동작한다.
 - 프록시는 Push 대상 브랜치를 제한하지 않는다. `vercel` 브랜치 보호(Ruleset)로 직접 Push를 막는다([CI_CD.md](CI_CD.md) 5장).
-- Preview 배포가 필요하면 PR에 `deploy-preview` 라벨을 붙이거나 Actions의 Deploy Preview를 실행한다(REST: `POST /repos/{owner}/{repo}/issues/{pr}/labels`).
+- Preview 배포는 `claude/*` 또는 `vercel` 브랜치에서 Deploy Preview 워크플로를 실행한다. 다른 브랜치는 `preview` 환경이 거부한다.
+  ```bash
+  gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/deploy-preview.yml/dispatches     -f ref="$(git branch --show-current)" -f 'inputs[alias]=false' -f 'inputs[csp_mode]=report-only'
+  gh api 'repos/oyueo-mm/mju-lost-found/actions/runs?per_page=3' --jq '.workflow_runs[] | [.id,.name,.head_branch,.status,.conclusion] | @tsv'
+  ```
+  실행 결과(배포 ID, `/api/version` 커밋)는 run 로그(`gh api repos/oyueo-mm/mju-lost-found/actions/jobs/<job>/logs`)에서 읽는다. 세션에서 Vercel·DB에 직접 붙지 않는다.
+- 테스트는 git 전체 이력이 필요하다(정책 원문 보관 테스트가 과거 커밋을 읽음). SessionStart 훅이 얕은 클론이면 `git fetch --unshallow`를 실행하고, `verify.sh`는 얕은 클론이면 원인을 출력하고 멈춘다.
 - 로그인 화면·DB가 필요한 검증은 Preview 배포 후 사용자 확인 또는 Preview 합성 계정 방식으로 한다. 클라우드 세션에서 Preview DB에 직접 붙지 않는다.
 - 리소스: 약 4 vCPU·16GB RAM·30GB 디스크(문서 기준 근사치). Vitest는 `--maxWorkers=2`로 충분하다.
 

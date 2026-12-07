@@ -46,6 +46,10 @@ run "QR registry" npm run --silent operations:validate
 run "route types" npx --no-install next typegen
 run "typecheck" npx --no-install tsc --noEmit
 run "lint (source scope)" npx --no-install eslint src scripts next.config.ts vitest.config.ts
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+  echo "error: shallow clone. Policy archive tests read past revisions; run 'git fetch --unshallow' (Actions: checkout with fetch-depth: 0)." >&2
+  exit 1
+fi
 run "unit tests" npx --no-install vitest run --maxWorkers=2
 if [ "$build" = 1 ]; then run "build" npm run build; fi
 echo "verify.sh: all checks passed"

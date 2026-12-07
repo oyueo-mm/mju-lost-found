@@ -7,8 +7,14 @@
 # prune old deployments, rollback targets included (docs/CI_CD.md).
 #
 #   - Actions > Deploy Preview > Run workflow (pick the branch), or
-#   - label a same-repository pull request `deploy-preview`
-#     (REST: POST /repos/{owner}/{repo}/issues/{pr}/labels).
+#   - REST: POST /repos/{owner}/{repo}/actions/workflows/deploy-preview.yml/dispatches
+#     with {"ref":"<branch>","inputs":{...}} (works from a cloud session via `gh api`).
+#
+# Who can run it with secrets: environment `preview` only admits the branches in
+# its deployment branch policy (vercel, claude/*), and repository rulesets let
+# only the repository admin create or update those branches. There is no
+# pull_request trigger: anyone with write access can label a PR, and the Vercel
+# token in this environment cannot be scoped to Preview (docs/CI_CD.md).
 #
 # GitHub environment `preview` holds (docs/CI_CD.md, "시크릿"):
 #   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
@@ -28,8 +34,6 @@ on:
         type: choice
         options: [report-only, off]
         default: report-only
-  pull_request:
-    types: [labeled]
 
 permissions:
   contents: read
@@ -40,10 +44,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.label.name == 'deploy-preview' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: preview
@@ -54,8 +54,8 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      ALIAS: ${{ github.event_name == 'workflow_dispatch' && inputs.alias || false }}
-      CSP_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.csp_mode || 'report-only' }}
+      ALIAS: ${{ inputs.alias }}
+      CSP_MODE: ${{ inputs.csp_mode }}
     steps:
       - name: Required settings present
         env:
@@ -70,8 +70,8 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          # the PR head for a label event; the dispatched branch otherwise
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@v4
