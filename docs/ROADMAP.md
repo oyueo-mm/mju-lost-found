@@ -11,7 +11,7 @@
 | 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료 2026-12-07 | GitHub Actions에서 통과(PR #1, 얕은 클론 문제 수정) |
 | 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 병합만 남음 | fast-forward `fcb36c1`→`7c27b60`, PR #1(CI 통과, 소유자 병합 대기), Ruleset 2개, CODEOWNERS |
 | 0-5 | Claude Code Web 환경 생성·첫 세션 검증 | 사용자 작업 대기 | CLOUD_DEVELOPMENT.md 절차 |
-| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료, 시크릿 등록 사용자 대기 | CI_CD.md 전환 단계 |
+| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료. Preview 시크릿은 소유자가 등록 도구 1회 실행(dry-run 통과 2026-12-08) | CI_CD.md 전환 단계 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)

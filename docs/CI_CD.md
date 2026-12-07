@@ -80,7 +80,23 @@ Settings → Environments. 보호 규칙과 vars는 2026-12-07~08 API로 적용�
 | `preview` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PREVIEW_DATABASE_URL`(6543 풀러), `PREVIEW_DIRECT_URL`(5432) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PREVIEW_SUPABASE_URL`, (선택) `MAX_DEPLOYMENTS` |
 | `production` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PRODUCTION_DB_GATE_URL`(backup_reader, 5432), `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PRODUCTION_SUPABASE_URL`, `PREVIEW_SUPABASE_URL` |
 
-- `VERCEL_TOKEN`: Vercel → Account Settings → Tokens에서 팀 `oyueo` 범위로, 만료 기간을 두고 **환경별로 따로** 발급한다(회수 범위 축소). 로컬 CLI 로그인은 비상 수단으로 유지한다.
+- `VERCEL_TOKEN`: **환경별로 따로**, 만료 기간을 두고 발급한다(회수 범위 축소). Vercel API `POST /v3/user/tokens`에 `teamId`와 `projectId`를 주면 **이 프로젝트 하나로 제한된 토큰**을 만들 수 있다(CLI 59.11.7에 들어 있는 공식 OpenAPI 명세로 확인). 같은 프로젝트 안의 Preview와 Production을 나누지는 못한다. 로컬 CLI 로그인은 비상 수단으로 유지한다.
+
+### 4-1. 시크릿 등록 도구 (소유자 실행 전용)
+
+`.github/tools/secrets/register-preview-secrets.mjs`. 에이전트는 dry-run만 실행한다. 실제 등록은 `.claude/settings.json`의 deny(Environment·시크릿 API)를 에이전트가 우회하지 않도록 **소유자가 직접** 실행한다.
+
+```bash
+npm ci --ignore-scripts --prefix .github/tools/secrets          # libsodium-wrappers 0.8.4 (lockfile 고정)
+node .github/tools/secrets/register-preview-secrets.mjs --dry-run
+node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW --days=90
+```
+
+- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지, GitHub 자격증명이 저장소 관리자인지.
+- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일)을 만든다. 그 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있는지 확인한 뒤, 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다.
+- 실패하면 만든 토큰을 바로 삭제한다. 값은 출력·기록·파일 저장하지 않는다.
+- 갱신: 만료 전에 같은 명령을 다시 실행하고, 이전 토큰은 https://vercel.com/account/settings/tokens 에서 삭제한다.
+- 미검증: 프로젝트 한정 토큰으로 `vercel deploy`·`vercel curl`이 되는지는 첫 Preview 배포에서 확인한다. 안 되면 토큰을 지우고 팀 범위 토큰으로 바꾼다(도구 수정 필요).
 
 ## 5. 브랜치 정책
 
@@ -97,7 +113,7 @@ Settings → Environments. 보호 규칙과 vars는 2026-12-07~08 API로 적용�
 ## 6. 전환 단계
 
 1. ✅ PR #1 생성, CI 통과, Ruleset·Environments·vars 적용, 보안 보완(2026-12-08).
-2. 소유자: PR #1 병합 → `preview` secrets 등록.
+2. 소유자: PR #1 병합 → `preview` secrets 등록(4-1 도구, 명령 1개). 에이전트의 병합 API 호출은 deny 규칙에 막히는 것을 2026-12-08에 확인했다(의도된 동작).
 3. Deploy Preview를 `vercel`에서 1회 실행(별칭 이동 없이) → 소유자 승인 → 결과를 handover에 기록.
 4. `production` secrets 등록(별도 승인: Production 읽기 전용 자격증명을 GitHub에 등록).
 5. 다음 승인된 Production 릴리스를 워크플로로 배포하고, 같은 날 롤백 워크플로 dry-run을 확인한다.

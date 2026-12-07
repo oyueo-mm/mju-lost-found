@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-08 01:40 KST.** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-08 (자동화 준비 반영).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
@@ -77,6 +77,7 @@
 
 - 현재: **운영자 노트북**의 작업 스케줄러가 매일 04:00 Production 백업 + 암호화 + WSL 복원 검증(`ops/backup` worktree). 노트북이 꺼져 있거나 덮개가 닫히면 실행되지 않는다. 노트북 없이 운영하려면 클라우드 백업 활성화가 선행되어야 한다.
 - 클라우드 백업(GitHub Actions + R2 + Worker): 코드·Runbook 완료, Preview 검증 완료, Production `backup_reader` 역할 생성 완료. 사용자 인프라 설정(비공개 저장소, R2, 비용 경보)과 활성화 승인이 남음. 기록 [cloud-backup-2026-11-22.md](cloud-backup-2026-11-22.md), [backup-strategy-review-2026-11-22.md](backup-strategy-review-2026-11-22.md).
+- 활성화 준비(2026-12-08): 남은 것은 모두 소유자 조작 또는 비용 결정이다 — Cloudflare R2 활성화(결제 수단 등록 필요, 사용량 과금 경보 확인), 이 PC에서 `npx wrangler login`, 복구 키 2개 생성·오프라인 보관, 감시용 GitHub 토큰, Supabase S3 키, 백업 저장소 Environments 시크릿, Actions 켜기. 이후 `tools/setup-r2.sh`와 설정 대조(RUNBOOK 3-6)는 작업자가 한다. 순서는 백업 저장소 `docs/RUNBOOK.md` 3장.
 - 최근 노트북 백업: `auto-2026-12-07` 복원 검증 완료(`backup-status.json` lastSuccessAt 2026-12-07 16:11 KST, 오류 없음, 코드 `ops/backup` `0ff6a70`). 이것이 이전 작업 전의 최신 백업·복원 검증 지점이다.
 
 ## 6. 미결 사항과 필요한 승인 (요약)
@@ -86,10 +87,11 @@
 | Vercel Usage 확인 | 사용자 확인 | 완료 2026-12-07: Active CPU 2h37m/4h(65.4%), 호출 8.19%, 저장 15.88MB. 중단 임박 아님 |
 | Supabase Preview Restore | 사용자 조작 | 완료 2026-12-07, 연결·마이그레이션 확인(2장) |
 | `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
-| PR #1 병합 | 사용자 클릭 | 대기(CI 통과) |
-| Environments 시크릿 등록(preview, production) | 시크릿 등록 | 사용자 작업 대기([CI_CD.md](../CI_CD.md) 3장) |
+| PR #1 병합 | 사용자 클릭 | 대기(CI 통과). 에이전트의 API 병합 시도는 `.claude/settings.json` deny에 막힘(2026-12-08, 의도된 동작) |
+| `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
+| `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
-| Claude Code Web 환경 생성 | 사용자 작업 | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) |
+| Claude Code Web 환경 생성 | 사용자 작업(웹 UI 전용, API·CLI 없음 — 공식 문서 확인 2026-12-08) | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md). 로컬 `claude --cloud`로 검증 세션을 띄우는 시도는 권한 정책에 거부되어 하지 않음 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |
