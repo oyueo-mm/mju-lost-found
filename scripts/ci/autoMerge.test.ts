@@ -8,6 +8,8 @@ import { findVerification, parseVerification } from "./verification.mjs";
 import { judge, parseBump, compareVersions, actionPins } from "./dependabot-cleanup.mjs";
 import { decide, isAppChange } from "./auto-preview.mjs";
 import { classifyRisk } from "./pr-risk.mjs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
 
 const SHA = "a".repeat(40);
 const SHA2 = "b".repeat(40);
@@ -40,9 +42,29 @@ describe("merge-guard decision", () => {
     const d = decideFor([file("docs/x.md")]);
     expect(d).toMatchObject({ state: "success", autoEligible: true, owner: [] });
   });
-  it("low risk, CI running: pending but eligible for auto-merge", () => {
-    const d = decideFor([file("docs/x.md")], { checkRuns: running });
-    expect(d).toMatchObject({ state: "pending", autoEligible: true });
+  it("CI not finished on this head: pending and NOT eligible (auto-merge only after CI success)", () => {
+    expect(decideFor([file("docs/x.md")], { checkRuns: running })).toMatchObject({ state: "pending", autoEligible: false });
+    expect(decideFor([file("docs/x.md")], { checkRuns: [] })).toMatchObject({ state: "pending", autoEligible: false });
+  });
+  it("GitHub still computing mergeability does not block enabling", () => {
+    expect(decideFor([file("docs/x.md")], { over: { mergeable: null, mergeable_state: "unknown" } })).toMatchObject({ state: "pending", autoEligible: true });
+  });
+  it("unread comments (a later fail record could be missing): never success", () => {
+    const files = [file("src/components/A.tsx")];
+    const r = evaluate({ pr: pr(), files, checkRuns: green, comments: [record("medium")], commentsComplete: false });
+    expect(r.waiting.map((w: { code: string }) => w.code)).toEqual(["verification-unreadable"]);
+    expect(guardDecision(r, { author: "oyueo-mm", files })).toMatchObject({ state: "pending", autoEligible: false });
+  });
+  it("task-record approvals and agent directive documents", () => {
+    expect(classifyRisk([file("docs/tasks/X.json", '+  "checkpoint": "y"')]).risk).toBe("medium");
+    expect(classifyRisk([file("docs/operations/handover.md")]).risk).toBe("medium");
+    expect(classifyRisk([file("docs/PROJECT_CONTEXT.md")]).risk).toBe("medium");
+    expect(classifyRisk([file("docs/ROADMAP.md")]).risk).toBe("low");
+    const approvals = [file("docs/tasks/X.json", '+    { "item": "Production 배포", "state": "approved", "basis": "x" }')];
+    expect(decideFor(approvals, { comments: [record("medium")] })).toMatchObject({ state: "pending", autoEligible: false });
+    expect(decideFor(approvals, { comments: [record("medium")] }).owner[0]).toMatch(/^approvals:/);
+    expect(decideFor([file("docs/tasks/X.json", '+  "checkpoint": "y"')], { comments: [record("medium")] }).autoEligible).toBe(true);
+    expect(decideFor([{ filename: "docs/tasks/X.json", status: "modified" } as never], { comments: [record("high")] }).autoEligible).toBe(false);
   });
   it("medium without a record for this head: pending, not eligible", () => {
     const files = [file("src/components/A.tsx")];
@@ -119,6 +141,10 @@ describe("Dependabot cleanup", () => {
     expect(judge(dep("chore(deps): bump actions/setup-node from 4.4.0 to 7.2.0", "dependabot/github_actions/actions/setup-node-7.2.0"), wf).action).toBe("keep");
     expect(judge(dep("chore(deps): bump actions/cache from 4.3.0 to 6.1.0", "dependabot/github_actions/actions/cache-6.1.0"), wf).action).toBe("close");
   });
+  it("reads quoted uses", () => {
+    expect(judge(dep("chore(deps): bump actions/checkout from 4.4.0 to 7.0.1"), [`- uses: "actions/checkout@${"c".repeat(40)}" # v7.0.1`]).action).toBe("close");
+    expect(judge(dep("chore(deps): bump actions/checkout from 4.4.0 to 7.0.1"), [`- uses: 'actions/checkout@${"c".repeat(40)}' # v4.4.0`]).action).toBe("keep");
+  });
   it("keeps anything unclear", () => {
     expect(judge({ ...dep("chore(deps): bump actions/checkout from 4.4.0 to 7.0.1"), user: { login: "oyueo-mm" } }, wf).action).toBe("keep");
     expect(judge(dep("chore(deps): bump the github-actions group with 3 updates"), wf).action).toBe("keep");
@@ -149,7 +175,21 @@ describe("automatic Preview", () => {
 });
 
 describe("pr-risk: files the deploy job runs with the token", () => {
-  it.each([".vercelignore", ".npmrc", "src/lib/devstats/vercelDeployment.mjs"])("%s is high", (p) => {
+  it.each([".vercelignore", ".npmrc", "certs/supabase-prod-ca-2021.crt", "src/lib/devstats/vercelDeployment.mjs"])("%s is high", (p) => {
     expect(classifyRisk([file(p)]).risk).toBe("high");
+  });
+  it("every local module the deploy tools import (transitively) is high", () => {
+    const seen = new Set<string>();
+    const queue = readdirSync("scripts/deployments").filter((f) => /\.m?js$/.test(f)).map((f) => join("scripts/deployments", f));
+    while (queue.length) {
+      const f = queue.shift()!;
+      if (seen.has(f) || !existsSync(f)) continue;
+      seen.add(f);
+      const text = readFileSync(f, "utf8");
+      for (const m of text.matchAll(/(?:from\s*|import\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) queue.push(normalize(join(dirname(f), m[1])));
+    }
+    const low = [...seen].filter((f) => classifyRisk([file(f)]).risk !== "high");
+    expect(seen.size).toBeGreaterThan(3);
+    expect(low).toEqual([]);
   });
 });

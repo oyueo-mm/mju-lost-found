@@ -31,6 +31,7 @@ export const HIGH_PATHS = [
   [/^(package|package-lock)\.json$/, "의존성"],
   [/^(vercel\.json|next\.config\.ts)$/, "배포·보안 헤더 설정"],
   [/^(\.vercelignore|\.npmrc)$/, "배포 업로드 범위·패키지 설치 설정"],
+  [/^certs\//, "운영·Preview DB 인증서(CA)"],
   [/^src\/lib\/devstats\/vercelDeployment\.mjs$/, "배포 도구(deploy.mjs·record.mjs)가 토큰과 함께 실행하는 코드"],
   [/^src\/proxy\.ts$/, "요청 프록시(인증·보안 헤더)"],
   [/^src\/lib\/(auth|permissions|security|identity|externalAccess|rateLimit|retention|db|supabase|storage|moderation)\//, "인증·권한·개인정보·보안·저장소"],
@@ -61,6 +62,12 @@ export function isNoBehaviourChange(file) {
 export const isDocPath = (p) => /^docs\//.test(p) || (/\.md$/i.test(p) && !/^(src|public|prisma)\//.test(p) && !/^(AGENTS|CLAUDE)\.md$/.test(p));
 /** AGENTS.md/CLAUDE.md change what agents may do: policy text, reviewed like code (medium), never low. */
 export const isPolicyDoc = (p) => /^(AGENTS|CLAUDE)\.md$/.test(p);
+/**
+ * Documents agents read as instructions or state at the start of every task (AGENTS.md "작업 시작점") and task records
+ * (approvals, waits): an agent must not be able to merge a "승인 받음" record or a changed hand-over after CI alone.
+ * medium = independent verification; approval changes in task records are owner-merge (merge-guard.mjs).
+ */
+export const isAgentDirective = (p) => /^docs\/tasks\/[^/]+\.json$/.test(p) || /^docs\/(operations\/handover|PROJECT_CONTEXT|CLOUD_DEVELOPMENT)\.md$/.test(p);
 // SVG can carry script and CSS can load remote resources (`@import`, `url()`), so those are judged by content below.
 const isStyleAsset = (p) => /\.(css|png|webp|jpe?g|gif|woff2?|ico)$/i.test(p);
 const CSS_REMOTE = /@import|url\s*\(/i;
@@ -86,6 +93,7 @@ export function classifyRisk(files) {
     const high = names.map((n) => [n, HIGH_PATHS.find(([re]) => re.test(n))]).find(([, h]) => h);
     if (high) { raise("high", `${high[1][1]}: ${high[0]}${names.length > 1 ? ` (이름 변경 ${names[1]} → ${p})` : ""}`); continue; }
     if (names.some(isPolicyDoc)) { raise("medium", `에이전트 정책 문서: ${names.find(isPolicyDoc)}`); continue; }
+    if (names.some(isAgentDirective)) { raise("medium", `에이전트 지시·작업 기록 문서: ${names.find(isAgentDirective)}`); continue; }
     if (names.length > 1 && !names.every((n) => isDocPath(n) || isTestOnly(n) || isStyleAsset(n))) { raise("medium", `코드 파일 이름 변경: ${names[1]} → ${p}`); continue; }
     if (isDocPath(p) || isTestOnly(p)) continue;
     if (/\.css$/i.test(p) && (typeof f.patch !== "string" || changedLines(f.patch).some((l) => CSS_REMOTE.test(l)))) { raise("medium", `CSS 외부 자원·import 변경: ${p}`); continue; }

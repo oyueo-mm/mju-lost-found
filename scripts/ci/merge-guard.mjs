@@ -10,8 +10,9 @@
  *   pending  waiting (CI running, verification missing/stale/weaker, GitHub computing) OR owner merge required
  *            (risk high, policy files, other author). The owner merges those with the ruleset bypass, as today.
  *   failure  a blocker (conflict, failed CI, failed verification, open blockers, draft, hold label, wrong base).
- * When auto-merge is on and the PR no longer qualifies, the guard also turns auto-merge OFF (belt and braces: it does
- * not rely on how GitHub treats the owner's bypass inside auto-merge).
+ * When auto-merge is on and the PR no longer qualifies (including a new head whose CI has not finished), the guard
+ * turns auto-merge OFF (belt and braces: it does not rely on how GitHub treats the owner's bypass inside auto-merge).
+ * Owner-merge reasons: risk high, policy files, task-record approval lines, author other than oyueo-mm.
  *
  * Usage:
  *   node scripts/ci/merge-guard.mjs --pr <n>   [--apply] [--repo owner/name]
@@ -23,8 +24,12 @@
 import { appendFileSync } from "node:fs";
 import { evaluate } from "./merge-readiness.mjs";
 
-/** Readiness waits that clear by themselves; only these may be pending when auto-merge is switched on. */
-export const SELF_RESOLVING = new Set(["ci-missing", "ci-running", "mergeable-unknown"]);
+/**
+ * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
+ * first-run check (AUTO-MERGE.md 6장 2) shows that GitHub does not apply the owner's ruleset bypass inside auto-merge,
+ * auto-merge is enabled only after `verify` succeeded on the current head, and a new push turns it off again.
+ */
+export const ENABLE_WAITS = new Set(["mergeable-unknown"]);
 /** PR authors whose PRs may merge without the owner. Agent sessions push and open PRs as the owner account. */
 export const AUTO_AUTHORS = new Set(["oyueo-mm"]);
 /** Policy text that changes what agents may do or how delivery is gated: always the owner's merge, whatever its risk. */
@@ -42,6 +47,9 @@ export function ownerMergeReasons(readiness, { author, files }) {
   const policy = names.filter((p) => OWNER_MERGE_PATHS.some((re) => re.test(p)));
   if (policy.length) reasons.push(`policy:${policy[0]}${policy.length > 1 ? `+${policy.length - 1}` : ""}`);
   if (!AUTO_AUTHORS.has(author ?? "")) reasons.push(`author:${author ?? "unknown"}`);
+  // Task records carry approvals (AGENTS.md): a changed or unreadable approval line is the owner's to merge.
+  const approval = (files ?? []).find((f) => /^docs\/tasks\/[^/]+\.json$/.test(f.filename) && (typeof f.patch !== "string" || f.patch.split("\n").some((l) => /^[+-]/.test(l) && /approv|"basis"/i.test(l))));
+  if (approval) reasons.push(`approvals:${approval.filename}`);
   return reasons;
 }
 
@@ -54,7 +62,7 @@ export function guardDecision(readiness, { author, files }) {
   else if (owner.length) { state = "pending"; description = `소유자 병합 필요: ${owner.join(", ")}${readiness.waiting.length ? ` / 대기: ${codes(readiness.waiting)}` : ""}`; }
   else if (readiness.waiting.length) { state = "pending"; description = `대기: ${codes(readiness.waiting)}`; }
   else { state = "success"; description = `자동 병합 가능 risk=${readiness.risk}${readiness.verification.record ? ` verified=${readiness.verification.record.sha.slice(0, 7)}` : ""}`; }
-  const autoEligible = !readiness.blockers.length && !owner.length && readiness.waiting.every((w) => SELF_RESOLVING.has(w.code));
+  const autoEligible = !readiness.blockers.length && !owner.length && readiness.waiting.every((w) => ENABLE_WAITS.has(w.code));
   return { state, description: `${description} (head ${String(readiness.head ?? "").slice(0, 7)})`, owner, autoEligible };
 }
 

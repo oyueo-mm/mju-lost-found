@@ -15,7 +15,8 @@
 # is re-checked and auto-merge switched off by vercel's code, minutes before CI (`verify`) can finish.
 #   pull_request_target  new commits, labels, draft/ready, base edits
 #   workflow_run         CI finished
-#   issue_comment        a verification record was posted, edited or deleted
+#   issue_comment        a verification record was posted, edited or deleted by the OWNER (others' comments never
+#                        count and must not be able to cancel a running guard)
 # Fork PRs are never written to (scripts/ci/merge-guard.mjs): the required status stays missing = owner merge.
 name: Merge guard
 
@@ -31,8 +32,10 @@ on:
 
 permissions: {}
 
+# One group per PR for all three events, so the newest run (which re-reads the PR as it is now) wins and an older run
+# cannot overwrite a newer status. workflow_run of a fork PR has no PR list: it falls back to the SHA and writes nothing.
 concurrency:
-  group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha }}
+  group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +43,8 @@ jobs:
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, 'MJU-FIND-VERIFY'))
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, 'MJU-FIND-VERIFY'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -12,7 +12,7 @@
  *   --apply closes the superseded PRs with a comment, only when env MJU_DEPENDABOT_CLEANUP=on (repository variable).
  * Closing is reversible (reopen). Merging Dependabot PRs is never automated: they change CI/CD (risk high).
  */
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -38,7 +38,7 @@ export function compareVersions(a, b) {
 /** Every pin of `dep` in the given workflow texts: { ref, version|null }. */
 export function actionPins(texts, dep) {
   const esc = dep.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  const re = new RegExp(`uses:\\s*${esc}@(\\S+)(?:\\s*#\\s*v?(\\d+(?:\\.\\d+)*))?`, "g");
+  const re = new RegExp(`uses:\\s*["']?${esc}@([^\\s"']+)["']?(?:\\s*#\\s*v?(\\d+(?:\\.\\d+)*))?`, "g");
   const pins = [];
   for (const t of texts) for (const m of t.matchAll(re)) pins.push({ ref: m[1], version: m[2] ?? (/^v?\d+(\.\d+)*$/.test(m[1]) ? m[1].replace(/^v/, "") : null) });
   return pins;
@@ -59,9 +59,18 @@ export function judge(pr, workflowTexts) {
   return { action: "keep", reason: `still needed: vercel pins ${[...new Set(pins.map((p) => p.version))].join("/")} < ${bump.to}`, bump };
 }
 
+/** Workflows plus local composite actions (.github/actions/<name>/action.yml), which can pin actions too. */
 export function readWorkflows(root) {
   const dir = join(root, ".github", "workflows");
-  return readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => readFileSync(join(dir, f), "utf8"));
+  const texts = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => readFileSync(join(dir, f), "utf8"));
+  const actions = join(root, ".github", "actions");
+  if (existsSync(actions)) {
+    for (const d of readdirSync(actions, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      for (const name of ["action.yml", "action.yaml"]) if (existsSync(join(actions, d.name, name))) texts.push(readFileSync(join(actions, d.name, name), "utf8"));
+    }
+  }
+  return texts;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
