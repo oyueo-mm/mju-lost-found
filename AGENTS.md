@@ -28,6 +28,20 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 마이그레이션은 백업 → Preview → (승인) Production → 앱 배포 순서다. 원격 DB에 `prisma migrate dev/reset`, `db push`, `SET SESSION`을 쓰지 않는다.
 - 작업을 마치면 `docs/operations/handover.md`의 현재 상태와 `docs/ROADMAP.md`를 갱신한다.
 
+# AI 자원·전달 정책 (영구, 2026-12-08)
+
+새 스레드·재개·컨텍스트 압축·사용량 초기화·총괄 교체 뒤에도 적용한다. 상세: [AI-RESOURCE-POLICY](docs/operations/AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY](docs/operations/TOKEN-EFFICIENCY.md), [DELIVERY-POLICY](docs/operations/DELIVERY-POLICY.md), [작업 기록](docs/tasks/README.md).
+
+- 모델: 기본 Sonnet Medium. Opus High~XHigh는 고난도 연구·설계·심층 보안, Opus Medium은 총괄·주요 판단·통합 검토, Sonnet Low는 단순·반복·병합 준비, Haiku Low는 로그·상태·문서 정리. 스레드 생성 시 모델·Effort·근거를 명시하고, 시작·재개·압축 뒤 실제 모델을 확인해 작업 기록에 적는다. 확인할 수 없는 설정을 적용됐다고 보고하지 않는다.
+- 작업 상태: `docs/tasks/<ID>.json`(`node scripts/context/task-state.mjs resume <ID>`). 대기 사유는 `ci`·`external_reply`·`dependency`·`user_action`으로 구분하고 사용자 조작만 총괄이 모아 보고한다. 이미 받은 승인·끝난 작업은 다시 요청하지 않는다.
+- 폴링 금지: CI·PR·배포·사용자 조작을 `sleep`이나 반복 GitHub 조회로 기다리지 않는다. PR 구독 또는 `node scripts/ci/pr-events.mjs watch --agent-only`(Monitor)를 쓰고 턴을 끝낸다. 판정은 프로그램으로: `ci-digest.mjs`(실패만), `merge-readiness.mjs`, `merge-watch.mjs plan`, `delivery-metrics.mjs`. 성공 로그는 결과 줄만 본다.
+- 컨텍스트: 필요한 문서·코드 구간만 읽고, 긴 로그·전체 diff·전체 로드맵을 싣지 않는다. 같은 SHA·같은 범위의 결과만 재사용한다. 커진 스레드는 작업 기록을 갱신하고 새 스레드로 넘긴다.
+- 검증: 위험도(`scripts/ci/pr-risk.mjs`) low=필수 CI, medium=CI+대상 SHA 독립 검증, high=CI+심층 독립 검증+기존 승인 절차. 기록은 PR 댓글 `MJU-FIND-VERIFY sha=<40자리> risk=<..> result=pass blockers=0 scope=<..>`. 다른 SHA 승계는 PR 변경이 같다고 증명된 경우만.
+- 병합: 도구는 읽기 전용·dry-run이다. 병합은 소유자가 하며 YachtLab의 자동 병합은 적용하지 않는다.
+- 병렬: 활성 스레드 4~6개 내외(고정 상한 아님). 같은 핵심 파일을 여러 스레드가 동시에 바꾸지 않게 작업 기록 `scope.files`로 조율한다. UI/UX는 구현 전 목표·완료 조건·흐름·상태별 화면·뷰포트·성능 예산을 적는다.
+- 사용량: 확인 가능할 때만 구간 규칙(50/70/85/95%) 적용, 확인 불가면 미확인으로 기록. 사용량 확인용 반복 조회 금지. 유료 API·Runner·과금 서비스는 승인 없이 도입하지 않는다.
+- 보고: 변화가 없으면 보고하지 않는다. 형식은 완료 / 검증 결과 / 차단 요소 / 사용자가 할 일.
+
 # MJU Find 자율 작업 및 운영 안전 정책
 
 아래 정책은 승인된 목표와 작업 범위 안에서 적용한다. 최신 사용자 지시와 플랫폼 권한 정책을 우선하며, 상시 허용 목록 자체가 새로운 Production 작업의 승인을 뜻하지 않는다.
@@ -118,7 +132,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 보고 정책
 
-작업 완료 후 다음 내용을 종합적으로 보고한다.
+일반 작업은 간결하게 완료 / 검증 결과 / 차단 요소 / 사용자가 할 일만 보고한다(2026-12-08 소유자 지시, 할 일이 없으면 그 사실만). 전체 로그와 내부 과정은 필요할 때만 주고, 중요한 결정과 검증 근거는 저장소 문서·작업 기록에 남긴다. 배포·DB 변경 등 릴리스 작업을 마쳤을 때는 아래 항목 중 해당하는 것을 종합해 보고한다.
 
 - 완료한 작업
 - 수정 파일 및 커밋

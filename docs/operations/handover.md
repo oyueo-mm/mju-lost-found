@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-08 (자동화 준비 반영).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-08 (PR #1 병합 `65bef53`, 클라우드 검증·AI 자원 정책 반영).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
@@ -31,10 +31,12 @@
 
 | 브랜치 | 상태 |
 | --- | --- |
-| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 승인에 따라 `7c27b60`(Production 소스)로 fast-forward. PR #1(환경 이전, CI 통과)은 소유자 병합 대기. Ruleset으로 보호(아래) |
+| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-08 PR #1(환경 이전) 병합 → `65bef53`, push CI `verify` 성공. Production 소스(`7c27b60`)에 환경 이전 변경만 더한 상태(앱 동작 변경 없음). Ruleset으로 보호(아래) |
 | `main` | **무관한 과거 Streamlit 이력. 병합·PR 대상으로 쓰지 않는다** |
 | `security/hardening-2026-11-22` | Production 소스 + 기록 문서(`7c27b60`) |
-| `chore/cloud-dev-migration` | 이번 환경 이전 작업(CI, 클라우드 설정, 문서, 테스트 시계 수정). `7c27b60` 기반 |
+| `chore/cloud-dev-migration` | 환경 이전 작업. PR #1로 `vercel`에 병합 완료(정리 후보) |
+| `claude/project-thread-t63kf5` | 클라우드 검증 결과 + YachtLab AI 자원 정책·읽기 전용 도구 이식(작업 기록 `docs/tasks/CLOUD-MIGRATION-AI-POLICY.json`) |
+| `dependabot/github_actions/*` | PR #2~#4(Actions 메이저 버전 갱신, CI 성공, 위험도 high: 워크플로 변경). 소유자 검토 대기 |
 | `feat/deferred-post-auth` | 지연 인증(Preview 검증 완료, Production 보류). 2026-12-07 원격 Push로 보존 |
 | `ops/backup` | 노트북 예약 백업이 실행하는 코드(`0ff6a70`). 2026-12-07 원격 동기화 |
 | `hotfix/callback-url-backslash` | 수정 내용은 이미 Production에 별도 반영됨(`src/lib/auth/callbackUrl.ts`). 정리 후보 |
@@ -87,11 +89,13 @@
 | Vercel Usage 확인 | 사용자 확인 | 완료 2026-12-07: Active CPU 2h37m/4h(65.4%), 호출 8.19%, 저장 15.88MB. 중단 임박 아님 |
 | Supabase Preview Restore | 사용자 조작 | 완료 2026-12-07, 연결·마이그레이션 확인(2장) |
 | `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
-| PR #1 병합 | 사용자 클릭 | 대기(CI 통과). 에이전트의 API 병합 시도는 `.claude/settings.json` deny에 막힘(2026-12-08, 의도된 동작) |
+| PR #1 병합 | 사용자 클릭 | 완료 2026-12-08(`65bef53`) |
+| 클라우드 첫 세션 검증 | 작업자 | 완료 2026-12-08: CI·Node 24·의존성·타입/린트/테스트 통과, 빌드는 Built-in 환경의 Hugging Face 차단으로 세션에서만 실패(CI에서는 통과). 프로젝트 스레드는 저장소 `.claude/settings.json`(훅·deny)을 읽지 않음([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) 2-1) |
+| MJU Find 전용 클라우드 환경 생성·프로젝트에 지정 | 사용자 작업(웹 UI) | 선택 사항(세션 내 빌드용). 값은 CLOUD_DEVELOPMENT.md 2-1 |
+| AI 자원·전달 정책, 읽기 전용 상태 도구 | 작업자 | PR 검토 대기([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY.md](TOKEN-EFFICIENCY.md), [DELIVERY-POLICY.md](DELIVERY-POLICY.md)) |
 | `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
-| Claude Code Web 환경 생성 | 사용자 작업(웹 UI 전용, API·CLI 없음 — 공식 문서 확인 2026-12-08) | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md). 로컬 `claude --cloud`로 검증 세션을 띄우는 시도는 권한 정책에 거부되어 하지 않음 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |

@@ -2,15 +2,16 @@
 
 2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
 
-## 단계 0 — 개발 환경 이전 (진행 중)
+## 단계 0 — 개발 환경 이전 (진행 중, 0-6·0-7·0-8 남음)
 
 | # | 항목 | 상태 | 비고 |
 | --- | --- | --- | --- |
 | 0-1 | 현재 상태 조사, 미푸시 브랜치 보존, 최신 백업·롤백 대상 확인 | 완료 2026-12-07 | handover 1~5장 |
 | 0-2 | 맥락 문서(PROJECT_CONTEXT, ROADMAP, CLOUD_DEVELOPMENT, CI_CD), CLAUDE.md/AGENTS.md 정비 | 완료 2026-12-07 | |
 | 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료 2026-12-07 | GitHub Actions에서 통과(PR #1, 얕은 클론 문제 수정) |
-| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 병합만 남음 | fast-forward `fcb36c1`→`7c27b60`, PR #1(CI 통과, 소유자 병합 대기), Ruleset 2개, CODEOWNERS |
-| 0-5 | Claude Code Web 환경 생성·첫 세션 검증 | 사용자 작업 대기 | CLOUD_DEVELOPMENT.md 절차 |
+| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 완료 2026-12-08 | PR #1 병합 `65bef53`, push CI 성공, Ruleset 2개, CODEOWNERS |
+| 0-5 | Claude Code Web 첫 세션 검증 | 완료 2026-12-08(빌드 제외) | Built-in 환경에서 빌드 외 전 단계 통과. 세션 내 빌드는 전용 환경(Hugging Face 허용) 지정 시 가능, 선택 사항. CLOUD_DEVELOPMENT.md 2-1 |
+| 0-8 | AI 자원·토큰 효율·전달 정책, 작업 기록 체계, 읽기 전용 상태 도구(YachtLab 이식) | PR 검토 대기 | AGENTS.md "AI 자원·전달 정책", `docs/tasks/`, `scripts/ci/*`·`scripts/context/*` |
 | 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료. Preview 시크릿은 소유자가 등록 도구 1회 실행(dry-run 통과 2026-12-08) | CI_CD.md 전환 단계 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 
@@ -35,7 +36,8 @@ UI/UX 개선, 캠퍼스 개인화, 지연 로그인 확대, 에브리타임 연�
 ## 백로그 (작은 개선·기술 부채)
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
-- GitHub Actions의 액션을 커밋 SHA로 고정(현재 GitHub 공식 액션의 메이저 태그).
+- Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7) 검토: 워크플로 변경이라 high. 독립 검증 후 소유자 병합.
+- 토큰 사용량 기준선: transcript를 얻을 수 있는 환경(로컬 CLI 등)에서 `token-usage.mjs`로 측정. 프로젝트 스레드는 transcript가 없어 미측정.
 - `isCurrentlySuspended()`가 실제 시계를 읽는 구조: 보유기간 정리처럼 `now`를 받는 호출부와 일관되게 시각 인자 지원 검토.
 - 쓰지 않는 `imageEmbeddingDino` 컬럼·인덱스 제거(마이그레이션, 승인 필요).
 - 오래된 로컬 worktree·브랜치 정리(`hotfix/callback-url-backslash` 등).

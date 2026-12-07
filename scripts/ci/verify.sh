@@ -33,6 +33,11 @@ group() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::group::$1"; else echo "=
 endgroup() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::endgroup::"; fi; }
 run() { local name="$1"; shift; group "$name"; local t0=$SECONDS; "$@"; endgroup; echo "ok: $name ($((SECONDS - t0)) s)"; }
 
+# Claude Code Web project threads start outside the repository, so the SessionStart hook (which puts Node 24 first)
+# does not run there; the cloud image still ships Node 24 under /opt/node24 (docs/CLOUD_DEVELOPMENT.md 2장).
+if [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)" != "24" ] && [ -x /opt/node24/bin/node ]; then
+  export PATH="/opt/node24/bin:$PATH"
+fi
 echo "node $(node -v), npm $(npm -v), $(uname -sm)"
 major="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$major" != "24" ]; then echo "warning: Vercel runs Node 24.x; this is Node $major" >&2; fi
@@ -41,6 +46,7 @@ if [ "$install" = 1 ]; then run "npm ci" npm ci --no-audit --no-fund; fi
 # src/generated/prisma is gitignored and `next build` does not create it.
 run "prisma generate" npx --no-install prisma generate --config prisma7.config.ts
 run "QR registry" npm run --silent operations:validate
+run "task records" node scripts/context/task-state.mjs check
 # Global route types (LayoutProps, PageProps) live in .next/types, which only a
 # previous dev/build run creates: a fresh clone fails tsc without this step.
 run "route types" npx --no-install next typegen
