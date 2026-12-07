@@ -92,9 +92,11 @@ node .github/tools/secrets/register-preview-secrets.mjs --dry-run
 node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW --days=90
 ```
 
-- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지, GitHub 자격증명이 저장소 관리자인지.
-- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일)을 만든다. 그 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있는지 확인한 뒤, 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다.
-- 실패하면 만든 토큰을 바로 삭제한다. 값은 출력·기록·파일 저장하지 않는다.
+- dry-run: **GET 요청만** 보낸다(GitHub 저장소·`preview` vars·공개키·시크릿 이름 목록, Vercel 사용자·프로젝트). 토큰 생성·시크릿 저장·삭제는 하지 않는다. 로컬에서는 `npx vercel whoami`가 CLI 토큰을 갱신하며 `auth.json`이 바뀔 수 있다. `--dry-run`이 있으면 `--confirm`이 있어도 실제 등록은 하지 않는다.
+- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지(dry-run에서도 확인), GitHub 자격증명이 저장소 관리자인지.
+- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일, 최대 365)을 만든다. 새 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있고 **다른 프로젝트는 볼 수 없는지** 확인한 뒤(범위가 새면 실패 처리), 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다. 저장 순서는 `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL`, 마지막에 `VERCEL_TOKEN`이다.
+- 중간 실패 시 정리(자동): 새 토큰을 바로 삭제한다. `VERCEL_TOKEN`은 마지막 요청에서만 바뀌므로 그 이전 실패에서는 기존 값(있다면)이 그대로 유효하다. 먼저 저장된 `PREVIEW_*`는 로컬 파일과 같은 값이라 남겨도 무해하며 저장된 이름이 출력된다. 값은 출력·기록·파일 저장하지 않는다.
+- 정리 실패·불확실 시(수동): 토큰 삭제 실패 메시지가 나오면 https://vercel.com/account/settings/tokens 에서 `gha-preview-<날짜>`를 삭제한다. `VERCEL_TOKEN` 요청 자체가 실패하면 GitHub 값이 새(삭제된) 토큰일 수 있으므로 도구를 다시 실행한다. 등록을 취소하려면 저장소 Settings → Environments → preview에서 시크릿을 삭제한다.
 - 갱신: 만료 전에 같은 명령을 다시 실행하고, 이전 토큰은 https://vercel.com/account/settings/tokens 에서 삭제한다.
 - 미검증: 프로젝트 한정 토큰으로 `vercel deploy`·`vercel curl`이 되는지는 첫 Preview 배포에서 확인한다. 안 되면 토큰을 지우고 팀 범위 토큰으로 바꾼다(도구 수정 필요).
 

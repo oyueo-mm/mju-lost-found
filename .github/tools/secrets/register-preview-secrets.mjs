@@ -26,6 +26,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { checkEnvVars, checkPreviewEnv, checkTokenScope, refOf, storeSecrets } from "./core.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const REPO = "oyueo-mm/mju-lost-found";
@@ -44,7 +45,6 @@ if (!Number.isInteger(days) || days < 1 || days > 365) fail("--days must be 1..3
 
 function fail(msg) { console.error(`ERROR: ${msg}`); process.exit(1); }
 function step(msg) { console.log(`- ${msg}`); }
-function refOf(supabaseUrl) { return new URL(supabaseUrl).hostname.split(".")[0]; }
 function readEnv(file) {
   const path = join(ROOT, file);
   if (!existsSync(path)) fail(`${file} not found in ${ROOT}`);
@@ -53,18 +53,11 @@ function readEnv(file) {
 
 // 1. Local files -------------------------------------------------------------
 const preview = readEnv(".env.preview.local");
-for (const k of ["DATABASE_URL", "DIRECT_URL", "NEXT_PUBLIC_SUPABASE_URL"]) if (!preview[k]) fail(`.env.preview.local has no ${k}`);
-const previewRef = refOf(preview.NEXT_PUBLIC_SUPABASE_URL);
 const prodRef = existsSync(join(ROOT, ".env.operations-production"))
   ? refOf(readEnv(".env.operations-production").NEXT_PUBLIC_SUPABASE_URL) : null;
-if (prodRef && prodRef === previewRef) fail("Preview and Production Supabase refs are equal");
-for (const [k, port] of [["DATABASE_URL", "6543"], ["DIRECT_URL", "5432"]]) {
-  const u = new URL(preview[k]);
-  if (!u.hostname.endsWith(".pooler.supabase.com")) fail(`${k} is not a Supabase pooler URL`);
-  if (u.username !== `postgres.${previewRef}`) fail(`${k} is not for the Preview project`);
-  if (u.port !== port) fail(`${k} port is not ${port}`);
-  if (prodRef && preview[k].includes(prodRef)) fail(`${k} mentions the Production project`);
-}
+const envErrors = checkPreviewEnv(preview, prodRef);
+if (envErrors.length) fail(envErrors.join("; "));
+const previewRef = refOf(preview.NEXT_PUBLIC_SUPABASE_URL);
 step(`.env.preview.local: Preview project ${previewRef.slice(0, 4)}…, pooler 6543/5432${prodRef ? ", differs from Production" : ""}`);
 const project = JSON.parse(readFileSync(join(ROOT, ".vercel/project.json"), "utf8"));
 step(`.vercel/project.json: team ${project.orgId}, project ${project.projectId}`);
@@ -109,23 +102,27 @@ const user = (await vercel(cliToken, "GET", "/v2/user")).user;
 const proj = await vercel(cliToken, "GET", `/v9/projects/${project.projectId}?teamId=${project.orgId}`);
 step(`Vercel: logged in as ${user.username}; project ${proj.name}`);
 
+// Read-only GitHub checks, shared by the dry run and the real mode (GET only).
+const envPath = `/repos/${REPO}/environments/${ENVIRONMENT}`;
+const vars = Object.fromEntries((await gh("GET", `${envPath}/variables?per_page=30`)).variables.map((v) => [v.name, v.value]));
+const varErrors = checkEnvVars(vars, project, previewRef);
+if (varErrors.length) fail(varErrors.join("; "));
+step(`GitHub ${ENVIRONMENT} vars match`);
+const key = await gh("GET", `${envPath}/secrets/public-key`);
+const existing = (await gh("GET", `${envPath}/secrets?per_page=30`)).secrets.map((s) => s.name);
+step(`GitHub ${ENVIRONMENT} secrets today: ${existing.join(", ") || "(none)"}`);
+
 if (dryRun) {
-  console.log(`\nDRY RUN OK. The real mode would:
-  - check the GitHub "${ENVIRONMENT}" vars VERCEL_ORG_ID / VERCEL_PROJECT_ID / PREVIEW_SUPABASE_URL match the values above;
-  - create Vercel token "gha-preview-<date>" scoped to team ${project.orgId} + project ${proj.name}, expiring in ${days} days;
-  - store VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL in the "${ENVIRONMENT}" Environment.
+  console.log(`\nDRY RUN OK (only GET requests were sent; nothing was created or stored). The real mode would:
+  - create Vercel token "gha-preview-<date>" scoped to team ${project.orgId} + project ${proj.name}, expiring in ${days} days,
+    then check that it cannot see other projects;
+  - store PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL, then VERCEL_TOKEN (last) in the "${ENVIRONMENT}" Environment;
+  - on any failure delete the new token; the old VERCEL_TOKEN is only replaced by the very last request.
 Run: node .github/tools/secrets/register-preview-secrets.mjs --confirm=${CONFIRM} --days=${days}`);
   process.exit(0);
 }
 
 // 4. Real mode ----------------------------------------------------------------
-const envPath = `/repos/${REPO}/environments/${ENVIRONMENT}`;
-const vars = Object.fromEntries((await gh("GET", `${envPath}/variables?per_page=30`)).variables.map((v) => [v.name, v.value]));
-if (vars.VERCEL_ORG_ID !== project.orgId || vars.VERCEL_PROJECT_ID !== project.projectId) fail(`GitHub ${ENVIRONMENT} vars do not match .vercel/project.json`);
-if (!vars.PREVIEW_SUPABASE_URL || refOf(vars.PREVIEW_SUPABASE_URL) !== previewRef) fail(`GitHub ${ENVIRONMENT} PREVIEW_SUPABASE_URL is not the Preview project`);
-step(`GitHub ${ENVIRONMENT} vars match`);
-const key = await gh("GET", `${envPath}/secrets/public-key`);
-
 const { default: sodium } = await import("libsodium-wrappers");
 await sodium.ready;
 const seal = (value) => sodium.to_base64(
@@ -143,21 +140,35 @@ const tokenId = created.token?.id;
 if (!newToken || !tokenId) fail("Vercel did not return a token");
 step(`Vercel token ${tokenId} created (project-scoped, expires ${new Date(expiresAt).toISOString().slice(0, 10)})`);
 
-try {
-  // The workflow lists this project's deployments and deploys to it.
-  await vercel(newToken, "GET", `/v6/deployments?projectId=${project.projectId}&teamId=${project.orgId}&limit=1`);
-  step("new token can read this project's deployments");
-  const secrets = { VERCEL_TOKEN: newToken, PREVIEW_DATABASE_URL: preview.DATABASE_URL, PREVIEW_DIRECT_URL: preview.DIRECT_URL };
-  for (const [name, value] of Object.entries(secrets)) {
+const result = await storeSecrets({
+  dbSecrets: { PREVIEW_DATABASE_URL: preview.DATABASE_URL, PREVIEW_DIRECT_URL: preview.DIRECT_URL },
+  tokenName: "VERCEL_TOKEN",
+  tokenValue: newToken,
+  preflight: async () => {
+    // The workflow lists this project's deployments and deploys to it.
+    await vercel(newToken, "GET", `/v6/deployments?projectId=${project.projectId}&teamId=${project.orgId}&limit=1`);
+    step("new token can read this project's deployments");
+    const projects = await vercel(newToken, "GET", `/v9/projects?teamId=${project.orgId}&limit=20`).then((r) => r.projects ?? [], () => null);
+    const scopeErrors = checkTokenScope(projects, project.projectId);
+    if (scopeErrors.length) throw new Error(scopeErrors.join("; "));
+    step("new token cannot see other projects");
+  },
+  storeSecret: async (name, value) => {
     await gh("PUT", `${envPath}/secrets/${name}`, { encrypted_value: seal(value), key_id: key.key_id });
     step(`stored secret ${name}`);
-  }
-} catch (error) {
-  console.error(`ERROR: ${error.message}`);
-  await vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`).then(
-    () => console.error(`deleted the new Vercel token ${tokenId}; nothing usable was left behind`),
-    (e) => console.error(`could not delete token ${tokenId}: ${e.message} — delete it at https://vercel.com/account/settings/tokens`),
-  );
+  },
+  deleteToken: () => vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`),
+});
+
+if (!result.ok) {
+  console.error(`ERROR: ${result.error.message}`);
+  console.error(result.tokenDeleted
+    ? `deleted the new Vercel token ${tokenId}.`
+    : `could not delete token ${tokenId}: ${result.deleteError.message} - delete it at https://vercel.com/account/settings/tokens`);
+  console.error(`stored before the failure: ${result.stored.join(", ") || "(nothing)"}. PREVIEW_* values are the same as .env.preview.local, so keeping them is harmless.`);
+  console.error(result.tokenSecretUncertain
+    ? "The VERCEL_TOKEN request failed, so GitHub may or may not hold the NEW (now deleted) token. Run this tool again to make the state certain."
+    : "VERCEL_TOKEN in GitHub was not touched (still the previous value, if any).");
   process.exit(1);
 }
 
