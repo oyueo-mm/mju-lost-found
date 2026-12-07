@@ -30,10 +30,11 @@ export function checkEnvVars(vars, project, previewRef) {
 
 /**
  * A token created with projectId must not see other projects. `projects` is the
- * list the NEW token can read (null when the API refused: also fine).
+ * list the NEW token can read; null means the lookup failed. Fail-closed: if the
+ * scope cannot be shown, the token is rejected (and the caller deletes it).
  */
 export function checkTokenScope(projects, projectId) {
-  if (projects === null) return [];
+  if (projects === null) return ["could not verify the new token's scope (project lookup failed)"];
   const other = projects.filter((p) => p.id !== projectId);
   return other.length ? [`new Vercel token can see ${other.length} other project(s): it is not project-scoped`] : [];
 }

@@ -137,8 +137,26 @@ const created = await vercel(cliToken, "POST", `/v3/user/tokens?teamId=${project
 });
 const newToken = created.bearerToken;
 const tokenId = created.token?.id;
+if (newToken && !tokenId) {
+  fail(`Vercel returned a token without an id, so it cannot be deleted automatically. Delete "gha-preview-${date}" at https://vercel.com/account/settings/tokens, then re-run. Nothing was stored.`);
+}
 if (!newToken || !tokenId) fail("Vercel did not return a token");
 step(`Vercel token ${tokenId} created (project-scoped, expires ${new Date(expiresAt).toISOString().slice(0, 10)})`);
+
+// Ctrl+C / SIGTERM between creation and the end: delete the token before exiting.
+let finished = false;
+const onSignal = async (sig) => {
+  if (finished) return;
+  finished = true;
+  console.error(`\n${sig}: deleting the new Vercel token ${tokenId}...`);
+  await vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`).then(
+    () => console.error("deleted. GitHub may already hold PREVIEW_* (harmless); VERCEL_TOKEN is only replaced by the last request, so run this tool again to make the state certain."),
+    (e) => console.error(`could not delete token ${tokenId}: ${e.message} - delete it at https://vercel.com/account/settings/tokens`),
+  );
+  process.exit(130);
+};
+process.on("SIGINT", () => onSignal("SIGINT"));
+process.on("SIGTERM", () => onSignal("SIGTERM"));
 
 const result = await storeSecrets({
   dbSecrets: { PREVIEW_DATABASE_URL: preview.DATABASE_URL, PREVIEW_DIRECT_URL: preview.DIRECT_URL },
@@ -148,7 +166,7 @@ const result = await storeSecrets({
     // The workflow lists this project's deployments and deploys to it.
     await vercel(newToken, "GET", `/v6/deployments?projectId=${project.projectId}&teamId=${project.orgId}&limit=1`);
     step("new token can read this project's deployments");
-    const projects = await vercel(newToken, "GET", `/v9/projects?teamId=${project.orgId}&limit=20`).then((r) => r.projects ?? [], () => null);
+    const projects = await vercel(newToken, "GET", `/v9/projects?teamId=${project.orgId}&limit=20`).then((r) => r.projects ?? [], () => null); // null = lookup failed -> rejected (fail-closed)
     const scopeErrors = checkTokenScope(projects, project.projectId);
     if (scopeErrors.length) throw new Error(scopeErrors.join("; "));
     step("new token cannot see other projects");
@@ -160,6 +178,7 @@ const result = await storeSecrets({
   deleteToken: () => vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`),
 });
 
+finished = true;
 if (!result.ok) {
   console.error(`ERROR: ${result.error.message}`);
   console.error(result.tokenDeleted

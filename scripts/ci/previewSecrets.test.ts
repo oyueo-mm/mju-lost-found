@@ -25,9 +25,9 @@ describe("checkEnvVars / checkTokenScope", () => {
   const project = { orgId: "team_1", projectId: "prj_1" };
   it("matches vars", () => expect(checkEnvVars({ VERCEL_ORG_ID: "team_1", VERCEL_PROJECT_ID: "prj_1", PREVIEW_SUPABASE_URL: "https://prevref.supabase.co" }, project, "prevref")).toEqual([]));
   it("flags mismatches", () => expect(checkEnvVars({ VERCEL_ORG_ID: "x", VERCEL_PROJECT_ID: "prj_1", PREVIEW_SUPABASE_URL: "https://other.supabase.co" }, project, "prevref")).toHaveLength(2));
-  it("scope: only own project or refused is ok", () => {
+  it("scope: only own project is ok; lookup failure is rejected", () => {
     expect(checkTokenScope([{ id: "prj_1" }], "prj_1")).toEqual([]);
-    expect(checkTokenScope(null, "prj_1")).toEqual([]);
+    expect(checkTokenScope(null, "prj_1")).toHaveLength(1); // fail-closed
     expect(checkTokenScope([{ id: "prj_1" }, { id: "prj_2" }], "prj_1")).toHaveLength(1);
   });
 });
