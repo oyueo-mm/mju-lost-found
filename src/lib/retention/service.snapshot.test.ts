@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Release C (M-1): the daily run's report-snapshot step, with no withdrawn
 // accounts. Every query not set up below finds nothing.
@@ -52,6 +52,11 @@ const snap = (subjectUserId: number) => ({ v: 1, subjectUserId, target: { kind: 
 const active = { isSuspended: false, suspendedUntil: null, _count: { withdrawnIdentities: 0 } };
 
 beforeEach(() => {
+  // isCurrentlySuspended() reads the real clock, so the fixtures (e.g. a
+  // suspension until 2026-12-01) are only "current" at the run time NOW.
+  // Without this the test started failing on 2026-12-01 on every OS.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   vi.clearAllMocks();
   calls.length = 0;
   due = [];
@@ -60,6 +65,10 @@ beforeEach(() => {
   withdrawn = [];
   expired = [];
   purgeReportSnapshot.mockResolvedValue(true);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("runRetention: report snapshots (release C)", () => {
