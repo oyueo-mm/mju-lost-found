@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-07 23:00 KST.** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-08 01:40 KST.** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
@@ -48,10 +48,11 @@
 ### GitHub 보안 설정 (2026-12-07 적용, API)
 
 - Ruleset `vercel: PR + CI 필수`: 직접 Push·삭제·강제 Push 금지, PR 필수, CI `verify` 통과, 코드 소유자 승인(`.github/CODEOWNERS` = `oyueo-mm`), 저장소 관리자는 PR 병합에서만 우회.
-- Ruleset `claude/*: 관리자만 생성·갱신`: Preview 시크릿을 쓰는 브랜치를 관리자(소유자, 클라우드 세션 포함)만 만들게 한다.
-- Environments: `preview`(배포 브랜치 `vercel`, `claude/*`), `production`(승인자 `oyueo-mm`, `vercel`만, 관리자 우회 금지). **시크릿은 아직 없다.**
+- Ruleset `claude/*: 관리자만 생성·갱신`: 관리자(소유자, 클라우드 세션 포함)만 만든다. 지금은 Preview 배포 브랜치가 아니며, 개발 브랜치 Preview 허용 시를 위한 준비다.
+- Environments(2026-12-08 보완): `preview`·`production` 모두 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel`만. vars 등록됨, **secrets는 아직 없다.**
+- 워크플로 보안 보완(2026-12-08): 시크릿 없는 `gate` 작업 분리, 신뢰된 커밋 검사(`vercel` 끝 + CI 통과), 토큰은 사용 단계에만, `--ignore-scripts` 설치와 lockfile 고정 Vercel CLI, Actions SHA 고정, Dependabot, 에이전트의 배포 승인·Production 실행 API 호출 deny. 상세 [CI_CD.md](../CI_CD.md) 3장.
 - 포크 PR 워크플로: 모든 외부 기여자 승인 필요. 기본 `GITHUB_TOKEN` 권한 read.
-- **쓰기 권한 협업자 3명**(`unttle`, `jihwan26`, `junbro07`)이 있다. 위 장치로 시크릿·배포 계보는 막았지만 필요 없으면 제거 또는 Read로 낮춘다(사용자 결정).
+- **쓰기 권한 협업자 3명**(`unttle`, `jihwan26`, `junbro07`)이 있다. 정리는 보류(사용자 결정 2026-12-08). 위 장치로 시크릿·배포 계보는 보호된다.
 - 공개 이력 점검(2026-12-07): 원격 브랜치 39개의 모든 blob(5,356개)과 커밋 메시지에서 로컬 `.env*`의 실제 비밀값 19개 대조 0건, 비밀 패턴은 테스트 픽스처뿐. 이메일은 공개 연락처(`src/lib/contact.ts`)와 테스트용 가짜 주소뿐.
 
 ## 4. 운영 이슈 (2026-12-07 조사)
@@ -59,7 +60,8 @@
 ### 4-1. Vercel Fluid Active CPU 75% 경고 (2026-12-03 메일)
 
 - Hobby 한도는 월 4시간 Active CPU. 초과하면 Hobby는 해당 기능을 **다음 주기까지 중단**한다(초과 과금 없음) → 함수가 멈추면 서비스 전체 장애. CLI(`vercel usage`)는 Hobby에서 404로 조회 불가해 대시보드로 확인한다.
-- **2026-12-07 대시보드(사용자 확인):** Fluid Active CPU 2h 37m / 4h(65.4%), Function Invocations 81,945 / 1,000,000(8.19%), Deployment Storage 15.88MB / 10GB. 12-03 경고(75%)보다 낮으므로 그 사이 주기가 바뀐 것으로 보인다. **판단에는 주기 시작일이 필요하다**: 주기가 며칠 전 시작됐다면 65%는 빠른 소진 속도이고 주기 안에 4시간을 넘을 수 있다. 사용자 결정(2026-12-07): 무료 플랜 유지, 본격 최적화 보류. 대시보드 Usage 상단의 주기 기간과 함께 수치를 2~3일마다 기록하고, 남은 일수 대비 소진 속도로 초과가 예상되면 즉시 보고한다.
+- **2026-12-07 대시보드(사용자 확인):** Fluid Active CPU 2h 37m / 4h(65.4%), Function Invocations 81,945 / 1,000,000(8.19%), Deployment Storage 15.88MB / 10GB. Hobby 사용량은 **최근 30일 이동 기간** 기준으로 본다(사용자 지시 2026-12-08). 12-03 경고 75% → 12-07 65.4%로 내려간 것은 30일 이전 사용분이 기간 밖으로 빠졌기 때문으로 해석한다. 이동 기간에서는 하루 평균 소비가 약 8분(4시간/30일)을 넘으면 비율이 올라간다. 사용자 결정(2026-12-07): 무료 플랜 유지, 본격 최적화 보류. 2~3일마다 대시보드 수치를 아래에 기록하고, 85%를 넘거나 계속 오르면 즉시 보고한다.
+  - 기록: 2026-12-03 75%(경고 메일) · 2026-12-07 65.4%(2h 37m)
 - 2026-12-07 최근 1시간 Production 요청은 6건(확인 요청 포함)으로 평시 트래픽은 적다. 사용량은 특정 시기의 몰림, 봇/크롤러, AI 모델 콜드 스타트(텍스트 110MB+이미지 모델 로딩), 매일 cron(임베딩 유지보수), prefetch 중 하나일 가능성이 있으나 **원인 미확인**(Hobby 로그 보관 약 1시간).
 - 대시보드에서 볼 것: Usage → Fluid Active CPU의 일별 추이와 함수(경로)별 비중, 주기 시작일. Observability의 상위 경로.
 - 무료 범위 대응 후보(별도 승인 작업): 홈 카테고리 링크 prefetch 끄기, 봇 경로 `robots` 점검, 콜드 스타트 시 불필요한 모델 로딩 여부 측정. 유료 전환은 사용자 결정.
@@ -86,7 +88,7 @@
 | `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
 | PR #1 병합 | 사용자 클릭 | 대기(CI 통과) |
 | Environments 시크릿 등록(preview, production) | 시크릿 등록 | 사용자 작업 대기([CI_CD.md](../CI_CD.md) 3장) |
-| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 사용자 결정 |
+| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
 | Claude Code Web 환경 생성 | 사용자 작업 | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |

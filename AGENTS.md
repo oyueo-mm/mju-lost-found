@@ -24,6 +24,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 저장소는 **공개**다. 비밀값·세션 쿠키·실사용자 정보·개인 사정을 커밋·문서·PR에 쓰지 않는다.
 - GitHub 기본 브랜치이자 배포 계보는 `vercel`이다. `main`은 무관한 과거 이력이므로 병합·PR 대상으로 쓰지 않는다.
 - Vercel은 GitHub와 연동되어 있지 않다. 배포는 `scripts/deployments/deploy.mjs`(로컬 CLI, 비상 수단) 또는 GitHub Actions(`docs/CI_CD.md`)로만 한다. 게이트를 우회하지 않는다.
+- 에이전트는 GitHub 배포 승인(environment 승인, `pending_deployments`), PR 병합·리뷰 승인, Production 배포·롤백 워크플로 실행, Environments·Ruleset·시크릿·협업자 변경을 하지 않는다. 클라우드 세션의 GitHub 권한은 소유자 계정과 같으므로, 이것들은 소유자가 직접 한다.
 - 마이그레이션은 백업 → Preview → (승인) Production → 앱 배포 순서다. 원격 DB에 `prisma migrate dev/reset`, `db push`, `SET SESSION`을 쓰지 않는다.
 - 작업을 마치면 `docs/operations/handover.md`의 현재 상태와 `docs/ROADMAP.md`를 갱신한다.
 

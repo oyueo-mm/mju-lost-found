@@ -15,7 +15,28 @@
     ]
   },
   "permissions": {
+    "deny": [
+      "Bash(*pending_deployments*)",
+      "Bash(*deploy-production*)",
+      "Bash(*rollback-production*)",
+      "Bash(*/environments*)",
+      "Bash(*/rulesets*)",
+      "Bash(*/branches/*/protection*)",
+      "Bash(*/actions/secrets*)",
+      "Bash(*/actions/permissions*)",
+      "Bash(*/collaborators*)",
+      "Bash(*pulls/*/merge*)",
+      "Bash(*pulls/*/reviews*)",
+      "Bash(gh secret:*)",
+      "Bash(gh variable:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr review:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh workflow run deploy-production:*)",
+      "Bash(gh workflow run rollback-production:*)"
+    ],
     "ask": [
+      "Bash(*deploy-preview*)",
       "Bash(node scripts/deployments/deploy.mjs production:*)",
       "Bash(node scripts/deployments/rollback.mjs:*)",
       "Bash(npm run operations:production:*)",

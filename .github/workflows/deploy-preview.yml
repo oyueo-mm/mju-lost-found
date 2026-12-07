@@ -6,15 +6,20 @@
 # the Hobby plan's 10 GB Function Storage, and going over it once made Vercel
 # prune old deployments, rollback targets included (docs/CI_CD.md).
 #
-#   - Actions > Deploy Preview > Run workflow (pick the branch), or
+#   - Actions > Deploy Preview > Run workflow (branch: vercel), or
 #   - REST: POST /repos/{owner}/{repo}/actions/workflows/deploy-preview.yml/dispatches
-#     with {"ref":"<branch>","inputs":{...}} (works from a cloud session via `gh api`).
+#     with {"ref":"vercel","inputs":{...}} (works from a cloud session via `gh api`).
 #
-# Who can run it with secrets: environment `preview` only admits the branches in
-# its deployment branch policy (vercel, claude/*), and repository rulesets let
-# only the repository admin create or update those branches. There is no
-# pull_request trigger: anyone with write access can label a PR, and the Vercel
-# token in this environment cannot be scoped to Preview (docs/CI_CD.md).
+# The Vercel token cannot be scoped to Preview, so this workflow is guarded
+# like a Production one (docs/CI_CD.md, "시크릿 격리"):
+#   * job `gate` has NO secrets: trusted-commit check (vercel tip, CI passed)
+#     and the quality gate run there, with the normal npm install;
+#   * job `deploy` waits for the `preview` environment reviewer (owner, no
+#     admin bypass; deployment branch: vercel only), installs with
+#     --ignore-scripts and a lockfile-pinned Vercel CLI while no secret is in
+#     the environment, and hands VERCEL_TOKEN / DB URLs only to the steps
+#     that use them;
+#   * every action is pinned to a commit SHA; no pull_request trigger.
 #
 # GitHub environment `preview` holds (docs/CI_CD.md, "시크릿"):
 #   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
@@ -35,23 +40,54 @@ on:
         options: [report-only, off]
         default: report-only
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: deploy-preview
   cancel-in-progress: false
 
 jobs:
+  gate:
+    if: github.ref == 'refs/heads/vercel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # trusted-commit.sh reads ci.yml runs
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Trusted commit (vercel tip, CI passed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/trusted-commit.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: "Quality gate (no build: Vercel builds the upload; ci.yml built this commit)"
+        run: bash scripts/ci/verify.sh --skip-build
+
   deploy:
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: preview
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash # -eo pipefail: a failed deploy.mjs is not hidden by tee
     env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       ALIAS: ${{ inputs.alias }}
@@ -59,33 +95,29 @@ jobs:
     steps:
       - name: Required settings present
         env:
+          HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
           HAS_DB: ${{ secrets.PREVIEW_DIRECT_URL != '' && secrets.PREVIEW_DATABASE_URL != '' }}
         run: |
           missing=0
-          for v in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+          for v in VERCEL_ORG_ID VERCEL_PROJECT_ID; do
             if [ -z "${!v}" ]; then echo "::error::$v is not set in the 'preview' environment"; missing=1; fi
           done
+          if [ "$HAS_TOKEN" != "true" ]; then echo "::error::VERCEL_TOKEN is not set"; missing=1; fi
           if [ "$HAS_DB" != "true" ]; then echo "::error::PREVIEW_DATABASE_URL / PREVIEW_DIRECT_URL are not set"; missing=1; fi
           exit $missing
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
-          fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      # no npm cache here: a job that receives secrets restores nothing that
+      # another run could have written
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          cache: npm
 
-      - name: Install
-        run: |
-          npm ci --no-audit --no-fund
-          npm install --global vercel@59.11.7 --no-audit --no-fund
-
-      - name: "Quality gate (no build: Vercel builds the upload)"
-        run: bash scripts/ci/verify.sh --skip-install --skip-build
+      - name: Install (no secrets, no install scripts, pinned Vercel CLI)
+        run: bash scripts/ci/install-deploy-tools.sh --app
 
       - name: Link the Vercel project and write the Preview DB file
         env:
@@ -101,13 +133,13 @@ jobs:
             printf 'DIRECT_URL=%s\n' "$PREVIEW_DIRECT_URL"
             if [ -n "$PREVIEW_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PREVIEW_SUPABASE_URL"; fi
           } > .env.preview.local
-          vercel whoami
 
       - name: Function Storage guard (Hobby 10 GB)
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           MAX_DEPLOYMENTS: ${{ vars.MAX_DEPLOYMENTS || '20' }}
         run: |
-          vercel api "/v6/deployments?projectId=${VERCEL_PROJECT_ID}&limit=100" > "$RUNNER_TEMP/deployments.json"
+          npx --no-install vercel api "/v6/deployments?projectId=${VERCEL_PROJECT_ID}&limit=100" > "$RUNNER_TEMP/deployments.json"
           node -e '
             const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).deployments ?? [];
             const kept = list.filter((d) => d.state === "READY" || d.readyState === "READY").length;
@@ -117,15 +149,23 @@ jobs:
           ' "$RUNNER_TEMP/deployments.json"
 
       - name: Deploy (scripts/deployments/deploy.mjs preview)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           args=(preview "--csp-mode=${CSP_MODE}")
           if [ "$ALIAS" = "true" ]; then args+=(--alias); fi
           node scripts/deployments/deploy.mjs "${args[@]}" | tee "$RUNNER_TEMP/deploy.log"
 
+      - name: Remove credential files
+        if: always()
+        run: rm -f .env.preview.local
+
       - name: Confirm the deployed commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           url=$(grep -oE 'https://[a-z0-9-]+-[a-z0-9]{9}-oyueo\.vercel\.app' "$RUNNER_TEMP/deploy.log" | head -1)
-          sha=$(vercel curl /api/version --deployment "$url" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
+          sha=$(npx --no-install vercel curl /api/version --deployment "$url" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
           expected=$(git rev-parse HEAD)
           {
             echo "### Preview deployment"
@@ -134,7 +174,3 @@ jobs:
             echo "- fixed alias moved: $ALIAS, CSP: $CSP_MODE"
           } >> "$GITHUB_STEP_SUMMARY"
           test "$sha" = "$expected"
-
-      - name: Remove credential files
-        if: always()
-        run: rm -f .env.preview.local

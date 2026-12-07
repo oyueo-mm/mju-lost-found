@@ -1,0 +1,11 @@
+# Keeps the commit-SHA pins in .github/workflows current (docs/CI_CD.md,
+# "공급망"). Dependabot PRs run ci.yml only (no secrets) and still need the
+# owner's review to reach vercel. npm dependencies are updated by hand in
+# their own PRs (Next/Prisma/onnx upgrades need release notes and Preview).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3

@@ -38,9 +38,9 @@ npx vitest run <경로>                                    # 부분 테스트
 
 - PR: 세션 화면의 **Create PR** 버튼을 쓴다. 클라우드의 GitHub 프록시는 GraphQL을 막아 `gh pr`·`gh issue`가 실패한다. REST(`gh api repos/oyueo-mm/mju-lost-found/...`)는 동작한다.
 - 프록시는 Push 대상 브랜치를 제한하지 않는다. `vercel` 브랜치 보호(Ruleset)로 직접 Push를 막는다([CI_CD.md](CI_CD.md) 5장).
-- Preview 배포는 `claude/*` 또는 `vercel` 브랜치에서 Deploy Preview 워크플로를 실행한다. 다른 브랜치는 `preview` 환경이 거부한다.
+- Preview 배포는 PR이 `vercel`에 병합된 뒤 `vercel`에서만 실행한다. 개발 브랜치 배포는 권한 분리 검증 전까지 허용하지 않는다([CI_CD.md](CI_CD.md) 5장). 실행 후 **소유자가 GitHub에서 승인**해야 배포 작업이 시작된다. 에이전트는 승인하지 않는다(`.claude/settings.json` deny).
   ```bash
-  gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/deploy-preview.yml/dispatches     -f ref="$(git branch --show-current)" -f 'inputs[alias]=false' -f 'inputs[csp_mode]=report-only'
+  gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/deploy-preview.yml/dispatches     -f ref=vercel -f 'inputs[alias]=false' -f 'inputs[csp_mode]=report-only'
   gh api 'repos/oyueo-mm/mju-lost-found/actions/runs?per_page=3' --jq '.workflow_runs[] | [.id,.name,.head_branch,.status,.conclusion] | @tsv'
   ```
   실행 결과(배포 ID, `/api/version` 커밋)는 run 로그(`gh api repos/oyueo-mm/mju-lost-found/actions/jobs/<job>/logs`)에서 읽는다. 세션에서 Vercel·DB에 직접 붙지 않는다.

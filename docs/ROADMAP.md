@@ -19,7 +19,7 @@
 1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정).
 2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
 3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
-4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부, Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
+4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부(보류), 두 번째 승인자 계정 또는 Preview 전용 Vercel 프로젝트(개발 브랜치 Preview 허용 조건), Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
 5. 로그인 상태 자동 스모크(전용 Production 스모크 계정) 설계 승인 여부.
 
 ## 단계 2 — 보류된 릴리스

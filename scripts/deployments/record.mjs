@@ -58,7 +58,7 @@ export function parseArgs(argv) {
 
 function vercelApi(path) {
   // quoted for the shell (the path holds ? and &)
-  const r = spawnSync(`npx vercel api "${path}"`, { cwd: ROOT, shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(`npx --no-install vercel api "${path}"`, { cwd: ROOT, shell: true, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`vercel api ${path.split("?")[0]} failed (exit ${r.status})`);
   return JSON.parse(r.stdout);
 }
