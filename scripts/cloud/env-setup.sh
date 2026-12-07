@@ -4,7 +4,7 @@
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh 설치.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=0728c67ae16f session-init sha256(12)=e361e3e5e602
+# managed-settings sha256(12)=c474a0ed75e5 session-init sha256(12)=fe300d365db7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -102,19 +102,19 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(bash scripts/ci/verify.sh)",
       "Bash(bash scripts/ci/verify.sh *)",
       "Bash(node scripts/dev/gh-get.mjs *)",
-      "Edit(**/src/**)",
-      "Edit(**/docs/**)",
-      "Edit(**/scripts/**)",
-      "Edit(**/public/**)",
-      "Edit(**/prisma/schema.prisma)",
-      "Edit(**/*.md)"
+      "Edit(/src/**)",
+      "Edit(/docs/**)",
+      "Edit(/scripts/**)",
+      "Edit(/public/**)",
+      "Edit(/prisma/schema.prisma)",
+      "Edit(/*.md)"
     ],
     "deny": [
-      "Read(**/.env)",
-      "Read(**/.env.local)",
-      "Read(**/.env.*.local)",
-      "Read(**/.env.operations-*)",
-      "Read(**/.env.production*)",
+      "Read(/.env)",
+      "Read(/.env.local)",
+      "Read(/.env.*.local)",
+      "Read(/.env.operations-*)",
+      "Read(/.env.production*)",
       "Bash(cat *.env*)",
       "Bash(head *.env*)",
       "Bash(tail *.env*)",
@@ -151,8 +151,10 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(gh run rerun:*)",
       "Bash(gh workflow run deploy-production:*)",
       "Bash(gh workflow run rollback-production:*)",
-      "Edit(/etc/claude-code/**)",
-      "Bash(*/etc/claude-code*)"
+      "Edit(//etc/claude-code/**)",
+      "Edit(//opt/mju/**)",
+      "Bash(*/etc/claude-code*)",
+      "Bash(*/opt/mju*)"
     ],
     "ask": [
       "Bash(gh api *-X*)",
@@ -164,10 +166,10 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(*.env.*local*)",
       "Bash(*.env.operations*)",
       "Bash(npm run deploy:preview*)",
-      "Edit(**/.claude/**)",
-      "Edit(**/.github/workflows/**)",
-      "Edit(**/.env*)",
-      "Edit(**/prisma/migrations/**)",
+      "Edit(/.claude/**)",
+      "Edit(/.github/workflows/**)",
+      "Edit(/.env*)",
+      "Edit(/prisma/migrations/**)",
       "Bash(*deploy-preview*)",
       "Bash(node scripts/deployments/deploy.mjs production:*)",
       "Bash(node scripts/deployments/rollback.mjs:*)",
@@ -209,7 +211,8 @@ MJU_EOF
 cat > /opt/mju/session-init.sh <<'MJU_EOF'
 #!/usr/bin/env bash
 # MJU Find 클라우드 세션 초기화(고정본). 환경 Setup script가 /opt/mju/session-init.sh로 설치하고
-# 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소 파일은 실행하지 않는다
+# 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않는다
+# 단 prisma generate·next typegen은 저장소 의존성 코드를 실행한다(npm ci는 --ignore-scripts로 설치 스크립트 차단).
 # (저장소 변경이 곧바로 세션 시작 코드가 되지 않게). 비밀값을 읽지 않으며 항상 exit 0.
 # 출력은 요약 한 블록이다. 상세 로그는 /tmp/mju-init/*.log.
 set -uo pipefail
@@ -239,7 +242,7 @@ echo 'export MJU_REPO="'"$repo"'"' >> "${CLAUDE_ENV_FILE:-/dev/null}"
 stamp=node_modules/.mju-lock-sha256
 want=$(cat package-lock.json package.json | sha256sum | cut -d' ' -f1)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then note "npm_ci=skip"
-elif npm ci --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
+elif npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
 else note "npm_ci=FAIL(log $LOG/npm-ci.log)"; echo "MJU-INIT ${res[*]}"; tail -5 "$LOG/npm-ci.log"; exit 0; fi
 
 # 4) 전체 git 이력(정책 보관 테스트가 과거 커밋을 읽음)

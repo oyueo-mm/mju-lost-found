@@ -6,18 +6,15 @@ import { describe, expect, it } from "vitest";
 const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const repo = read(".claude/settings.json").permissions;
 const managed = read("scripts/cloud/managed/managed-settings.json");
-// 저장소의 루트 상대 규칙("Read(/.env)")은 관리 설정에서 어디서나 맞는 "Read(**/.env)"가 된다.
-const norm = (r: string) => r.replace(/^(Read|Edit)\(\/(?!\/)/, "$1(**/");
+const EXTRA_DENY = ["Edit(//etc/claude-code/**)", "Edit(//opt/mju/**)", "Bash(*/etc/claude-code*)", "Bash(*/opt/mju*)"];
 
 describe("managed settings", () => {
-  it("deny and ask are supersets of the repo rules", () => {
-    for (const k of ["deny", "ask"] as const) {
-      for (const r of repo[k]) expect(managed.permissions[k], r).toContain(norm(r));
-    }
+  it("allow and ask are exactly the repo rules", () => {
+    expect(managed.permissions.allow).toEqual(repo.allow);
+    expect(managed.permissions.ask).toEqual(repo.ask);
   });
-  it("allow adds nothing beyond the repo allow list", () => {
-    const repoAllow = new Set(repo.allow.map(norm));
-    for (const r of managed.permissions.allow) expect(repoAllow.has(r), r).toBe(true);
+  it("deny is the repo deny plus the pinned extras", () => {
+    expect(managed.permissions.deny).toEqual([...repo.deny, ...EXTRA_DENY]);
   });
   it("no rule is both allowed and denied/asked, and no broad shell allow", () => {
     const blocked = new Set([...managed.permissions.deny, ...managed.permissions.ask]);

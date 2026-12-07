@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # MJU Find 클라우드 세션 초기화(고정본). 환경 Setup script가 /opt/mju/session-init.sh로 설치하고
-# 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소 파일은 실행하지 않는다
+# 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않는다
+# 단 prisma generate·next typegen은 저장소 의존성 코드를 실행한다(npm ci는 --ignore-scripts로 설치 스크립트 차단).
 # (저장소 변경이 곧바로 세션 시작 코드가 되지 않게). 비밀값을 읽지 않으며 항상 exit 0.
 # 출력은 요약 한 블록이다. 상세 로그는 /tmp/mju-init/*.log.
 set -uo pipefail
@@ -30,7 +31,7 @@ echo 'export MJU_REPO="'"$repo"'"' >> "${CLAUDE_ENV_FILE:-/dev/null}"
 stamp=node_modules/.mju-lock-sha256
 want=$(cat package-lock.json package.json | sha256sum | cut -d' ' -f1)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then note "npm_ci=skip"
-elif npm ci --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
+elif npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
 else note "npm_ci=FAIL(log $LOG/npm-ci.log)"; echo "MJU-INIT ${res[*]}"; tail -5 "$LOG/npm-ci.log"; exit 0; fi
 
 # 4) 전체 git 이력(정책 보관 테스트가 과거 커밋을 읽음)
