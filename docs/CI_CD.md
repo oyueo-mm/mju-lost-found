@@ -45,6 +45,7 @@ Settings → Environments:
 | `preview` | Deployment branches = `vercel`, `claude/*`(적용됨) | `VERCEL_TOKEN`, `PREVIEW_DATABASE_URL`(6543 풀러), `PREVIEW_DIRECT_URL`(5432) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PREVIEW_SUPABASE_URL`, (선택) `MAX_DEPLOYMENTS` |
 | `production` | Required reviewers = `oyueo-mm`, Deployment branches = `vercel`만, 관리자 우회 금지(적용됨) | `VERCEL_TOKEN`, `PRODUCTION_DB_GATE_URL`(backup_reader, 5432), `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PRODUCTION_SUPABASE_URL`, `PREVIEW_SUPABASE_URL` |
 
+- **vars는 2026-12-07 API로 등록 완료**(값은 `.vercel/project.json`과 로컬 env의 공개 Supabase URL). **secrets는 비어 있다** — 사용자가 등록한다.
 - `VERCEL_TOKEN`: Vercel → Account Settings → Tokens에서 팀 `oyueo` 범위, 만료 기간을 두고 발급. 환경별로 다른 토큰을 쓰면 회수 범위가 좁아진다. 로컬 CLI 로그인은 비상 수단으로 유지.
 - Supabase URL은 공개 값이지만 변수로 관리한다. 프로젝트 ID는 `.vercel/project.json`(로컬, gitignore)과 같다.
 
