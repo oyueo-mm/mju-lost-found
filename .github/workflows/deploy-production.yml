@@ -72,7 +72,7 @@ jobs:
           [[ "$APPROVAL_REFERENCE" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{2,159}$ ]] || { echo "::error::invalid approval reference"; exit 1; }
           [[ "$PREVIEW_DEPLOYMENT" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::preview_deployment must be a dpl_ id"; exit 1; }
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
           fetch-depth: 0
@@ -120,7 +120,7 @@ jobs:
           [ "$HAS_GATE" = "true" ] || { echo "::error::PRODUCTION_DB_GATE_URL is not set"; exit 1; }
           [ "$HAS_PREVIEW_DB" = "true" ] || { echo "::error::PREVIEW_DATABASE_URL / PREVIEW_DIRECT_URL are not set"; exit 1; }
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
