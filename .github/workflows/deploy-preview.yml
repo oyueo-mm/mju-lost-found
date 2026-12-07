@@ -2,10 +2,18 @@
 # (scripts/deployments/deploy.mjs: prisma generate -> client gate -> Preview
 # DB compatibility gate -> vercel deploy -> DeploymentRecord -> CSP check).
 #
-# Runs only on request, never on every push: each deployment costs ~0.31 GB of
-# the Hobby plan's 10 GB Function Storage, and going over it once made Vercel
-# prune old deployments, rollback targets included (docs/CI_CD.md).
+# Never on every push: each deployment costs ~0.31 GB of the Hobby plan's
+# 10 GB Function Storage, and going over it once made Vercel prune old
+# deployments, rollback targets included (docs/CI_CD.md).
 #
+# Automatic (docs/operations/AUTO-MERGE.md): when CI succeeds on a vercel push
+# AND the repository variable MJU_AUTO_PREVIEW is `on` (dormant until the
+# owner sets it), the gate runs scripts/ci/auto-preview.mjs and deploys only
+# when app files changed since the last successful Preview and fewer than
+# MJU_AUTO_PREVIEW_DAILY_MAX (default 3) Preview deployments started in 24 h.
+# The `preview` environment approval still applies to automatic runs.
+#
+# Manual:
 #   - Actions > Deploy Preview > Run workflow (branch: vercel), or
 #   - REST: POST /repos/{owner}/{repo}/actions/workflows/deploy-preview.yml/dispatches
 #     with {"ref":"vercel","inputs":{...}} (works from a cloud session via `gh api`).
@@ -28,6 +36,10 @@
 name: Deploy Preview
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [vercel]
   workflow_dispatch:
     inputs:
       alias:
@@ -48,12 +60,20 @@ concurrency:
 
 jobs:
   gate:
-    if: github.ref == 'refs/heads/vercel'
+    # manual: any vercel run. automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
+    # (github.sha of a workflow_run event is the default-branch tip; an older CI run deploys nothing).
+    if: >-
+      github.ref == 'refs/heads/vercel' && (github.event_name == 'workflow_dispatch' ||
+      (vars.MJU_AUTO_PREVIEW == 'on' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read # trusted-commit.sh reads ci.yml runs
+      deployments: read # auto-preview.mjs reads earlier `preview` deployments
+    outputs:
+      deploy: ${{ steps.auto.outputs.deploy }}
     defaults:
       run:
         shell: bash
@@ -74,11 +94,23 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Automatic run? (app change since the last Preview, daily cap)
+        id: auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MAX_PER_DAY: ${{ vars.MJU_AUTO_PREVIEW_DAILY_MAX || '3' }}
+        run: |
+          if [ "$EVENT" != "workflow_run" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          node scripts/ci/auto-preview.mjs --sha "$GITHUB_SHA"
+
       - name: "Quality gate (no build: Vercel builds the upload; ci.yml built this commit)"
+        if: steps.auto.outputs.deploy == 'true'
         run: bash scripts/ci/verify.sh --skip-build
 
   deploy:
     needs: gate
+    if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: preview
@@ -90,8 +122,8 @@ jobs:
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      ALIAS: ${{ inputs.alias }}
-      CSP_MODE: ${{ inputs.csp_mode }}
+      ALIAS: ${{ inputs.alias || 'false' }} # automatic runs never move the fixed alias
+      CSP_MODE: ${{ inputs.csp_mode || 'report-only' }}
     steps:
       - name: Required settings present
         env:

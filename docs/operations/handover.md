@@ -95,7 +95,8 @@
 | AI 자원·전달 정책, 읽기 전용 상태 도구 | 작업자 | PR 검토 대기([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY.md](TOKEN-EFFICIENCY.md), [DELIVERY-POLICY.md](DELIVERY-POLICY.md)) |
 | `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
-| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08) |
+| 쓰기 권한 협업자 3명 정리 | 접근 정책 | 보류(사용자 결정 2026-12-08). 자동 병합의 전제로 **읽기 하향**을 제안([AUTO-MERGE.md](AUTO-MERGE.md) 5장 항목 1) |
+| 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 권한 변경(협업자·변수·저장소 설정·Ruleset, 선택: `preview` 승인자) | 코드는 휴면 상태로 PR. 소유자가 [AUTO-MERGE.md](AUTO-MERGE.md) 5장을 한 번에 적용하면 켜짐. 적용 뒤 6장 첫 검증. 대기 PR #6~#9 병합 순서는 7장 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |

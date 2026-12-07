@@ -6,9 +6,9 @@
 
 | YachtLab | MJU Find |
 | --- | --- |
-| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | **소유자가 병합**. 에이전트는 병합·리뷰 승인·자동 병합 켜기를 하지 않는다. 도구는 읽기 전용·dry-run |
-| 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel`에서 워크플로 실행 + 소유자 Environment 승인, Production은 별도 승인 릴리스 |
-| strict main(브랜치 최신 필수) → 직렬 병합 큐 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 병합 요청 순서와 파일 겹침 안내만 |
+| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | 같은 방식이되 **소유자가 [AUTO-MERGE.md](AUTO-MERGE.md) 5장을 적용한 뒤에만**(도구가 설정을 확인하고 그 전에는 거부). low·medium이고 작성자가 `oyueo-mm`이며 정책 파일이 아닌 PR만. high·정책·외부 작성자 PR은 소유자 병합. 에이전트는 병합 API·리뷰 승인을 쓰지 않는다 |
+| 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel` push CI 성공 뒤 앱 변경이 있을 때 자동 실행(휴면 변수, 일일 상한) + `preview` Environment 승인, Production은 별도 승인 릴리스 |
+| strict main(브랜치 최신 필수) → 직렬 병합 큐, `merge-guard`는 auto-merge 끄기만 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 순서와 파일 겹침 안내. `merge-guard`는 **필수 상태**이기도 하다(`pull_request_target`, PR 코드 미실행) |
 | `ci-result`, `YACHTLAB-VERIFY` | `verify`, `MJU-FIND-VERIFY` |
 | 게임 경제·AI 연구·Cloudflare Worker 정책 | 해당 없음(이식하지 않음) |
 
@@ -45,7 +45,7 @@ MJU-FIND-VERIFY sha=<40자리 HEAD> risk=<low|medium|high> result=pass blockers=
 
 ## 5. 병합 준비 판정 (`scripts/ci/merge-readiness.mjs`, 읽기 전용)
 
-`ready` = 열림·Draft 아님·보류 라벨 없음·대상 `vercel`·충돌 없음·현재 HEAD의 `verify` 성공·(medium/high) 현재 HEAD의 검증 기록(위험도 이상, pass, blockers=0). `ready`의 다음 조치는 항상 `owner-merge`다. 대기 코드: `ci-missing`, `ci-running`, `verification-missing/stale/weaker`, `mergeable-unknown`. 차단 코드: `closed`, `draft`, `wrong-base`, `hold-label`, `conflict`, `ci-failed`, `verification-failed`, `open-blockers`.
+`ready` = 열림·Draft 아님·보류 라벨 없음·대상 `vercel`·충돌 없음·현재 HEAD의 `verify` 성공·(medium/high) 현재 HEAD의 **소유자(OWNER) 작성** 검증 기록(위험도 이상, pass, blockers=0). 누가 병합하는지는 `merge-guard.mjs`가 정한다(low·medium·`oyueo-mm` 작성·정책 파일 아님 = auto-merge, 그 밖 = 소유자). 적용 전에는 모두 소유자 병합이다. 대기 코드: `ci-missing`, `ci-running`, `verification-missing/stale/weaker`, `mergeable-unknown`. 차단 코드: `closed`, `draft`, `wrong-base`, `hold-label`, `conflict`, `ci-failed`, `verification-failed`, `open-blockers`.
 
 `merge-watch.mjs plan`은 병합 가능한 PR을 문서 먼저, 준비된 순서로 나열하고 앞 PR과 겹치는 파일을 표시한다(앞 PR 병합 뒤 재확인). 확인할 수 없으면 병합 가능으로 보지 않는다.
 

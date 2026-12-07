@@ -1,0 +1,86 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "AUTO-MERGE-CD",
+  "goal": "위험도별 검증을 마친 일반 PR(low·medium, 작성자 oyueo-mm, 정책 파일 아님)이 소유자 클릭 없이 병합되고 vercel 병합 뒤 Preview가 자동 배포되게 한다. 권한 변경 없는 부분은 휴면 상태로 구현하고, 필요한 권한 변경은 한 번의 승인안으로 제출한다. 고위험·Production·운영 DB·시크릿 승인은 유지",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "자동 병합·Preview 배포 자동화 설계",
+  "branch": "claude/project-thread-3ulu0w",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      ".github/workflows/merge-guard.yml",
+      ".github/workflows/dependabot-cleanup.yml",
+      ".github/workflows/deploy-preview.yml",
+      ".github/dependabot.yml",
+      "scripts/ci/merge-guard.mjs",
+      "scripts/ci/github-write.mjs",
+      "scripts/ci/merge-watch.mjs",
+      "scripts/ci/verification.mjs",
+      "scripts/ci/pr-risk.mjs",
+      "scripts/ci/auto-preview.mjs",
+      "scripts/ci/dependabot-cleanup.mjs",
+      "docs/operations/AUTO-MERGE.md",
+      "docs/operations/DELIVERY-POLICY.md",
+      "docs/CI_CD.md",
+      "AGENTS.md"
+    ]
+  },
+  "depends_on": ["CLOUD-MIGRATION-AI-POLICY"],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "CI/CD·병합 신뢰 경계를 바꾸는 고난도 설계·보안 판단(총괄 지정)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "vitest scripts/ci (agentTools, autoMerge, workflowPolicy)", "result": "pass" },
+    { "name": "실사용 dry-run: merge-guard.mjs --pr 6~9, merge-watch enable 6 / drain --dry-run / report, dependabot-cleanup(vercel·#7 워크트리)", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "merge-guard 판정·fail-closed·pull_request_target 비실행 보장, github-write 쓰기 범위, auto-merge 켜기 전제 확인, 자동 Preview 게이트(신뢰된 커밋·앱 변경·상한·환경 승인 유지), Dependabot 닫기 조건, 검증 기록 OWNER 한정·scope 파서",
+    "status": "pending"
+  },
+  "approvals": [
+    { "item": "PR 병합(high, 소유자)", "state": "pending" },
+    { "item": "권한 변경안 AUTO-MERGE.md 5장 항목 1~4(협업자 읽기 하향, 변수, auto-merge 허용, Ruleset)", "state": "pending" },
+    { "item": "선택: preview 환경 승인자 제거 + MJU_AUTO_PREVIEW=on (5장 항목 6)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "verification-missing: 독립 심층 검증 필요(high), 이후 소유자 병합" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": {
+    "kind": "user_action",
+    "detail": "PR 병합 뒤 권한 변경안 적용",
+    "action": "AUTO-MERGE.md 5장 명령 실행(또는 UI로 같은 변경)"
+  },
+  "checkpoint": "구현·문서 완료, PR 생성 전 품질 게이트",
+  "remaining": [
+    "독립 심층 검증",
+    "소유자 병합",
+    "소유자 권한 변경 적용",
+    "적용 뒤 첫 검증(AUTO-MERGE.md 6장)"
+  ],
+  "next_steps": [
+    "PR 생성 → 총괄에게 검증 스레드 요청",
+    "#6~#9 병합 순서(7장) 총괄에 전달"
+  ],
+  "decisions": [
+    { "what": "고위험·정책 파일·외부 작성자 PR은 계속 소유자 병합", "why": "구현·검증이 같은 계정이라 독립성을 기계로 강제 못 하고, high 범위가 시크릿·운영 데이터로 이어짐" },
+    { "what": "merge-guard를 필수 상태로 만들고 PR 이벤트는 pull_request_target(PR 코드 미실행)", "why": "pull_request는 워크플로 파일을 PR에서 가져와 가드 바꿔치기·상태 위조가 가능" },
+    { "what": "auto-merge는 Actions가 아니라 에이전트(소유자 계정)가 켬", "why": "GITHUB_TOKEN 병합은 vercel push 워크플로(CI·Preview)를 시작하지 않음(YachtLab 실측)" },
+    { "what": "검증 기록은 OWNER만 인정, scope는 공백 허용", "why": "쓰기 협업자의 검증 기록 차단. 기존 기록(#2~#4, #8, #9)이 scope 공백 때문에 인정되지 않던 문제" },
+    { "what": "협업자 읽기 하향을 권한 변경의 전제로 둠", "why": "쓰기 권한자는 다른 브랜치 워크플로로 Actions 이름의 상태를 위조할 수 있어 리뷰 필수 해제와 양립하지 않음" },
+    { "what": "자동 Preview는 앱 변경·24시간 3건 상한·환경 승인 유지", "why": "Hobby Function Storage(배포당 약 0.31GB)·Active CPU 예산, 토큰이 Production 권한도 가짐" }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "get_session: 5시간 한도 allowed(수치 미제공), 컨텍스트 최대 500k"
+  },
+  "updated_at": "2026-12-07T22:56:25Z"
+}

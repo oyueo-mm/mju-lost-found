@@ -1,0 +1,77 @@
+# Merge guard (docs/operations/AUTO-MERGE.md). Posts the commit status `merge-guard` on a PR's head commit and turns
+# GitHub auto-merge OFF when the PR no longer qualifies (scripts/ci/merge-guard.mjs). Once the owner adds `merge-guard`
+# to the required checks of the `vercel` ruleset, GitHub refuses to merge a head commit this guard has not cleared:
+# success only for risk low/medium PRs by oyueo-mm whose CURRENT head passed `verify` and (medium) has an
+# MJU-FIND-VERIFY record by the owner for that exact SHA. High-risk and policy PRs stay pending = owner merge.
+#
+# DORMANT until the owner sets the repository variable MJU_MERGE_GUARD=on (part of the one-time permission change):
+# before that every run is a dry run that only writes the job summary.
+#
+# Trust: NO PR code is executed and no secret is used. All three triggers run the copy of this file and of
+# scripts/ci/ that is on `vercel` (the base), check out only the base, and read the PR's diff, comments and checks as
+# data through the API. That is why the PR events use pull_request_target here (the one workflow allowed to,
+# scripts/ci/workflowPolicy.test.ts: no head checkout, no secrets): with plain pull_request the workflow file would come from the
+# PR, so a PR could replace the guard with a step that posts a forged `success`. With pull_request_target a new head
+# is re-checked and auto-merge switched off by vercel's code, minutes before CI (`verify`) can finish.
+#   pull_request_target  new commits, labels, draft/ready, base edits
+#   workflow_run         CI finished
+#   issue_comment        a verification record was posted, edited or deleted
+# Fork PRs are never written to (scripts/ci/merge-guard.mjs): the required status stays missing = owner merge.
+name: Merge guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft, edited]
+    branches: [vercel]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+concurrency:
+  group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, 'MJU-FIND-VERIFY'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # turn auto-merge off (GraphQL disablePullRequestAutoMerge)
+      statuses: write # the merge-guard commit status
+      checks: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # never the PR head: the default ref of all three events is the vercel (default/base branch) commit
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Evaluate and (when switched on) post merge-guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_MERGE_GUARD: ${{ vars.MJU_MERGE_GUARD }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ ! -f scripts/ci/merge-guard.mjs ]; then echo "vercel has no merge-guard.mjs yet: nothing to do"; exit 0; fi
+          if [ "$EVENT" = "workflow_run" ]; then
+            node scripts/ci/merge-guard.mjs --sha "$RUN_SHA" --apply
+          else
+            node scripts/ci/merge-guard.mjs --pr "$PR_NUMBER" --apply
+          fi

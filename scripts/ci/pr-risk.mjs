@@ -30,6 +30,8 @@ export const HIGH_PATHS = [
   [/^prisma7?\.config\.ts$/, "DB 설정"],
   [/^(package|package-lock)\.json$/, "의존성"],
   [/^(vercel\.json|next\.config\.ts)$/, "배포·보안 헤더 설정"],
+  [/^(\.vercelignore|\.npmrc)$/, "배포 업로드 범위·패키지 설치 설정"],
+  [/^src\/lib\/devstats\/vercelDeployment\.mjs$/, "배포 도구(deploy.mjs·record.mjs)가 토큰과 함께 실행하는 코드"],
   [/^src\/proxy\.ts$/, "요청 프록시(인증·보안 헤더)"],
   [/^src\/lib\/(auth|permissions|security|identity|externalAccess|rateLimit|retention|db|supabase|storage|moderation)\//, "인증·권한·개인정보·보안·저장소"],
   [/^src\/app\/api\/(auth|admin|upload|me|chat)\//, "인증·관리자·업로드·채팅 API"],
