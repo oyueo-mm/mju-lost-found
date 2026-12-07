@@ -45,14 +45,15 @@ jobs:
       - name: Input
         run: '[[ "$TARGET" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::target must be a dpl_ id"; exit 1; }'
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # rollback.mjs checks the target commit's ancestry (TLS code)
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false # v5+ auto-caches npm; secret-receiving job must restore nothing
 
       # rollback.mjs uses only Node built-ins and the CLI: no app install.
       # No CI/tip gate here on purpose -- a rollback must work even when the

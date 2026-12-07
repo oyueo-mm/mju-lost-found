@@ -56,6 +56,7 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 
 ### 3-3. 공급망
 - 외부 Actions는 `actions/checkout`·`setup-node`·`cache`뿐이며 모두 **커밋 SHA로 고정**했다(Dependabot이 매월 갱신 PR).
+  - 현재 checkout v7.0.1, setup-node v7.2.0, cache v6.1.0. setup-node v5+는 `package.json`의 `packageManager`가 npm이면 캐시를 자동으로 켠다(현재 저장소는 해당 필드가 없어 비활성). 그래도 시크릿을 받는 job(deploy-preview/production의 deploy job, rollback)에는 `package-manager-cache: false`를 명시해 앞으로 필드가 생겨도 캐시 복원·저장이 일어나지 않게 한다. 게이트 job은 시크릿이 없어 `cache: npm`을 유지한다.
 - 앱 의존성은 `package-lock.json`의 무결성 해시로 고정(`npm ci`)한다. Vercel CLI는 `.github/tools/vercel-cli/package-lock.json`이 하위 의존성 387개까지 무결성 해시로 고정한다. 전역 `npm install -g vercel@…`(하위 의존성 비고정)은 없앴다.
 - 시크릿 작업에서는 설치 스크립트를 실행하지 않는다. 남은 위험: 배포 단계에서 `deploy.mjs`가 고정된 의존성(Prisma, pg, Vercel CLI)의 코드를 토큰과 함께 실행한다. lockfile 변경은 PR 검토 대상이다.
 
