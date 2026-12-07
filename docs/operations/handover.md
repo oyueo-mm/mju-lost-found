@@ -31,7 +31,7 @@
 
 | 브랜치 | 상태 |
 | --- | --- |
-| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 승인에 따라 `7c27b60`(Production 소스)로 fast-forward, 이어서 PR #1(환경 이전) 병합. Ruleset으로 보호(아래) |
+| `vercel` (GitHub 기본 브랜치) | 배포 계보. 2026-12-07 승인에 따라 `7c27b60`(Production 소스)로 fast-forward. PR #1(환경 이전, CI 통과)은 소유자 병합 대기. Ruleset으로 보호(아래) |
 | `main` | **무관한 과거 Streamlit 이력. 병합·PR 대상으로 쓰지 않는다** |
 | `security/hardening-2026-11-22` | Production 소스 + 기록 문서(`7c27b60`) |
 | `chore/cloud-dev-migration` | 이번 환경 이전 작업(CI, 클라우드 설정, 문서, 테스트 시계 수정). `7c27b60` 기반 |
@@ -83,7 +83,8 @@
 | --- | --- | --- |
 | Vercel Usage 확인 | 사용자 확인 | 완료 2026-12-07: Active CPU 2h37m/4h(65.4%), 호출 8.19%, 저장 15.88MB. 중단 임박 아님 |
 | Supabase Preview Restore | 사용자 조작 | 완료 2026-12-07, 연결·마이그레이션 확인(2장) |
-| `vercel` fast-forward, PR #1, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
+| `vercel` fast-forward, PR #1 생성·CI, Ruleset·Environments | 승인됨 | 완료 2026-12-07 |
+| PR #1 병합 | 사용자 클릭 | 대기(CI 통과) |
 | Environments 시크릿 등록(preview, production) | 시크릿 등록 | 사용자 작업 대기([CI_CD.md](../CI_CD.md) 3장) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 사용자 결정 |
 | Claude Code Web 환경 생성 | 사용자 작업 | [CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) |
