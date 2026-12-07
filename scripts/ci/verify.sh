@@ -41,6 +41,9 @@ if [ "$install" = 1 ]; then run "npm ci" npm ci --no-audit --no-fund; fi
 # src/generated/prisma is gitignored and `next build` does not create it.
 run "prisma generate" npx --no-install prisma generate --config prisma7.config.ts
 run "QR registry" npm run --silent operations:validate
+# Global route types (LayoutProps, PageProps) live in .next/types, which only a
+# previous dev/build run creates: a fresh clone fails tsc without this step.
+run "route types" npx --no-install next typegen
 run "typecheck" npx --no-install tsc --noEmit
 run "lint (source scope)" npx --no-install eslint src scripts next.config.ts vitest.config.ts
 run "unit tests" npx --no-install vitest run --maxWorkers=2
