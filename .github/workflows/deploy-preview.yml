@@ -84,7 +84,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm install --global vercel@59.11.7 --no-audit --no-fund
 
-      - name: Quality gate (no build: Vercel builds the upload)
+      - name: "Quality gate (no build: Vercel builds the upload)"
         run: bash scripts/ci/verify.sh --skip-install --skip-build
 
       - name: Link the Vercel project and write the Preview DB file
