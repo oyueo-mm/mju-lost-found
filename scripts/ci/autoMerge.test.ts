@@ -267,6 +267,16 @@ describe("owner setup script (pure parts)", async () => {
     expect(s.checkLock({ ...b, bypass_actors: [...b.bypass_actors, { actor_id: 2, actor_type: "RepositoryRole", bypass_mode: "always" }] }, "branch")).not.toEqual([]);
     expect(s.checkLock(null, "tag")).toEqual(["missing"]);
   });
+  it("resume: a fully applied setup has no pending step, so nothing is re-applied", () => {
+    const applied = {
+      repo: { allow_auto_merge: true },
+      variables: { MJU_MERGE_GUARD: "on", MJU_DEPENDABOT_CLEANUP: "on" },
+      rulesets: [{ ...s.branchLockRuleset(29110), id: 1 }, { ...s.tagLockRuleset(), id: 2 }, { ...s.nextVercelRuleset(current), id: 28936456 }],
+    };
+    expect(s.pendingSetupSteps(applied)).toEqual([]);
+    expect(s.pendingSetupSteps({ ...applied, repo: { allow_auto_merge: false } })).toEqual(["auto-merge"]);
+    expect(s.pendingSetupSteps({ ...applied, rulesets: [current], variables: {} })).toEqual(["branch-lock", "tag-lock", "var-MJU_MERGE_GUARD", "var-MJU_DEPENDABOT_CLEANUP", "vercel-ruleset"]);
+  });
 });
 
 describe("merge-guard runtime: what it writes, where, and when (threat checks)", async () => {
