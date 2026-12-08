@@ -7,8 +7,10 @@
   "risk": "high",
   "thread": "불필요한 권한 승인 요청 줄이기",
   "branch": "claude/project-thread-rlks2v",
-  "prs": [],
-  "head": null,
+  "prs": [
+    11
+  ],
+  "head": "c9b2d29",
   "scope": {
     "files": [
       ".claude/settings.json",
@@ -84,15 +86,15 @@
     "detail": "독립 검증 뒤 PR 병합, Setup script 재붙여넣기",
     "action": "PR 병합 → claude.ai 환경 Setup script에 scripts/cloud/env-setup.sh 붙여 넣기 → 새 스레드에서 node scripts/cloud/permissions/harness.mjs --installed"
   },
-  "checkpoint": "후보 설정 하네스 실측 완료, 문서 갱신, PR 생성 단계",
+  "checkpoint": "PR #11 생성(구현 HEAD c9b2d29), CI·독립 검증 대기. 소유자 지시(2026-12-08): 담당자·리뷰어 지정 등 선택 작업 생략, CI·독립 검증만 완료 후 병합·Setup script 항목만 보고, 후속은 새 스레드로 인계",
   "remaining": [
     "독립 심층 검증(MJU-FIND-VERIFY)",
     "소유자: PR 병합·Setup script 재붙여넣기",
     "설치 후 --installed 하네스(manual·auto)로 MASKED 11개 확인"
   ],
   "next_steps": [
-    "PR 생성·구독",
-    "Vercel 토큰 스레드에 권한 개선 상태 전달"
+    "새 스레드: PR #11 구독, CI 결과 확인(실패만 ci-digest), 독립 검증 결과 반영",
+    "통과 시 소유자에게 병합·Setup script 재붙여넣기만 보고"
   ],
   "decisions": [
     {
