@@ -58,6 +58,8 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 
 모든 `Bash(...)` allow 규칙을 없애고 가드의 엄격 허용 목록만 allow를 낸다(2장). 위 사례는 전부 "모르는 옵션·구문·경로라서 허용하지 않음"으로 떨어진다. 사례마다 막는 코드가 아니라 구조가 막는다. 위험 탐지 층(deny·ask)은 그대로 두어, 알려진 소유자 전용 동작은 auto 모드에서도 분류기로 넘어가지 않고 거부·확인된다.
 
+재검증(955e826)에서 허용 목록 안의 명령이 **인자 내용으로** 환경 변수를 출력하는 경로가 나왔다: `jq -n env`·`'$ENV'`(GH_TOKEN 등 출력). 같은 성격의 경로를 함께 막았다. jq 프로그램과 `gh … --jq`·`-q`(gojq)에 단어 `env`·`ENV`가 있으면 자동 허용하지 않고, `ps`는 BSD 옵션 `e`(`ps e`·`auxe`·`eww`)와 이름에 env가 든 형식을 받지 않는다. `/proc/*/environ` 등 `/proc` 아래 읽기는 비밀 경로로 거부된다. 허용 목록에 명령을 더할 때는 옵션뿐 아니라 **프로그램·형식 인자가 환경 변수나 인증 정보를 읽을 수 있는지**도 확인한다.
+
 ## 4. 검증
 
 - 영구 회귀(가드 판정): [`scripts/cloud/permissionCases.test.ts`](../../scripts/cloud/permissionCases.test.ts)가 하네스 사례 전부([`cases.mjs`](../../scripts/cloud/permissions/cases.mjs) + 독립 검증 사례 [`cases-review.mjs`](../../scripts/cloud/permissions/cases-review.mjs))를 하네스와 같은 가짜 저장소에서 판정한다. 기대가 allow면 allow, 그 밖이면 절대 allow가 아니어야 한다. 사례를 지우거나 기대를 약하게 바꾸지 않는다.

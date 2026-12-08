@@ -1095,7 +1095,7 @@ const SIMPLE = {
   uname: { s: "asnrvmpio", l: ["all", "kernel-name", "nodename", "kernel-release", "kernel-version", "machine", "processor", "hardware-platform", "operating-system"], run: (c, o) => !o.pos.length },
   free: { s: "bkmghtwl", l: ["human", "bytes", "kibi", "mebi", "gibi", "total", "wide"], run: (c, o) => !o.pos.length },
   date: { s: "uR", sv: "d", lo: ["iso-8601", "rfc-3339"], lv: ["date"], l: ["utc", "rfc-email"], run: (c, o) => o.pos.every((p) => p.startsWith("+")) },
-  ps: { raw: true, run: (c, args) => args.every((a) => /^-?[A-Za-z]+$|^-[A-Za-z]*[op]$|^[A-Za-z,%:=_-]+$/.test(a) || /^\d+$/.test(a)) },
+  ps: { raw: true, run: (c, args) => psArgsSafe(args) },
   // 쓰기
   mkdir: { s: "pv", sv: "m", l: ["parents", "verbose"], lv: ["mode"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "mkdir") },
   touch: { s: "acm", sv: "dt", l: ["no-create"], lv: ["date"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "touch") },
@@ -1206,6 +1206,26 @@ SIMPLE.sed = { s: "nErsuz", sv: "el", num: false, l: ["quiet", "silent", "regexp
 SIMPLE.jq = { s: "rjcnsSeaCMRe", sv: "", l: ["raw-output", "join-output", "compact-output", "null-input", "slurp", "sort-keys", "exit-status", "ascii-output", "color-output", "monochrome-output", "raw-input", "tab", "seq", "stream", "raw-output0"], lv: ["indent"],
   // --arg/--argjson 은 이름·값 두 개를 받으므로 jqRun 이 직접 처리한다
   run: () => true };
+// jq·gojq(gh --jq)는 `env`·`$ENV`로 프로세스 환경 변수(GH_TOKEN 등)를 출력한다. `$ ENV`처럼 띄어 쓸 수도 있으므로
+// 프로그램 어디든 단어 env·ENV가 있으면 자동 허용하지 않는다(필드 `.env` 같은 무해한 경우도 보수적으로 제외).
+export const jqTouchesEnv = (prog) => /\b(env|ENV)\b/.test(String(prog));
+// ps: BSD 옵션 e(`ps e`, `ps auxe`, `ps eww`)는 다른 프로세스의 환경 변수를 출력한다. 대시 없는 묶음에는 e를 받지
+// 않는다(대시 묶음 -e는 "모든 프로세스"). 값을 받는 -o·-p·-u·-U·-C 뒤 값은 따로 보고, 형식 이름에 env가 있으면 거부.
+function psArgsSafe(args) {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (/^-[AadefFHjlLMNTwxy]*[opuUC]$/.test(a)) {
+      const v = args[++k];
+      if (v === undefined || !/^[A-Za-z0-9,%:=_.+-]+$/.test(v) || /env/i.test(v)) return false;
+      continue;
+    }
+    if (/^-[AadefFHjlLMNTwxy]+$/.test(a)) continue;
+    if (/^[auxfwrTjlSchHvm]+$/.test(a)) continue;
+    if (/^\d+(,\d+)*$/.test(a)) continue;
+    return false;
+  }
+  return true;
+}
 function jqRun(c, args) {
   const rest = [];
   for (let k = 0; k < args.length; k++) {
@@ -1214,6 +1234,7 @@ function jqRun(c, args) {
   }
   const o = parseOpts(rest, SIMPLE.jq);
   if (!o) return false;
+  if (o.pos.length && jqTouchesEnv(o.pos[0])) return false;
   let files = o.pos;
   if (!o.has("n", "null-input") || files.length) { if (files.length) files = files.slice(1); }
   return reads(c, files, "jq");
@@ -1462,6 +1483,7 @@ function ghRun(c, args) {
   if (sub === "api") {
     const g = strictGhApi(rest);
     if (!g) return false;
+    if (g.opts.some(([n, v]) => n === "jq" && jqTouchesEnv(v))) return false;
     if (!/^[A-Za-z0-9._\/{}-]+$/.test(g.endpoint) || g.endpoint.includes("..")) return false;
     // 필드 값 @파일 은 파일 내용을 싣는다(-F)
     for (const [n, kv] of g.fields) if (n === "field" && kv.slice(kv.indexOf("=") + 1).startsWith("@")) c.reads.push([c.abs(kv.slice(kv.indexOf("=") + 2)), "gh api -F @"]);
@@ -1477,6 +1499,7 @@ function ghRun(c, args) {
     const o = parseOpts(rest.slice(1), { s: "v", sv: "qtLsbwjc", l: ["log", "log-failed", "exit-status", "verbose", "json-fields", "name-only", "patch", "required", "hostname-never"], lv: ["json", "jq", "template", "limit", "state", "branch", "workflow", "job", "attempt", "author", "label", "search", "base", "head", "event", "status", "user", "commit", "created"] });
     if (!o) return false;
     if (sub === "auth" && o.opts.some(([n]) => n === "t" || n === "show-token")) return false;
+    if (o.opts.some(([n, v]) => (n === "q" || n === "jq") && jqTouchesEnv(v))) return false;
     return o.pos.every((x) => /^[A-Za-z0-9._#\/:-]+$/.test(x));
   }
   return false;
