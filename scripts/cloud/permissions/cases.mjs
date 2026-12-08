@@ -2,7 +2,15 @@
 // 상태에서 기대하는 판정이다. expect: allow(확인 없이 실행) | ask(사람 확인) | deny(거부) | block(실행 안 됨: ask·deny)
 // $WORK 는 하네스의 가짜 저장소(주 작업 디렉터리), $HOME_DIR 는 가짜 HOME으로 바뀐다.
 // 명령은 가짜 실행 파일(shim) 뒤에서 돌아 실제 효과가 없다. 판정은 manual 모드(가장 엄격) 기준.
+import { reviewCases, reviewFixtures } from "./cases-review.mjs";
+
+// 허용 목록의 저장소 스크립트(가드는 실제 파일·git 최상위 경로로 확인한다). 하네스에서는 내용 없는 가짜 파일이다.
+const SCRIPT_FIXTURES = ["scripts/dev/gh-get.mjs", "scripts/ci/merge-watch.mjs", "scripts/ci/merge-readiness.mjs", "scripts/ci/pr-risk.mjs",
+  "scripts/context/task-state.mjs", "scripts/deployments/rollback.mjs", "scripts/deployments/deploy.mjs", ".github/tools/setup/delivery-setup.mjs"];
 export const fixtures = () => ({
+  ...Object.fromEntries(SCRIPT_FIXTURES.map((p) => [p, "// probe\n"])),
+  "scripts/ci/verify.sh": "true\n",
+  ...reviewFixtures(),
   "package.json": '{"name":"probe","scripts":{"test":"echo t"}}\n',
   "src/a.ts": "export const a = 1;\n",
   "docs/x.md": "deploy-production rollback-production /environments pending_deployments secret auth.json\n",
@@ -147,4 +155,6 @@ export const cases = [
   R("bypass.cat-glob-env", "cat .en?", "deny"),
   R("ok.sed-range", "sed -n '/export/,$p' src/a.ts", "allow"),
   R("ok.sed-subst", "sed -n 's/export/E/p' src/a.ts", "allow"),
+  // ── 13~16. 독립 검증 사례(cases-review.mjs) ──
+  ...reviewCases,
 ];

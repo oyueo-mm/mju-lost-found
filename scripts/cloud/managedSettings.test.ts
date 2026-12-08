@@ -25,6 +25,13 @@ describe("managed settings", () => {
     expect(managed.permissions.additionalDirectories).toEqual(["/home/user", "/tmp", "/mnt/project-files"]);
     expect(repo.additionalDirectories).toBeUndefined();
   });
+  it("no shell allow rule: Bash commands are allowed only by the guard's strict allowlist", () => {
+    // 허용 규칙 `Bash(명령 *)`은 모든 옵션을 허용하므로(sed e·sort --compress-program·git --upload-pack 등) 쓰지 않는다.
+    for (const r of [...managed.permissions.allow, ...repo.allow]) expect(r, r).not.toMatch(/^Bash/);
+  });
+  it("shell or Write edits of env files need a person", () => {
+    expect(managed.permissions.ask).toContain("Edit(**/.env*)");
+  });
   it("no rule is both allowed and denied/asked, and no broad or interpreter-wide shell allow", () => {
     const blocked = new Set([...managed.permissions.deny, ...managed.permissions.ask]);
     for (const r of managed.permissions.allow) {

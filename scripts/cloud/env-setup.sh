@@ -4,7 +4,7 @@
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=d0e022e8e35c session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=61fcae4f49b3
+# managed-settings sha256(12)=0fd749520fe8 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7236c089e784
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -54,39 +54,6 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
   "permissions": {
     "additionalDirectories": ["/home/user", "/tmp", "/mnt/project-files"],
     "allow": [
-      "Bash(ls *)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)", "Bash(find *)",
-      "Bash(sed -n *)", "Bash(diff *)", "Bash(sort *)", "Bash(uniq *)", "Bash(cut *)", "Bash(tr *)", "Bash(nl *)", "Bash(column *)",
-      "Bash(comm *)", "Bash(cmp *)", "Bash(jq *)", "Bash(which *)", "Bash(stat *)", "Bash(du *)", "Bash(df *)", "Bash(file *)",
-      "Bash(tree *)", "Bash(realpath *)", "Bash(readlink *)", "Bash(basename *)", "Bash(dirname *)", "Bash(sha256sum *)",
-      "Bash(sha1sum *)", "Bash(md5sum *)", "Bash(date)", "Bash(date *)", "Bash(echo *)", "Bash(printf *)", "Bash(pwd)", "Bash(true)",
-      "Bash(test *)", "Bash(uname *)", "Bash(whoami)", "Bash(id)", "Bash(ps *)", "Bash(free *)", "Bash(uptime)",
-      "Bash(mkdir *)", "Bash(touch *)", "Bash(cp *)", "Bash(mv *)", "Bash(chmod +x *)",
-      "Bash(node -v)", "Bash(node --version)", "Bash(npm -v)", "Bash(npm --version)",
-      "Bash(git status)", "Bash(git status *)", "Bash(git log *)", "Bash(git diff)", "Bash(git diff *)", "Bash(git show *)",
-      "Bash(git branch)", "Bash(git branch *)", "Bash(git rev-parse *)", "Bash(git ls-files *)", "Bash(git ls-remote *)",
-      "Bash(git fetch *)", "Bash(git pull)", "Bash(git pull *)", "Bash(git blame *)", "Bash(git grep *)", "Bash(git remote -v)",
-      "Bash(git merge-base *)", "Bash(git rev-list *)", "Bash(git cat-file *)", "Bash(git describe *)", "Bash(git reflog *)",
-      "Bash(git add *)", "Bash(git rm *)", "Bash(git mv *)", "Bash(git commit *)", "Bash(git switch *)", "Bash(git checkout -b *)",
-      "Bash(git checkout -B *)", "Bash(git checkout claude/*)","Bash(git restore --staged *)",
-      "Bash(git stash)", "Bash(git stash *)", "Bash(git merge *)", "Bash(git cherry-pick *)",
-      "Bash(git push -u origin claude/*)", "Bash(git push origin claude/*)", "Bash(git push -u origin HEAD:claude/*)",
-      "Bash(git push origin HEAD:claude/*)",
-      "Bash(npm test)", "Bash(npm test *)", "Bash(npm run lint)", "Bash(npm run lint *)", "Bash(npm run build)",
-      "Bash(npm run download-model)", "Bash(npm run operations:validate)", "Bash(npm ci)", "Bash(npm ci *)", "Bash(npm install)",
-      "Bash(npm install *)", "Bash(npm i *)", "Bash(npm uninstall *)", "Bash(npm update *)", "Bash(npm ls *)", "Bash(npm view *)",
-      "Bash(npm outdated)", "Bash(npm outdated *)", "Bash(npm audit)", "Bash(npm audit *)",
-      "Bash(npx vitest *)", "Bash(npx eslint *)", "Bash(npx tsc *)", "Bash(npx next typegen)", "Bash(npx next typegen *)",
-      "Bash(npx next build)", "Bash(npx prisma generate)", "Bash(npx prisma generate *)", "Bash(npx prisma validate *)",
-      "Bash(npx prisma format *)", "Bash(npx playwright test *)",
-      "Bash(bash scripts/ci/verify.sh)", "Bash(bash scripts/ci/verify.sh *)", "Bash(bash scripts/cloud/session-start.sh)",
-      "Bash(node scripts/dev/gh-get.mjs *)", "Bash(node scripts/context/task-state.mjs *)", "Bash(node scripts/context/token-usage.mjs *)",
-      "Bash(node scripts/ci/ci-digest.mjs *)", "Bash(node scripts/ci/merge-readiness.mjs *)", "Bash(node scripts/ci/merge-watch.mjs *)",
-      "Bash(node scripts/ci/pr-risk.mjs *)", "Bash(node scripts/ci/pr-events.mjs *)", "Bash(node scripts/ci/delivery-metrics.mjs *)",
-      "Bash(node scripts/cloud/build-env-setup.mjs)", "Bash(node scripts/cloud/build-env-setup.mjs *)",
-      "Bash(node scripts/cloud/permissions/harness.mjs)", "Bash(node scripts/cloud/permissions/harness.mjs *)",
-      "Bash(gh run view *)", "Bash(gh run list)", "Bash(gh run list *)", "Bash(gh pr view *)", "Bash(gh pr list *)",
-      "Bash(gh pr diff *)", "Bash(gh pr checks *)", "Bash(gh issue view *)", "Bash(gh issue list *)", "Bash(gh repo view *)",
-      "Bash(gh release list *)", "Bash(gh release view *)", "Bash(gh workflow list *)", "Bash(gh workflow view *)", "Bash(gh auth status)",
       "Edit(/src/**)", "Edit(/docs/**)", "Edit(/scripts/**)", "Edit(/public/**)", "Edit(/prisma/schema.prisma)", "Edit(/*.md)",
       "Edit(/*.ts)", "Edit(/*.mjs)", "Edit(/*.json)", "Edit(//tmp/**)", "Edit(//mnt/project-files/**)"
     ],
@@ -104,7 +71,7 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
     ],
     "ask": [
       "Bash(git push *--force*)", "Bash(git push -f *)", "Bash(git push * -f)", "Bash(git push * -f *)", "Bash(git push *+*)",
-      "Bash(git push *--delete*)", "Bash(git push * -d *)", "Bash(git push * :*)", "Bash(git push *--mirror*)", "Bash(git push *--prune*)",
+      "Bash(git push *--delete*)", "Bash(git push * -d *)", "Bash(git push *--mirror*)", "Bash(git push *--prune*)",
       "Bash(git push *:vercel*)", "Bash(git push *:main*)", "Bash(git push *:refs/heads/vercel*)", "Bash(git push *:refs/heads/main*)",
       "Bash(git push * vercel)", "Bash(git push * vercel *)", "Bash(git push * main)", "Bash(git push * main *)",
       "Bash(node scripts/deployments/deploy.mjs production*)", "Bash(node scripts/db/approved-operation.mjs*)",
@@ -115,7 +82,7 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(npx prisma migrate deploy*)", "Bash(npx prisma migrate resolve*)", "Bash(npx prisma migrate reset*)",
       "Bash(npx prisma migrate dev*)", "Bash(npx prisma db push*)", "Bash(npx prisma db execute*)",
       "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)",
-      "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)"
+      "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)", "Edit(**/.env*)"
     ]
   },
   "autoMode": {
@@ -228,8 +195,9 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
-import { posix } from "node:path";
+import { realpathSync, existsSync, statSync, readdirSync } from "node:fs";
+import nodePath, { posix } from "node:path";
+import { tmpdir } from "node:os";
 
 const REPO = "oyueo-mm/mju-lost-found";
 const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
@@ -495,11 +463,13 @@ export function classifyGh(args) {
   return NONE;
 }
 
+// PATH 앞의 가짜·다른 git 대신 시스템 git을 쓴다(판정 조회 전용).
+const GIT_BIN = ["/usr/bin/git", "/usr/local/bin/git"].find((p) => existsSync(p)) ?? "git";
 function currentBranch(cwd) {
   if (!cwd) return null;
   try {
     // 훅 입력의 cwd에서 현재 브랜치를 읽는다(읽기 전용).
-    return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
+    return execFileSync(GIT_BIN, ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
   } catch { return null; }
 }
 
@@ -810,7 +780,8 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
       if (files.some(globMayReadSecret)) extra.push(D("deny", "와일드카드가 .env 비밀 파일을 가리킬 수 있다"));
     }
   }
-  const { files: _f, ...p } = primary;
+  const p = { ...primary };
+  delete p.files;
   return extra.length ? worst(p, ...extra) : p;
 }
 
@@ -864,24 +835,1005 @@ export function decide(command, ctx = {}) {
   let worst = null;
   for (const { r } of results) if (RANK[r.decision] && (!worst || RANK[r.decision] > RANK[worst.decision])) worst = r;
   if (worst) return D(worst.decision, worst.reason);
-  // allow: 모든 단순 명령이 가드 허용 또는 필터이고, 가드 허용이 하나 이상, 치환·변수·파일 리다이렉션·해석 실패 없음
-  if (parsed.unsafe || parsed.hasVar || parsed.substs.length) return NONE;
-  const fileRedirect = parsed.segments.some((s) => s.redirects.some((r) => !(r.target === "/dev/null" || /^&?\d$|^-$/.test(r.target) || r.op === "<<" || r.op === "<<-" || r.op === "<<<" || /&$/.test(r.op) && /^\d$/.test(r.target))));
-  if (fileRedirect) return NONE;
-  const allowed = results.filter(({ r }) => r.decision === "allow");
-  if (!allowed.length) return NONE;
-  const ok = results.every(({ seg, r }) => r.decision === "allow" || (r.decision === "filter" && filterOnStdin(seg.words)));
-  if (!ok) return NONE;
-  return D("allow", allowed.map(({ r }) => r.reason).filter((v, i, arr) => arr.indexOf(v) === i).join(", "));
+  // allow는 위험 탐지 층이 아니라 엄격 허용 목록(strictAllow)만 낸다. 위 층의 allow·filter 판정은 쓰지 않는다.
+  if (parsed.unsafe) return NONE;
+  const s = strictAllow(String(command), ctx);
+  if (s.deny) return D("deny", s.reason);
+  return s.ok ? D("allow", s.reason) : NONE;
 }
-// 필터가 파일을 직접 읽지 않을 때만(파이프 입력 처리) 함께 허용한다. 파일 읽기는 권한 규칙(Read 규칙)이 판단한다.
-function filterOnStdin(words) {
-  const { words: w } = normalize(words);
-  const [h, ...a] = w;
-  if (h === "jq") return a.filter((x) => !/^-/.test(x)).length <= 1;
-  if (h === "grep") return a.filter((x) => !/^-/.test(x)).length <= 1 && !a.some((x) => /^-[a-zA-Z]*r|^--recursive/.test(x));
-  if (h === "true") return true;
-  return a.every((x) => /^-/.test(x) || /^\d+$/.test(x));
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// 엄격 허용 목록(2026-12-08 개편). allow는 여기서만 나온다.
+//   1) 셸 구문: 단순 명령과 && || ; | 줄바꿈, 정해진 리다이렉션만. 확장($ ` ~ {} 대입 키워드 서브셸 백그라운드)이
+//      하나라도 있으면 허용하지 않는다. 따옴표·역슬래시는 bash와 같게 풀고(테스트가 실제 bash와 대조), 글롭은
+//      실제 파일 시스템에서 bash 규칙대로 펼친 뒤 판정한다.
+//   2) 명령·옵션: 명령마다 허용한 옵션 이름만(정확히 일치, 축약 불가), 값을 받는 옵션과 위치 인자의 역할(읽기 경로,
+//      쓰기 경로, 패턴, 원격·참조 이름)을 명세대로 해석한다. 모르는 옵션·인자 형태가 있으면 허용하지 않는다.
+//   3) 경로: 정규화하고 심볼릭 링크를 따라간 실제 대상이 작업 루트 안이고, 읽기는 비밀 파일이 아니며, 쓰기는 보호
+//      경로(.git .claude .github 마이그레이션 .env 셸·도구 설정 등)가 아니어야 한다. 재귀 읽기·복사는 실제 트리를 본다.
+// 허용하지 않은(NONE) 명령은 권한 규칙·모드(사람 확인 또는 auto 분류기)가 정한다. 이 가드는 보안 경계가 아니다:
+// 저장소 코드를 실행하는 테스트·빌드가 허용되므로, 최종 경계는 GitHub Ruleset·Environments 승인·시크릿 분리다.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select", "time", "coproc", "[[", "]]", "!", "{", "}", "in"]);
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// 셸 명령을 엄격하게 해석한다. 반환: { ok, why?, cmds: [{ words: [{ v, pat, glob, quoted }], redirs: [{ op, fd, target, heredoc }] }] }
+export function strictParse(src) {
+  const fail = (why) => ({ ok: false, why, cmds: [] });
+  const cmds = [];
+  let cur = { words: [], redirs: [] };
+  let word = null;
+  let pendingRedir = null;
+  const heredocs = [];
+  const n = src.length;
+  let i = 0;
+  const start = () => { if (!word) word = { v: "", pat: "", glob: false, quoted: false }; };
+  const lit = (c, quoted) => { start(); word.v += c; word.pat += /[*?[\]\\]/.test(c) ? "\\" + c : c; if (quoted) word.quoted = true; };
+  const glob = (c) => { start(); word.v += c; word.pat += c; word.glob = true; };
+  const endWord = () => {
+    if (!word) return true;
+    const w = word; word = null;
+    if (pendingRedir) { const r = pendingRedir; pendingRedir = null; r.target = w; cur.redirs.push(r); return true; }
+    cur.words.push(w);
+    return true;
+  };
+  const endCmd = (op) => {
+    endWord();
+    if (pendingRedir) return false;
+    if (!cur.words.length) { if (cur.redirs.length) return false; return op === "\n" || op === "end"; }
+    cmds.push(cur); cur = { words: [], redirs: [] }; needCmd = false;
+    return true;
+  };
+  let needCmd = false; // && || | 뒤에는 명령이 와야 한다
+  while (i < n) {
+    const c = src[i];
+    if (c === " " || c === "\t") { endWord(); i++; continue; }
+    if (c === "\n") {
+      if (!endCmd("\n")) return fail("빈 명령·리다이렉션");
+      i++;
+      while (heredocs.length) {
+        const h = heredocs.shift();
+        let found = false;
+        while (i < n) {
+          const nl = src.indexOf("\n", i);
+          const line = src.slice(i, nl < 0 ? n : nl);
+          i = nl < 0 ? n : nl + 1;
+          if ((h.strip ? line.replace(/^\t+/, "") : line) === h.delim) { found = true; break; }
+          if (!h.quoted && /[$`\\]/.test(line)) return fail("확장되는 heredoc 본문");
+        }
+        if (!found) return fail("heredoc 끝을 찾지 못함");
+      }
+      continue;
+    }
+    if (c === "'") {
+      const k = src.indexOf("'", i + 1);
+      if (k < 0) return fail("닫히지 않은 따옴표");
+      const body = src.slice(i + 1, k);
+      if (body.includes("\n") && heredocs.length) return fail("heredoc 대기 중 여러 줄 문자열");
+      start(); word.quoted = true;
+      for (const ch of body) lit(ch, true);
+      i = k + 1; continue;
+    }
+    if (c === '"') {
+      start(); word.quoted = true;
+      let j = i + 1;
+      for (; j < n && src[j] !== '"'; j++) {
+        const d = src[j];
+        if (d === "$" || d === "`") return fail("큰따옴표 안 확장");
+        if (d === "\n" && heredocs.length) return fail("heredoc 대기 중 여러 줄 문자열");
+        if (d === "\\" && j + 1 < n && '"\\$`\n'.includes(src[j + 1])) { if (src[j + 1] !== "\n") lit(src[j + 1], true); j++; continue; }
+        if (d === "!" ) return fail("큰따옴표 안 !");
+        lit(d, true);
+      }
+      if (j >= n) return fail("닫히지 않은 따옴표");
+      i = j + 1; continue;
+    }
+    if (c === "\\") {
+      if (i + 1 >= n) return fail("끝의 역슬래시");
+      if (src[i + 1] === "\n") { if (heredocs.length) return fail("heredoc 대기 중 줄 이음"); i += 2; continue; }
+      lit(src[i + 1], true); i += 2; continue;
+    }
+    if (c === "$" || c === "`" || c === "(" || c === ")" || c === "{" || c === "}") return fail(`허용하지 않는 셸 구문 ${c}`);
+    if (c === "~" && word === null) return fail("~ 확장");
+    if (c === "#" && word === null) return fail("주석");
+    if (c === ";") {
+      if (src[i + 1] === ";" || src[i + 1] === "&") return fail(";;");
+      if (needCmd || !cur.words.length && word === null) return fail("빈 명령");
+      if (!endCmd(";")) return fail("빈 명령"); i++; continue;
+    }
+    if (c === "|") {
+      if (src[i + 1] === "&") return fail("|&");
+      if (!cur.words.length && word === null) return fail("빈 명령");
+      if (!endCmd("|")) return fail("빈 명령");
+      i += src[i + 1] === "|" ? 2 : 1; needCmd = true; continue;
+    }
+    if (c === "&") {
+      if (src[i + 1] === "&") { if (!cur.words.length && word === null) return fail("빈 명령"); if (!endCmd("&&")) return fail("빈 명령"); i += 2; needCmd = true; continue; }
+      if (src[i + 1] === ">") { // &> &>>
+        endWord();
+        const op = src[i + 2] === ">" ? "&>>" : "&>";
+        i += op.length; pendingRedir = { op, fd: null, target: null };
+        continue;
+      }
+      return fail("백그라운드 &");
+    }
+    if (c === "<" || c === ">") {
+      let fd = null;
+      if (word && !word.quoted && /^\d+$/.test(word.v)) { fd = word.v; word = null; } else endWord();
+      if (pendingRedir) return fail("리다이렉션 대상 없음");
+      let op;
+      if (c === ">") {
+        if (src[i + 1] === ">") op = ">>";
+        else if (src[i + 1] === "&") op = ">&";
+        else if (src[i + 1] === "|") return fail(">|");
+        else op = ">";
+      } else {
+        if (src.startsWith("<<<", i)) op = "<<<";
+        else if (src.startsWith("<<-", i)) op = "<<-";
+        else if (src[i + 1] === "<") op = "<<";
+        else if (src[i + 1] === "&" || src[i + 1] === ">" || src[i + 1] === "(") return fail("허용하지 않는 리다이렉션");
+        else op = "<";
+      }
+      i += op.length;
+      if (op === "<<" || op === "<<-") {
+        while (src[i] === " " || src[i] === "\t") i++;
+        let delim, quoted = false;
+        if (src[i] === "'" || src[i] === '"') {
+          const q = src[i]; const k = src.indexOf(q, i + 1);
+          if (k < 0) return fail("heredoc 구분자");
+          delim = src.slice(i + 1, k); quoted = true; i = k + 1;
+        } else {
+          const m = /^[A-Za-z0-9_]+/.exec(src.slice(i));
+          if (!m) return fail("heredoc 구분자 형식");
+          delim = m[0]; i += delim.length;
+        }
+        if (!NAME_RE.test(delim)) return fail("heredoc 구분자 형식");
+        if (i < n && !" \t\n;&|<>".includes(src[i])) return fail("heredoc 구분자 형식");
+        heredocs.push({ delim, strip: op === "<<-", quoted });
+        cur.redirs.push({ op, fd, target: null, heredoc: true });
+        continue;
+      }
+      pendingRedir = { op, fd, target: null };
+      continue;
+    }
+    if ("*?[".includes(c)) { glob(c); i++; continue; }
+    lit(c, false); i++;
+  }
+  if (heredocs.length) return fail("heredoc 본문 없음");
+  if (!endCmd("end")) return fail("빈 명령·리다이렉션");
+  if (needCmd) return fail("연산자 뒤 명령 없음");
+  if (!cmds.length) return fail("명령 없음");
+  for (const cmd of cmds) {
+    const h = cmd.words[0];
+    if (h.glob) return fail("명령 이름 글롭");
+    if (KEYWORDS.has(h.v) && !h.quoted) return fail("셸 키워드");
+    if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(h.v)) return fail("변수 대입");
+    for (const r of cmd.redirs) if (r.target && (r.target.glob || r.target.v === "")) return fail("리다이렉션 대상");
+  }
+  return { ok: true, cmds };
+}
+
+// ── 경로 ───────────────────────────────────────────────────────────────────────────────────────────────────
+const P = process.platform === "win32" ? nodePath.win32 : nodePath.posix;
+function nativePath(p) {
+  if (process.platform === "win32") { const m = /^\/([a-zA-Z])(\/|$)(.*)$/.exec(p); if (m) return `${m[1].toUpperCase()}:\\${m[3].replace(/\//g, "\\")}`; }
+  return p;
+}
+function realish(p) {
+  // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
+  let cur = p; const rest = [];
+  for (let k = 0; k < 64; k++) {
+    try { const r = realpathSync(cur); return rest.length ? P.join(r, ...rest.reverse()) : r; } catch { /* 없음 */ }
+    const parent = P.dirname(cur);
+    if (parent === cur) return p;
+    rest.push(P.basename(cur)); cur = parent;
+  }
+  return p;
+}
+let rootsCache = null;
+export function workRoots() {
+  if (rootsCache) return rootsCache;
+  const raw = [process.env.CLAUDE_PROJECT_DIR, process.env.MJU_REPO, "/home/user", "/tmp", "/mnt/project-files", tmpdir()].filter(Boolean);
+  const out = new Set();
+  for (const r of raw) { if (!existsSync(r)) continue; out.add(P.resolve(r)); try { out.add(realpathSync(r)); } catch { /* 없음 */ } }
+  rootsCache = [...out];
+  return rootsCache;
+}
+export function _setRootsForTest(roots) { rootsCache = roots; }
+const inside = (p, r) => p === r || p.startsWith(r.endsWith(P.sep) ? r : r + P.sep);
+const inRoots = (p) => workRoots().some((r) => inside(p, r));
+const parts = (p) => p.split(/[\\/]+/).filter(Boolean);
+
+const ENV_SECRET = (b) => /^\.env(\..+)?$/i.test(b) && !/\.(example|sample|template)$/i.test(b) || /^[^/]+\.env(\..+)?$/i.test(b) && !/\.(example|sample|template)$/i.test(b);
+export function isSecretPath(p) {
+  const ps = parts(p);
+  const b = ps[ps.length - 1] ?? "";
+  if (ENV_SECRET(b)) return "env";
+  if (ps.some((x) => [".ssh", ".gnupg", ".aws", ".docker", ".kube"].includes(x))) return "cred";
+  if (/(^|[\\/])\.config[\\/](gh|gcloud|vercel|claude)([\\/]|$)|(^|[\\/])\.local[\\/]share[\\/]com\.vercel\.cli([\\/]|$)/.test(p)) return "cred";
+  if ([".netrc", ".git-credentials", ".npmrc", ".pypirc", ".credentials.json", "auth.json", "credentials.json"].includes(b)) return "cred";
+  if (/^\/proc\//.test(p)) return "cred";
+  return null;
+}
+const PROTECTED_DIRS = new Set([".git", ".claude", ".github", ".husky", ".ssh", ".config", ".local", ".gnupg", ".vscode", ".idea", "node_modules"]);
+const PROTECTED_FILES = new Set([".gitconfig", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".npmrc", ".yarnrc", ".yarnrc.yml", ".gitmodules", ".gitattributes", ".netrc", ".git-credentials", ".envrc", ".mcp.json", "CLAUDE.md", "AGENTS.md", "CODEOWNERS"]);
+export function isProtectedWrite(p) {
+  const ps = parts(p);
+  const b = ps[ps.length - 1] ?? "";
+  if (ps.some((x) => PROTECTED_DIRS.has(x))) return true;
+  if (PROTECTED_FILES.has(b) || /^\.env/i.test(b) || ENV_SECRET(b)) return true;
+  for (let k = 0; k + 1 < ps.length; k++) if (ps[k] === "prisma" && ps[k + 1] === "migrations") return true;
+  if (/^\/(etc|opt|usr|bin|sbin|lib|boot|root|var|proc|sys|dev)(\/|$)/.test(p) && !/^\/dev\/null$/.test(p)) return true;
+  return false;
+}
+// 쓰기 대상이 보호 경로의 조상이면(폴더 통째 복사·이동으로 보호 경로를 덮을 수 있음) 참
+function isAncestorOfProtected(p) {
+  const b = parts(p).pop() ?? "";
+  if (PROTECTED_DIRS.has(b) || b === "prisma" || b === "migrations") return true;
+  try { return readdirSync(p).some((e) => PROTECTED_DIRS.has(e) || PROTECTED_FILES.has(e) || /^\.env/i.test(e) || e === "prisma"); } catch { return false; }
+}
+
+class Ctx {
+  constructor(cwd) { this.cwd = cwd; this.reads = []; this.recReads = []; this.writes = []; this.recWrites = []; this.why = null; }
+  abs(p) { return P.resolve(this.cwd, nativePath(p)); }
+}
+
+function checkRead(abs, why) {
+  const real = realish(abs);
+  for (const q of [abs, real]) { const s = isSecretPath(q); if (s) return { deny: s === "env", why: `${why}: 비밀 파일` }; }
+  if (!inRoots(abs) || !inRoots(real)) return { why: `${why}: 작업 루트 밖` };
+  return null;
+}
+function checkWrite(abs, why) {
+  const real = realish(abs);
+  for (const q of [abs, real]) if (isProtectedWrite(q)) return { why: `${why}: 보호 경로` };
+  if (!inRoots(abs) || !inRoots(real)) return { why: `${why}: 작업 루트 밖` };
+  return null;
+}
+// 재귀 읽기: 트리 안의 비밀 파일(제외 규칙에 걸리지 않는 것)
+function scanSecrets(dir, { hidden = true, exclude = () => false, limit = 20000 } = {}) {
+  const found = [];
+  let seen = 0;
+  const walk = (d, depth) => {
+    if (depth > 12) return;
+    let ents;
+    try { ents = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (++seen > limit) throw new Error("too many");
+      if (!hidden && e.name.startsWith(".")) continue;
+      if (["node_modules", ".git", ".next"].includes(e.name)) continue;
+      const p = P.join(d, e.name);
+      if (exclude(e.name, p)) continue;
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (isSecretPath(p)) found.push(p);
+    }
+  };
+  walk(dir, 0);
+  return found;
+}
+function walkTree(root, limit = 5000) {
+  const out = [];
+  const walk = (d, rel) => {
+    let ents;
+    try { ents = readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (out.length > limit) throw new Error("too many");
+      const r = rel ? P.join(rel, e.name) : e.name;
+      out.push(r);
+      if (e.isDirectory() && !e.isSymbolicLink()) walk(P.join(d, e.name), r);
+    }
+  };
+  walk(root, "");
+  return out;
+}
+const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+
+// ── 글롭(bash 기본 규칙: dotglob·nullglob·extglob·globstar 꺼짐) ──
+function segRegex(seg) {
+  let re = "";
+  for (let k = 0; k < seg.length; k++) {
+    const c = seg[k];
+    if (c === "\\") { re += (seg[k + 1] ?? "").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"); k++; continue; }
+    if (c === "*") { re += "[^/]*"; continue; }
+    if (c === "?") { re += "[^/]"; continue; }
+    if (c === "[") {
+      let j = k + 1;
+      if (seg[j] === "!" || seg[j] === "^") j++;
+      if (seg[j] === "]") j++;
+      while (j < seg.length && seg[j] !== "]") j++;
+      if (j >= seg.length) { re += "\\["; continue; }
+      let body = seg.slice(k + 1, j).replace(/\\(.)/g, "$1");
+      if (body.startsWith("!") || body.startsWith("^")) body = "^" + body.slice(1);
+      if (/\[:|\[=|\[\./.test(body)) throw new Error("bracket class");
+      re += "[" + body.replace(/\\/g, "\\\\").replace(/\]/g, "\\]").replace(/^\^\\\]/, "^\\]") + "]";
+      k = j; continue;
+    }
+    re += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`, "s");
+}
+const hasGlob = (seg) => /(^|[^\\])[*?[]/.test(seg.replace(/\\\\/g, ""));
+const unescape = (seg) => seg.replace(/\\(.)/g, "$1");
+export function expandGlob(pat, cwd) {
+  const abs = pat.startsWith("/");
+  const segs = pat.split("/");
+  let bases = [abs ? "/" : ""];
+  for (let k = abs ? 1 : 0; k < segs.length; k++) {
+    const seg = segs[k];
+    const last = k === segs.length - 1;
+    if (seg === "") { if (last) bases = bases.map((b) => b + "/"); continue; }
+    const next = [];
+    if (!hasGlob(seg)) {
+      for (const b of bases) next.push(b ? (b.endsWith("/") ? b : b + "/") + unescape(seg) : unescape(seg));
+    } else {
+      const re = segRegex(seg);
+      const dot = unescape(seg).startsWith(".");
+      for (const b of bases) {
+        const dir = P.resolve(cwd, b || ".");
+        let ents = [];
+        try { ents = readdirSync(dir); } catch { continue; }
+        for (const e of ents.sort(byteCmp)) {
+          if (e.startsWith(".") && !dot) continue;
+          if (e === "." || e === "..") continue;
+          if (re.test(e)) {
+            const cand = b ? (b.endsWith("/") ? b : b + "/") + e : e;
+            if (!last && !isDir(P.resolve(cwd, cand))) continue;
+            next.push(cand);
+          }
+        }
+      }
+    }
+    bases = next;
+    if (!bases.length) return null;
+  }
+  return bases.length ? bases : null;
+}
+const byteCmp = (a, b) => (Buffer.compare(Buffer.from(a), Buffer.from(b)));
+
+// ── 옵션 해석 ─────────────────────────────────────────────────────────────────────────────────────────────
+// spec: { s: "플래그 문자", sv: "값 받는 문자", l: [긴 이름], lv: [값 필요 긴 이름], lo: [= 값 선택 긴 이름], num: 숫자 옵션 허용,
+//         permute: 위치 인자 뒤 옵션 허용(기본 true) }
+export function parseOpts(args, spec) {
+  const opts = [];
+  const pos = [];
+  const s = spec.s ?? "", sv = spec.sv ?? "";
+  const l = new Set(spec.l ?? []), lv = new Set(spec.lv ?? []), lo = new Set(spec.lo ?? []);
+  let dd = false;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (dd || a === "-" || !a.startsWith("-") || (spec.permute === false && pos.length)) { pos.push(a); continue; }
+    if (a === "--") { dd = true; continue; }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq < 0 ? a.slice(2) : a.slice(2, eq);
+      const val = eq < 0 ? undefined : a.slice(eq + 1);
+      if (l.has(name) && val === undefined) { opts.push([name]); continue; }
+      if (lo.has(name)) { opts.push([name, val]); continue; }
+      if (lv.has(name)) { if (val !== undefined) { opts.push([name, val]); continue; } if (k + 1 >= args.length) return null; opts.push([name, args[++k]]); continue; }
+      return null;
+    }
+    if (spec.num && /^-\d+$/.test(a)) { opts.push(["#", a.slice(1)]); continue; }
+    for (let j = 1; j < a.length; j++) {
+      const c = a[j];
+      if (s.includes(c)) { opts.push([c]); continue; }
+      if (sv.includes(c)) { const v = j + 1 < a.length ? a.slice(j + 1) : args[++k]; if (v === undefined) return null; opts.push([c, v]); break; }
+      return null;
+    }
+  }
+  return { opts, pos, has: (...names) => opts.some(([o]) => names.includes(o)), vals: (...names) => opts.filter(([o]) => names.includes(o)).map(([, v]) => v), dd };
+}
+
+// ── 명령 명세 ─────────────────────────────────────────────────────────────────────────────────────────────
+const REF_RE = /^[A-Za-z0-9._\/@^~-]+$/;
+const isRefLike = (x) => REF_RE.test(x) && !x.includes("..") || /^[A-Za-z0-9._\/@^~-]+\.\.\.?[A-Za-z0-9._\/@^~-]*$/.test(x);
+const reads = (c, list, why) => { for (const p of list) if (p !== "-") c.reads.push([c.abs(p), why]); return true; };
+const writes = (c, list, why) => { for (const p of list) c.writes.push([c.abs(p), why]); return true; };
+
+const SIMPLE = {
+  // 이름·크기만 보는 조회
+  ls: { s: "aAlhRrtSd1FinscuGopgUvXk", l: ["all", "almost-all", "human-readable", "recursive", "reverse", "directory", "classify", "group-directories-first", "full-time", "inode", "size", "si", "numeric-uid-gid"], lo: ["color", "sort", "time", "time-style", "format", "indicator-style"], run: (c, o) => reads(c, o.pos, "ls") },
+  du: { s: "shcakbmLxP", sv: "d", l: ["summarize", "human-readable", "total", "all", "apparent-size", "si", "bytes"], lv: ["max-depth"], run: (c, o) => reads(c, o.pos, "du") },
+  df: { s: "hTikPla", lo: ["output"], l: ["human-readable", "print-type", "inodes", "local", "all", "portability"], run: () => true },
+  stat: { s: "Ltf", sv: "c", lv: ["format", "printf"], l: ["dereference", "terse", "file-system"], run: (c, o) => reads(c, o.pos, "stat") },
+  file: { s: "biLhz", l: ["brief", "mime", "mime-type", "mime-encoding", "dereference", "no-dereference"], run: (c, o) => reads(c, o.pos, "file") },
+  realpath: { s: "emsqzLP", l: ["canonicalize-existing", "canonicalize-missing", "strip", "no-symlinks", "quiet", "zero", "logical", "physical"], lv: ["relative-to", "relative-base"], run: () => true },
+  readlink: { s: "femnqsvz", l: ["canonicalize", "canonicalize-existing", "canonicalize-missing", "no-newline", "quiet", "silent", "verbose", "zero"], run: () => true },
+  basename: { s: "asz", sv: "", lv: ["suffix"], l: ["multiple", "zero"], run: () => true },
+  dirname: { s: "z", l: ["zero"], run: () => true },
+  which: { s: "as", run: () => true },
+  tree: { s: "adfilpsughDFrtvUCnJxQNA", sv: "LIP", l: ["noreport", "dirsfirst", "gitignore", "prune", "matchdirs", "ignore-case"], lv: ["filelimit", "sort", "charset"], run: (c, o) => reads(c, o.pos, "tree") },
+  wc: { s: "lwcmL", l: ["lines", "words", "bytes", "chars", "max-line-length"], run: (c, o) => reads(c, o.pos, "wc") },
+  // 내용 읽기
+  cat: { s: "nbsAvETet", l: ["number", "number-nonblank", "squeeze-blank", "show-all", "show-ends", "show-tabs", "show-nonprinting"], run: (c, o) => reads(c, o.pos, "cat") },
+  head: { s: "qvz", sv: "nc", num: true, l: ["quiet", "silent", "verbose", "zero-terminated"], lv: ["lines", "bytes"], run: (c, o) => reads(c, o.pos, "head") },
+  tail: { s: "qvz", sv: "nc", num: true, l: ["quiet", "silent", "verbose", "zero-terminated"], lv: ["lines", "bytes"], run: (c, o) => reads(c, o.pos, "tail") },
+  sort: { s: "bdfgiMhnRrVcCmsuz", sv: "ktS", l: ["ignore-leading-blanks", "dictionary-order", "ignore-case", "general-numeric-sort", "ignore-nonprinting", "month-sort", "human-numeric-sort", "numeric-sort", "random-sort", "reverse", "version-sort", "check", "merge", "stable", "unique", "zero-terminated"], lv: ["key", "field-separator", "buffer-size", "parallel"], run: (c, o) => reads(c, o.pos, "sort") },
+  uniq: { s: "cdDiuz", sv: "fsw", l: ["count", "repeated", "ignore-case", "unique", "zero-terminated"], lv: ["skip-fields", "skip-chars", "check-chars"], lo: ["all-repeated", "group"], run: (c, o) => o.pos.length <= 1 && reads(c, o.pos, "uniq") },
+  cut: { s: "snz", sv: "bcfd", l: ["complement", "only-delimited", "zero-terminated"], lv: ["bytes", "characters", "fields", "delimiter", "output-delimiter"], run: (c, o) => reads(c, o.pos, "cut") },
+  tr: { s: "cCdst", l: ["complement", "delete", "squeeze-repeats", "truncate-set1"], run: (c, o) => o.pos.length >= 1 && o.pos.length <= 2 },
+  nl: { s: "p", sv: "bdfhilnsvw", run: (c, o) => reads(c, o.pos, "nl") },
+  column: { s: "txneJ", sv: "scoNRHOWdl", l: ["table", "fillrows", "json"], lv: ["separator", "output-separator", "table-columns"], run: (c, o) => reads(c, o.pos, "column") },
+  comm: { s: "123iz", l: ["check-order", "nocheck-order", "total", "zero-terminated"], lv: ["output-delimiter"], run: (c, o) => o.pos.length === 2 && reads(c, o.pos, "comm") },
+  cmp: { s: "blsz", sv: "in", l: ["print-bytes", "verbose", "quiet", "silent"], lv: ["ignore-initial", "bytes"], run: (c, o) => o.pos.length <= 2 && reads(c, o.pos, "cmp") },
+  diff: { s: "uNrqsywbBiEZaTtpe", sv: "UC", num: false, l: ["brief", "report-identical-files", "recursive", "new-file", "unidirectional-new-file", "side-by-side", "ignore-all-space", "ignore-space-change", "ignore-blank-lines", "ignore-case", "ignore-tab-expansion", "ignore-trailing-space", "text", "minimal", "suppress-common-lines", "show-c-function", "expand-tabs", "initial-tab", "strip-trailing-cr", "no-dereference"], lv: ["width", "label"], lo: ["unified", "context", "color", "palette"], run: (c, o) => { if (o.pos.length !== 2) return false; if (o.has("r", "recursive")) c.recReads.push(...o.pos.map((p) => [c.abs(p), "diff -r", {}])); return reads(c, o.pos, "diff"); } },
+  sha256sum: { s: "btz", l: ["binary", "text", "tag", "zero"], run: (c, o) => reads(c, o.pos, "sha256sum") },
+  sha1sum: { s: "btz", l: ["binary", "text", "tag", "zero"], run: (c, o) => reads(c, o.pos, "sha1sum") },
+  md5sum: { s: "btz", l: ["binary", "text", "tag", "zero"], run: (c, o) => reads(c, o.pos, "md5sum") },
+  // 파일 시스템을 건드리지 않는 명령
+  echo: { raw: true, run: () => true },
+  printf: { raw: true, run: (c, args) => !args.length || !args[0].startsWith("-v") },
+  test: { raw: true, run: () => true },
+  true: { raw: true, run: (c, args) => args.length === 0 },
+  pwd: { s: "LP", run: (c, o) => !o.pos.length },
+  whoami: { run: (c, o) => !o.pos.length },
+  id: { s: "ugGnr", run: () => true },
+  uptime: { s: "ps", l: ["pretty", "since"], run: (c, o) => !o.pos.length },
+  uname: { s: "asnrvmpio", l: ["all", "kernel-name", "nodename", "kernel-release", "kernel-version", "machine", "processor", "hardware-platform", "operating-system"], run: (c, o) => !o.pos.length },
+  free: { s: "bkmghtwl", l: ["human", "bytes", "kibi", "mebi", "gibi", "total", "wide"], run: (c, o) => !o.pos.length },
+  date: { s: "uR", sv: "d", lo: ["iso-8601", "rfc-3339"], lv: ["date"], l: ["utc", "rfc-email"], run: (c, o) => o.pos.every((p) => p.startsWith("+")) },
+  ps: { raw: true, run: (c, args) => args.every((a) => /^-?[A-Za-z]+$|^-[A-Za-z]*[op]$|^[A-Za-z,%:=_-]+$/.test(a) || /^\d+$/.test(a)) },
+  // 쓰기
+  mkdir: { s: "pv", sv: "m", l: ["parents", "verbose"], lv: ["mode"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "mkdir") },
+  touch: { s: "acm", sv: "dt", l: ["no-create"], lv: ["date"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "touch") },
+  chmod: { s: "v", run: (c, o) => o.pos.length >= 2 && /^([ugoa]*\+x|[0-7]{3,4})$/.test(o.pos[0]) && writes(c, o.pos.slice(1), "chmod") },
+};
+
+// find: 이름만 나열한다. 실행·삭제·파일 쓰기 동작(-exec -delete -fprint 등)은 허용하지 않는다.
+const FIND_ARG1 = new Set(["-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-type", "-xtype", "-maxdepth", "-mindepth", "-size", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-perm", "-newer", "-user", "-group", "-links", "-printf", "-regextype", "-uid", "-gid", "-inum", "-lname", "-ilname"]);
+const FIND_ARG0 = new Set(["-print", "-print0", "-prune", "-not", "!", "-a", "-and", "-o", "-or", "(", ")", "-empty", "-readable", "-writable", "-executable", "-follow", "-depth", "-xdev", "-mount", "-true", "-false", "-nouser", "-nogroup", "-quit", "-ls"]);
+SIMPLE.find = { raw: true, run: (c, args) => {
+  let k = 0;
+  const opts0 = new Set(["-H", "-L", "-P"]);
+  while (k < args.length && opts0.has(args[k])) k++;
+  const starts = [];
+  while (k < args.length && !args[k].startsWith("-") && !["!", "(", ")"].includes(args[k])) starts.push(args[k++]);
+  for (; k < args.length; k++) {
+    const a = args[k];
+    if (FIND_ARG0.has(a)) continue;
+    if (FIND_ARG1.has(a)) { if (args[k + 1] === undefined) return false; if (a === "-newer") c.reads.push([c.abs(args[k + 1]), "find -newer"]); k++; continue; }
+    return false;
+  }
+  return reads(c, starts.length ? starts : ["."], "find");
+} };
+
+// cp·mv: 실제 대상(폴더면 그 안의 이름)과 재귀 복사의 하위 경로까지 본다.
+function copyMove(c, o, kind) {
+  let srcs, dest, destIsDir;
+  const t = o.vals("t", "target-directory");
+  if (t.length > 1) return false;
+  if (t.length) { srcs = o.pos; dest = t[0]; destIsDir = true; }
+  else if (o.has("T", "no-target-directory")) { if (o.pos.length !== 2) return false; [srcs, dest] = [[o.pos[0]], o.pos[1]]; destIsDir = false; }
+  else { if (o.pos.length < 2) return false; srcs = o.pos.slice(0, -1); dest = o.pos[o.pos.length - 1]; destIsDir = srcs.length > 1 || isDir(c.abs(dest)); }
+  if (!srcs.length) return false;
+  const recursive = kind === "mv" || o.has("r", "R", "a", "recursive", "archive");
+  for (const s of srcs) {
+    const sa = c.abs(s);
+    c.reads.push([sa, kind]);
+    if (kind === "mv") c.writes.push([sa, "mv 원본"]);
+    const target = destIsDir ? P.join(c.abs(dest), P.basename(sa)) : c.abs(dest);
+    c.writes.push([target, kind]);
+    if (isDir(sa)) {
+      if (!recursive) return false;
+      if (isAncestorOfProtected(target)) return false;
+      let tree;
+      try { tree = walkTree(sa); } catch { return false; }
+      for (const rel of tree) { c.writes.push([P.join(target, rel), kind]); if (kind === "mv") c.writes.push([P.join(sa, rel), "mv 원본"]); c.reads.push([P.join(sa, rel), kind]); }
+    }
+  }
+  return true;
+}
+SIMPLE.cp = { s: "rRapfnvuLPHxT", sv: "t", l: ["recursive", "archive", "force", "no-clobber", "verbose", "update", "dereference", "no-dereference", "one-file-system", "no-target-directory"], lv: ["target-directory"], lo: ["preserve"], run: (c, o) => copyMove(c, o, "cp") };
+SIMPLE.mv = { s: "fnvuT", sv: "t", l: ["force", "no-clobber", "verbose", "update", "no-target-directory"], lv: ["target-directory"], run: (c, o) => copyMove(c, o, "mv") };
+
+// grep 계열·rg·sed·jq
+const GREP = { s: "rRinlLcvwxoqsHhEFGPaIzZTUb", sv: "efmABCd", num: true,
+  l: ["recursive", "dereference-recursive", "ignore-case", "no-ignore-case", "line-number", "files-with-matches", "files-without-match", "count", "invert-match", "word-regexp", "line-regexp", "only-matching", "quiet", "silent", "no-messages", "with-filename", "no-filename", "extended-regexp", "fixed-strings", "basic-regexp", "perl-regexp", "text", "null", "null-data", "byte-offset", "initial-tab"],
+  lv: ["regexp", "file", "max-count", "after-context", "before-context", "context", "include", "exclude", "exclude-dir", "directories"], lo: ["color", "colour"] };
+function grepRun(c, o) {
+  const pats = o.vals("e", "regexp");
+  const pf = o.vals("f", "file");
+  let files = o.pos;
+  if (!pats.length && !pf.length) { if (!files.length) return false; files = files.slice(1); }
+  reads(c, pf, "grep -f");
+  const dir = o.vals("d", "directories");
+  if (dir.some((v) => !["read", "skip", "recurse"].includes(v))) return false;
+  const rec = o.has("r", "R", "recursive", "dereference-recursive") || dir.includes("recurse");
+  if (rec) {
+    const ex = [...o.vals("exclude"), ...o.vals("exclude-dir")].map((g) => { try { return segRegex(g); } catch { return null; } });
+    if (ex.includes(null)) return false;
+    const inc = o.vals("include").map((g) => { try { return segRegex(g); } catch { return null; } });
+    if (inc.includes(null)) return false;
+    const exclude = (name, p) => ex.some((re) => re.test(name)) || (inc.length && !isDir(p) && !inc.some((re) => re.test(name)));
+    for (const f of files.length ? files : ["."]) c.recReads.push([c.abs(f), "grep -r", { exclude }]);
+  }
+  return reads(c, files, "grep");
+}
+SIMPLE.grep = { ...GREP, run: grepRun };
+SIMPLE.egrep = { ...GREP, run: grepRun };
+SIMPLE.fgrep = { ...GREP, run: grepRun };
+SIMPLE.rg = { s: "iSsnNlcvwxoHIFUuaLqz0", sv: "efgtTmABCMjr", num: false,
+  l: ["hidden", "no-ignore", "no-ignore-vcs", "files", "files-with-matches", "files-without-match", "count", "count-matches", "line-number", "no-line-number", "fixed-strings", "word-regexp", "line-regexp", "ignore-case", "smart-case", "case-sensitive", "invert-match", "only-matching", "no-heading", "heading", "vimgrep", "json", "with-filename", "no-filename", "multiline", "trim", "follow", "null", "quiet", "no-messages", "stats", "column", "byte-offset", "text", "pcre2", "type-list", "no-config", "glob-case-insensitive"],
+  lv: ["regexp", "file", "glob", "iglob", "type", "type-not", "max-count", "max-depth", "after-context", "before-context", "context", "max-columns", "threads", "sort", "sortr", "replace", "max-filesize"], lo: ["color", "colors"],
+  run: (c, o) => {
+    if (o.has("z") || o.has("search-zip")) return false;
+    const pats = o.vals("e", "regexp"), pf = o.vals("f", "file");
+    let files = o.pos;
+    if (!pats.length && !pf.length && !o.has("files", "type-list")) { if (!files.length) return false; files = files.slice(1); }
+    reads(c, pf, "rg -f");
+    const uCount = o.opts.filter(([x]) => x === "u").length;
+    const hidden = o.has("hidden", ".") || uCount >= 2 || o.has("a", "text") && false;
+    const noIgnore = o.has("no-ignore", "no-ignore-vcs") || uCount >= 1;
+    if (hidden || noIgnore) {
+      const globs = o.vals("g", "glob", "iglob").map((g) => g.startsWith("!") ? (() => { try { return segRegex(g.slice(1)); } catch { return null; } })() : undefined);
+      if (globs.includes(null)) return false;
+      const neg = globs.filter(Boolean);
+      for (const f of files.length ? files : ["."]) c.recReads.push([c.abs(f), "rg", { hidden, exclude: (name) => neg.some((re) => re.test(name)) }]);
+    }
+    return reads(c, files, "rg");
+  } };
+SIMPLE.sed = { s: "nErsuz", sv: "el", num: false, l: ["quiet", "silent", "regexp-extended", "separate", "unbuffered", "null-data", "posix", "debug", "sandbox"], lv: ["expression", "line-length"],
+  run: (c, o) => {
+    const scripts = o.vals("e", "expression");
+    let files = o.pos;
+    if (!scripts.length) { if (!files.length) return false; scripts.push(files[0]); files = files.slice(1); }
+    if (!scripts.every(isSafeSedScript)) return false;
+    return reads(c, files, "sed");
+  } };
+SIMPLE.jq = { s: "rjcnsSeaCMRe", sv: "", l: ["raw-output", "join-output", "compact-output", "null-input", "slurp", "sort-keys", "exit-status", "ascii-output", "color-output", "monochrome-output", "raw-input", "tab", "seq", "stream", "raw-output0"], lv: ["indent"],
+  // --arg/--argjson 은 이름·값 두 개를 받으므로 jqRun 이 직접 처리한다
+  run: () => true };
+function jqRun(c, args) {
+  const rest = [];
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === "--arg" || args[k] === "--argjson") { if (k + 2 >= args.length || !NAME_RE.test(args[k + 1])) return false; k += 2; continue; }
+    rest.push(args[k]);
+  }
+  const o = parseOpts(rest, SIMPLE.jq);
+  if (!o) return false;
+  let files = o.pos;
+  if (!o.has("n", "null-input") || files.length) { if (files.length) files = files.slice(1); }
+  return reads(c, files, "jq");
+}
+
+// ── git ───────────────────────────────────────────────────────────────────────────────────────────────────
+const GIT_LOGDIFF_L = ["oneline", "stat", "shortstat", "numstat", "name-only", "name-status", "graph", "decorate", "no-decorate", "all", "reverse", "first-parent", "no-merges", "merges", "patch", "no-patch", "abbrev-commit", "no-abbrev-commit", "follow", "left-right", "cherry-pick", "cherry-mark", "cached", "staged", "exit-code", "quiet", "check", "summary", "raw", "full-index", "binary", "minimal", "histogram", "patience", "no-color", "no-prefix", "no-renames", "ignore-all-space", "ignore-space-change", "ignore-blank-lines", "ignore-cr-at-eol", "function-context", "full-history", "simplify-merges", "topo-order", "date-order", "author-date-order", "boundary", "source", "use-mailmap", "regexp-ignore-case", "extended-regexp", "fixed-strings", "perl-regexp", "all-match", "invert-grep", "no-walk", "no-ext-diff", "no-textconv", "show-signature", "notes", "no-notes", "show-linear-break", "relative-date", "remotes", "branches", "tags", "dirstat", "compact-summary", "irreversible-delete", "text", "pickaxe-all", "pickaxe-regex", "merge", "diff-merges", "combined-all-paths", "dense", "parents", "children", "count", "walk-reflogs", "ancestry-path", "no-index-placeholder"];
+const GIT_LOGDIFF_LV = ["author", "committer", "since", "after", "until", "before", "grep", "max-count", "skip", "date", "diff-filter", "format", "pretty", "abbrev", "stat-width", "stat-count", "unified", "inter-hunk-context", "find-renames", "find-copies", "break-rewrites", "word-diff", "word-diff-regex", "color-moved", "src-prefix", "dst-prefix", "relative", "anchored", "diff-algorithm", "submodule", "min-parents", "max-parents", "encoding", "expand-tabs", "decorate-refs", "decorate-refs-exclude", "exclude", "glob", "since-as-filter", "dirstat", "line-prefix", "ignore-submodules", "color", "color-words", "merge-base"];
+const GIT_LOGDIFF_LO = ["stat", "decorate", "abbrev", "color", "relative", "word-diff", "color-moved", "find-renames", "find-copies", "break-rewrites", "dirstat", "diff-merges", "notes", "submodule", "ignore-submodules", "expand-tabs", "relative-date", "remotes", "branches", "tags", "glob", "merge", "format", "pretty", "date", "date-order", "graph", "oneline", "patch"];
+const GIT_READ = {
+  log: { s: "pusazqvwbWMCDRBimgEFP", sv: "nSGLU", num: true },
+  show: { s: "pusazqvwbWMCDRBEFPm", sv: "nSGU", num: false },
+  whatchanged: { s: "pusazqvwbMCDR", sv: "nSG", num: true },
+  diff: { s: "pusazqvwbWMCDRBRa", sv: "SGU", num: false, extraL: ["no-index-never"] },
+  shortlog: { s: "snec", sv: "w", lv: ["group", "format"], l: ["summary", "numbered", "email", "committer"] },
+};
+const GIT_SIMPLE = {
+  status: { s: "sbzvu", lo: ["porcelain", "untracked-files", "ignored", "ignore-submodules", "column"], l: ["short", "branch", "long", "verbose", "show-stash", "ahead-behind", "no-ahead-behind", "renames", "no-renames", "null"] , pathspec: true },
+  "rev-parse": { s: "q", l: ["abbrev-ref", "verify", "quiet", "show-toplevel", "git-dir", "is-inside-work-tree", "is-inside-git-dir", "is-bare-repository", "is-shallow-repository", "symbolic", "symbolic-full-name", "absolute-git-dir", "show-prefix", "show-cdup", "git-common-dir", "show-superproject-working-tree", "all", "branches", "tags", "remotes", "short", "local-env-vars"], lo: ["short", "abbrev-ref", "path-format", "branches", "tags", "remotes"], refs: true },
+  "ls-files": { s: "cdmoiskutvfz", sv: "x", l: ["cached", "deleted", "modified", "others", "ignored", "stage", "killed", "unmerged", "full-name", "error-unmatch", "directory", "no-empty-directory", "exclude-standard", "recurse-submodules", "eol", "deduplicate", "sparse"], lv: ["exclude", "format"], lo: ["abbrev"], pathspec: true },
+  "merge-base": { s: "a", l: ["is-ancestor", "all", "octopus", "fork-point", "independent"], refs: true },
+  "rev-list": { s: "n", sv: "", num: true, l: ["count", "all", "left-right", "first-parent", "no-merges", "merges", "reverse", "topo-order", "date-order", "boundary", "cherry-pick", "cherry-mark", "left-only", "right-only", "branches", "tags", "remotes", "ancestry-path", "objects", "quiet"], lv: ["max-count", "since", "until", "after", "before", "author", "committer", "grep", "skip"], refs: true, pathspec: true },
+  "cat-file": { s: "tspe", l: ["mailmap"], refs: true },
+  describe: { l: ["tags", "always", "long", "exact-match", "contains", "all", "first-parent"], lo: ["abbrev", "dirty", "broken", "match", "exclude", "candidates"], refs: true },
+  reflog: { s: "n", num: true, lv: ["max-count", "date", "format", "pretty"], l: ["oneline", "all", "relative-date"], refs: true, noSub: ["expire", "delete", "drop", "write"] },
+  blame: { s: "wsetlnpfcb", sv: "L", lo: ["M", "C", "abbrev", "date", "color-lines", "color-by-age"], l: ["porcelain", "line-porcelain", "incremental", "show-stats", "show-name", "show-number", "show-email", "root", "minimal", "progress", "no-progress"], refs: true, pathspec: true },
+  grep: { s: "nivwlLchHoEFPqzIaWp", sv: "eABCm", num: true, l: ["cached", "untracked", "no-index-never", "ignore-case", "line-number", "word-regexp", "files-with-matches", "files-without-match", "count", "only-matching", "extended-regexp", "fixed-strings", "perl-regexp", "basic-regexp", "quiet", "null", "full-name", "heading", "break", "show-function", "function-context", "all-match", "invert-match", "column", "recurse-submodules", "exclude-standard", "no-exclude-standard", "text"], lv: ["max-depth", "max-count", "after-context", "before-context", "context", "threads"], lo: ["color"], pattern: true, refs: true, pathspec: true },
+  "show-ref": { s: "dsq", l: ["heads", "tags", "head", "dereference", "verify", "quiet", "hash", "exists"], lo: ["abbrev", "hash"], refs: true },
+  "for-each-ref": { lv: ["format", "sort", "count", "points-at", "merged", "no-merged", "contains", "no-contains"], l: ["shell", "perl", "python", "tcl", "ignore-case"], refs: true },
+  "ls-tree": { s: "rtdlz", l: ["name-only", "name-status", "object-only", "full-name", "full-tree", "long"], lo: ["abbrev", "format"], refs: true, pathspec: true },
+  "name-rev": { l: ["name-only", "tags", "all", "always", "undefined", "no-undefined", "annotate-stdin"], lv: ["refs", "exclude"], refs: true },
+  "count-objects": { s: "vH", l: ["verbose", "human-readable"] },
+  "check-ignore": { s: "qvnz", l: ["quiet", "verbose", "non-matching", "no-index"], pathspec: true },
+  "symbolic-ref": { s: "q", l: ["short", "quiet"], refs: true, maxPos: 1 },
+};
+function gitPathArgs(c, list) {
+  // 위치 인자 중 실제로 있는 파일·폴더(또는 경로처럼 보이는 것)는 읽기 대상으로 본다(git diff 의 암묵적 --no-index 등)
+  for (const x of list) {
+    if (x.includes(":") && !x.startsWith("/") && !x.startsWith(".")) continue; // rev:path
+    const a = c.abs(x);
+    if (existsSync(a) || x.startsWith("/") || x.startsWith("..")) c.reads.push([a, "git 경로"]);
+  }
+  return true;
+}
+function gitRead(c, sub, args) {
+  let spec;
+  if (GIT_READ[sub]) {
+    const g = GIT_READ[sub];
+    spec = { s: g.s, sv: g.sv, num: g.num, l: [...GIT_LOGDIFF_L, ...(g.l ?? [])], lv: [...GIT_LOGDIFF_LV, ...(g.lv ?? [])], lo: GIT_LOGDIFF_LO };
+  } else spec = GIT_SIMPLE[sub];
+  if (!spec) return false;
+  const o = parseOpts(args, spec);
+  if (!o) return false;
+  if (o.opts.some(([n, v]) => (n === "U" || n === "n" || n === "max-count" || n === "skip" || n === "unified") && !/^\d+$/.test(v ?? "0"))) return false;
+  if (spec.noSub && spec.noSub.includes(o.pos[0])) return false;
+  if (spec.maxPos !== undefined && o.pos.length > spec.maxPos) return false;
+  if (sub === "status" && o.pos.length && !spec.pathspec) return false;
+  return gitPathArgs(c, o.pos);
+}
+
+const GIT_REMOTE = "origin";
+const claudeBranch = (b) => /^claude\/[A-Za-z0-9._\/-]+$/.test(b) && !b.includes("..") && !b.endsWith("/") && !b.endsWith(".lock");
+function gitPush(c, args, branch) {
+  const o = parseOpts(args, { s: "unqv", l: ["set-upstream", "dry-run", "quiet", "verbose", "no-verify", "porcelain"] });
+  if (!o || o.dd) return false;
+  const [remote, ...refspecs] = o.pos;
+  if (remote !== GIT_REMOTE || !refspecs.length) return false;
+  for (const r of refspecs) {
+    const colon = r.indexOf(":");
+    if (r.startsWith("+") || colon === 0 || r.indexOf(":", colon + 1) >= 0) return false;
+    let src = colon < 0 ? r : r.slice(0, colon);
+    let dst = colon < 0 ? r : r.slice(colon + 1);
+    if (!isRefLike(src) || src.includes("..")) return false;
+    if (dst === "HEAD" || dst === "@") { if (colon >= 0) return false; const b = branch(); if (!b) return false; dst = b; }
+    dst = dst.replace(/^refs\/heads\//, "");
+    if (!claudeBranch(dst)) return false;
+  }
+  return true;
+}
+function gitRun(c, args, branch) {
+  // 전역 옵션: -C <dir>, --no-pager 만
+  let k = 0;
+  while (k < args.length && args[k].startsWith("-")) {
+    const a = args[k];
+    if (a === "--no-pager" || a === "-P") { k++; continue; }
+    if (a === "-C") { const d = args[k + 1]; if (d === undefined) return false; const abs = c.abs(d); if (checkRead(abs, "git -C")) return false; c.cwd = abs; k += 2; continue; }
+    return false;
+  }
+  const sub = args[k];
+  const rest = args.slice(k + 1);
+  if (sub === undefined) return false;
+  if (GIT_READ[sub] || GIT_SIMPLE[sub]) return gitRead(c, sub, rest);
+  const P_ = (spec) => parseOpts(rest, spec);
+  let o;
+  switch (sub) {
+    case "push": return gitPush(c, rest, branch);
+    case "fetch":
+      o = P_({ s: "pqvtn", l: ["prune", "prune-tags", "tags", "no-tags", "quiet", "verbose", "all", "unshallow", "update-shallow", "dry-run", "atomic", "no-recurse-submodules", "progress", "no-progress", "write-fetch-head", "no-write-fetch-head", "append", "no-auto-gc"], lv: ["depth", "deepen", "shallow-since", "shallow-exclude", "negotiation-tip", "jobs"] });
+      if (!o || o.dd) return false;
+      if (o.has("all") ? o.pos.length > 0 : (o.pos.length && o.pos[0] !== GIT_REMOTE)) return false;
+      return o.pos.slice(1).every((r) => /^\+?[A-Za-z0-9._\/@*-]+(:[A-Za-z0-9._\/@*-]*)?$/.test(r));
+    case "pull":
+      o = P_({ s: "qvr", l: ["no-edit", "ff-only", "ff", "no-ff", "no-rebase", "quiet", "verbose", "autostash", "no-autostash", "no-recurse-submodules", "no-stat", "stat", "no-commit", "commit", "no-verify", "prune", "tags", "no-tags", "unshallow"], lo: ["rebase"], lv: ["depth"] });
+      if (!o || o.dd) return false;
+      if (o.vals("rebase").some((v) => v !== undefined && !["true", "false", "merges", "interactive-never"].includes(v))) return false;
+      if (o.pos.length && o.pos[0] !== GIT_REMOTE) return false;
+      return o.pos.slice(1).every(isRefLike);
+    case "ls-remote":
+      o = P_({ s: "htq", l: ["heads", "tags", "branches", "refs", "quiet", "symref", "exit-code", "get-url"], lv: ["sort"] });
+      if (!o || o.dd) return false;
+      if (o.pos.length && !(o.pos[0] === GIT_REMOTE || /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\.git)?$/.test(o.pos[0]))) return false;
+      return o.pos.slice(1).every((x) => /^[A-Za-z0-9._\/*-]+$/.test(x));
+    case "add":
+      o = P_({ s: "Auvn", sv: "", l: ["all", "update", "verbose", "dry-run", "intent-to-add", "ignore-removal", "no-all", "renormalize"], lo: [] });
+      if (!o) return false;
+      for (const p of o.pos) { const a = c.abs(p); if (isSecretPath(a) || isSecretPath(realish(a))) return false; if (!inRoots(a)) return false; }
+      return true;
+    case "rm":
+      o = P_({ s: "rqnf", l: ["cached", "quiet", "dry-run", "ignore-unmatch", "force", "sparse"] });
+      if (!o || !o.pos.length) return false;
+      return writes(c, o.pos, "git rm");
+    case "mv":
+      o = P_({ s: "fknv", l: ["force", "dry-run", "verbose"] });
+      if (!o || o.pos.length < 2) return false;
+      for (const p of o.pos) c.writes.push([c.abs(p), "git mv"]);
+      if (isDir(c.abs(o.pos[o.pos.length - 1]))) for (const p of o.pos.slice(0, -1)) c.writes.push([P.join(c.abs(o.pos[o.pos.length - 1]), P.basename(p)), "git mv"]);
+      return true;
+    case "commit":
+      o = P_({ s: "aqsnv", sv: "mFC", l: ["all", "amend", "no-edit", "quiet", "allow-empty", "allow-empty-message", "signoff", "no-signoff", "no-verify", "verify", "only", "include", "dry-run", "short", "porcelain", "no-status", "status", "reset-author"], lv: ["message", "file", "author", "date", "fixup", "squash", "reuse-message", "cleanup", "trailer"] });
+      if (!o) return false;
+      reads(c, o.vals("F", "file"), "commit -F");
+      return gitPathArgs(c, o.pos);
+    case "switch":
+      o = P_({ s: "dq", sv: "cC", l: ["detach", "discard-changes", "quiet", "no-track", "track", "guess", "no-guess"], lv: ["create", "force-create"] });
+      if (!o || o.pos.length > 2) return false;
+      return [...o.pos, ...o.vals("c", "C", "create", "force-create")].every((x) => x === "-" || isRefLike(x));
+    case "checkout":
+      o = P_({ s: "q", sv: "bB", l: ["detach", "quiet", "no-track", "track"] });
+      if (!o || o.dd || o.pos.length > 2) return false;
+      if (o.pos.length === 2 && !o.vals("b", "B").length) return false;
+      return [...o.pos, ...o.vals("b", "B")].every((x) => (x === "-" || isRefLike(x)) && !existsSync(c.abs(x)));
+    case "restore":
+      o = P_({ s: "Sq", l: ["staged", "quiet"] });
+      if (!o || !o.has("S", "staged") || !o.pos.length) return false;
+      return gitPathArgs(c, o.pos);
+    case "stash": {
+      const sc = rest[0] && !rest[0].startsWith("-") ? rest[0] : "push";
+      const r2 = rest[0] === sc ? rest.slice(1) : rest;
+      if (sc === "list") return !!parseOpts(r2, { lv: ["format", "pretty", "max-count"], l: ["oneline"], s: "n", num: true });
+      if (sc === "show") { const q = parseOpts(r2, { s: "pu", l: ["stat", "patch", "name-only", "include-untracked"] }); return !!q && q.pos.length <= 1 && q.pos.every((x) => /^(stash@\{\d+\}|\d+)$/.test(x)); }
+      if (sc === "pop" || sc === "apply") { const q = parseOpts(r2, { s: "q", l: ["index", "quiet"] }); return !!q && q.pos.length <= 1 && q.pos.every((x) => /^\d+$/.test(x)); }
+      if (sc === "push") { const q = parseOpts(r2, { s: "ukq", sv: "m", l: ["include-untracked", "keep-index", "quiet", "staged"], lv: ["message"] }); return !!q && gitPathArgs(c, q.pos); }
+      return false;
+    }
+    case "merge":
+      o = P_({ s: "qn", sv: "m", l: ["no-edit", "ff-only", "no-ff", "ff", "squash", "abort", "continue", "quit", "quiet", "no-verify", "no-commit", "commit", "stat", "no-stat", "log", "no-log", "allow-unrelated-histories"], lv: ["message"] });
+      if (!o) return false;
+      return o.pos.every(isRefLike);
+    case "cherry-pick":
+      o = P_({ s: "xn", sv: "m", l: ["abort", "continue", "skip", "quit", "no-commit", "allow-empty", "keep-redundant-commits", "ff"], lv: ["mainline"] });
+      if (!o) return false;
+      return o.pos.every(isRefLike);
+    case "branch":
+      o = P_({ s: "arvlqd", l: ["all", "remotes", "verbose", "list", "show-current", "quiet", "no-color", "omit-empty", "ignore-case"], lv: ["contains", "no-contains", "merged", "no-merged", "sort", "format", "points-at"], lo: ["color", "column", "abbrev"] });
+      if (!o) return false;
+      if (o.has("d")) return o.pos.length >= 1 && o.pos.every(isRefLike) && o.opts.every(([x]) => ["d", "q"].includes(x));
+      if (o.has("l", "list") || o.has("a", "all", "r", "remotes")) return o.pos.every((x) => /^[A-Za-z0-9._\/*-]+$/.test(x));
+      if (o.pos.length > 2) return false;
+      return o.pos.every(isRefLike);
+    case "remote":
+      if (!rest.length || (rest.length === 1 && (rest[0] === "-v" || rest[0] === "--verbose"))) return true;
+      if (rest[0] === "get-url" && rest.length === 2 && rest[1] === GIT_REMOTE) return true;
+      if (rest[0] === "show" && rest.length === 2 && rest[1] === GIT_REMOTE) return true;
+      return false;
+    case "config":
+      if (rest.length === 1 && (rest[0] === "--list" || rest[0] === "-l")) return true;
+      if (rest.length === 2 && ["--get", "--get-all", "--get-regexp"].includes(rest[0]) && /^[A-Za-z0-9._-]+$/.test(rest[1])) return true;
+      return false;
+    case "tag":
+      o = P_({ s: "ln", num: true, l: ["list", "contains", "merged", "no-merged"], lv: ["sort", "format", "points-at"] });
+      if (!o) return false;
+      return o.pos.length === 0 || o.has("l", "list") && o.pos.every((x) => /^[A-Za-z0-9._\/*-]+$/.test(x));
+    case "version": case "--version": return rest.length === 0;
+    default: return false;
+  }
+}
+
+// ── gh ────────────────────────────────────────────────────────────────────────────────────────────────────
+// pflag 단축 플래그 묶음까지 해석한다(-iX PUT, -XPUT, -if k=v). 모르는 플래그가 있으면 null.
+export function strictGhApi(args) {
+  const BOOL = { i: "include", "--include": "include", "--paginate": "paginate", "--silent": "silent", "--verbose": "verbose", "--slurp": "slurp" };
+  const VAL = { X: "method", H: "header", q: "jq", t: "template", f: "raw-field", F: "field", p: "preview" };
+  const LONGVAL = { "--method": "method", "--header": "header", "--jq": "jq", "--template": "template", "--raw-field": "raw-field", "--field": "field", "--preview": "preview", "--input": "input", "--cache": "cache" };
+  const got = [];
+  const pos = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") { pos.push(...args.slice(k + 1)); break; }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq < 0 ? a : a.slice(0, eq);
+      if (BOOL[name] && eq < 0) { got.push([BOOL[name]]); continue; }
+      if (LONGVAL[name]) { const v = eq < 0 ? args[++k] : a.slice(eq + 1); if (v === undefined) return null; got.push([LONGVAL[name], v]); continue; }
+      return null;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      for (let j = 1; j < a.length; j++) {
+        const ch = a[j];
+        if (ch === "i") { got.push(["include"]); continue; }
+        if (VAL[ch]) { let v = j + 1 < a.length ? a.slice(j + 1) : args[++k]; if (v === undefined) return null; if (v.startsWith("=") && j + 1 < a.length) v = v.slice(1); got.push([VAL[ch], v]); break; }
+        return null;
+      }
+      continue;
+    }
+    pos.push(a);
+  }
+  if (pos.length !== 1) return null;
+  const methods = got.filter(([n]) => n === "method").map(([, v]) => v.toUpperCase());
+  const fields = got.filter(([n]) => n === "field" || n === "raw-field").map(([n, v]) => [n, v]);
+  const input = got.filter(([n]) => n === "input").map(([, v]) => v);
+  const method = methods.length ? methods[methods.length - 1] : fields.length || input.length ? "POST" : "GET";
+  let ep = pos[0];
+  if (/^https?:\/\//.test(ep)) { if (!ep.startsWith("https://api.github.com/")) return null; ep = ep.slice("https://api.github.com/".length); }
+  ep = ep.replace(/^\//, "");
+  const fieldMap = {};
+  for (const [, kv] of fields) { const e = kv.indexOf("="); if (e <= 0) return null; fieldMap[kv.slice(0, e)] = kv.slice(e + 1); }
+  return { method, endpoint: ep.replace(/[?#].*$/, ""), rawEndpoint: ep, fields, fieldMap, input, opts: got };
+}
+const ROUTINE_STRICT = [
+  ["POST", /^pulls$/, (f) => f.base === "vercel" && /^claude\/[A-Za-z0-9._\/-]+$/.test(f.head ?? "")],
+  ["PATCH", /^pulls\/\d+$/, (f) => f.base === undefined || f.base === "vercel"],
+  ["POST", /^pulls\/\d+\/requested_reviewers$/],
+  ["POST", /^pulls\/\d+\/comments$/],
+  ["POST", /^pulls\/\d+\/comments\/\d+\/replies$/],
+  ["POST", /^pulls\/\d+\/ccr\/(ready_for_review|convert_to_draft)$/],
+  ["POST", /^pulls\/\d+\/ccr\/comments\/\d+\/resolve$/],
+  ["POST", /^issues$/],
+  ["PATCH", /^issues\/\d+$/],
+  ["POST", /^issues\/\d+\/comments$/],
+  ["PATCH", /^issues\/comments\/\d+$/],
+  ["POST", /^issues\/\d+\/assignees$/],
+  ["POST", /^issues\/\d+\/labels$/],
+];
+function ghRun(c, args) {
+  const [sub, ...rest] = args;
+  if (sub === "api") {
+    const g = strictGhApi(rest);
+    if (!g) return false;
+    if (!/^[A-Za-z0-9._\/{}-]+$/.test(g.endpoint) || g.endpoint.includes("..")) return false;
+    // 필드 값 @파일 은 파일 내용을 싣는다(-F)
+    for (const [n, kv] of g.fields) if (n === "field" && kv.slice(kv.indexOf("=") + 1).startsWith("@")) c.reads.push([c.abs(kv.slice(kv.indexOf("=") + 2)), "gh api -F @"]);
+    for (const f of g.input) if (f !== "-") c.reads.push([c.abs(f), "gh api --input"]);
+    if (g.method === "GET" || g.method === "HEAD") return g.endpoint !== "graphql";
+    const prefix = `repos/${REPO}/`;
+    if (!g.endpoint.toLowerCase().startsWith(prefix.toLowerCase())) return false;
+    const r = g.endpoint.slice(prefix.length);
+    return ROUTINE_STRICT.some(([m, re, chk]) => m === g.method && re.test(r) && (!chk || chk(g.fieldMap)));
+  }
+  const READ_SUBS = { run: ["view", "list"], pr: ["view", "list", "diff", "checks"], issue: ["view", "list"], repo: ["view"], release: ["list", "view"], workflow: ["list", "view"], auth: ["status"] };
+  if (READ_SUBS[sub]?.includes(rest[0])) {
+    const o = parseOpts(rest.slice(1), { s: "v", sv: "qtLsbwjc", l: ["log", "log-failed", "exit-status", "verbose", "json-fields", "name-only", "patch", "required", "hostname-never"], lv: ["json", "jq", "template", "limit", "state", "branch", "workflow", "job", "attempt", "author", "label", "search", "base", "head", "event", "status", "user", "commit", "created"] });
+    if (!o) return false;
+    if (sub === "auth" && o.opts.some(([n]) => n === "t" || n === "show-token")) return false;
+    return o.pos.every((x) => /^[A-Za-z0-9._#\/:-]+$/.test(x));
+  }
+  return false;
+}
+
+// ── vercel(조회만) ─────────────────────────────────────────────────────────────────────────────────────────
+function vercelRun(c, args) {
+  const o = parseOpts(args, { sv: "S", l: ["json", "yes-never", "debug", "logs"], lv: ["scope", "environment", "meta", "limit", "since", "until", "level", "output"] });
+  if (!o) return false;
+  if (o.has("output")) return false;
+  const [sub, sub2, ...more] = o.pos;
+  if (sub === "--version" || sub === "whoami" || sub === "help") return true;
+  if (sub === "ls" || sub === "list") return o.pos.length <= 2;
+  if (sub === "inspect" || sub === "logs") return o.pos.length === 2;
+  if (sub === "env" && (sub2 === "ls" || sub2 === "list")) return more.length <= 1;
+  if ((sub === "api" || sub === "curl") && o.pos.length === 2 && o.opts.length === 0) return /^\/[A-Za-z0-9._\/?=&-]*$/.test(sub2);
+  return false;
+}
+
+// ── node·npm·npx·bash 스크립트 ────────────────────────────────────────────────────────────────────────────────
+const NODE_SCRIPTS = {
+  "scripts/dev/gh-get.mjs": () => true,
+  "scripts/context/task-state.mjs": () => true,
+  "scripts/context/token-usage.mjs": () => true,
+  "scripts/ci/ci-digest.mjs": () => true,
+  "scripts/ci/merge-readiness.mjs": () => true,
+  "scripts/ci/merge-watch.mjs": () => true,
+  "scripts/ci/pr-risk.mjs": () => true,
+  "scripts/ci/pr-events.mjs": () => true,
+  "scripts/ci/delivery-metrics.mjs": () => true,
+  "scripts/cloud/build-env-setup.mjs": (a) => a.every((x) => x === "--check"),
+  "scripts/cloud/permissions/harness.mjs": () => true,
+  "scripts/deployments/rollback.mjs": (a) => a.includes("--dry-run"),
+  ".github/tools/setup/delivery-setup.mjs": (a) => !a.some((x) => ["--apply", "first-preview", "restore", "--first-preview"].includes(x) || x.startsWith("--apply")),
+  "scripts/ci/dependabot-cleanup.mjs": (a) => !a.some((x) => x.startsWith("--apply")),
+};
+function repoRoot(c) {
+  try { return realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: c.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim()); } catch { return null; }
+}
+function repoScript(c, rel, table) {
+  const root = repoRoot(c);
+  if (!root) return null;
+  let real;
+  try { real = realpathSync(c.abs(rel)); } catch { return null; }
+  for (const k of Object.keys(table)) if (real === P.join(root, ...k.split("/"))) return k;
+  return null;
+}
+function nodeRun(c, args) {
+  if (args.length === 1 && (args[0] === "-v" || args[0] === "--version")) return true;
+  if (!args.length || args[0].startsWith("-")) return false;
+  const key = repoScript(c, args[0], NODE_SCRIPTS);
+  return !!key && NODE_SCRIPTS[key](args.slice(1));
+}
+const NPM_RUN = new Set(["lint", "build", "test", "download-model", "operations:validate"]);
+const PKG = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+(@[A-Za-z0-9.^~<>=*|+-]+)?$/;
+function npmRun(c, args) {
+  const [sub, ...rest] = args;
+  const flags = (allowed) => rest.every((x) => !x.startsWith("-") || allowed.includes(x));
+  switch (sub) {
+    case "-v": case "--version": return rest.length === 0;
+    case "test": case "t": return rest.length === 0 || rest[0] === "--" && rest.slice(1).every((x) => !/^--(config|root|dir|outputFile|output-file)/.test(x));
+    case "run": case "run-script": return NPM_RUN.has(rest[0]) && (rest.length === 1 || rest[1] === "--" && rest[0] === "test");
+    case "ci": return flags(["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"]) && rest.every((x) => x.startsWith("-"));
+    case "install": case "i": case "add":
+      return flags(["-D", "--save-dev", "-E", "--save-exact", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps", "--prefer-offline", "-O", "--save-optional"]) && rest.filter((x) => !x.startsWith("-")).every((x) => PKG.test(x));
+    case "uninstall": case "remove": case "rm": case "un":
+      return flags(["-D", "--save-dev", "--no-save"]) && rest.filter((x) => !x.startsWith("-")).every((x) => PKG.test(x)) && rest.some((x) => !x.startsWith("-"));
+    case "update": case "up": return flags(["--no-save"]) && rest.filter((x) => !x.startsWith("-")).every((x) => PKG.test(x));
+    case "ls": case "list": return rest.every((x) => ["--all", "--json", "--long", "--omit=dev", "--prod", "--production"].includes(x) || /^--depth=\d+$/.test(x) || PKG.test(x));
+    case "view": case "info": case "show": return rest.every((x) => x === "--json" || /^[A-Za-z0-9@._\/^~<>=*|-]+$/.test(x)) && rest.some((x) => !x.startsWith("-"));
+    case "outdated": return rest.every((x) => ["--json", "--long", "--all"].includes(x));
+    case "audit": return rest.every((x) => ["--json", "--omit=dev", "--production"].includes(x) || /^--audit-level=(low|moderate|high|critical)$/.test(x));
+    default: return false;
+  }
+}
+const SAFE_ARG = /^[A-Za-z0-9._\/:=@,%+^-]+$/;
+function npxRun(c, args) {
+  const [tool, ...rest] = args;
+  const plain = (allowedFlags, allowedValFlags = []) => {
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      if (!x.startsWith("-")) { if (!SAFE_ARG.test(x)) return false; continue; }
+      const name = x.includes("=") ? x.slice(0, x.indexOf("=")) : x;
+      if (allowedFlags.includes(x)) continue;
+      if (allowedValFlags.includes(name)) { if (!x.includes("=")) { k++; if (rest[k] === undefined) return false; } continue; }
+      return false;
+    }
+    return true;
+  };
+  switch (tool) {
+    case "vitest": return plain(["run", "--run", "--silent", "--coverage", "--no-file-parallelism", "-u", "--update", "--passWithNoTests", "--changed"], ["--reporter", "-t", "--testNamePattern", "--project", "--bail", "--pool", "--maxWorkers", "--minWorkers", "--testTimeout", "--config", "-c", "--dir", "--shard", "--sequence.shuffle"]) && !rest.includes("watch");
+    case "eslint": return plain(["--fix", "--cache", "--quiet", "--no-cache"], ["--max-warnings", "--format", "-f", "--ext"]);
+    case "tsc": return plain(["--noEmit", "--pretty", "--listFiles", "--showConfig", "--version", "-v"], ["-p", "--project"]);
+    case "next": return (rest[0] === "typegen" || rest[0] === "build") && rest.length === 1;
+    case "prisma": return ["generate", "validate", "format", "version", "-v", "--version"].includes(rest[0]) && rest.slice(1).every((x, k, arr) => ["--config", "--schema", "--no-hints"].includes(x) || ["--config", "--schema"].includes(arr[k - 1]) && SAFE_ARG.test(x) || /^--(config|schema)=[A-Za-z0-9._\/-]+$/.test(x));
+    case "playwright": return rest[0] === "test" && (() => { const r2 = rest.slice(1); rest.splice(0, rest.length, ...r2); return plain(["--list", "--quiet", "--forbid-only", "-x"], ["--project", "--grep", "-g", "--grep-invert", "--reporter", "--workers", "-j", "--retries", "--timeout", "--config", "-c", "--shard"]); })();
+    default: return false;
+  }
+}
+const BASH_SCRIPTS = { "scripts/ci/verify.sh": (a) => a.every((x) => ["--skip-install", "--skip-build"].includes(x)), "scripts/cloud/session-start.sh": (a) => a.length === 0 };
+function bashRun(c, args) {
+  if (!args.length || args[0].startsWith("-")) return false;
+  const key = repoScript(c, args[0], BASH_SCRIPTS);
+  return !!key && BASH_SCRIPTS[key](args.slice(1));
+}
+
+// ── 판정 ─────────────────────────────────────────────────────────────────────────────────────────────────
+function runCommand(c, words, branch) {
+  const [h, ...args] = words;
+  switch (h) {
+    case "git": return gitRun(c, args, branch);
+    case "gh": return ghRun(c, args);
+    case "vercel": return vercelRun(c, args);
+    case "node": return nodeRun(c, args);
+    case "npm": return npmRun(c, args);
+    case "npx": return args[0] === "vercel" ? vercelRun(c, args.slice(1)) : npxRun(c, args);
+    case "bash": return bashRun(c, args);
+    case "jq": return jqRun(c, args);
+    case "cd": {
+      if (args.length !== 1 || args[0] === "-") return false;
+      const a = c.abs(args[0]);
+      if (checkRead(a, "cd") || !isDir(a)) return false;
+      c.cwd = a; return true;
+    }
+  }
+  const spec = SIMPLE[h];
+  if (!spec) return false;
+  if (spec.raw) return spec.run(c, args);
+  const o = parseOpts(args, spec);
+  if (!o) return false;
+  return spec.run(c, o, args);
+}
+
+// ctx: { cwd, branch? }. 반환 { ok, reason } — ok면 셸 명령 전체가 허용 목록 안이다.
+export function strictAllow(command, ctx = {}) {
+  const parsed = strictParse(command);
+  if (!parsed.ok) return { ok: false, reason: parsed.why };
+  const cwd0 = ctx.cwd ? P.resolve(nativePath(ctx.cwd)) : process.cwd();
+  const c = new Ctx(cwd0);
+  let branchCache;
+  const branch = () => { if (ctx.branch !== undefined) return ctx.branch; if (branchCache === undefined) branchCache = currentBranch(c.cwd); return branchCache; };
+  const names = new Set();
+  for (const cmd of parsed.cmds) {
+    // 글롭을 실제 파일 시스템에서 펼친다(일치가 없으면 bash처럼 그대로 둔다). 쓰기 명령의 글롭은 순서가 의미를 바꿀 수 있어 거부한다.
+    const words = [];
+    for (const w of cmd.words) {
+      if (!w.glob) { words.push(w.v); continue; }
+      if (["cp", "mv", "mkdir", "touch", "chmod", "git", "gh", "node", "npm", "npx", "bash", "cd", "vercel"].includes(cmd.words[0].v)) return { ok: false, reason: "글롭 인자" };
+      let ex;
+      try { ex = expandGlob(w.pat, c.cwd); } catch { return { ok: false, reason: "글롭 해석" }; }
+      if (ex && ex.length > 2000) return { ok: false, reason: "글롭 결과가 너무 많음" };
+      words.push(...(ex ?? [w.v]));
+    }
+    for (const r of cmd.redirs) {
+      if (r.heredoc || r.op === "<<<") continue;
+      const t = r.target.v;
+      if (r.op === ">&") { if (!/^[12]$/.test(t)) return { ok: false, reason: "리다이렉션" }; continue; }
+      if (r.fd !== null && !/^[012]$/.test(r.fd)) return { ok: false, reason: "리다이렉션 fd" };
+      if (t === "/dev/null") continue;
+      if (r.op === "<") c.reads.push([c.abs(t), "<"]);
+      else c.writes.push([c.abs(t), r.op]);
+    }
+    let ok;
+    try { ok = runCommand(c, words, branch); } catch { ok = false; }
+    if (!ok) return { ok: false, reason: `허용 목록 밖: ${words[0]}` };
+    names.add(words[0]);
+  }
+  for (const [p, why] of c.reads) { const e = checkRead(p, why); if (e) return { ok: false, reason: e.why, deny: e.deny }; }
+  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why }; }
+  for (const [p, why, opt] of c.recReads) {
+    if (!isDir(p)) continue;
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일` }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
+  }
+  return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
+}
+
+// 테스트용: 허용된 명령의 단순 명령 단어(글롭 펼치기 전)
+export function strictWords(command) {
+  const p = strictParse(command);
+  return p.ok ? p.cmds.map((c) => c.words.map((w) => w.v)) : null;
 }
 
 // ── 훅 진입점 ───────────────────────────────────────────────────────────────────────────────────────────────

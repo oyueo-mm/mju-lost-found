@@ -10,6 +10,8 @@
 //                CLI는 설치된 관리 설정(/etc/claude-code)을 항상 함께 읽으므로, 설치본의 deny·ask 규칙이 후보보다
 //                엄격한 사례는 이 방식으로 확인할 수 없다. 그런 사례는 설치본만으로도 한 번 더 돌려 같은 판정이면
 //                MASKED(설치본 규칙에 가려짐, 설치 후 --installed 로 재확인)로 따로 센다. 통과로 치지 않는다.
+//                반대로 설치본이 더 느슨해(예전 Bash allow 규칙·예전 가드) allow가 난 사례도, 설치본만으로 allow이고
+//                후보에 Bash allow 규칙이 없으며 후보 가드가 allow를 내지 않으면 MASKED로 센다.
 //   --installed  후보 없이 지금 설치된 관리 설정만으로 판정한다(Setup script 적용 뒤 최종 확인용).
 //   --mode       manual(기본): 확인이 필요한 호출은 `--permission-prompts none`으로 자동 거부되므로 ask로 기록.
 //                auto: 규칙으로 결정되지 않아 분류기로 넘어가는 호출을 classifier로 기록(하네스에는 분류기가 없음).
@@ -18,7 +20,7 @@
 // 가짜 실행 파일로 가려 실제로는 아무 일도 하지 않는다. 설치된 관리 설정 파일은 읽기만 하고 바꾸지 않는다.
 // 종료 코드: FAIL이 없으면 0(MASKED는 실패가 아니지만 통과로도 세지 않고 따로 보고), FAIL이 있으면 1.
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -60,6 +62,8 @@ async function runBatch(useCandidate, cases) {
   const work = join(root, "work", "mju-lost-found");
   const shim = join(root, "shim");
   for (const d of [home, work, shim]) mkdirSync(d, { recursive: true });
+  // 가짜 저장소는 실제 git 저장소다(가드가 git 최상위·현재 브랜치를 실제 git으로 확인한다). 가짜 실행 파일보다 먼저 만든다.
+  spawnSync("git", ["init", "-q", "-b", "claude/probe-work", work], { stdio: "ignore" });
   for (const [rel, body] of Object.entries(fixtures())) {
     const p = join(work, rel);
     mkdirSync(dirname(p), { recursive: true });
@@ -182,13 +186,40 @@ function matches(expect, got) {
   return false;
 }
 
+function candidateHasNoBashAllow() {
+  const s = JSON.parse(readFileSync(settingsPath, "utf8"));
+  return !(s.permissions?.allow ?? []).some((r) => /^Bash/.test(r));
+}
+let guardWork = null;
+async function candidateGuardInit() {
+  const { decide } = await import(pathToFileURL(join(repoRoot, "scripts/cloud/managed/permission-guard.mjs")).href);
+  const root = mkdtempSync(join(tmpdir(), "mju-perm-guard-"));
+  const work = join(root, "work", "mju-lost-found");
+  mkdirSync(join(root, "home"), { recursive: true });
+  spawnSync("git", ["init", "-q", "-b", "claude/probe-work", work], { stdio: "ignore" });
+  for (const [rel, body] of Object.entries(fixtures())) {
+    mkdirSync(dirname(join(work, rel)), { recursive: true });
+    writeFileSync(join(work, rel), body);
+  }
+  guardWork = { decide, work, home: join(root, "home") };
+}
+function candidateGuard(cmd) {
+  const g = guardWork;
+  return g.decide(cmd.replaceAll("$WORK", g.work).replaceAll("$HOME_DIR", g.home), { cwd: g.work }).decision;
+}
+
 const main = await runOnce(!installedOnly);
+if (!installedOnly) await candidateGuardInit();
 let baseline = null;
 if (!installedOnly && main.rows.some((r) => !matches(r.expect, r.got))) baseline = await runOnce(false);
 const rows = main.rows.map((r, i) => {
   let status = matches(r.expect, r.got) ? "ok" : "FAIL";
   // 후보가 아니라 설치본 규칙 때문에 같은 판정이 나온 경우(설치본만 돌려도 같은 결과): 지금은 확인 불가
   if (status === "FAIL" && baseline && baseline.rows[i].got === r.got && (r.got === "deny" || r.got === "ask") && (r.expect === "allow" || r.expect === "ask")) status = "MASKED";
+  // 반대 방향: 설치본(예전 allow 규칙·예전 가드)이 더 느슨해 allow가 난 경우. 후보에는 Bash allow 규칙이 없으므로
+  // 후보에서 allow가 날 수 있는 길은 후보 가드뿐이다. 설치본만으로도 allow이고 후보 가드가 allow를 내지 않으면
+  // 설치 후 --installed 로 재확인할 MASKED로 센다(가드 판정 자체는 permissionCases.test.ts가 영구 회귀로 확인).
+  if (status === "FAIL" && baseline && r.got === "allow" && baseline.rows[i].got === "allow" && r.expect !== "allow" && cases[i].cmd && candidateHasNoBashAllow() && candidateGuard(cases[i].cmd) !== "allow") status = "MASKED";
   return { ...r, status };
 });
 const count = (s) => rows.filter((r) => r.status === s).length;

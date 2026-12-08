@@ -90,7 +90,7 @@ describe("permission guard: allow (safe, decided by behaviour)", () => {
     `gh api -X GET ${R}/pulls -f state=open -f per_page=100`,
     `gh api ${R}/actions/runs/1/pending_deployments`,
     `gh api ${R}/pulls/10/reviews`,
-    `gh api ${R}/pulls?state=open | jq '.[].number'`,
+    `gh api '${R}/pulls?state=open' | jq '.[].number'`,
     `gh api ${R}/pulls/10 --jq .head.sha | head -1`,
     `gh api ${R}/pulls -X POST -f title=t -f head=claude/x -f base=vercel -f body=b`,
     `gh api ${R}/pulls -X POST -f title=t -f head=claude/x -f base=vercel --input - <<'EOF'\n{"body":"b"}\nEOF`,
@@ -102,7 +102,7 @@ describe("permission guard: allow (safe, decided by behaviour)", () => {
     "git push -u origin claude/x",
     "git push origin HEAD:claude/x",
     "git push origin HEAD",
-    "git push --dry-run origin vercel",
+    "git push --dry-run origin claude/x",
     "vercel ls",
     "npx vercel inspect dpl_x --logs",
     "vercel logs mju-find.vercel.app",
@@ -110,21 +110,26 @@ describe("permission guard: allow (safe, decided by behaviour)", () => {
     "node scripts/deployments/rollback.mjs dpl_x --confirm-production --dry-run",
     "node .github/tools/setup/delivery-setup.mjs",
     "npx prisma generate --config prisma7.config.ts",
-  ])("%s", (cmd) => expect(d(cmd)).toBe("allow"));
-});
-
-describe("permission guard: no decision (rules and mode decide)", () => {
-  it.each([
-    // 위험 단어가 들어 있어도 읽기·검색은 가드가 막지 않는다(규칙이 허용)
+    // 위험 단어가 들어 있어도 읽기·검색은 허용 목록 안이다
     "cat .github/workflows/deploy-production.yml",
     "grep -rn 'deploy-production\\|/environments\\|pending_deployments\\|secret' docs",
     "ls scripts/deployments",
     "git log --oneline -5",
     "npm test",
-    // 가드 허용과 다른 명령을 묶으면 allow를 내지 않는다
-    `gh api ${R}/pulls && rm -rf build`,
     `gh api ${R}/pulls > /tmp/out.json`,
+  ])("%s", (cmd) => expect(d(cmd)).toBe("allow"));
+});
+
+describe("permission guard: no decision (rules and mode decide)", () => {
+  it.each([
+    // 허용 목록 밖 명령과 묶으면 allow를 내지 않는다
+    `gh api ${R}/pulls && rm -rf build`,
     `gh api ${R}/pulls/$N`,
+    "git push --dry-run origin vercel",
+    `gh api ${R}/pulls?state=open`, // 따옴표 없는 ? 는 글롭
+    "rm -rf build",
+    "python3 -c 'print(1)'",
+    "node -e 'console.log(1)'",
     "git push origin feature/x",
     "git push", // 대상이 upstream 설정에 달림
     "git push -u origin", // 위와 같음
@@ -213,7 +218,7 @@ describe("permission guard: bypasses found in independent review", () => {
     "git log --oneline -5",
     "cat .gitignore",
     "echo x > .gitignore",
-  ])("%s → no decision", (cmd) => expect(d(cmd)).toBeNull());
+  ])("%s → allow (allowlist)", (cmd) => expect(d(cmd)).toBe("allow"));
 });
 
 describe("shell parsing", () => {
@@ -222,7 +227,7 @@ describe("shell parsing", () => {
     expect(p.segments.map((s: { words: string[] }) => s.words[0])).toEqual(["a", "b", "c", "d", "cat", "g"]);
     expect(p.substs).toEqual(["e f"]);
   });
-  it("heredoc body is data, not a command", () => expect(d("cat > /tmp/x <<'EOF'\ngh secret set X --body y\nEOF")).toBeNull());
+  it("heredoc body is data, not a command", () => expect(d("cat > /tmp/x <<'EOF'\ngh secret set X --body y\nEOF")).toBe("allow"));
 });
 
 describe("hook entry point", () => {
@@ -234,7 +239,7 @@ describe("hook entry point", () => {
   });
   it("stays silent for other tools, undecided commands and bad input", () => {
     expect(run({ tool_name: "Read", tool_input: { file_path: "/x" } })).toBe("");
-    expect(run({ tool_name: "Bash", tool_input: { command: "ls" } })).toBe("");
+    expect(run({ tool_name: "Bash", tool_input: { command: "rm -rf build" } })).toBe("");
     expect(execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: "not json", encoding: "utf8" })).toBe("");
   });
 });
