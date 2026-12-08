@@ -858,7 +858,8 @@ export function workRoots() {
   if (rootsCache) return rootsCache;
   const raw = [process.env.CLAUDE_PROJECT_DIR, process.env.MJU_REPO, "/home/user", "/tmp", "/mnt/project-files", tmpdir()].filter(Boolean);
   const out = new Set();
-  for (const r of raw) { if (!existsSync(r)) continue; out.add(P.resolve(r)); try { out.add(realpathSync(r)); } catch { /* 없음 */ } }
+  // 없는 폴더도 고정 경로로 남긴다(없는 경로는 읽어도 비어 있다). 있으면 실경로도 더한다.
+  for (const r of raw) { out.add(P.resolve(r)); try { out.add(realpathSync(r)); } catch { /* 없음 */ } }
   rootsCache = [...out];
   return rootsCache;
 }

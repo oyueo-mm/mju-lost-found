@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { decide, parseShell } from "./managed/permission-guard.mjs";
 
+// 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
+process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
 const R = "repos/oyueo-mm/mju-lost-found";
 const ctx = { branch: "claude/work" };
 const d = (cmd: string) => decide(cmd, ctx).decision;
