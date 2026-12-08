@@ -38,13 +38,25 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 4. `npm install`, `export PATH=...`, `sed -i`가 허용 목록 밖이거나 확인 규칙에 걸렸다. Node 24는 세션 초기화가 PATH에 넣으므로 `export PATH`는 필요 없다.
 5. 허점: `git push -u origin claude/x --force`가 허용 규칙(`git push -u origin claude/*`)에 먼저 걸려 확인 없이 강제 Push가 됐다(`git push --force:*` 확인 규칙은 접두어만 봄).
 
+### 3-1. 독립 검증 보완 (2026-12-08, PR #11 심층 검증)
+
+실제 CLI 하네스로 우회 사례 45건을 돌려 확인 없이 실행된 12건을 가드에서 막았다(사례는 `cases.mjs` 12절, 단위 테스트 "bypasses found in independent review").
+
+| 우회 | 원인 | 보완 |
+|---|---|---|
+| `git push origin claude/x:heads/vercel` | git은 `heads/vercel`을 `refs/heads/vercel`로 해석한다(로컬 bare 저장소 실측). 허용 규칙 `git push origin claude/*`에 걸림 | 대상 이름에서 `refs/heads/`·`heads/`를 벗겨 판정(deny). 태그·기타 참조 Push는 ask |
+| `git push origin claude/y --delet` | git은 긴 옵션의 앞부분을 받는다 | `--delet`·`--forc`·`--mirr`·`--tags` 등 앞부분 3글자 이상을 해당 옵션으로 본다 |
+| `sed -n '1e <명령>'`, `sed -n 'w 파일'`, `sort -o 파일` | 허용된 조회 명령의 명령 실행·파일 쓰기 기능 | sed 스크립트를 해석해 출력·주소·치환(`g` `p` `I` 플래그)만 허용, `e` `w` `r` `-i` `-f`는 ask. sort `-o`·압축 프로그램, uniq 출력 파일, tree `-o`, find `-exec`·`-delete`·`-fprint`, git `--output`은 ask |
+| `cp`·`mv`·`echo >`·heredoc으로 `.github/workflows`·`.claude`·`.git`·`prisma/migrations`·`.env*` 쓰기 | 셸 쓰기는 Edit 규칙(ask)을 거치지 않는다. PR #11의 `cp`·`mv`·`echo` 허용으로 생긴 회귀 | 리다이렉션·`cp` `mv` `tee` `touch` `chmod` `git mv/rm` 등의 쓰기 대상을 경로로 판정(`cd` 추적). 정책 파일(`/etc/claude-code`, `/opt/mju`)은 경로 정규화 뒤 deny |
+| `cat .en?` | 이름이 그대로가 아니면 Read deny가 안 걸린다 | 조회 명령의 와일드카드·중괄호 인자가 `.env` 비밀 파일과 맞으면 deny(`.env.example` 제외) |
+
 ## 4. 검증
 
 - 판정표 단위 테스트: [`scripts/cloud/permissionGuard.test.ts`](../../scripts/cloud/permissionGuard.test.ts). 설정 구조 테스트: [`scripts/cloud/managedSettings.test.ts`](../../scripts/cloud/managedSettings.test.ts)(관리 설정 = 저장소 규칙 + 정책 보호, 앞이 `*`인 규칙 금지, 훅은 고정본만 실행).
-- 실제 CLI 판정: [`scripts/cloud/permissions/harness.mjs`](../../scripts/cloud/permissions/harness.mjs). 실제 `claude -p`를 로컬 가짜 Messages API에 붙여 [`cases.mjs`](../../scripts/cloud/permissions/cases.mjs)의 도구 호출 101개를 요청하게 하고 판정을 기록한다. 모델·로그인·비밀값이 필요 없고, 위험할 수 있는 실행 파일은 가짜로 가려 실제로 실행되지 않는다.
+- 실제 CLI 판정: [`scripts/cloud/permissions/harness.mjs`](../../scripts/cloud/permissions/harness.mjs). 실제 `claude -p`를 로컬 가짜 Messages API에 붙여 [`cases.mjs`](../../scripts/cloud/permissions/cases.mjs)의 도구 호출 115개를 요청하게 하고 판정을 기록한다. 모델·로그인·비밀값이 필요 없고, 위험할 수 있는 실행 파일은 가짜로 가려 실제로 실행되지 않는다.
   - 설치 전: `node scripts/cloud/permissions/harness.mjs [--mode auto]`. 후보를 `--settings`로 설치본 위에 얹는다. CLI는 설치된 관리 설정을 항상 함께 읽으므로, 설치본이 더 엄격한 사례는 `MASKED`로 따로 센다(통과로 치지 않음).
   - 설치 후: `node scripts/cloud/permissions/harness.mjs --installed` 와 `--installed --mode auto`. 이것이 최종 확인이다. `CLAUDE_CODE_MANAGED_SETTINGS_PATH`로 후보를 관리 설정 자리에 넣는 방법은 이 CLI(2.1.339)에서 적용되지 않았다.
-- 2026-12-08 결과(후보 위 설치본, CLI 2.1.339): manual·auto 각각 101개 중 통과 90, 실패 0, MASKED 11. MASKED 11개는 이전 규칙(문자열 deny, `gh api *-f*`, 롤백 ask)이 막던 허용 대상(워크플로 읽기·검색 2, `.env.example`, 프리뷰 워크플로 읽기, `gh api` 조회·PR 작업 6, 롤백 dry-run)이며 Setup script 적용 뒤 `--installed`로 확인한다.
+- 2026-12-08 결과(후보 위 설치본, CLI 2.1.339): manual·auto 각각 101개 중 통과 90, 실패 0, MASKED 11. 독립 검증 보완 뒤(우회 사례 14건 추가) manual 115개 중 통과 104, 실패 0, MASKED 11. MASKED 11개는 이전 규칙(문자열 deny, `gh api *-f*`, 롤백 ask)이 막던 허용 대상(워크플로 읽기·검색 2, `.env.example`, 프리뷰 워크플로 읽기, `gh api` 조회·PR 작업 6, 롤백 dry-run)이며 Setup script 적용 뒤 `--installed`로 확인한다.
 - 하네스의 auto 모드에는 분류기가 없다. 규칙·가드로 결정되지 않는 호출은 `classifier`로 기록된다. 허용 대상 사례는 모두 규칙·가드에서 결정되어 분류기로 가지 않았다.
 
 ## 5. 갱신 절차

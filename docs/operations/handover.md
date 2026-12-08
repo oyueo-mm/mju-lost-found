@@ -97,7 +97,7 @@
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 제외는 보류(사용자 결정 2026-12-08). 개인 저장소라 읽기 하향은 불가(공식 문서) → 브랜치·태그 잠금 Ruleset으로 대체([AUTO-MERGE.md](AUTO-MERGE.md) 4-1) |
 | 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #6~#10을 통합 PR(#10)로 정리, 휴면 상태. 소유자가 `delivery-setup.mjs --apply --first-preview` 실행 → 6장 첫 검증(에이전트). `preview` 승인 제거는 보류([AUTO-MERGE.md](AUTO-MERGE.md) 5·7·8장) |
-| Claude Code 권한 정책 개편(PERMISSIONS-1) | 정책 PR 병합 + Setup script 재붙여넣기 | 2026-12-08 PR 생성. 문자열 기반 deny·`gh api *-f*` 오탐·작업 폴더 밖 확인 요청 제거, 강제 Push 허점 수정, PreToolUse 권한 가드 추가. 실제 CLI 하네스 101개 중 통과 90·실패 0·설치본에 가려 설치 후 확인 11. 소유자: PR 병합 → `scripts/cloud/env-setup.sh` 재붙여넣기 → 새 스레드에서 `harness.mjs --installed`([PERMISSIONS.md](PERMISSIONS.md)) |
+| Claude Code 권한 정책 개편(PERMISSIONS-1) | 정책 PR 병합 + Setup script 재붙여넣기 | 2026-12-08 PR 생성. 문자열 기반 deny·`gh api *-f*` 오탐·작업 폴더 밖 확인 요청 제거, 강제 Push 허점 수정, PreToolUse 권한 가드 추가. 실제 CLI 하네스 101개 중 통과 90·실패 0·설치본에 가려 설치 후 확인 11. 독립 검증에서 확인 없이 실행된 우회 12건(`heads/vercel` Push, sed `e`·`w`, 셸 쓰기로 워크플로·`.git` 변경, `.env` 와일드카드 읽기 등)을 가드에서 보완했다(115개 중 실패 0, PERMISSIONS.md 3-1). 소유자: PR 병합 → `scripts/cloud/env-setup.sh` 재붙여넣기 → 새 스레드에서 `harness.mjs --installed`([PERMISSIONS.md](PERMISSIONS.md)) |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |

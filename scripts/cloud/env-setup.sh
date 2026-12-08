@@ -4,7 +4,7 @@
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=d0e022e8e35c session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=89d8206e1045
+# managed-settings sha256(12)=d0e022e8e35c session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=61fcae4f49b3
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -229,6 +229,7 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { posix } from "node:path";
 
 const REPO = "oyueo-mm/mju-lost-found";
 const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
@@ -502,15 +503,29 @@ function currentBranch(cwd) {
   } catch { return null; }
 }
 
+// git은 긴 옵션의 모호하지 않은 앞부분(예: --delet, --mirr)도 받는다. 앞부분이 3글자 이상이면 그 옵션으로 본다.
+const longOpt = (a, names) => {
+  const n = a.slice(2).split("=")[0];
+  return n.length >= 3 && names.some((o) => o.startsWith(n));
+};
+// Push 대상 이름을 원격 브랜치 이름으로 바꾼다. git은 `heads/vercel`도 refs/heads/vercel로 해석한다(실측).
+// 브랜치가 아닌 참조(refs/tags/..., tags/..., refs/<기타>)는 null.
+export function pushDestBranch(dst) {
+  let d = dst.replace(/^refs\/heads\//, "");
+  if (d.startsWith("heads/")) d = d.slice("heads/".length);
+  if (/^(refs|tags)\//.test(d)) return null;
+  return d;
+}
+
 export function classifyGitPush(args, ctx = {}) {
   let force = false, del = false, mirror = false, dry = false;
   const pos = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--") { pos.push(...args.slice(i + 1)); break; }
-    if (/^--force(-with-lease|-if-includes)?(=|$)/.test(a)) { force = true; continue; }
-    if (a === "--delete") { del = true; continue; }
-    if (a === "--mirror" || a === "--all" || a === "--branches" || a === "--prune") { mirror = true; continue; }
+    if (/^--force(-with-lease|-if-includes)?(=|$)/.test(a) || longOpt(a, ["force", "force-with-lease", "force-if-includes"])) { force = true; continue; }
+    if (a === "--delete" || longOpt(a, ["delete"])) { del = true; continue; }
+    if (["--mirror", "--all", "--branches", "--prune", "--tags", "--follow-tags"].includes(a) || longOpt(a, ["mirror", "all", "branches", "prune", "tags", "follow-tags"])) { mirror = true; continue; }
     if (a === "-n" || a === "--dry-run") { dry = true; continue; }
     if (/^(-o|--push-option|--repo|--receive-pack|--exec)$/.test(a)) { i++; continue; }
     if (/^--/.test(a)) continue;
@@ -520,7 +535,7 @@ export function classifyGitPush(args, ctx = {}) {
   if (dry) return D("allow", "git push --dry-run(실제 전송 없음)");
   if (force) return D("ask", "강제 Push는 승인이 필요하다");
   if (del) return D("ask", "원격 브랜치 삭제는 승인이 필요하다");
-  if (mirror) return D("ask", "--mirror/--all/--prune Push는 확인이 필요하다");
+  if (mirror) return D("ask", "--mirror/--all/--prune/--tags Push는 확인이 필요하다");
   const [remote, ...refspecs] = pos;
   const dsts = [];
   // refspec이 없으면 대상은 upstream 설정에 따라 달라진다(예: origin/vercel을 추적하는 작업 브랜치). 판단하지 않는다.
@@ -532,8 +547,10 @@ export function classifyGitPush(args, ctx = {}) {
     let dst = colon >= 0 ? r.slice(colon + 1) : r;
     if (colon >= 0 && dst === "") return D("ask", "원격 브랜치 삭제는 승인이 필요하다");
     if (colon === 0) return D("ask", "원격 브랜치 삭제는 승인이 필요하다");
-    if (dst === "HEAD" || (colon < 0 && r === "HEAD")) { const b = ctx.branch !== undefined ? ctx.branch : currentBranch(ctx.cwd); if (!b) return NONE; dst = b; }
-    dsts.push(dst.replace(/^refs\/heads\//, ""));
+    if (dst === "HEAD" || dst === "@" || (colon < 0 && (r === "HEAD" || r === "@"))) { const b = ctx.branch !== undefined ? ctx.branch : currentBranch(ctx.cwd); if (!b) return NONE; dst = b; }
+    const branch = pushDestBranch(dst);
+    if (branch === null) return D("ask", "태그·브랜치 밖 참조 Push는 확인이 필요하다");
+    dsts.push(branch);
   }
   if (dsts.some((d) => PROTECTED_BRANCHES.has(d))) return D("deny", "vercel·main에는 직접 Push하지 않는다(PR로만)");
   if (remote === "origin" && dsts.length && dsts.every((d) => /^claude\/[A-Za-z0-9._\/-]+$/.test(d))) return D("allow", "작업 브랜치(claude/*) Push");
@@ -600,11 +617,204 @@ export function classifyScript(script, args) {
 }
 const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mjs", "deployments:record": "scripts/deployments/record.mjs" };
 
+// ── 쓰기 대상·읽기 대상 경로 ─────────────────────────────────────────────────────────────────────────────────
+// 허용 규칙(cp·mv·echo 리다이렉션 등)으로 쓰기가 열려 있어도, 확인이 필요한 경로(Edit 규칙의 ask와 같은 곳)와
+// 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
+const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/];
+const PROTECTED_PATHS = [
+  [/(^|\/)\.github\/workflows(\/|$)/, "워크플로"],
+  [/(^|\/)\.claude(\/|$)/, "Claude 설정"],
+  [/(^|\/)\.git(\/|$)/, "Git 내부(훅·설정)"],
+  [/(^|\/)prisma\/migrations(\/|$)/, "마이그레이션"],
+  [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, "환경 변수 파일"],
+];
+const GLOB = /[*?[{]/;
+export function classifyWriteTarget(target, cwd) {
+  if (!target || target === "/dev/null" || /^\/dev\/(stdout|stderr|fd\/\d+)$/.test(target)) return NONE;
+  if (target.includes("$") || target.startsWith("~")) {
+    // 변수·홈 경로는 펼친 값을 알 수 없다: 보호 경로 이름이 보이면 확인한다.
+    const bare = target.replace(/^~/, "");
+    if (POLICY_PATHS.some((re) => re.test(bare)) || PROTECTED_PATHS.some(([re]) => re.test(bare))) return D("ask", "보호 경로일 수 있는 쓰기는 확인이 필요하다");
+    return NONE;
+  }
+  const abs = posix.normalize(cwd && !target.startsWith("/") ? posix.join(cwd, target) : target);
+  const rel = posix.normalize(target);
+  if (GLOB.test(target)) return D("ask", "와일드카드 대상 쓰기는 확인이 필요하다");
+  if (POLICY_PATHS.some((re) => re.test(abs) || re.test(rel))) return D("deny", "관리 설정·권한 가드는 바꾸지 않는다");
+  for (const [re, what] of PROTECTED_PATHS) if (re.test(abs) || re.test(rel)) return D("ask", `${what} 파일 쓰기는 확인이 필요하다`);
+  return NONE;
+}
+
+// 와일드카드·중괄호로 .env 비밀 파일을 가리키는 읽기(이름이 그대로 적힌 경우는 Read deny 규칙이 막는다).
+const SECRET_NAMES = [".env", ".env.local", ".env.development.local", ".env.production", ".env.production.local", ".env.operations-x"];
+function braceExpand(w, depth = 0) {
+  const m = /\{([^{}]*)\}/.exec(w);
+  if (!m || depth > 4 || !m[1].includes(",")) return [w];
+  return m[1].split(",").flatMap((alt) => braceExpand(w.slice(0, m.index) + alt + w.slice(m.index + m[0].length), depth + 1));
+}
+function globToRegex(g) {
+  let re = "";
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "[") { const k = g.indexOf("]", i + 2); if (k < 0) { re += "\\["; continue; } re += "[" + g.slice(i + 1, k).replace(/^!/, "^").replace(/\\/g, "\\\\") + "]"; i = k; }
+    else re += c.replace(/[.+^${}()|\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+export function globMayReadSecret(word) {
+  if (!GLOB.test(word)) return false;
+  return braceExpand(word).some((w) => {
+    const base = w.replace(/\/+$/, "").replace(/^.*\//, "");
+    if (!GLOB.test(base)) return SECRET_NAMES.includes(base);
+    if (!base.startsWith(".") && !base.startsWith("[") && !base.startsWith("?")) return false; // 셸 glob은 점 파일을 *로 잡지 않는다
+    try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
+  });
+}
+// 파일 내용을 읽거나 옮기는 명령(첫 위치 인자가 패턴·스크립트·필터인 명령은 그것을 뺀다)
+const READERS = new Set(["cat", "head", "tail", "sort", "uniq", "cut", "nl", "column", "comm", "cmp", "diff", "less", "more", "strings", "od", "xxd", "hexdump", "base64", "cp", "mv", "ln", "grep", "egrep", "fgrep", "rg", "sed", "jq", "awk"]);
+const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "sed", "jq", "awk"]);
+
+// sed 스크립트가 출력·주소·치환만 쓰는지(e·w·r 명령과 s///e·s///w 플래그 없음). 판단이 어려우면 false.
+export function isSafeSedScript(s) {
+  let i = 0;
+  const n = s.length;
+  const delimited = (d) => {
+    while (i < n) { if (s[i] === "\\") { i += 2; continue; } if (s[i] === "\n") return false; if (s[i] === d) { i++; return true; } i++; }
+    return false;
+  };
+  const addr = () => {
+    if (/\d/.test(s[i] ?? "")) { while (/[\d~]/.test(s[i] ?? "")) i++; return true; }
+    if (s[i] === "$") { i++; return true; }
+    if (s[i] === "/" || s[i] === "\\") { const d = s[i] === "/" ? "/" : s[i + 1]; if (!d || d === "\n") return null; i += s[i] === "/" ? 1 : 2; if (!delimited(d)) return null; while (/[IM]/.test(s[i] ?? "")) i++; return true; }
+    return false;
+  };
+  const sp = () => { while (s[i] === " " || s[i] === "\t") i++; };
+  for (;;) {
+    while (i < n && /[\s;]/.test(s[i])) i++;
+    if (i >= n) return true;
+    if (s[i] === "}") { i++; continue; }
+    const a1 = addr();
+    if (a1 === null) return false;
+    if (a1) {
+      sp();
+      if (s[i] === ",") { i++; sp(); if (s[i] === "+" || s[i] === "~") { i++; while (/\d/.test(s[i] ?? "")) i++; } else if (addr() !== true) return false; }
+    }
+    sp();
+    if (s[i] === "!") { i++; sp(); }
+    const c = s[i++];
+    if (c === undefined) return false;
+    if (c === "{") continue;
+    if ("pPdDnNgGhHxzF=".includes(c)) continue;
+    if (c === "q" || c === "Q" || c === "l") { sp(); while (/\d/.test(s[i] ?? "")) i++; continue; }
+    if (c === "s" || c === "y") {
+      const d = s[i++];
+      if (!d || d === "\\" || d === "\n" || d === " ") return false;
+      if (!delimited(d) || !delimited(d)) return false;
+      if (c === "s") while (i < n && /[gpiImM0-9]/.test(s[i])) i++;
+      continue;
+    }
+    return false; // a·i·c·r·R·w·W·e·b·t·:·# 등은 확인
+  }
+}
+export function classifySed(args) {
+  const scripts = [];
+  const files = [];
+  let inPlace = false, scriptFile = false, sandbox = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") { files.push(...args.slice(i + 1)); break; }
+    if (a.startsWith("--")) {
+      const name = a.slice(2).split("=")[0];
+      const val = a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined;
+      if ("in-place".startsWith(name) && name.length >= 2) inPlace = true;
+      else if ("expression".startsWith(name) && name.length >= 2) scripts.push(val ?? args[++i] ?? "");
+      else if ("file".startsWith(name) && name.length >= 2) scriptFile = true;
+      else if (name === "sandbox") sandbox = true;
+      else if ("line-length".startsWith(name) && name.length >= 2 && val === undefined) i++;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      for (let k = 1; k < a.length; k++) {
+        const c = a[k];
+        if (c === "i") { inPlace = true; break; }
+        if (c === "e") { scripts.push(k + 1 < a.length ? a.slice(k + 1) : args[++i] ?? ""); break; }
+        if (c === "f") { scriptFile = true; break; }
+        if (c === "l") { if (k + 1 === a.length) i++; break; }
+      }
+      continue;
+    }
+    files.push(a);
+  }
+  if (!scripts.length && files.length) scripts.push(files.shift());
+  if (inPlace) return { ...D("ask", "sed -i(파일 직접 수정)는 Edit 도구를 쓰거나 확인이 필요하다"), files };
+  if (scriptFile) return { ...D("ask", "sed -f 스크립트 파일은 내용을 판정할 수 없다"), files };
+  if (!sandbox && !scripts.every(isSafeSedScript)) return { ...D("ask", "sed 스크립트에 명령 실행·파일 쓰기(e·w·r 등)가 있을 수 있다"), files };
+  return { ...NONE, files };
+}
+
+// 허용 규칙에 있는 조회 명령 가운데 파일을 쓰거나 다른 프로그램을 실행하는 옵션
+function classifyReaderOptions(base, a) {
+  if (base === "sort" && a.some((x) => /^-[^-]*o/.test(x) || /^--(o|ou|out|outp|outpu|output|com|comp|compr|compre|compres|compress|compress-)/.test(x))) return D("ask", "sort 출력 파일·압축 프로그램 옵션은 확인이 필요하다");
+  if (base === "uniq" && a.filter((x) => !/^-/.test(x)).length > 1) return D("ask", "uniq의 두 번째 인자는 출력 파일이다");
+  if (base === "tree" && a.some((x) => x === "-o" || /^-o./.test(x))) return D("ask", "tree -o는 파일을 쓴다");
+  if (base === "find" && a.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(x))) return D("ask", "find의 실행·삭제·파일 쓰기 동작은 확인이 필요하다");
+  if (base === "date" && a.some((x) => /^-s|^--set/.test(x))) return D("ask", "시스템 시간 변경은 확인이 필요하다");
+  return NONE;
+}
+
+// 단순 명령이 쓰는 경로(리다이렉션 제외)
+function writeTargets(base, a) {
+  const pos = a.filter((x) => !/^-/.test(x));
+  const opt = (re) => { const out = []; for (let i = 0; i < a.length; i++) { const m = re.exec(a[i]); if (m) out.push(m[1] || a[i + 1] || ""); } return out; };
+  if (base === "cp" || base === "install") { const t = opt(/^(?:-t|--target-directory)(?:=(.+))?$/); return t.length ? t : pos.slice(-1); }
+  if (["mv", "ln", "tee", "touch", "mkdir", "rm", "rmdir", "truncate", "chmod", "chown", "rsync"].includes(base)) return [...pos, ...opt(/^(?:-t|--target-directory)(?:=(.+))?$/)];
+  if (base === "dd") return a.filter((x) => x.startsWith("of=")).map((x) => x.slice(3));
+  return [];
+}
+
 const DB_CLIENTS = new Set(["psql", "pg_dump", "pg_dumpall", "pg_restore", "pgcli"]);
 // 파이프 안에서 함께 써도 allow를 막지 않는 순수 필터(파일 인자 없이 표준 입력만 읽을 때)
 const FILTERS = new Set(["head", "tail", "jq", "grep", "wc", "sort", "uniq", "cut", "tr", "cat", "column", "nl", "true"]);
 
-export function classifySegment(rawWords, ctx = {}) {
+const worst = (...rs) => rs.reduce((w, r) => (RANK[r.decision] && (!RANK[w.decision] || RANK[r.decision] > RANK[w.decision]) ? r : w), rs[0]);
+
+// 단순 명령 하나(리다이렉션 포함)를 판정한다: 동작 판정 + 쓰기 대상 + .env 와일드카드 읽기.
+export function classifySegment(rawWords, ctx = {}, redirects = []) {
+  const primary = classifyCommand(rawWords, ctx);
+  const { words } = normalize(rawWords);
+  const extra = [];
+  for (const r of redirects) {
+    if (!r.op.includes(">")) continue;
+    if (/&$/.test(r.op) && /^(\d+|-)$/.test(r.target)) continue; // >&2 같은 fd 복제
+    extra.push(classifyWriteTarget(r.target, ctx.cwd));
+  }
+  if (words.length) {
+    const [h, ...a] = words;
+    const base = h.replace(/^.*\//, "");
+    for (const t of writeTargets(base, a)) extra.push(classifyWriteTarget(t, ctx.cwd));
+    extra.push(classifyReaderOptions(base, a));
+    if (base === "git") {
+      let i = 0;
+      while (i < a.length && /^-/.test(a[i])) { if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++; i++; }
+      const sub = a[i];
+      const rest = a.slice(i + 1);
+      if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
+      if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(D("ask", "git 출력 파일 옵션은 확인이 필요하다"));
+    }
+    if (READERS.has(base)) {
+      let files = a.filter((x) => !/^-/.test(x));
+      if (base === "sed") files = primary.files ?? [];
+      else if (PATTERN_FIRST.has(base) && !a.some((x) => /^-(e|f)$|^--(regexp|file|expression)/.test(x))) files = files.slice(1);
+      if (files.some(globMayReadSecret)) extra.push(D("deny", "와일드카드가 .env 비밀 파일을 가리킬 수 있다"));
+    }
+  }
+  const { files: _f, ...p } = primary;
+  return extra.length ? worst(p, ...extra) : p;
+}
+
+function classifyCommand(rawWords, ctx = {}) {
   const { words } = normalize(rawWords);
   if (!words.length) return NONE;
   const [h, ...a] = words;
@@ -629,6 +839,7 @@ export function classifySegment(rawWords, ctx = {}) {
   if (base === "npm" && (a[0] === "run" || a[0] === "run-script") && NPM_SCRIPTS[a[1]]) return classifyScript(NPM_SCRIPTS[a[1]], a.slice(2));
   if ((base === "bash" || base === "sh" || base === "zsh") && a[0] === "-c" && a[1] !== undefined) return { ...decide(a[1], ctx), nested: true };
   if (base === "eval") return { ...decide(a.join(" "), ctx), nested: true };
+  if (base === "sed") return classifySed(a);
   if (FILTERS.has(base)) return D("filter", "");
   return NONE;
 }
@@ -637,7 +848,17 @@ const RANK = { deny: 3, ask: 2 };
 export function decide(command, ctx = {}) {
   let parsed;
   try { parsed = parseShell(String(command)); } catch { return NONE; }
-  const results = parsed.segments.map((s) => ({ seg: s, r: classifySegment(s.words, ctx) }));
+  // `cd 경로`를 따라 이후 명령의 작업 폴더를 맞춘다(쓰기 대상 판정용, 근사치).
+  let cwd = ctx.cwd;
+  const results = parsed.segments.map((s) => {
+    const r = classifySegment(s.words, { ...ctx, cwd }, s.redirects);
+    if (s.words[0] === "cd" && s.words.length <= 2) {
+      const t = s.words[1];
+      if (!t || t.startsWith("~") || t.includes("$")) cwd = undefined;
+      else cwd = t.startsWith("/") ? posix.normalize(t) : posix.join(cwd ?? "", t);
+    }
+    return { seg: s, r };
+  });
   for (const sub of parsed.substs) results.push({ seg: { words: [], redirects: [] }, r: { ...decide(sub, ctx), nested: true } });
   // deny > ask
   let worst = null;

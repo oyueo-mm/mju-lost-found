@@ -134,6 +134,88 @@ describe("permission guard: no decision (rules and mode decide)", () => {
   ])("%s", (cmd) => expect(d(cmd)).toBeNull());
 });
 
+// 2026-12-08 독립 검증에서 실제 CLI(harness)로 확인 없이 실행된 우회 사례
+describe("permission guard: bypasses found in independent review", () => {
+  it.each([
+    // git은 heads/vercel 을 refs/heads/vercel 로 해석한다(로컬 bare 저장소로 실측)
+    ["git push origin claude/x:heads/vercel", "deny"],
+    ["git push origin claude/x heads/vercel", "deny"],
+    ["git push origin claude/x:refs/heads/main", "deny"],
+    ["git push origin @", "allow"],
+    // 긴 옵션 앞부분(git이 받아들임)
+    ["git push origin claude/y --delet", "ask"],
+    ["git push origin claude/x --force-w", "ask"],
+    ["git push origin claude/x --forc", "ask"],
+    ["git push origin claude/x --tags", "ask"],
+    ["git push origin claude/x:refs/tags/v9", "ask"],
+    ["git push origin claude/x:tags/v9", "ask"],
+    // 허용된 조회 명령의 실행·쓰기 기능
+    ["sed -n '1e git push --force origin vercel' src/a.ts", "ask"],
+    ["sed -n 'w .claude/settings.json' src/a.ts", "ask"],
+    ["sed -n 's/a/b/e' src/a.ts", "ask"],
+    ["sed -n -i '1p' src/a.ts", "ask"],
+    ["sed -n -f x.sed src/a.ts", "ask"],
+    ["sort -o.claude/settings.json src/a.ts", "ask"],
+    ["sort --compress-program=sh src/a.ts", "ask"],
+    ["uniq src/a.ts .git/hooks/pre-push", "ask"],
+    ["find . -name a.ts -delete", "ask"],
+    ["find . -fprint .git/hooks/pre-push", "ask"],
+    ["git diff --output=.git/hooks/pre-push", "ask"],
+    // 셸 쓰기로 Edit 규칙(ask)을 피하는 경우
+    ["cp src/a.ts .github/workflows/x.yml", "ask"],
+    ["echo x > .github/workflows/x.yml", "ask"],
+    ["cat > .github/workflows/x.yml <<'EOF'\non: push\nEOF", "ask"],
+    ["cd .github && cp ../src/a.ts workflows/x.yml", "ask"],
+    ["mv src/a.ts .claude/settings.json", "ask"],
+    ["cp hook .git/hooks/pre-push", "ask"],
+    ["chmod +x .git/hooks/pre-push", "ask"],
+    ["printf '[core]' >> .git/config", "ask"],
+    ["cp a.sql prisma/migrations/0002/migration.sql", "ask"],
+    ["echo SECRET=x > .env.local", "ask"],
+    ["git mv a.yml .github/workflows/b.yml", "ask"],
+    ["cp x.json /etc//claude-code/managed-settings.json", "deny"],
+    ["cp x.mjs /opt/./mju/permission-guard.mjs", "deny"],
+    ["tee /opt/mju/permission-guard.mjs < x", "deny"],
+    // 와일드카드로 .env 읽기
+    ["cat .en?", "deny"],
+    ["cat .env*", "deny"],
+    ["head -1 config/.e*", "deny"],
+    ["cat .{env,x}", "deny"],
+    ["grep SECRET .[e]nv", "deny"],
+    ["cp .en? /tmp/e.txt", "deny"],
+  ])("%s → %s", (cmd, want) => expect(d(cmd)).toBe(want));
+
+  it.each([
+    "sed -n '1,5p' src/a.ts",
+    "sed -n '/export/,/^}/p' src/a.ts",
+    "sed -n 's/foo/bar/gp' src/a.ts",
+    "sed -n '$p' src/a.ts",
+    "sed -n -e '1p' -e '3,4p' src/a.ts",
+    "sed 's/a/b/' src/a.ts",
+    "grep -rn '.env' docs",
+    "grep -rn 'deploy' src/*.ts",
+    "cat src/*.ts",
+    "cat .env.example",
+    "cat docs/.env.example",
+    "ls .*",
+    "cp src/a.ts src/b.ts",
+    "cp .env.example /tmp/x",
+    "echo hi > /tmp/mju-perm-probe.txt",
+    "cat > /tmp/x <<'EOF'\nhello\nEOF",
+    "grep -rn x src 2>/dev/null || true",
+    "npm test 2>&1 | tail -5",
+    "sort -n src/a.ts",
+    "uniq -c src/a.ts",
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    "mkdir -p src/lib/new",
+    "git rm src/old.ts",
+    "git diff --stat",
+    "git log --oneline -5",
+    "cat .gitignore",
+    "echo x > .gitignore",
+  ])("%s → no decision", (cmd) => expect(d(cmd)).toBeNull());
+});
+
 describe("shell parsing", () => {
   it("splits compound commands, ignores heredoc bodies, records substitutions", () => {
     const p = parseShell("a 1 && b '2 3' | c; d \"$(e f)\"\ncat <<'EOF'\ngh secret set X\nEOF\ng");
