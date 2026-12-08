@@ -1,7 +1,11 @@
 # Keeps the commit-SHA pins in .github/workflows current (docs/CI_CD.md,
-# "공급망"). Dependabot PRs run ci.yml only (no secrets) and still need the
-# owner's review to reach vercel. npm dependencies are updated by hand in
-# their own PRs (Next/Prisma/onnx upgrades need release notes and Preview).
+# "공급망"). Dependabot PRs run ci.yml only (no secrets). They change CI/CD, so
+# they are risk high: never auto-merged (merge-guard stays pending), the owner
+# merges them. All action bumps of one month come as ONE grouped PR, so the
+# owner reviews one PR instead of three (docs/operations/AUTO-MERGE.md).
+# PRs that vercel no longer needs are closed by dependabot-cleanup.yml.
+# npm dependencies are updated by hand in their own PRs (Next/Prisma/onnx
+# upgrades need release notes and Preview).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,3 +13,6 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+    groups:
+      github-actions:
+        patterns: ["*"]

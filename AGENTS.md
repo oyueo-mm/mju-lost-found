@@ -24,7 +24,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 저장소는 **공개**다. 비밀값·세션 쿠키·실사용자 정보·개인 사정을 커밋·문서·PR에 쓰지 않는다.
 - GitHub 기본 브랜치이자 배포 계보는 `vercel`이다. `main`은 무관한 과거 이력이므로 병합·PR 대상으로 쓰지 않는다.
 - Vercel은 GitHub와 연동되어 있지 않다. 배포는 `scripts/deployments/deploy.mjs`(로컬 CLI, 비상 수단) 또는 GitHub Actions(`docs/CI_CD.md`)로만 한다. 게이트를 우회하지 않는다.
-- 에이전트는 GitHub 배포 승인(environment 승인, `pending_deployments`), PR 병합·리뷰 승인, Production 배포·롤백 워크플로 실행, Environments·Ruleset·시크릿·협업자 변경을 하지 않는다. 클라우드 세션의 GitHub 권한은 소유자 계정과 같으므로, 이것들은 소유자가 직접 한다.
+- 에이전트는 GitHub 배포 승인(environment 승인, `pending_deployments`), PR 병합·리뷰 승인, Production 배포·롤백 워크플로 실행, Environments·Ruleset·시크릿·협업자·저장소 변수 변경을 하지 않는다(적격 PR의 auto-merge 켜기는 아래 "병합" 규칙). 클라우드 세션의 GitHub 권한은 소유자 계정과 같으므로, 이것들은 소유자가 직접 한다.
 - 마이그레이션은 백업 → Preview → (승인) Production → 앱 배포 순서다. 원격 DB에 `prisma migrate dev/reset`, `db push`, `SET SESSION`을 쓰지 않는다.
 - 작업을 마치면 `docs/operations/handover.md`의 현재 상태와 `docs/ROADMAP.md`를 갱신한다.
 
@@ -37,7 +37,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 폴링 금지: CI·PR·배포·사용자 조작을 `sleep`이나 반복 GitHub 조회로 기다리지 않는다. PR 구독 또는 `node scripts/ci/pr-events.mjs watch --agent-only`(Monitor)를 쓰고 턴을 끝낸다. 판정은 프로그램으로: `ci-digest.mjs`(실패만), `merge-readiness.mjs`, `merge-watch.mjs plan`, `delivery-metrics.mjs`. 성공 로그는 결과 줄만 본다.
 - 컨텍스트: 필요한 문서·코드 구간만 읽고, 긴 로그·전체 diff·전체 로드맵을 싣지 않는다. 같은 SHA·같은 범위의 결과만 재사용한다. 커진 스레드는 작업 기록을 갱신하고 새 스레드로 넘긴다.
 - 검증: 위험도(`scripts/ci/pr-risk.mjs`) low=필수 CI, medium=CI+대상 SHA 독립 검증, high=CI+심층 독립 검증+기존 승인 절차. 기록은 PR 댓글 `MJU-FIND-VERIFY sha=<40자리> risk=<..> result=pass blockers=0 scope=<..>`. 다른 SHA 승계는 PR 변경이 같다고 증명된 경우만.
-- 병합: 도구는 읽기 전용·dry-run이다. 병합은 소유자가 하며 YachtLab의 자동 병합은 적용하지 않는다.
+- 병합: 에이전트는 병합 API·리뷰 승인을 쓰지 않는다. GitHub auto-merge는 소유자가 권한 변경안([AUTO-MERGE](docs/operations/AUTO-MERGE.md) 5장)을 적용한 뒤에만 `merge-watch.mjs enable|drain --apply`로 켠다(도구가 설정을 확인하고 그 전에는 거부). 대상은 low·medium, 작성자 `oyueo-mm`, 정책 파일이 아닌 PR이고, 필수 상태 `merge-guard`가 현재 HEAD를 판정한다. **high·정책 파일·외부 작성자 PR은 소유자가 병합한다.**
 - 병렬: 활성 스레드 4~6개 내외(고정 상한 아님). 같은 핵심 파일을 여러 스레드가 동시에 바꾸지 않게 작업 기록 `scope.files`로 조율한다. UI/UX는 구현 전 목표·완료 조건·흐름·상태별 화면·뷰포트·성능 예산을 적는다.
 - 사용량: 확인 가능할 때만 구간 규칙(50/70/85/95%) 적용, 확인 불가면 미확인으로 기록. 사용량 확인용 반복 조회 금지. 유료 API·Runner·과금 서비스는 승인 없이 도입하지 않는다.
 - 보고: 변화가 없으면 보고하지 않는다. 형식은 완료 / 검증 결과 / 차단 요소 / 사용자가 할 일.

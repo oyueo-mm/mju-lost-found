@@ -1,0 +1,46 @@
+# Closes Dependabot PRs that the vercel tip no longer needs (docs/operations/AUTO-MERGE.md, scripts/ci/dependabot-cleanup.mjs):
+# every pin of the action on vercel is already at or above the PR's target version (e.g. after an integrated bump), or the
+# action is gone. Unclear cases are kept for a person. Merging Dependabot PRs is never automated (CI/CD = risk high).
+#
+# DORMANT until the owner sets the repository variable MJU_DEPENDABOT_CLEANUP=on: before that it only lists what it would
+# close in the job summary. No secrets, no PR code: it reads vercel's own workflow files.
+name: Dependabot cleanup
+
+on:
+  push:
+    branches: [vercel]
+    paths: [".github/workflows/**"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/vercel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # close superseded Dependabot PRs
+      issues: write # explanatory comment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Close superseded Dependabot PRs (dry run unless MJU_DEPENDABOT_CLEANUP=on)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_DEPENDABOT_CLEANUP: ${{ vars.MJU_DEPENDABOT_CLEANUP }}
+        run: node scripts/ci/dependabot-cleanup.mjs --apply

@@ -26,10 +26,10 @@ const rank = (r) => RISKS.indexOf(r);
 
 /**
  * Pure. Inputs are GitHub REST objects (see github-read.loadPr).
- * @param {{pr: any, files: any[], checkRuns: any[], comments: any[], inherited?: any}} input
+ * @param {{pr: any, files: any[], checkRuns: any[], comments: any[], inherited?: any, commentsComplete?: boolean}} input
  * @returns {any}
  */
-export function evaluate({ pr, files, checkRuns, comments, inherited = null }) {
+export function evaluate({ pr, files, checkRuns, comments, inherited = null, commentsComplete = true }) {
   const blockers = [], waiting = [];
   const add = (list, code, text) => list.push({ code, text });
   const head = pr.head?.sha;
@@ -57,7 +57,8 @@ export function evaluate({ pr, files, checkRuns, comments, inherited = null }) {
   // (github-read.inheritedRecord: the later commits only merged the base branch in).
   if (!v.current && inherited) { v.current = { ...inherited, inheritedFrom: inherited.sha }; v.stale = Math.max(0, v.stale - 1); }
   if (risk.risk !== "low") {
-    if (!v.current) add(waiting, v.stale ? "verification-stale" : "verification-missing", v.stale ? "독립 검증 기록이 이전 커밋 기준(재검증 필요)" : `독립 검증 기록 없음(위험도 ${risk.risk})`);
+    if (!commentsComplete) add(waiting, "verification-unreadable", "PR 댓글을 모두 읽지 못함(검증 기록 판정 불가)");
+    else if (!v.current) add(waiting, v.stale ? "verification-stale" : "verification-missing", v.stale ? "독립 검증 기록이 이전 커밋 기준(재검증 필요)" : `독립 검증 기록 없음(위험도 ${risk.risk})`);
     else if (v.current.result !== "pass") add(blockers, "verification-failed", `독립 검증 결과: ${v.current.result}`);
     else if (v.current.blockers > 0) add(blockers, "open-blockers", `미해결 차단 ${v.current.blockers}건`);
     else if (rank(v.current.risk) < rank(risk.risk)) add(waiting, "verification-weaker", `검증 위험도(${v.current.risk}) < PR 위험도(${risk.risk})`);

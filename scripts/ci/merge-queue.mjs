@@ -19,7 +19,7 @@ export const CAUSES = {
 const CODE_CAUSE = {
   conflict: "fix", "ci-failed": "fix", "verification-failed": "fix", "open-blockers": "fix",
   closed: "hold", draft: "hold", "hold-label": "hold", "wrong-base": "hold",
-  "verification-missing": "verify", "verification-stale": "verify", "verification-weaker": "verify",
+  "verification-missing": "verify", "verification-stale": "verify", "verification-weaker": "verify", "verification-unreadable": "verify",
   "ci-missing": "ci", "ci-running": "ci", "mergeable-unknown": "github",
 };
 export const PRIORITY = ["fix", "hold", "verify", "ci", "github", "owner"];

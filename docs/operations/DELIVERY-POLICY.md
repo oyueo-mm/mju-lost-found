@@ -6,9 +6,9 @@
 
 | YachtLab | MJU Find |
 | --- | --- |
-| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | **소유자가 병합**. 에이전트는 병합·리뷰 승인·자동 병합 켜기를 하지 않는다. 도구는 읽기 전용·dry-run |
-| 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel`에서 워크플로 실행 + 소유자 Environment 승인, Production은 별도 승인 릴리스 |
-| strict main(브랜치 최신 필수) → 직렬 병합 큐 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 병합 요청 순서와 파일 겹침 안내만 |
+| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | 같은 방식이되 **소유자가 [AUTO-MERGE.md](AUTO-MERGE.md) 5장을 적용한 뒤에만**(도구가 설정을 확인하고 그 전에는 거부). low·medium이고 작성자가 `oyueo-mm`이며 정책 파일이 아닌 PR만. high·정책·외부 작성자 PR은 소유자 병합. 에이전트는 병합 API·리뷰 승인을 쓰지 않는다 |
+| 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel` push CI 성공 뒤 앱 변경이 있을 때 자동 실행(휴면 변수, 일일 상한) + `preview` Environment 승인, Production은 별도 승인 릴리스 |
+| strict main(브랜치 최신 필수) → 직렬 병합 큐, `merge-guard`는 auto-merge 끄기만 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 순서와 파일 겹침 안내. `merge-guard`는 **필수 상태**이기도 하다(`pull_request_target`, PR 코드 미실행) |
 | `ci-result`, `YACHTLAB-VERIFY` | `verify`, `MJU-FIND-VERIFY` |
 | 게임 경제·AI 연구·Cloudflare Worker 정책 | 해당 없음(이식하지 않음) |
 
@@ -25,7 +25,7 @@
 | 위험도 | 대상 | 필요한 것 |
 | --- | --- | --- |
 | low | 문서, 문구, 단순 스타일, 주석만, 테스트만 | 필수 CI |
-| medium | 일반 기능, UI/UX, 검색, 통계, 관리자 조회, 일반 스크립트, AGENTS.md·CLAUDE.md | 필수 CI + 대상 SHA의 독립 검증 |
+| medium | 일반 기능, UI/UX, 검색, 통계, 관리자 조회, 일반 스크립트, AGENTS.md·CLAUDE.md, 에이전트가 지시로 읽는 문서(handover, PROJECT_CONTEXT, CLOUD_DEVELOPMENT)와 작업 기록 `docs/tasks/*.json` | 필수 CI + 대상 SHA의 독립 검증 |
 | high | 인증·권한·개인정보, 관리자 쓰기·관리자 화면, DB 스키마·마이그레이션·원시 SQL·삭제, 시크릿, CI/CD·배포·`.claude/`·백업·DB 도구, 의존성, `proxy.ts`·`next.config.ts`·`vercel.json` | 필수 CI + 심층 독립 검증 + 기존 승인 절차(마이그레이션 순서, Production 승인 등) |
 
 변경 줄에 세션·토큰·비밀번호·쿠키·권한 검사·`deleteMany`·원시 SQL·이메일·학번·전화번호 등이 있으면 경로와 관계없이 high. 차이를 읽지 못한 파일은 low로 보지 않는다. 이름 변경은 이전·새 경로 모두에 규칙을 적용하고(코드 파일 이름 변경은 최소 medium), 주석만 바뀐 코드로 low가 되는 것은 `//` 줄과 한 줄에서 열고 닫는 `/* */`뿐이다(`/*`·`*/`만 있는 줄이나 `*`로 시작하는 줄은 동작 변경으로 본다). SVG와 `@import`·`url()`을 바꾼 CSS는 medium. 판정은 최소선이며 검증자가 더 높게 볼 수 있다.
@@ -45,7 +45,7 @@ MJU-FIND-VERIFY sha=<40자리 HEAD> risk=<low|medium|high> result=pass blockers=
 
 ## 5. 병합 준비 판정 (`scripts/ci/merge-readiness.mjs`, 읽기 전용)
 
-`ready` = 열림·Draft 아님·보류 라벨 없음·대상 `vercel`·충돌 없음·현재 HEAD의 `verify` 성공·(medium/high) 현재 HEAD의 검증 기록(위험도 이상, pass, blockers=0). `ready`의 다음 조치는 항상 `owner-merge`다. 대기 코드: `ci-missing`, `ci-running`, `verification-missing/stale/weaker`, `mergeable-unknown`. 차단 코드: `closed`, `draft`, `wrong-base`, `hold-label`, `conflict`, `ci-failed`, `verification-failed`, `open-blockers`.
+`ready` = 열림·Draft 아님·보류 라벨 없음·대상 `vercel`·충돌 없음·현재 HEAD의 `verify` 성공·(medium/high) 현재 HEAD의 **소유자(OWNER) 작성** 검증 기록(위험도 이상, pass, blockers=0). 누가 병합하는지는 `merge-guard.mjs`가 정한다(low·medium·`oyueo-mm` 작성·정책 파일 아님 = auto-merge, 그 밖 = 소유자). 적용 전에는 모두 소유자 병합이다. 대기 코드: `ci-missing`, `ci-running`, `verification-missing/stale/weaker`, `mergeable-unknown`. 차단 코드: `closed`, `draft`, `wrong-base`, `hold-label`, `conflict`, `ci-failed`, `verification-failed`, `open-blockers`.
 
 `merge-watch.mjs plan`은 병합 가능한 PR을 문서 먼저, 준비된 순서로 나열하고 앞 PR과 겹치는 파일을 표시한다(앞 PR 병합 뒤 재확인). 확인할 수 없으면 병합 가능으로 보지 않는다.
 

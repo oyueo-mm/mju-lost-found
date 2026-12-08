@@ -78,11 +78,16 @@ export async function loadPr(repo, n) {
   const [files, checkRunsPage, comments, reviews] = await Promise.all([
     ghGetAsync(`repos/${repo}/pulls/${n}/files`, { maxPages: 30 }),
     ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/check-runs?filter=latest&per_page=100`),
-    ghGetAsync(`repos/${repo}/issues/${n}/comments`, { maxPages: 3 }),
+    ghGetAsync(`repos/${repo}/issues/${n}/comments`, { maxPages: COMMENT_PAGES }),
     ghGetAsync(`repos/${repo}/pulls/${n}/reviews`, { maxPages: 2 }),
   ]);
-  return { pr, files, checkRuns: checkRunsPage.check_runs ?? [], comments, reviews, inherited: await inheritedRecord(repo, pr, comments) };
+  // Anyone can comment on a public repository: if not every comment was read, a later owner `fail` record could be
+  // missing, so the verification is treated as unreadable (merge-readiness: waiting, never ready).
+  const commentsComplete = comments.length < COMMENT_PAGES * 100 && comments.length >= (Number.isInteger(pr.comments) ? pr.comments : 0);
+  return { pr, files, checkRuns: checkRunsPage.check_runs ?? [], comments, reviews, commentsComplete, inherited: commentsComplete ? await inheritedRecord(repo, pr, comments) : null };
 }
+
+export const COMMENT_PAGES = 30;
 
 /**
  * The newest clean record for an earlier head of this PR, when the later head only merged the base branch in: the
@@ -95,6 +100,10 @@ export async function inheritedRecord(repo, pr, comments) {
   try {
     const between = await ghGetAsync(`repos/${repo}/compare/${older.sha}...${pr.head.sha}`);
     if (between.status !== "ahead") return null;
+    // Only merge commits (the base merged in) may sit between the recorded head and now: an ordinary commit that
+    // moves the same +/- lines elsewhere would otherwise inherit the record.
+    const commits = between.commits ?? [];
+    if (!commits.length || commits.length !== between.total_commits || commits.some((c) => (c.parents?.length ?? 0) < 2)) return null;
     const [then, now] = await Promise.all([
       ghGetAsync(`repos/${repo}/compare/${pr.base.ref}...${older.sha}`),
       ghGetAsync(`repos/${repo}/compare/${pr.base.ref}...${pr.head.sha}`),

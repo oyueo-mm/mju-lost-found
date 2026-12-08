@@ -20,13 +20,15 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 | 파일 | 트리거 | 작업 구성 | 상태 |
 | --- | --- | --- | --- |
 | `ci.yml` | 모든 PR, `vercel` Push, 수동 | `verify` 1개. 시크릿 없음, `contents: read` | 동작 중(PR #1에서 통과) |
-| `deploy-preview.yml` | 수동, `vercel`만 | `gate`(시크릿 없음): 신뢰된 커밋 검사 + 품질 게이트 → `deploy`(environment `preview`, 소유자 승인): Storage 가드 → `deploy.mjs preview` → `/api/version` 커밋 대조 | 시크릿 등록 후 1회 검증 필요 |
+| `deploy-preview.yml` | 수동, `vercel`만. 자동: `vercel` push CI 성공 + 변수 `MJU_AUTO_PREVIEW=on`(휴면) | `gate`(시크릿 없음): 신뢰된 커밋 검사 + (자동일 때) 앱 변경·일일 상한 판정 + 품질 게이트 → `deploy`(environment `preview`, 소유자 승인): Storage 가드 → `deploy.mjs preview` → `/api/version` 커밋 대조 | 시크릿 등록 후 1회 검증 필요 |
 | `deploy-production.yml` | 수동, `vercel`만 | `gate`(시크릿 없음): 입력 검증 + 신뢰된 커밋 + 품질 게이트 → `deploy`(environment `production`, 소유자 승인): Preview 커밋 일치 → 직전 Production 기록 → `deploy.mjs production --csp-mode=report-only --approval-reference` → 40분 로그 감시 | **준비만 됨. 활성화는 별도 승인** |
 | `rollback-production.yml` | 수동, `vercel`만 | `rollback`(environment `production`, 소유자 승인): `rollback.mjs`(금지 대상 차단, 도메인 확인), 기본 dry-run. 비상용이라 CI·최신 커밋 조건은 두지 않는다 | 준비만 됨 |
-| `.github/dependabot.yml` | 매월 | GitHub Actions SHA 고정값 갱신 PR(CI만 실행, 소유자 검토) | |
+| `.github/dependabot.yml` | 매월 | GitHub Actions SHA 고정값 갱신, **그룹 PR 1개**(CI만 실행, high = 소유자 병합) | |
+| `merge-guard.yml` | PR 이벤트(`pull_request_target`), CI 완료, 검증 댓글 | 상태 `merge-guard` 판정·게시, 부적격 시 auto-merge 끔. PR 코드 실행·시크릿 없음 | 휴면(`MJU_MERGE_GUARD`) [AUTO-MERGE.md](operations/AUTO-MERGE.md) |
+| `dependabot-cleanup.yml` | `vercel` 워크플로 변경, 매주, 수동 | `vercel`에 이미 반영된 Dependabot PR 닫기 | 휴면(`MJU_DEPENDABOT_CLEANUP`) |
 
 설계 결정:
-- **자동 Preview 배포를 하지 않는다.** 배포마다 Function Storage 약 0.31GB를 쓴다. 10GB를 넘었을 때 Vercel이 롤백 대상까지 정리한 전례가 있다(2026-10-20). Hobby Active CPU도 30일 이동 기간 기준으로 관리 중이다.
+- **Push마다 Preview 배포를 하지 않는다.** 자동 Preview(2026-12-08 설계, 휴면)는 앱 파일이 바뀐 `vercel` 커밋만, 24시간 3건까지 배포한다([AUTO-MERGE.md](operations/AUTO-MERGE.md) 3-6). 배포마다 Function Storage 약 0.31GB를 쓴다. 10GB를 넘었을 때 Vercel이 롤백 대상까지 정리한 전례가 있다(2026-10-20). Hobby Active CPU도 30일 이동 기간 기준으로 관리 중이다.
 - **DB 마이그레이션을 워크플로에 넣지 않는다.** 마이그레이션은 트랜잭션으로 묶이지 않아 부분 적용될 수 있다. 운영자가 별도 승인으로 적용하고, 배포의 DB 호환 게이트가 스키마 불일치 배포를 막는다.
 - **Production DB 게이트는 읽기 전용 자격증명을 쓴다.** `backup_reader` URL(`PRODUCTION_DB_GATE_URL`)이며, `accessPolicy.mjs`가 이 역할만 인정한다.
 - **기존 스크립트를 재사용하고 우회하지 않는다.** 자격증명 파일은 실행 중에만 만들고(umask 077) 끝나면 지운다. `.vercelignore`가 `.env.*` 업로드를 막는다.
@@ -54,6 +56,7 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 
 ### 3-3. 공급망
 - 외부 Actions는 `actions/checkout`·`setup-node`·`cache`뿐이며 모두 **커밋 SHA로 고정**했다(Dependabot이 매월 갱신 PR).
+  - 현재 checkout v7.0.1, setup-node v7.2.0, cache v6.1.0. setup-node v5+는 `package.json`의 `packageManager`가 npm이면 캐시를 자동으로 켠다(현재 저장소는 해당 필드가 없어 비활성). 그래도 시크릿을 받는 job(deploy-preview/production의 deploy job, rollback)에는 `package-manager-cache: false`를 명시해 앞으로 필드가 생겨도 캐시 복원·저장이 일어나지 않게 한다. 게이트 job은 시크릿이 없어 `cache: npm`을 유지한다.
 - 앱 의존성은 `package-lock.json`의 무결성 해시로 고정(`npm ci`)한다. Vercel CLI는 `.github/tools/vercel-cli/package-lock.json`이 하위 의존성 387개까지 무결성 해시로 고정한다. 전역 `npm install -g vercel@…`(하위 의존성 비고정)은 없앴다.
 - 시크릿 작업에서는 설치 스크립트를 실행하지 않는다. 남은 위험: 배포 단계에서 `deploy.mjs`가 고정된 의존성(Prisma, pg, Vercel CLI)의 코드를 토큰과 함께 실행한다. lockfile 변경은 PR 검토 대상이다.
 
@@ -69,7 +72,7 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 | 승인 대기 중 `vercel`에 새 커밋 | 배포는 실행 시점 SHA로 고정, `gate`가 최신 커밋인지 확인 | 차단 |
 | 관리자 우회 | environment `can_admins_bypass=false`. Ruleset 우회는 PR 병합에서만 | 직접 Push 불가 |
 | **에이전트가 소유자 권한으로 직접 승인** | 클라우드 세션의 `gh api`는 소유자 계정으로 동작한다. 승인자가 한 명이라 GitHub의 "본인 승인 금지"를 켤 수 없다. 대신 `.claude/settings.json`의 `deny`로 배포 승인 API(`pending_deployments`), Production 배포·롤백 실행, PR 병합·리뷰, 환경·Ruleset·시크릿·협업자 변경 호출을 막는다. Preview 배포 실행은 `ask` | **소프트 통제(남은 위험)**. 완전 차단에는 두 번째 승인자 계정이 필요하다 |
-| 스크립트 주입 | 입력은 모두 `env:`로 전달, `pull_request_target` 미사용 | 차단 |
+| 스크립트 주입 | 입력은 모두 `env:`로 전달. `pull_request_target`은 PR 코드를 실행하지 않는 `merge-guard.yml`에만(헤드 체크아웃·시크릿 금지, `scripts/ci/workflowPolicy.test.ts`) | 차단 |
 
 ## 4. 시크릿·변수
 
@@ -92,9 +95,12 @@ node .github/tools/secrets/register-preview-secrets.mjs --dry-run
 node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW --days=90
 ```
 
-- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지, GitHub 자격증명이 저장소 관리자인지.
-- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일)을 만든다. 그 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있는지 확인한 뒤, 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다.
-- 실패하면 만든 토큰을 바로 삭제한다. 값은 출력·기록·파일 저장하지 않는다.
+- dry-run: **GET 요청만** 보낸다(GitHub 저장소·`preview` vars·공개키·시크릿 이름 목록, Vercel 사용자·프로젝트). 토큰 생성·시크릿 저장·삭제는 하지 않는다. 로컬에서는 `npx vercel whoami`가 CLI 토큰을 갱신하며 `auth.json`이 바뀔 수 있다. `--dry-run`이 있으면 `--confirm`이 있어도 실제 등록은 하지 않는다.
+- 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지(dry-run에서도 확인), GitHub 자격증명이 저장소 관리자인지.
+- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일, 최대 365)을 만든다. 새 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있고 **다른 프로젝트는 볼 수 없는지** 확인한 뒤(범위가 새거나 확인 조회가 실패하면 fail-closed로 토큰 삭제·중단), 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다. 저장 순서는 `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL`, 마지막에 `VERCEL_TOKEN`이다.
+- 중간 실패 시 정리(자동): 새 토큰을 바로 삭제한다. `VERCEL_TOKEN`은 마지막 요청에서만 바뀌므로 그 이전 실패에서는 기존 값(있다면)이 그대로 유효하다. 먼저 저장된 `PREVIEW_*`는 로컬 파일과 같은 값이라 남겨도 무해하며 저장된 이름이 출력된다. 값은 출력·기록·파일 저장하지 않는다.
+- Ctrl+C/SIGTERM이면 새 토큰을 삭제하고 종료한다. 토큰 응답에 id가 없으면 자동 삭제가 불가능하므로 저장 전에 중단하고 `gha-preview-<날짜>` 수동 삭제를 안내한다.
+- 정리 실패·불확실 시(수동): 토큰 삭제 실패 메시지가 나오면 https://vercel.com/account/settings/tokens 에서 `gha-preview-<날짜>`를 삭제한다. `VERCEL_TOKEN` 요청 자체가 실패하면 GitHub 값이 새(삭제된) 토큰일 수 있으므로 도구를 다시 실행한다. 등록을 취소하려면 저장소 Settings → Environments → preview에서 시크릿을 삭제한다.
 - 갱신: 만료 전에 같은 명령을 다시 실행하고, 이전 토큰은 https://vercel.com/account/settings/tokens 에서 삭제한다.
 - 미검증: 프로젝트 한정 토큰으로 `vercel deploy`·`vercel curl`이 되는지는 첫 Preview 배포에서 확인한다. 안 되면 토큰을 지우고 팀 범위 토큰으로 바꾼다(도구 수정 필요).
 
@@ -106,7 +112,8 @@ node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVI
   - 코드 소유자 승인 필수, 최종 Push 후 재승인
   - 소유자는 **PR 병합에서만** 규칙을 우회한다. 자기 PR은 "bypass rules" 체크로 병합할 수 있지만 직접 Push는 못 한다.
 - `claude/*` = Ruleset `claude/*: 관리자만 생성·갱신`(id 28936459). 지금은 Preview 배포 브랜치가 아니다. 개발 브랜치 Preview 허용 시 쓸 준비로 남긴다. 허용 조건은 권한 분리 검증이며, 예를 들어 두 번째 승인자 계정이나 Preview 전용 Vercel 프로젝트 분리 후 `preview` 배포 브랜치에 `claude/*`를 추가한다.
-- 쓰기 권한 협업자 3명(`unttle`, `jihwan26`, `junbro07`, 2026-08~09 팀 프로젝트 시기)이 남아 있다. 정리는 보류 중이다(사용자 결정, 2026-12-08). 3장의 장치로 시크릿과 배포 계보는 보호된다.
+- 쓰기 권한 협업자 3명(`unttle`, `jihwan26`, `junbro07`, 2026-08~09 팀 프로젝트 시기)이 남아 있다. 정리는 보류 중이다(사용자 결정, 2026-12-08). 3장의 장치로 시크릿과 배포 계보는 보호된다. 개인 저장소라 읽기로 낮출 수 없어(공식 문서), 자동 병합 활성화 때 vercel 외 모든 브랜치·태그의 생성·Push를 Admin만 하도록 Ruleset을 추가한다([AUTO-MERGE.md](operations/AUTO-MERGE.md) 4-1, 5장).
+- 자동 병합 설계와 초기 설정 스크립트(브랜치·태그 잠금 Ruleset, 승인 1→0, 코드 소유자 필수 해제, 필수 상태 `merge-guard` 추가): [AUTO-MERGE.md](operations/AUTO-MERGE.md) 5장. 소유자가 실행하기 전까지는 위 규칙이 그대로다.
 - 작업 브랜치: `feat/*`, `fix/*`, `chore/*`, `ops/*`, 클라우드 세션의 `claude/*`. 마이그레이션이 있는 작업은 동시에 하나만 Production에 올린다.
 - `main`은 무관한 과거 이력이다. PR·병합 대상이 아니다.
 
