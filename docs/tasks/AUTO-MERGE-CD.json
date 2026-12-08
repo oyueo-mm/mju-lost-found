@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "AUTO-MERGE-CD",
   "goal": "위험도별 검증을 마친 일반 PR(low·medium, 작성자 oyueo-mm, 정책 파일 아님)이 소유자 클릭 없이 병합되고 vercel 병합 뒤 Preview가 자동 배포되게 한다. 권한 변경 없는 부분은 휴면 상태로 구현하고, 필요한 권한 변경은 한 번의 승인안으로 제출한다. 고위험·Production·운영 DB·시크릿 승인은 유지. 2026-12-08 소유자: #6~#10 통합 PR, 단일 초기 설정 스크립트, 협업자 제외·preview 승인 제거 보류",
-  "status": "review",
+  "status": "in_progress",
   "priority": "P0",
   "risk": "high",
   "thread": "자동 병합·Preview 배포 자동화 설계",
@@ -108,7 +108,7 @@
     "detail": "통합 PR 검증 뒤 병합, 설정 스크립트 실행, 클라우드 Setup script 붙여 넣기",
     "action": "통합 PR 병합 → node .github/tools/setup/delivery-setup.mjs --apply --first-preview → env-setup.sh 붙여 넣기"
   },
-  "checkpoint": "#6~#10 통합(충돌 1건 해결), approvals JSON 비교·설정 스크립트·가드 런타임 시험 추가, 독립 검증 대기",
+  "checkpoint": "통합 PR #10 병합(eec04c9), 소유자 delivery-setup --apply 실행(GitHub 설정 적용, Vercel 토큰 단계 403은 별도 스레드). 6장 첫 검증 진행 중",
   "remaining": [
     "통합 HEAD 독립 심층 검증",
     "소유자: 통합 PR 병합·설정 스크립트·Setup script",
@@ -170,5 +170,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공), 컨텍스트 최대 500k"
   },
-  "updated_at": "2026-12-07T23:48:20Z"
+  "updated_at": "2026-12-08T05:55:00Z"
 }
