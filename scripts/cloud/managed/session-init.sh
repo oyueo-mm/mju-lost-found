@@ -45,6 +45,7 @@ npx --no-install next typegen >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || n
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
 if [ -f /etc/claude-code/managed-settings.json ]; then note "managed=$(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12)"; else note "managed=missing"; fi
+if [ -f /opt/mju/permission-guard.mjs ]; then note "guard=$(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12)"; else note "guard=missing"; fi
 
 echo "MJU-INIT ${res[*]}"
 echo "다음: bash scripts/ci/verify.sh --skip-install [--skip-build] | 인수인계: docs/operations/handover.md"

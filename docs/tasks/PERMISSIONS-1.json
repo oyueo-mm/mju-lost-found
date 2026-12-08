@@ -1,0 +1,129 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PERMISSIONS-1",
+  "goal": "grep·ls·head 같은 안전한 명령과 일상 개발(조회, 수정, 테스트, 빌드, 의존성, 브랜치·커밋·Push, PR 생성, 일반 PR 자동 병합, 로그·상태, dry-run)이 확인 없이 진행되게 하고, 실제 Production 배포·롤백, 운영 DB, 시크릿, 보안 정책 변경, 강제 Push, 중요 데이터 삭제 보호는 유지한다. 판정은 문자열이 아니라 실제 동작 기준",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "불필요한 권한 승인 요청 줄이기",
+  "branch": "claude/project-thread-rlks2v",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      ".claude/settings.json",
+      "scripts/cloud/managed/managed-settings.json",
+      "scripts/cloud/managed/permission-guard.mjs",
+      "scripts/cloud/managed/session-init.sh",
+      "scripts/cloud/build-env-setup.mjs",
+      "scripts/cloud/env-setup.sh",
+      "scripts/cloud/managedSettings.test.ts",
+      "scripts/cloud/permissionGuard.test.ts",
+      "scripts/cloud/permissions/harness.mjs",
+      "scripts/cloud/permissions/cases.mjs",
+      "docs/operations/PERMISSIONS.md",
+      "docs/CLOUD_DEVELOPMENT.md",
+      "CLAUDE.md"
+    ]
+  },
+  "depends_on": [
+    "AUTO-MERGE-CD"
+  ],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "권한·보안 정책 변경(총괄 지정, 고난도)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    {
+      "name": "verify.sh --skip-install --skip-build (3471 tests)",
+      "result": "pass"
+    },
+    {
+      "name": "permissionGuard.test.ts 판정표 + managedSettings.test.ts",
+      "result": "pass"
+    },
+    {
+      "name": "harness.mjs manual·auto (실제 claude 2.1.339, 101개): 통과 90, 실패 0, MASKED 11(설치본 규칙에 가려 설치 후 --installed 로 확인)",
+      "result": "pass"
+    }
+  ],
+  "verification": {
+    "scope": "권한 가드 판정(gh api 메서드·엔드포인트, git push 대상·플래그, 배포·DB 스크립트 인자, 복합 명령·치환 처리, allow 조건), 관리 설정 규칙의 허점(강제 Push·보호 브랜치·시크릿 읽기), Setup script 고정 설치, 하네스의 판정 분류가 실패를 통과로 바꾸지 않는지",
+    "status": "pending"
+  },
+  "approvals": [
+    {
+      "item": "권한 설정 개선(저장소·관리 설정·Setup script)",
+      "state": "approved",
+      "basis": "소유자(호호), 프로젝트 스레드 메시지, 2026-12-08 14:52 KST"
+    },
+    {
+      "item": "정책 PR 병합(high, 소유자)",
+      "state": "pending"
+    },
+    {
+      "item": "환경 Setup script 재붙여넣기",
+      "state": "pending"
+    }
+  ],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "verification-missing: 독립 심층 검증 필요(high), 이후 소유자 병합"
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "wait": {
+    "kind": "user_action",
+    "detail": "독립 검증 뒤 PR 병합, Setup script 재붙여넣기",
+    "action": "PR 병합 → claude.ai 환경 Setup script에 scripts/cloud/env-setup.sh 붙여 넣기 → 새 스레드에서 node scripts/cloud/permissions/harness.mjs --installed"
+  },
+  "checkpoint": "후보 설정 하네스 실측 완료, 문서 갱신, PR 생성 단계",
+  "remaining": [
+    "독립 심층 검증(MJU-FIND-VERIFY)",
+    "소유자: PR 병합·Setup script 재붙여넣기",
+    "설치 후 --installed 하네스(manual·auto)로 MASKED 11개 확인"
+  ],
+  "next_steps": [
+    "PR 생성·구독",
+    "Vercel 토큰 스레드에 권한 개선 상태 전달"
+  ],
+  "decisions": [
+    {
+      "what": "앞이 *인 문자열 deny·ask 규칙을 없애고 명령 앞에 고정한 규칙 + PreToolUse 권한 가드로 판정",
+      "why": "`cat deploy-production.yml`·`grep auth.json`·`.env.example` 읽기까지 막혔고, `gh api *-f*`가 저장소 이름의 -f에 걸려 모든 gh api가 확인을 요구했다(하네스 실측)"
+    },
+    {
+      "what": "가드의 allow는 명령 전체가 가드가 판정한 안전 동작(+파이프 필터)일 때만",
+      "why": "훅 allow는 복합 명령 전체를 승인한다(실측: allow + rm 조합이 Edit deny 외에는 통과)"
+    },
+    {
+      "what": "강제 Push·보호 브랜치 Push는 가드와 별도로 ask 규칙 백스톱 유지",
+      "why": "`git push -u origin claude/x --force`가 기존 allow 규칙에 걸려 확인 없이 실행되던 허점. 가드 오류 시에도 막히게"
+    },
+    {
+      "what": "/tmp·/mnt/project-files·/home/user를 관리 설정 additionalDirectories로, /tmp·/mnt/project-files 쓰기는 Edit 허용",
+      "why": "작업 폴더 밖 읽기·쓰기가 매번 확인을 요구(실측). 관리 설정에서만 적용되어 신뢰 우회가 아님"
+    },
+    {
+      "what": "정책 파일 보호(`/etc/claude-code`, `/opt/mju`) 문자열 규칙만 예외로 유지",
+      "why": "보안 정책 변경 보호. 읽기는 Read 도구로 가능"
+    },
+    {
+      "what": "설치 전 검증은 후보를 --settings로 얹고, 설치본에 가린 사례는 MASKED로 따로 셈",
+      "why": "CLAUDE_CODE_MANAGED_SETTINGS_PATH가 이 CLI에서 적용되지 않았고, /etc 관리 설정을 바꾸거나 우회하지 않기 위해"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 1,
+    "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
+  },
+  "updated_at": "2026-12-08T07:00:00Z"
+}
