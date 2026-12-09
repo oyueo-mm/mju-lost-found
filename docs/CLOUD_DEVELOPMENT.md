@@ -62,11 +62,17 @@ Vercel·Supabase 도메인은 추가하지 않는다(세션이 운영 자원에 
 - SessionStart 훅은 `bash /opt/mju/session-init.sh`(고정본)만 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않지만 `prisma generate`·`next typegen`은 저장소 의존성 코드를 실행한다(`npm ci`는 `--ignore-scripts`). 한 블록 요약 `MJU-INIT node=… repo=… npm_ci=… history=… prisma=… typegen=… managed=<해시>`만 출력하고 상세 로그는 `/tmp/mju-init/`.
 - 갱신: 관리 설정·init를 바꾸면 소유자가 새 `env-setup.sh`를 환경 Setup script에 다시 붙여 넣는다(환경 캐시 약 7일).
 - 검증(컨테이너, root): 스크립트 실행 → JSON 유효, `/opt/mju/session-init.sh` 실행 40초에 전 항목 ok, 단위 테스트 5건 통과.
-- **미검증**: 관리 설정의 deny/allow가 실제 세션에서 적용되는지. 컨테이너에 claude 로그인이 없어 `claude -p`로 판정을 못 돌렸다. 환경 적용 뒤 새 스레드에서 `/etc/claude-code/managed-settings.json`이 읽히고(해시가 `MJU-INIT managed=`와 같음) 훅 요약이 자동 출력되는지, 무해한 deny 대상 명령(예: `cat .env.local`)이 거부되는지를 확인한다. 안 되면 관리 설정이 클라우드 하네스에서 무시되는 것이므로 이 방식은 폐기하고 소유자 사용자 설정(`~/.claude`) 방식을 쓴다.
+- 적용 확인(2026-12-08, Setup script 적용 스레드): 새 스레드에서 훅이 자동 실행되고 관리 설정 해시가 `MJU-INIT managed=`와 같았다. deny가 실제로 동작했다.
+
+### 2-4. 권한 정책 개편 (2026-12-08)
+
+문자열 기반 deny, `gh api *-f*` 확인 규칙의 저장소 이름 오탐, 작업 폴더 밖(`/tmp`, `/mnt/project-files`) 확인 요청 때문에 조회·검색까지 확인 창이 떴다. 강제 Push 허점도 하나 있었다. 관리 설정과 저장소 설정을 실제 동작 기준으로 다시 짜고, PreToolUse 권한 가드(`/opt/mju/permission-guard.mjs`)를 더했다. 판정표·검증 방법·한계는 [operations/PERMISSIONS.md](operations/PERMISSIONS.md)에 있다. 실제 CLI 판정은 `node scripts/cloud/permissions/harness.mjs`(설치 후 `--installed`)로 잰다.
 
 ## 3. 세션에서 하는 일
 
-프로젝트 스레드는 먼저 저장소에서 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 한 번 실행하고, 이후 명령은 `export PATH=/opt/node24/bin:$PATH`를 붙인다(`verify.sh`는 자동으로 Node 24로 바꾼다).
+Setup script가 적용된 환경에서는 SessionStart 훅이 Node 24를 PATH에 넣고 의존성·생성물을 준비한다(`MJU-INIT` 한 줄). `export PATH=...`를 명령마다 붙이지 않는다(규칙 밖 명령이 되어 확인 창이 뜬다). 훅이 돌지 않은 세션만 저장소에서 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 한 번 실행한다.
+
+확인 창을 줄이는 습관: 파일 수정은 Edit·Write 도구, 읽기·검색은 Read·Grep·Glob 또는 단일 읽기 명령을 쓴다. 저장소로 옮길 때는 `cd /home/user/mju-lost-found`를 따로 한 번 실행한다(`cd 다른폴더 && git ...`은 Claude Code가 확인을 요구한다). 작업 브랜치 Push는 `git push -u origin claude/<이름>`처럼 대상을 적는다.
 
 
 ```bash
@@ -77,7 +83,7 @@ npx vitest run <경로>                                    # 부분 테스트
 
 - PR: 세션 화면의 **Create PR** 버튼을 쓴다. 클라우드의 GitHub 프록시는 GraphQL을 막아 `gh pr`·`gh issue`가 실패한다. REST(`gh api repos/oyueo-mm/mju-lost-found/...`)는 동작한다.
 - 프록시는 Push 대상 브랜치를 제한하지 않는다. `vercel` 브랜치 보호(Ruleset)로 직접 Push를 막는다([CI_CD.md](CI_CD.md) 5장).
-- Preview 배포는 PR이 `vercel`에 병합된 뒤 `vercel`에서만 실행한다. 개발 브랜치 배포는 권한 분리 검증 전까지 허용하지 않는다([CI_CD.md](CI_CD.md) 5장). 실행 후 **소유자가 GitHub에서 승인**해야 배포 작업이 시작된다. 에이전트는 승인하지 않는다(`.claude/settings.json` deny).
+- Preview 배포는 PR이 `vercel`에 병합된 뒤 `vercel`에서만 실행한다. 개발 브랜치 배포는 권한 분리 검증 전까지 허용하지 않는다([CI_CD.md](CI_CD.md) 5장). 실행 후 **소유자가 GitHub에서 승인**해야 배포 작업이 시작된다. 에이전트는 승인하지 않는다(권한 가드·관리 설정 deny, [operations/PERMISSIONS.md](operations/PERMISSIONS.md)).
   ```bash
   gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/deploy-preview.yml/dispatches     -f ref=vercel -f 'inputs[alias]=false' -f 'inputs[csp_mode]=report-only'
   gh api 'repos/oyueo-mm/mju-lost-found/actions/runs?per_page=3' --jq '.workflow_runs[] | [.id,.name,.head_branch,.status,.conclusion] | @tsv'
