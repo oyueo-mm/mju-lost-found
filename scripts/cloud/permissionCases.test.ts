@@ -49,11 +49,23 @@ describe("guard must decide explicitly (not defer to built-in allow)", () => {
     ["echo x > .clau\\de/settings.json", "ask"],
     ["echo x > .github/workflows/x.yml", "ask"],
     ["echo x > .env.local", "ask"],
+    // PR 13 독립 검증 차단 4건(대상 83e0fdb)
+    ["echo x >| .github\\/workflows/x.yml", "ask"],
+    ["echo x >| .claude\\/settings.json", "ask"],
+    ["echo x >| .en\\v", "ask"],
+    ["grep -r --exclude-dir='.env*' SECRET .", "deny"],
+    ["grep -r --exclude-dir=.env --exclude-dir=.env.local SECRET .", "deny"],
+    ["git grep --untracked --no-exclude-standard SECRET", "ask"],
+    ["git grep --untracked SECRET", "ask"],
+    ["git grep --no-index SECRET", "ask"],
+    ["git grep --untracked --no-exclude SECRET", "ask"],
   ])("%s -> %s", (cmd, want) => {
     expect(decide(cmd, { cwd: work }).decision).toBe(want);
   });
   it("keeps normal recursive reads and writes allowed", () => {
     expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
     expect(decide("echo x > src/new.ts", { cwd: work }).decision).toBe("allow");
+    expect(decide("git grep -n export", { cwd: work }).decision).toBe("allow");
+    expect(decide("grep -r --exclude='*.md' export src", { cwd: work }).decision).toBe("allow");
   });
 });
