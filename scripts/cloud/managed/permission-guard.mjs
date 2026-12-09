@@ -661,6 +661,7 @@ export function decide(command, ctx = {}) {
   if (parsed.unsafe) return NONE;
   const s = strictAllow(String(command), ctx);
   if (s.deny) return D("deny", s.reason);
+  if (s.ask) return D("ask", s.reason);
   return s.ok ? D("allow", s.reason) : NONE;
 }
 
@@ -1668,10 +1669,12 @@ export function strictAllow(command, ctx = {}) {
     names.add(words[0]);
   }
   for (const [p, why] of c.reads) { const e = checkRead(p, why); if (e) return { ok: false, reason: e.why, deny: e.deny }; }
-  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why }; }
+  // 보호 경로 쓰기는 Claude Code 내장 판정(편집 허용 등)에 맡기지 않고 직접 확인을 요구한다.
+  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why, ask: e.why.endsWith("보호 경로") }; }
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
-    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일` }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
+    // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
   }
   return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
 }
