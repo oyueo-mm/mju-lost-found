@@ -62,6 +62,20 @@ describe("guard must decide explicitly (not defer to built-in allow)", () => {
   ])("%s -> %s", (cmd, want) => {
     expect(decide(cmd, { cwd: work }).decision).toBe(want);
   });
+  it.each([
+    ["cat src/a.ts >& .github\\/workflows/x.yml", "ask"],
+    ["cat src/a.ts >& .github/workflows/x.yml", "ask"],
+    ["cat src/a.ts &> .github\\/workflows/x.yml", "ask"],
+  ])("%s -> %s", (cmd, want) => {
+    expect(decide(cmd, { cwd: work }).decision).toBe(want);
+  });
+  it("asks when the recursive scope is too deep to check for secrets", () => {
+    const deep = join(work, "deeptree/a/b/c/d/e/f/g/h/i/j/k/l/m");
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, "n.txt"), "x\n");
+    expect(decide("grep -r SECRET deeptree", { cwd: work }).decision).toBe("ask");
+    expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
+  });
   it("keeps normal recursive reads and writes allowed", () => {
     expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
     expect(decide("echo x > src/new.ts", { cwd: work }).decision).toBe("allow");

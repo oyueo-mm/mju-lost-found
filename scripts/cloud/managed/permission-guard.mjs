@@ -135,6 +135,7 @@ export function parseShell(src) {
     for (; j < src.length; j++) {
       const d = src[j];
       if (" \t\n;|&()<>".includes(d)) break;
+      if (d === "\\" && j + 1 < src.length && src[j + 1] !== "\n") { target += src[j + 1]; j++; continue; } // bash처럼 역슬래시 뒤 글자는 그대로(.github\/workflows)
       if (d === "'" || d === '"') { quoted = true; const k = src.indexOf(d, j + 1); if (k < 0) { unsafe = true; j = src.length; break; } target += src.slice(j + 1, k); j = k; continue; }
       if (d === "$" || d === "`") hasVar = true;
       target += d;
@@ -1681,7 +1682,7 @@ export function strictAllow(command, ctx = {}) {
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
     // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
-    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 커 비밀 파일 확인 불가`, ask: true }; }
   }
   return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
 }

@@ -4,7 +4,7 @@
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=0fd749520fe8 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=f41f744a3c27
+# managed-settings sha256(12)=0fd749520fe8 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=57357218282f
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -313,6 +313,7 @@ export function parseShell(src) {
     for (; j < src.length; j++) {
       const d = src[j];
       if (" \t\n;|&()<>".includes(d)) break;
+      if (d === "\\" && j + 1 < src.length && src[j + 1] !== "\n") { target += src[j + 1]; j++; continue; } // bash처럼 역슬래시 뒤 글자는 그대로(.github\/workflows)
       if (d === "'" || d === '"') { quoted = true; const k = src.indexOf(d, j + 1); if (k < 0) { unsafe = true; j = src.length; break; } target += src.slice(j + 1, k); j = k; continue; }
       if (d === "$" || d === "`") hasVar = true;
       target += d;
@@ -1859,7 +1860,7 @@ export function strictAllow(command, ctx = {}) {
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
     // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
-    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 커 비밀 파일 확인 불가`, ask: true }; }
   }
   return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
 }
