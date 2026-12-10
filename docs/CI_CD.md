@@ -20,7 +20,7 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 | 파일 | 트리거 | 작업 구성 | 상태 |
 | --- | --- | --- | --- |
 | `ci.yml` | 모든 PR, `vercel` Push, 수동 | `verify` 1개. 시크릿 없음, `contents: read` | 동작 중(PR #1에서 통과) |
-| `deploy-preview.yml` | 수동, `vercel`만. 자동: `vercel` push CI 성공 + 변수 `MJU_AUTO_PREVIEW=on`(휴면) | `gate`(시크릿 없음): 신뢰된 커밋 검사 + (자동일 때) 앱 변경·일일 상한 판정 + 품질 게이트 → `deploy`(environment `preview`, 소유자 승인): Storage 가드 → `deploy.mjs preview` → `/api/version` 커밋 대조 | 시크릿 등록 후 1회 검증 필요 |
+| `deploy-preview.yml` | 수동, `vercel`만. 자동: `vercel` push CI 성공 + 변수 `MJU_AUTO_PREVIEW=on`(휴면) | `gate`(시크릿 없음): 신뢰된 커밋 검사 + (자동일 때) 앱 변경·일일 상한 판정 + 품질 게이트 → `deploy`(environment `preview`, 소유자 승인 — 해제는 [AUTO-MERGE.md](operations/AUTO-MERGE.md) 5장 끝): Storage 가드 → `deploy.mjs preview` → `/api/version` 커밋 대조. 수동 실행·재실행은 저장소 소유자만(`gate`·`deploy` 모두 확인) | 첫 CI Preview 성공(run 48556456427) |
 | `deploy-production.yml` | 수동, `vercel`만 | `gate`(시크릿 없음): 입력 검증 + 신뢰된 커밋 + 품질 게이트 → `deploy`(environment `production`, 소유자 승인): Preview 커밋 일치 → 직전 Production 기록 → `deploy.mjs production --csp-mode=report-only --approval-reference` → 40분 로그 감시 | **준비만 됨. 활성화는 별도 승인** |
 | `rollback-production.yml` | 수동, `vercel`만 | `rollback`(environment `production`, 소유자 승인): `rollback.mjs`(금지 대상 차단, 도메인 확인), 기본 dry-run. 비상용이라 CI·최신 커밋 조건은 두지 않는다 | 준비만 됨 |
 | `.github/dependabot.yml` | 매월 | GitHub Actions SHA 고정값 갱신, **그룹 PR 1개**(CI만 실행, high = 소유자 병합) | |

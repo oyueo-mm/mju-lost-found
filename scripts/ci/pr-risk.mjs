@@ -31,6 +31,12 @@ export const HIGH_PATHS = [
   [/^(package|package-lock)\.json$/, "의존성"],
   [/^(vercel\.json|next\.config\.ts)$/, "배포·보안 헤더 설정"],
   [/^(\.vercelignore|\.npmrc)$/, "배포 업로드 범위·패키지 설치 설정"],
+  // The deploy job (VERCEL_TOKEN in its environment) resolves bare imports (`pg`, `jiti`) from the nearest
+  // node_modules above the importing file, loads .env through `dotenv/config` (prisma7.config.ts), and the
+  // Vercel CLI builds and runs vercel.{ts,mts,js,mjs,cjs} config files: none of those may be auto-merged.
+  [/(^|\/)node_modules\//, "패키지 해석 경로(배포 작업이 import)"],
+  [/(^|\/)\.env/, "환경 변수 파일(dotenv가 토큰 작업에 주입)"],
+  [/^vercel\.(ts|mts|js|mjs|cjs|toml)$/, "Vercel CLI가 실행하는 설정 파일"],
   [/^certs\//, "운영·Preview DB 인증서(CA)"],
   [/^src\/lib\/devstats\/vercelDeployment\.mjs$/, "배포 도구(deploy.mjs·record.mjs)가 토큰과 함께 실행하는 코드"],
   [/^src\/proxy\.ts$/, "요청 프록시(인증·보안 헤더)"],

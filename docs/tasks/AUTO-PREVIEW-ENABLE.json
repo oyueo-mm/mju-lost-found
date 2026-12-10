@@ -7,12 +7,14 @@
   "risk": "high",
   "thread": "Preview 배포 404 오류 해결",
   "branch": "claude/project-thread-3pbtex",
-  "prs": [],
+  "prs": [20],
   "head": null,
   "scope": {
     "files": [
       ".github/workflows/deploy-preview.yml",
       "scripts/ci/workflowPolicy.test.ts",
+      "scripts/ci/pr-risk.mjs",
+      "scripts/ci/autoMerge.test.ts",
       "docs/operations/AUTO-MERGE.md",
       "docs/CI_CD.md",
       "docs/operations/handover.md",
@@ -36,40 +38,44 @@
     { "name": "vitest workflowPolicy, autoMerge", "result": "pass" }
   ],
   "verification": {
-    "scope": "수동 실행 소유자 한정(triggering_actor), 토큰 작업 실행 코드 high 폐포, 자동 Preview 게이트 유지",
+    "scope": "수동 실행·재실행 소유자 한정(gate와 deploy 모두 triggering_actor), 토큰 작업 실행 코드 high 폐포(node_modules·.env·vercel.* 포함), 자동 Preview 게이트 유지",
     "status": "pending"
   },
   "approvals": [
-    { "item": "preview 환경 승인자 제거 + MJU_AUTO_PREVIEW=on", "state": "pending" }
+    { "item": "preview 환경 승인자 제거 + 기존 Deploy Preview 실행 2건 삭제 + MJU_AUTO_PREVIEW=on", "state": "pending" }
   ],
   "merge": {
     "state": "waiting",
-    "blocked_by": "verification-missing: 독립 검증(high), 이후 소유자 병합"
+    "blocked_by": "verification-missing: 4352f57 독립 검증 fail(blockers=2) 수정 후 재검증, 이후 소유자 병합"
   },
   "deploy": {
     "target": "preview",
     "state": "blocked",
-    "blocked_by": "소유자 승인·설정(승인자 해제, 변수)"
+    "blocked_by": "소유자 승인·설정(실행 삭제, 승인자 해제, 변수)"
   },
   "wait": {
     "kind": "user_action",
-    "detail": "보안 조건(AUTO-MERGE.md 5장 끝) 확인 뒤 소유자 승인과 설정 2개",
-    "action": "PR 병합 → Environments/preview Required reviewers 해제 → gh variable set MJU_AUTO_PREVIEW --body on"
+    "detail": "보안 조건(AUTO-MERGE.md 5장 끝) 확인 뒤 소유자 승인과 조작 4개",
+    "action": "PR 병합 → 기존 Deploy Preview 실행 48538935293·48556456427 삭제 → Environments/preview Required reviewers 해제 → gh variable set MJU_AUTO_PREVIEW --body on"
   },
-  "checkpoint": "보안 조건 확인·수동 실행 소유자 한정 구현, PR 전",
+  "checkpoint": "4352f57 독립 검증 fail(B1 deploy 작업 단독 재실행 우회, B2 node_modules bare import) 수정 완료, 재검증 전",
   "remaining": [
-    "PR·독립 검증",
-    "소유자 승인·설정",
+    "재검증",
+    "소유자 승인·조작",
     "앱 변경 low PR로 무개입 검증",
     "인프라 작업 종료 기록"
   ],
   "next_steps": [
-    "PR 생성"
+    "새 HEAD 독립 검증"
   ],
   "decisions": [
     {
-      "what": "수동 실행(workflow_dispatch)과 재실행은 저장소 소유자만",
-      "why": "승인자가 없으면 쓰기 협업자 3명이 상한 밖에서 토큰 작업을 실행할 수 있음. 자동 경로(workflow_run)는 상한·신뢰된 커밋 검사가 있어 그대로"
+      "what": "수동 실행(workflow_dispatch)과 재실행은 저장소 소유자만, 토큰 작업(deploy)에서도 다시 확인",
+      "why": "승인자가 없으면 쓰기 협업자 3명이 상한 밖에서 토큰 작업을 실행할 수 있음. deploy 작업만 재실행하면 gate가 건너뛰어짐. 자동 경로(workflow_run)는 첫 시도만"
+    },
+    {
+      "what": "node_modules/, .env*, vercel.{ts,mts,js,mjs,cjs,toml}를 high로",
+      "why": "토큰 작업의 bare import(pg, jiti)는 scripts/node_modules에서 먼저 해석되고, dotenv·Vercel CLI가 .env·vercel.* 설정을 읽음"
     },
     {
       "what": "Preview 전용 Vercel 프로젝트 분리는 하지 않음",
@@ -81,5 +87,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
   },
-  "updated_at": "2026-12-10T16:55:00Z"
+  "updated_at": "2026-12-10T17:15:00Z"
 }

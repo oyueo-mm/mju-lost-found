@@ -51,6 +51,13 @@ describe("workflow policy", () => {
     expect(t).not.toMatch(/\(github\.event_name == 'workflow_dispatch' \|\|/);
   });
 
+  it("deploy-preview: the token job re-checks the actor (a job-only re-run skips the gate)", () => {
+    const t = code(workflows.find((w) => w.name === "deploy-preview.yml")!.text);
+    const deploy = t.slice(t.indexOf("\n  deploy:"));
+    const cond = /\n    if: >-\n((?:      .*\n)+)/.exec(deploy)![1].replace(/\s+/g, " ").trim();
+    expect(cond).toBe("needs.gate.outputs.deploy == 'true' && (github.triggering_actor == github.repository_owner || (github.event_name == 'workflow_run' && github.run_attempt == 1))");
+  });
+
   it("no workflow turns auto-merge on or merges", () => {
     for (const w of workflows) expect(code(w.text)).not.toMatch(/enablePullRequestAutoMerge|merge-watch\.mjs (enable|drain)|pulls\/[^\s]*\/merge(\s|$)/);
   });
