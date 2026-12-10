@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "AUTO-MERGE-CD",
   "goal": "위험도별 검증을 마친 일반 PR(low·medium, 작성자 oyueo-mm, 정책 파일 아님)이 소유자 클릭 없이 병합되고 vercel 병합 뒤 Preview가 자동 배포되게 한다. 권한 변경 없는 부분은 휴면 상태로 구현하고, 필요한 권한 변경은 한 번의 승인안으로 제출한다. 고위험·Production·운영 DB·시크릿 승인은 유지. 2026-12-08 소유자: #6~#10 통합 PR, 단일 초기 설정 스크립트, 협업자 제외·preview 승인 제거 보류",
-  "status": "blocked",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "자동 병합·Preview 배포 자동화 설계",
@@ -70,7 +70,8 @@
   ],
   "verification": {
     "scope": "merge-guard 판정·fail-closed·pull_request_target 비실행 보장, github-write 쓰기 범위, auto-merge 켜기 전제 확인, 자동 Preview 게이트(신뢰된 커밋·앱 변경·상한·환경 승인 유지), Dependabot 닫기 조건, 검증 기록 OWNER 한정·scope 파서",
-    "status": "pending"
+    "status": "passed",
+    "sha": "e46e67e60ee2098478f8af1cea503d4e1f46717c"
   },
   "approvals": [
     {
@@ -94,7 +95,8 @@
     },
     {
       "item": "preview 환경 승인자 제거 + MJU_AUTO_PREVIEW",
-      "state": "pending"
+      "state": "approved",
+      "basis": "소유자(호호), 프로젝트 스레드 결정 카드 2026-12-10 18:52Z, 직접 적용 19:03Z(AUTO-PREVIEW-ENABLE)"
     }
   ],
   "merge": {
@@ -104,23 +106,9 @@
     "target": "none",
     "state": "not_applicable"
   },
-  "wait": {
-    "kind": "dependency",
-    "detail": "첫 Preview는 VERCEL-TOKEN-DASHBOARD(대시보드 토큰 방식) 병합·소유자 재개 실행 뒤",
-    "action": "VERCEL-TOKEN-DASHBOARD 참고",
-    "on": [
-      "VERCEL-TOKEN-DASHBOARD"
-    ]
-  },
-  "checkpoint": "PR #10 병합, 소유자 설정 스크립트로 GitHub 설정(잠금 Ruleset 2·변수·allow_auto_merge·Ruleset 28936456) 적용. Preview 시크릿 단계는 토큰 발급 403으로 실패",
-  "remaining": [
-    "적용 뒤 첫 검증(AUTO-MERGE.md 6장, low PR로 진행)",
-    "첫 Preview(VERCEL-TOKEN-DASHBOARD)",
-    "preview 승인 제거 검토(토큰·신뢰 경계)"
-  ],
-  "next_steps": [
-    "low PR로 merge-guard·auto-merge 실환경 검증"
-  ],
+  "checkpoint": "완료 2026-12-10: low PR auto-merge 실환경(PR #18), 첫 CI Preview(PR #19), preview 승인 제거·자동 Preview(PR #20, AUTO-PREVIEW-ENABLE), 무개입 전체 흐름(PR #21). 협업자 제외만 보류",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     {
       "what": "고위험·정책 파일·외부 작성자 PR은 계속 소유자 병합",
@@ -172,5 +160,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공), 컨텍스트 최대 500k"
   },
-  "updated_at": "2026-12-08T09:00:00Z"
+  "updated_at": "2026-12-10T19:30:00Z"
 }

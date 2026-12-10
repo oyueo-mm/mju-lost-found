@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-08 (PR #1 병합 `65bef53`, 클라우드 검증·AI 자원 정책 반영).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-10 (자동 병합·자동 Preview 무개입 검증 완료 `61c69db`, 인프라 구축 종료).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
@@ -13,8 +13,9 @@
 | 롤백 금지 | `dpl_HbJbyTZF…`, `dpl_JBZN…` | | `scripts/deployments/rollbackPolicy.mjs` |
 | Preview 고정 별칭 (`mju-lost-found-preview.vercel.app`) | `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM` (2026-11-24) | `484db6b` 지연 인증 + 공지 종료 | `vercel curl /api/version` |
 | 첫 CI Preview (GitHub Actions, 프로젝트 한정 토큰) | `dpl_2gNmdfT61DveCxaYBm8PWbwEYKtH` (2026-12-10 16:32Z, `mju-lost-found-vercel-6uz0wgdub-oyueo.vercel.app`) | `32c4d2c` (PR #19 병합) | run 48556456427: READY, 커밋 확인 일치, CSP report-only 확인. 고정 별칭은 옮기지 않음 |
+| 첫 자동 Preview (무개입 검증) | `dpl_ATJ2oBb74RRgRnQHAj4PyYscyW3E` (2026-12-10 19:11Z, `mju-lost-found-vercel-q4ee5ypom-oyueo.vercel.app`) | `61c69db` (PR #21 자동 병합) | run 48624718390(workflow_run, 첫 시도): gate `app files changed: src/lib/brand.ts` → deploy 승인 대기 없이 시작, READY, 커밋 확인 일치, CSP report-only |
 
-- 보관 중인 배포 8개(Production 5, Preview 3, 2026-12-10 CI Preview 포함). Function Storage 한도(10GB, 배포당 약 0.31GB) 여유 있음.
+- 보관 중인 배포 9개(Production 5, Preview 4, 2026-12-10 CI Preview 2개 포함). Function Storage 한도(10GB, 배포당 약 0.31GB) 여유 있음.
 - Vercel 프로젝트는 GitHub와 연동되지 않음(Push가 배포를 일으키지 않음). Git 자동 배포 설정 `createDeployments: enabled`는 연결된 저장소가 없어 효과 없음.
 - Production 공개 페이지 200 응답 확인(2026-12-07 20:10 KST).
 
@@ -97,7 +98,7 @@
 | `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 2026-12-08 소유자 실행에서 CLI 로그인 토큰 발급이 403(`Cannot create tokens for this app`, OAuth 세션은 발급 불가)으로 실패, 아무것도 저장 안 됨. 도구를 **대시보드 발급 프로젝트 한정 토큰 숨김 입력 + 범위 증명** 방식으로 변경(PR #15, 작업 기록 `VERCEL-TOKEN-DASHBOARD`). 병합 뒤 소유자: 대시보드에서 토큰 발급 → `delivery-setup.mjs resume-preview`([CI_CD.md](../CI_CD.md) 4-1). 2026-12-10 소유자가 프로젝트 한정 토큰(90일)으로 시크릿 3개 등록 완료. 첫 Preview(run 48538935293)는 `deploy.mjs`의 `--scope`가 CLI의 `/v2/user` 조회를 일으켜 404로 실패 → `VERCEL_TOKEN`이 있으면 `--scope`를 빼고 `vercel curl`은 전체 URL 형식으로(PR #19, 작업 기록 `PREVIEW-PROJECT-TOKEN-DEPLOY`). **완료 2026-12-10**: 재배포 run 48556456427 성공(1장 표) |
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 제외는 보류(사용자 결정 2026-12-08). 개인 저장소라 읽기 하향은 불가(공식 문서) → 브랜치·태그 잠금 Ruleset으로 대체([AUTO-MERGE.md](AUTO-MERGE.md) 4-1) |
-| 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #10 병합(2026-12-08), 소유자 설정 스크립트로 GitHub 설정 적용 완료(`allow_auto_merge=true` 확인). 첫 Preview 완료(2026-12-10). low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기). `preview` 승인 제거·`MJU_AUTO_PREVIEW` 켜기는 보안 조건 확인 뒤 소유자 승인 요청 중(수동 실행 소유자 한정 PR 포함, [AUTO-MERGE.md](AUTO-MERGE.md) 5장 끝) |
+| 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #10 병합(2026-12-08), 소유자 설정 스크립트로 GitHub 설정 적용 완료(`allow_auto_merge=true` 확인). 첫 Preview 완료(2026-12-10). low PR auto-merge 실환경 확인(PR #18). **완료(2026-12-10)**: PR #20(토큰 작업 실행자 제한, 토큰 작업 실행 코드 high, 독립 검증 4회차 pass) 병합 후 소유자가 옛 실행 2건 삭제·`preview` 승인자 해제·`MJU_AUTO_PREVIEW=on` 적용. PR #21(앱 주석 1줄, low)로 PR 생성 → CI → 자동 병합 → 자동 Preview → 커밋 확인이 사용자 개입 없이 성공(위 1장). 인프라 구축 작업 종료. 끄기: 변수 삭제 또는 `off` |
 | Claude Code 권한 정책 개편(PERMISSIONS-1) | 완료(2026-12-10) | PR #13 병합 `23f3c2e`, 환경 Setup script 반영(소유자 승인). 새 컨테이너 시작 로그 `MJU-INIT managed=0fd749520fe8 guard=57357218282f`(이전 561d20e529b7과 다름). `harness.mjs --installed`(manual) 274건 전부 통과·MASKED 0(25건 묶음 단위 간헐 missing은 해당 묶음 재실행으로 통과). Auto 모드 판정은 이 환경에서 측정 불가라 미검증. 가드는 보안 경계가 아니며 서버 측 보호가 경계다. 상세 [PERMISSIONS.md](PERMISSIONS.md). 권한 인프라 추가 개선 없음 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |

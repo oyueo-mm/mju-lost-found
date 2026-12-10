@@ -2,7 +2,7 @@
 
 2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
 
-## 단계 0 — 개발 환경 이전 (진행 중, 0-6·0-7·0-8 남음)
+## 단계 0 — 개발 환경 이전 (2026-12-10 인프라 구축 종료, 0-7만 다음 승인된 릴리스에서)
 
 | # | 항목 | 상태 | 비고 |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 | 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | **완료 2026-12-10**: Preview 시크릿(프로젝트 한정 토큰), 첫 CI Preview run 48556456427 성공(PR #19). Production 시크릿은 별도 승인 | CI_CD.md 4-1 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 | 0-10 | 권한 확인 창 최소화(허용 목록 권한 가드, 실제 CLI 판정 하네스) | **완료 2026-12-10**: PR #13 병합 `23f3c2e`·Setup script 반영·`--installed` 통과(Auto 모드 미검증). 후속은 Vercel 토큰 발급 오류, 자동 병합·Preview 자동 배포 실환경 검증 | [PERMISSIONS.md](operations/PERMISSIONS.md) |
-| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). 남은 것: `preview` 승인 제거·`MJU_AUTO_PREVIEW` 켜기(소유자 승인, AUTO-MERGE.md 5장 끝) → 앱 변경 low PR로 PR→CI→자동 병합→자동 Preview 무개입 검증 → 인프라 작업 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
+| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). **완료 2026-12-10**: PR #20 병합·`preview` 승인 제거·`MJU_AUTO_PREVIEW=on`(소유자), PR #21(앱 주석, low)로 PR→CI→자동 병합→자동 Preview(run 48624718390, `61c69db`)→커밋 확인까지 무개입 성공. 인프라 구축 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 
