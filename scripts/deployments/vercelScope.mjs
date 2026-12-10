@@ -19,6 +19,11 @@
 //
 // So the scope is pinned only when no token comes from the environment; the
 // token is never widened to make the user lookup pass.
+//
+// `vercel curl "/" --deployment <url>` resolves the account (getScope ->
+// /v2/user) even without --scope; the full-URL form `vercel curl
+// "https://<deployment>/path"` looks the deployment and its project up
+// instead (bypass token from project.protectionBypass), so callers use that.
 export function vercelScopeArgs(env, orgId) {
   if (!/^team_[A-Za-z0-9]+$/.test(orgId ?? "")) throw new Error("Valid linked Vercel team required");
   return env.VERCEL_TOKEN ? [] : ["--scope", orgId];

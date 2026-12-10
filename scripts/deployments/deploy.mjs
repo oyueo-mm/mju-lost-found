@@ -152,9 +152,12 @@ const rec = spawnSync(process.execPath, [join(ROOT, "scripts/deployments/record.
 // Read the new deployment's own headers back (Deployment Protection: vercel
 // curl). A production deployment is already live here, so a mismatch is
 // reported loudly with the rollback hint rather than silently accepted.
+// Full-URL form, not `"/" --deployment <url>`: the --deployment form resolves
+// the account first (/v2/user), which a project-scoped token is denied; the
+// full URL is looked up from the deployment itself (vercelScope.mjs).
 let cspCheck = 0;
 if (deploy.status === 0) {
-  const head = spawnSync(`npx --no-install vercel curl "/" --deployment ${url} ${scopeArgs.join(" ")} -- --silent --show-error --max-time 30 -o ${process.platform === "win32" ? "NUL" : "/dev/null"} -D -`, { cwd: ROOT, shell: true, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 20 });
+  const head = spawnSync(`npx --no-install vercel curl "${url}/" ${scopeArgs.join(" ")} -- --silent --show-error --max-time 30 -o ${process.platform === "win32" ? "NUL" : "/dev/null"} -D -`, { cwd: ROOT, shell: true, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 20 });
   const live = head.status === 0 ? cspModeFromHeaders(parseHeaderBlock(head.stdout ?? "")) : null;
   if (live === cspMode) console.log(`CSP 확인: ${url} = ${live}`);
   else {

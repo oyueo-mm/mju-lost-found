@@ -29,4 +29,17 @@ describe("deploy.mjs uses the helper for every Vercel CLI call", () => {
     expect(src).toContain("vercelScopeArgs(process.env, scope)");
     expect(src).not.toMatch(/"--scope"|--scope \$\{/);
   });
+
+  it("reads the deployment back with the full-URL curl form (--deployment loads /v2/user first)", () => {
+    expect(src).toContain('vercel curl "${url}/"');
+    expect(src).not.toMatch(/vercel curl[^\n]*--deployment/);
+  });
+});
+
+describe("deploy-preview.yml confirms the commit with the full-URL curl form", () => {
+  const wf = readFileSync(join(__dirname, "../../.github/workflows/deploy-preview.yml"), "utf8");
+  it("does not use vercel curl --deployment", () => {
+    expect(wf).toContain('vercel curl "$url/api/version" --');
+    expect(wf).not.toMatch(/vercel curl[^\n]*--deployment/);
+  });
 });

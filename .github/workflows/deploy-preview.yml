@@ -198,7 +198,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           url=$(grep -oE 'https://[a-z0-9-]+-[a-z0-9]{9}-oyueo\.vercel\.app' "$RUNNER_TEMP/deploy.log" | head -1)
-          sha=$(npx --no-install vercel curl /api/version --deployment "$url" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
+          # full-URL form: `--deployment` makes the CLI load the account (/v2/user), denied to a project-scoped token
+          sha=$(npx --no-install vercel curl "$url/api/version" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
           expected=$(git rev-parse HEAD)
           {
             echo "### Preview deployment"

@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "Preview 배포 404 오류 해결",
   "branch": "claude/project-thread-3pbtex",
-  "prs": [],
+  "prs": [19],
   "head": null,
   "scope": {
     "files": [
@@ -15,6 +15,7 @@
       "scripts/deployments/vercelScope.mjs",
       "scripts/deployments/vercelScope.test.ts",
       "scripts/deployments/cli-scope-check.mjs",
+      ".github/workflows/deploy-preview.yml",
       ".github/tools/secrets/register-preview-secrets.mjs",
       ".github/tools/setup/delivery-setup.mjs",
       "scripts/ci/previewSecrets.test.ts",
@@ -36,10 +37,11 @@
   },
   "tests": [
     { "name": "vitest scripts/deployments, previewSecrets, autoMerge", "result": "pass" },
-    { "name": "cli-scope-check.mjs (고정 CLI 59.11.7, 모의 API): --scope 재현 실패, 수정 인자 배포 성공", "result": "pass" }
+    { "name": "cli-scope-check.mjs (고정 CLI 59.11.7, 모의 API): deploy·curl 기존 형식 실패 재현, 수정 형식 통과", "result": "pass" },
+    { "name": "독립 심층 검증 a1784f0: vercel curl --deployment도 /v2/user 조회로 실패(차단 1)", "result": "fail", "sha": "a1784f0847e46c529dcf35dc152f82fb82d905e1" }
   ],
   "verification": {
-    "scope": "--scope 제거 조건(VERCEL_TOKEN), 로컬 로그인 경로 유지, 토큰 권한 불변, DEP0190 제거, Production 미접촉",
+    "scope": "--scope 제거 조건(VERCEL_TOKEN), curl 전체 URL 형식, 로컬 로그인 경로 유지, 토큰 권한 불변, DEP0190 제거, Production 미접촉",
     "status": "pending"
   },
   "approvals": [],
@@ -53,14 +55,14 @@
     "blocked_by": "PR 병합 뒤 Deploy Preview 실행과 preview 환경 승인(소유자)"
   },
   "wait": null,
-  "checkpoint": "수정·테스트·오프라인 재현 완료, PR 전",
+  "checkpoint": "검증 차단 1(curl) 수정, 재검증 전",
   "remaining": [
-    "PR·독립 검증",
+    "독립 재검증",
     "소유자 병합",
     "Preview 재배포로 vercel deploy·curl 확정"
   ],
   "next_steps": [
-    "PR 생성·검증 기록"
+    "새 HEAD 독립 재검증·검증 기록"
   ],
   "decisions": [
     {
@@ -72,8 +74,12 @@
       "why": "사용자 지시(기존 토큰 재사용, 최소 권한, 인프라 개편 금지)"
     },
     {
-      "what": "rollback.mjs는 이번에 바꾸지 않음",
-      "why": "Production 경로이고 vercel rollback·inspect의 프로젝트 토큰 지원은 미확인. 별도 작업으로 보고"
+      "what": "vercel curl을 전체 URL 형식으로(deploy.mjs CSP 확인, deploy-preview.yml 커밋 확인)",
+      "why": "--deployment 형식은 getScope로 /v2/user를 먼저 조회(검증 차단 1). 전체 URL은 배포·프로젝트에서 보호 우회 토큰을 찾고 계정을 조회하지 않음(CLI 59.11.7 commands-bulk getFullUrlAndToken, 모의 API 실측). CSP·커밋 확인은 약화하지 않음"
+    },
+    {
+      "what": "rollback.mjs·deploy-production.yml은 이번에 바꾸지 않음",
+      "why": "Production 경로(사용자 지시: Production 변경 금지). Production 시크릿 등록 전에 별도 작업으로 보고"
     }
   ],
   "metrics": {
@@ -81,5 +87,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
   },
-  "updated_at": "2026-12-10T12:53:00Z"
+  "updated_at": "2026-12-10T13:05:00Z"
 }
