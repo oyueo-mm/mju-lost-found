@@ -68,6 +68,9 @@ export async function CategoryShortcuts() {
     // Soft Card: small chips, not tiles. One horizontally scrollable row on
     // phones (the whole fixed order, then 전체 보기) and a wrapped row from
     // md, so the categories stay one tap away without taking two screens.
+    // 운영 비용: no viewport prefetch. Every chip is a distinct dynamic
+    // /search URL, so a home view would otherwise make ~10 server function
+    // calls for pages most visitors never open (see PostCard).
     <div className="scroll-rail -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:overflow-visible md:px-0">
       {CATEGORY_CODES.map((categoryCode) => {
         // URL에는 언어와 무관한 code가 들어가고, 버튼 글자만 현재 언어로 바뀐다.
@@ -76,6 +79,7 @@ export async function CategoryShortcuts() {
           <Link
             key={categoryCode}
             href={categorySearchHref(categoryCode)}
+            prefetch={false}
             className="group flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-sm font-medium break-keep whitespace-nowrap text-foreground transition-colors hover:border-primary/40 hover:bg-primary-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Icon aria-hidden="true" className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
@@ -85,6 +89,7 @@ export async function CategoryShortcuts() {
       })}
       <Link
         href={`/search?${new URLSearchParams(CATEGORY_SEARCH_PARAMS).toString()}`}
+        prefetch={false}
         className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         <GridIcon aria-hidden="true" className="size-4" />
