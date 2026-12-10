@@ -259,7 +259,10 @@ async function firstPreview(ask, root) {
     // The Vercel token is issued by the owner in the dashboard (project scope) and typed into the tool's
     // hidden prompt; the tool proves the scope before storing anything (vercel login cannot mint tokens).
     const run = (args) => { const r = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" }); if (r.status !== 0) throw new Error(`${args.join(" ")} failed`); };
-    const npm = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--ignore-scripts", "--prefix", ".github/tools/secrets"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+    // Windows needs a shell for npm.cmd; Node 24 deprecates args + shell (DEP0190), so the fixed
+    // command goes there as one string (no user input in it).
+    const npmArgs = ["ci", "--ignore-scripts", "--prefix", ".github/tools/secrets"];
+    const npm = process.platform === "win32" ? spawnSync(["npm", ...npmArgs].join(" "), { cwd: root, stdio: "inherit", shell: true }) : spawnSync("npm", npmArgs, { cwd: root, stdio: "inherit" });
     if (npm.status !== 0) throw new Error("npm ci for the secrets tool failed");
     run([".github/tools/secrets/register-preview-secrets.mjs", "--dry-run"]);
     if (!(await ask("위 확인이 맞고 대시보드에서 프로젝트 한정 토큰을 만들었으면, 토큰을 입력받아 Preview 시크릿 3개를 등록할까요? [y/N] "))) throw new Error("stopped before registering secrets");

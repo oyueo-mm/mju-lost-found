@@ -145,7 +145,11 @@ function cliCheck() {
   const dir = mkdtempSync(join(tmpdir(), "mju-vercel-cli-"));
   try {
     for (const f of ["package.json", "package-lock.json"]) copyFileSync(join(ROOT, ".github/tools/vercel-cli", f), join(dir, f));
-    const npm = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
+    // Windows needs a shell for npm.cmd; Node 24 deprecates args + shell (DEP0190), so the fixed
+    // command goes there as one string (no user input in it).
+    const npmArgs = ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"];
+    const npmOpts = { cwd: dir, stdio: ["ignore", "ignore", "inherit"] };
+    const npm = process.platform === "win32" ? spawnSync(["npm", ...npmArgs].join(" "), { ...npmOpts, shell: true }) : spawnSync("npm", npmArgs, npmOpts);
     if (npm.status !== 0) { console.error("  npm ci for the pinned Vercel CLI failed"); return null; }
     const pkg = JSON.parse(readFileSync(join(dir, "node_modules/vercel/package.json"), "utf8"));
     const bin = join(dir, "node_modules/vercel", typeof pkg.bin === "string" ? pkg.bin : pkg.bin.vercel);

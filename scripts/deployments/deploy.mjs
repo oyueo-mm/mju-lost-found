@@ -33,14 +33,16 @@ import { fileURLToPath } from "node:url";
 
 import { PREVIEW_ALIAS } from "../../src/lib/devstats/vercelDeployment.mjs";
 import { cspModeFromHeaders, parseHeaderBlock, resolveCspMode } from "./cspMode.mjs";
+import { vercelScopeArgs } from "./vercelScope.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The CLI's remembered default scope can differ from the linked project.
 // Use the existing link; do not change login, team membership or permissions.
+// With VERCEL_TOKEN (CI, project-scoped token) no --scope: see vercelScope.mjs.
 const scope=JSON.parse(readFileSync(join(ROOT,".vercel/project.json"),"utf8")).orgId;
-if(!/^team_[A-Za-z0-9]+$/.test(scope??""))throw new Error("Valid linked Vercel team required");
+const scopeArgs = vercelScopeArgs(process.env, scope);
 const run = (args, capture = false) =>
-  spawnSync(["npx", "--no-install", ...args,"--scope",scope].join(" "), { cwd: ROOT, shell: true, encoding: "utf8", stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit", maxBuffer: 64 * 1024 * 1024 });
+  spawnSync(["npx", "--no-install", ...args, ...scopeArgs].join(" "), { cwd: ROOT, shell: true, encoding: "utf8", stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit", maxBuffer: 64 * 1024 * 1024 });
 
 const [target, ...rest] = process.argv.slice(2);
 if (target !== "preview" && target !== "production") {
@@ -150,9 +152,12 @@ const rec = spawnSync(process.execPath, [join(ROOT, "scripts/deployments/record.
 // Read the new deployment's own headers back (Deployment Protection: vercel
 // curl). A production deployment is already live here, so a mismatch is
 // reported loudly with the rollback hint rather than silently accepted.
+// Full-URL form, not `"/" --deployment <url>`: the --deployment form resolves
+// the account first (/v2/user), which a project-scoped token is denied; the
+// full URL is looked up from the deployment itself (vercelScope.mjs).
 let cspCheck = 0;
 if (deploy.status === 0) {
-  const head = spawnSync(`npx --no-install vercel curl "/" --deployment ${url} --scope ${scope} -- --silent --show-error --max-time 30 -o ${process.platform === "win32" ? "NUL" : "/dev/null"} -D -`, { cwd: ROOT, shell: true, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 20 });
+  const head = spawnSync(`npx --no-install vercel curl "${url}/" ${scopeArgs.join(" ")} -- --silent --show-error --max-time 30 -o ${process.platform === "win32" ? "NUL" : "/dev/null"} -D -`, { cwd: ROOT, shell: true, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 20 });
   const live = head.status === 0 ? cspModeFromHeaders(parseHeaderBlock(head.stdout ?? "")) : null;
   if (live === cspMode) console.log(`CSP 확인: ${url} = ${live}`);
   else {
