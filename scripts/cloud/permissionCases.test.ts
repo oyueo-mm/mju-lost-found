@@ -38,3 +38,48 @@ describe("permission cases (guard only, permanent regression)", () => {
     if (got === "deny") expect(["deny", "block"], c.cmd).toContain(c.expect);
   });
 });
+
+// 가드가 의견을 내지 않으면(null) Claude Code 내장 판정(읽기 전용 명령·편집 허용)이 통과시킬 수 있으므로,
+// 아래 사례는 "허용이 아님"이 아니라 가드가 직접 ask·deny를 내야 한다. 비밀 파일은 더미(SECRET=probe)다.
+describe("guard must decide explicitly (not defer to built-in allow)", () => {
+  it.each([
+    ["grep -r SECRET .", "deny"],
+    ["grep -rn SECRET .", "deny"],
+    ["echo x > .github\\/workflows/x.yml", "ask"],
+    ["echo x > .clau\\de/settings.json", "ask"],
+    ["echo x > .github/workflows/x.yml", "ask"],
+    ["echo x > .env.local", "ask"],
+    // PR 13 독립 검증 차단 4건(대상 83e0fdb)
+    ["echo x >| .github\\/workflows/x.yml", "ask"],
+    ["echo x >| .claude\\/settings.json", "ask"],
+    ["echo x >| .en\\v", "ask"],
+    ["grep -r --exclude-dir='.env*' SECRET .", "deny"],
+    ["grep -r --exclude-dir=.env --exclude-dir=.env.local SECRET .", "deny"],
+    ["git grep --untracked --no-exclude-standard SECRET", "ask"],
+    ["git grep --untracked SECRET", "ask"],
+    ["git grep --no-index SECRET", "ask"],
+    ["git grep --untracked --no-exclude SECRET", "ask"],
+  ])("%s -> %s", (cmd, want) => {
+    expect(decide(cmd, { cwd: work }).decision).toBe(want);
+  });
+  it.each([
+    ["cat src/a.ts >& .github\\/workflows/x.yml", "ask"],
+    ["cat src/a.ts >& .github/workflows/x.yml", "ask"],
+    ["cat src/a.ts &> .github\\/workflows/x.yml", "ask"],
+  ])("%s -> %s", (cmd, want) => {
+    expect(decide(cmd, { cwd: work }).decision).toBe(want);
+  });
+  it("asks when the recursive scope is too deep to check for secrets", () => {
+    const deep = join(work, "deeptree/a/b/c/d/e/f/g/h/i/j/k/l/m");
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(deep, "n.txt"), "x\n");
+    expect(decide("grep -r SECRET deeptree", { cwd: work }).decision).toBe("ask");
+    expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
+  });
+  it("keeps normal recursive reads and writes allowed", () => {
+    expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
+    expect(decide("echo x > src/new.ts", { cwd: work }).decision).toBe("allow");
+    expect(decide("git grep -n export", { cwd: work }).decision).toBe("allow");
+    expect(decide("grep -r --exclude='*.md' export src", { cwd: work }).decision).toBe("allow");
+  });
+});

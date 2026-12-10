@@ -135,6 +135,7 @@ export function parseShell(src) {
     for (; j < src.length; j++) {
       const d = src[j];
       if (" \t\n;|&()<>".includes(d)) break;
+      if (d === "\\" && j + 1 < src.length && src[j + 1] !== "\n") { target += src[j + 1]; j++; continue; } // bash처럼 역슬래시 뒤 글자는 그대로(.github\/workflows)
       if (d === "'" || d === '"') { quoted = true; const k = src.indexOf(d, j + 1); if (k < 0) { unsafe = true; j = src.length; break; } target += src.slice(j + 1, k); j = k; continue; }
       if (d === "$" || d === "`") hasVar = true;
       target += d;
@@ -593,6 +594,8 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
       const sub = a[i];
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
+      // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
+      if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(D("ask", "git grep 의 추적 밖 파일 검색 옵션은 확인이 필요하다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(D("ask", "git 출력 파일 옵션은 확인이 필요하다"));
     }
     if (READERS.has(base)) {
@@ -657,10 +660,13 @@ export function decide(command, ctx = {}) {
   let worst = null;
   for (const { r } of results) if (RANK[r.decision] && (!worst || RANK[r.decision] > RANK[worst.decision])) worst = r;
   if (worst) return D(worst.decision, worst.reason);
+  // `>|`(noclobber 무시 쓰기)는 리다이렉션으로 해석되지 않아 보호 경로 판정을 우회하므로 직접 확인을 요구한다.
+  if (/>\|/.test(String(command))) return D("ask", "`>|` 쓰기 리다이렉션은 확인이 필요하다");
   // allow는 위험 탐지 층이 아니라 엄격 허용 목록(strictAllow)만 낸다. 위 층의 allow·filter 판정은 쓰지 않는다.
   if (parsed.unsafe) return NONE;
   const s = strictAllow(String(command), ctx);
   if (s.deny) return D("deny", s.reason);
+  if (s.ask) return D("ask", s.reason);
   return s.ok ? D("allow", s.reason) : NONE;
 }
 
@@ -919,7 +925,7 @@ function scanSecrets(dir, { hidden = true, exclude = () => false, limit = 20000 
   const found = [];
   let seen = 0;
   const walk = (d, depth) => {
-    if (depth > 12) return;
+    if (depth > 12) throw new Error("too deep");
     let ents;
     try { ents = readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
@@ -1163,11 +1169,14 @@ function grepRun(c, o) {
   if (dir.some((v) => !["read", "skip", "recurse"].includes(v))) return false;
   const rec = o.has("r", "R", "recursive", "dereference-recursive") || dir.includes("recurse");
   if (rec) {
-    const ex = [...o.vals("exclude"), ...o.vals("exclude-dir")].map((g) => { try { return segRegex(g); } catch { return null; } });
-    if (ex.includes(null)) return false;
+    // GNU grep: --exclude 는 파일에만, --exclude-dir 는 디렉터리에만 적용된다.
+    const toRe = (g) => { try { return segRegex(g); } catch { return null; } };
+    const fex = o.vals("exclude").map(toRe);
+    const dex = o.vals("exclude-dir").map(toRe);
+    if (fex.includes(null) || dex.includes(null)) return false;
     const inc = o.vals("include").map((g) => { try { return segRegex(g); } catch { return null; } });
     if (inc.includes(null)) return false;
-    const exclude = (name, p) => ex.some((re) => re.test(name)) || (inc.length && !isDir(p) && !inc.some((re) => re.test(name)));
+    const exclude = (name, p) => (isDir(p) ? dex : fex).some((re) => re.test(name)) || (inc.length && !isDir(p) && !inc.some((re) => re.test(name)));
     for (const f of files.length ? files : ["."]) c.recReads.push([c.abs(f), "grep -r", { exclude }]);
   }
   return reads(c, files, "grep");
@@ -1668,10 +1677,12 @@ export function strictAllow(command, ctx = {}) {
     names.add(words[0]);
   }
   for (const [p, why] of c.reads) { const e = checkRead(p, why); if (e) return { ok: false, reason: e.why, deny: e.deny }; }
-  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why }; }
+  // 보호 경로 쓰기는 Claude Code 내장 판정(편집 허용 등)에 맡기지 않고 직접 확인을 요구한다.
+  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why, ask: e.why.endsWith("보호 경로") }; }
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
-    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일` }; } catch { return { ok: false, reason: `${why}: 범위가 너무 큼` }; }
+    // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 커 비밀 파일 확인 불가`, ask: true }; }
   }
   return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
 }
