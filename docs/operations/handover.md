@@ -93,10 +93,10 @@
 | 클라우드 첫 세션 검증 | 작업자 | 완료 2026-12-08: CI·Node 24·의존성·타입/린트/테스트 통과, 빌드는 Built-in 환경의 Hugging Face 차단으로 세션에서만 실패(CI에서는 통과). 프로젝트 스레드는 저장소 `.claude/settings.json`(훅·deny)을 읽지 않음([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) 2-1) |
 | MJU Find 전용 클라우드 환경 생성·프로젝트에 지정 | 사용자 작업(웹 UI) | 완료 2026-12-08(Limited, 패키지 관리자, Hugging Face 3개, 시크릿·변수 없음). 세션에서 빌드 포함 `verify.sh` 통과([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md) 2-2) |
 | AI 자원·전달 정책, 읽기 전용 상태 도구 | 작업자 | 완료 2026-12-08: PR #5 병합(`160e637`), push CI 성공([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md), [TOKEN-EFFICIENCY.md](TOKEN-EFFICIENCY.md), [DELIVERY-POLICY.md](DELIVERY-POLICY.md)) |
-| `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 소유자가 도구 1회 실행([CI_CD.md](../CI_CD.md) 4-1, dry-run 통과 2026-12-08). 프로젝트 한정 Vercel 토큰 90일 |
+| `preview` 시크릿 등록 | 시크릿 등록·토큰 발급 | 2026-12-08 소유자 실행에서 CLI 로그인 토큰 발급이 403(`Cannot create tokens for this app`, OAuth 세션은 발급 불가)으로 실패, 아무것도 저장 안 됨. 도구를 **대시보드 발급 프로젝트 한정 토큰 숨김 입력 + 범위 증명** 방식으로 변경(PR #15, 작업 기록 `VERCEL-TOKEN-DASHBOARD`). 병합 뒤 소유자: 대시보드에서 토큰 발급 → `delivery-setup.mjs resume-preview`([CI_CD.md](../CI_CD.md) 4-1) |
 | `production` 시크릿 등록 | 시크릿 등록 | 보류(별도 승인) |
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 제외는 보류(사용자 결정 2026-12-08). 개인 저장소라 읽기 하향은 불가(공식 문서) → 브랜치·태그 잠금 Ruleset으로 대체([AUTO-MERGE.md](AUTO-MERGE.md) 4-1) |
-| 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #6~#10을 통합 PR(#10)로 정리, 휴면 상태. 소유자가 `delivery-setup.mjs --apply --first-preview` 실행 → 6장 첫 검증(에이전트). `preview` 승인 제거는 보류([AUTO-MERGE.md](AUTO-MERGE.md) 5·7·8장) |
+| 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #10 병합(2026-12-08), 소유자 설정 스크립트로 GitHub 설정 적용 완료(`allow_auto_merge=true` 확인). 첫 Preview만 남음(위 `preview` 시크릿 행). 6장 첫 검증은 low PR로 진행(에이전트). `preview` 승인 제거는 보류([AUTO-MERGE.md](AUTO-MERGE.md) 5·7·8장) |
 | Claude Code 권한 정책 개편(PERMISSIONS-1) | 완료(2026-12-10) | PR #13 병합 `23f3c2e`, 환경 Setup script 반영(소유자 승인). 새 컨테이너 시작 로그 `MJU-INIT managed=0fd749520fe8 guard=57357218282f`(이전 561d20e529b7과 다름). `harness.mjs --installed`(manual) 274건 전부 통과·MASKED 0(25건 묶음 단위 간헐 missing은 해당 묶음 재실행으로 통과). Auto 모드 판정은 이 환경에서 측정 불가라 미검증. 가드는 보안 경계가 아니며 서버 측 보호가 경계다. 상세 [PERMISSIONS.md](PERMISSIONS.md). 권한 인프라 추가 개선 없음 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |

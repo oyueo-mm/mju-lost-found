@@ -163,7 +163,8 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 | 5 | Ruleset 28936456: 승인 1→0, 코드 소유자·최종 Push 승인 해제, 필수 검사 `verify`+`merge-guard`(GitHub Actions). 삭제·강제 Push 금지, PR 필수, 병합 방식, 우회(Admin, PR만) 유지 | 마지막에 완화 |
 | 단계별 확인 | 각 단계 직후 다시 읽어 기대값과 비교. 실패하면 **이미 한 단계를 역순으로 되돌리고** 종료 | `undo.json` 저장 |
 | 사후 확인 | `rules/branches/<이름>`으로 main·임의 브랜치·`claude/x`·`dependabot/x`에 생성·Push·삭제 제한이 실제 적용됐는지, `vercel`에 PR·필수 검사가 있는지, 협업자 실제 권한(write로 표시되고 Ruleset으로 막힘), 워크플로 활성 | `after.json` |
-| 첫 Preview(`--first-preview`) | `preview` 시크릿이 없으면 기존 등록 도구(dry-run → y/N → 실행). Deploy Preview 실행 → 게이트 통과 후 커밋을 보여 주고 y/N → 승인 → 완료 확인 | 환경 승인 규칙은 그대로(소유자가 터미널에서 승인) |
+| 첫 Preview(`--first-preview`) | `preview` 시크릿이 없으면 등록 도구(dry-run → y/N → **대시보드에서 만든 프로젝트 한정 토큰을 숨김 입력** → 범위 증명 → 저장, `docs/CI_CD.md` 4-1). Deploy Preview 실행(같은 커밋의 진행 중 실행이 있으면 이어서 봄) → 게이트 통과 후 커밋을 보여 주고 y/N → 승인 → 완료 확인 | 환경 승인 규칙은 그대로(소유자가 터미널에서 승인) |
+| 재개(`resume-preview`) | GitHub 설정이 모두 적용됐는지 읽기로만 확인(아니면 중단) → 첫 Preview 단계만. `--apply`를 다시 실행해도 모든 단계가 적용돼 있으면 백업·확인 없이 건너뛴다 | 2026-12-08 `vercel login` 토큰 발급 403 대응 |
 | 되돌리기 | `node .github/tools/setup/delivery-setup.mjs restore <백업 폴더>` | |
 
 바꾸지 않는 것: 협업자(제외는 별도 승인), `production`·`preview` 환경 승인 규칙, 시크릿(첫 Preview의 Preview 시크릿 등록은 기존 도구와 소유자 y/N), CODEOWNERS, `claude/*` Ruleset, high·정책·승인 PR의 소유자 병합.
@@ -196,5 +197,5 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 ## 8. 사용자가 할 일 (전부)
 
 1. 통합 PR 병합(독립 검증 통과 뒤).
-2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번).
+2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번). 2026-12-08 실행에서 GitHub 설정은 적용됐고 Vercel 토큰 발급(CLI 로그인)만 403으로 실패했다. 남은 것: 대시보드에서 프로젝트 한정 토큰 발급 → `node .github/tools/setup/delivery-setup.mjs resume-preview`(Windows는 PowerShell 또는 Windows Terminal에서, 토큰 숨김 입력에 TTY 필요).
 3. claude.ai/code → 환경 "MJU Find" → Setup script에 `scripts/cloud/env-setup.sh` 전체 붙여 넣기(프로젝트 파일 `cloud-setup/env-setup.sh`와 같은 파일).

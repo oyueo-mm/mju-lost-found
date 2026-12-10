@@ -8,40 +8,47 @@
 //
 //   npm ci --ignore-scripts --prefix .github/tools/secrets
 //   node .github/tools/secrets/register-preview-secrets.mjs --dry-run
-//   node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW [--days=90]
+//   node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW
 //
-// What the real mode does (docs/CI_CD.md, "시크릿 등록 도구"):
+// The Vercel token is created BY THE OWNER IN THE DASHBOARD, not by this tool.
+// The Vercel API only lets a classic full-account token mint tokens; a `vercel login`
+// session is OAuth and gets "HTTP 403 Cannot create tokens for this app" (Vercel CLI
+// 59.x `tokens add` guidance). Minting would also need a broad token on this PC, so the
+// tool no longer reads the Vercel CLI login at all (docs/CI_CD.md, "시크릿 등록 도구").
+//
+// What the real mode does:
 //   1. checks .env.preview.local points at the Preview Supabase project (never
 //      the Production one) and that the GitHub preview vars match .vercel/project.json;
-//   2. creates a Vercel token limited to this team AND this project
-//      (POST /v3/user/tokens with teamId + projectId) that expires in --days,
-//      using the Vercel CLI login on this PC, and checks it can read the project;
-//   3. encrypts VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL with the
-//      Environment public key (libsodium sealed box) and stores them;
-//   4. if anything fails after step 2, deletes the token it created.
-// No secret value is printed, logged or written to disk.
+//   2. asks for the dashboard token with a hidden prompt (no echo; not an argument,
+//      not an environment variable, never written to disk or printed);
+//   3. proves the token is limited to THIS project: it reads the project and its
+//      deployments, is DENIED the account (/v2/user) and other projects, and the pinned
+//      Vercel CLI (the one the workflow runs) accepts it. Anything else: nothing is stored;
+//   4. encrypts PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL, then VERCEL_TOKEN (last) with
+//      the Environment public key (libsodium sealed box) and stores them.
+// It never touches the production Environment or any Production secret.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
-import { checkEnvVars, checkPreviewEnv, checkTokenScope, refOf, storeSecrets } from "./core.mjs";
+import { checkEnvVars, checkPreviewEnv, checkTokenScope, readHidden, refOf, storeSecrets, tokenFormatProblem } from "./core.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const REPO = "oyueo-mm/mju-lost-found";
 const ENVIRONMENT = "preview";
 const CONFIRM = "REGISTER-PREVIEW";
+const TOKENS_URL = "https://vercel.com/account/settings/tokens";
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
   const m = /^--([a-z-]+)(?:=(.*))?$/.exec(a);
   if (!m) fail(`unknown argument ${a}`);
   return [m[1], m[2] ?? true];
 }));
+for (const k of Object.keys(args)) if (!["dry-run", "confirm"].includes(k)) fail(`unknown option --${k}${k === "days" ? " (the expiration is chosen in the dashboard now)" : ""}`);
 const dryRun = args["dry-run"] === true;
-const days = Number(args.days ?? 90);
 if (!dryRun && args.confirm !== CONFIRM) fail(`real mode needs --confirm=${CONFIRM} (or use --dry-run)`);
-if (!Number.isInteger(days) || days < 1 || days > 365) fail("--days must be 1..365");
 
 function fail(msg) { console.error(`ERROR: ${msg}`); process.exit(1); }
 function step(msg) { console.log(`- ${msg}`); }
@@ -60,7 +67,7 @@ if (envErrors.length) fail(envErrors.join("; "));
 const previewRef = refOf(preview.NEXT_PUBLIC_SUPABASE_URL);
 step(`.env.preview.local: Preview project ${previewRef.slice(0, 4)}…, pooler 6543/5432${prodRef ? ", differs from Production" : ""}`);
 const project = JSON.parse(readFileSync(join(ROOT, ".vercel/project.json"), "utf8"));
-step(`.vercel/project.json: team ${project.orgId}, project ${project.projectId}`);
+step(`.vercel/project.json: team ${project.orgId}, project ${project.projectId}${project.projectName ? ` (${project.projectName})` : ""}`);
 
 // 2. GitHub (token from Git Credential Manager) -------------------------------
 const cred = execFileSync("git", ["credential", "fill"], { input: "protocol=https\nhost=github.com\n\n" }).toString();
@@ -79,29 +86,6 @@ const repo = await gh("GET", `/repos/${REPO}`);
 if (!repo.permissions?.admin) fail("the GitHub credential on this PC is not a repository admin");
 step(`GitHub: ${repo.full_name} (admin), default branch ${repo.default_branch}`);
 
-// 3. Vercel (the CLI login on this PC) ----------------------------------------
-spawnSync("npx --no-install vercel whoami", { cwd: ROOT, shell: true, stdio: "ignore" }); // refreshes an expired CLI token
-const authDirs = [
-  process.env.APPDATA && join(process.env.APPDATA, "xdg.data", "com.vercel.cli"),
-  join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "com.vercel.cli"),
-  join(homedir(), "Library", "Application Support", "com.vercel.cli"),
-].filter(Boolean);
-const authFile = authDirs.map((d) => join(d, "auth.json")).find(existsSync) ?? fail("Vercel CLI is not logged in (run: npx vercel login)");
-const cliToken = JSON.parse(readFileSync(authFile, "utf8")).token ?? fail("Vercel CLI auth.json has no token");
-async function vercel(token, method, path, body) {
-  const res = await fetch(`https://api.vercel.com${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Vercel ${method} ${path.replace(/[?].*/, "")}: HTTP ${res.status} ${text.replaceAll(token, "***").slice(0, 200)}`);
-  return text ? JSON.parse(text) : null;
-}
-const user = (await vercel(cliToken, "GET", "/v2/user")).user;
-const proj = await vercel(cliToken, "GET", `/v9/projects/${project.projectId}?teamId=${project.orgId}`);
-step(`Vercel: logged in as ${user.username}; project ${proj.name}`);
-
 // Read-only GitHub checks, shared by the dry run and the real mode (GET only).
 const envPath = `/repos/${REPO}/environments/${ENVIRONMENT}`;
 const vars = Object.fromEntries((await gh("GET", `${envPath}/variables?per_page=30`)).variables.map((v) => [v.name, v.value]));
@@ -112,17 +96,96 @@ const key = await gh("GET", `${envPath}/secrets/public-key`);
 const existing = (await gh("GET", `${envPath}/secrets?per_page=30`)).secrets.map((s) => s.name);
 step(`GitHub ${ENVIRONMENT} secrets today: ${existing.join(", ") || "(none)"}`);
 
+const dashboardSteps = `  Vercel 대시보드에서 토큰 만들기 (${TOKENS_URL}):
+    1. Create Token → 이름 gha-preview-${new Date().toISOString().slice(0, 10)}
+    2. Scope: 팀 ${project.orgId}을 고른 뒤 프로젝트 ${project.projectName ?? project.projectId} 하나만 선택
+       ("All Projects"나 "Full Account"는 고르지 않는다: 이 도구가 거부한다)
+    3. Expiration: 90 days → Create → 표시된 토큰을 복사(다시 볼 수 없음, 메모장·파일에 붙이지 않는다)`;
+
 if (dryRun) {
-  console.log(`\nDRY RUN OK (only GET requests were sent; nothing was created or stored). The real mode would:
-  - create Vercel token "gha-preview-<date>" scoped to team ${project.orgId} + project ${proj.name}, expiring in ${days} days,
-    then check that it cannot see other projects;
-  - store PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL, then VERCEL_TOKEN (last) in the "${ENVIRONMENT}" Environment;
-  - on any failure delete the new token; the old VERCEL_TOKEN is only replaced by the very last request.
-Run: node .github/tools/secrets/register-preview-secrets.mjs --confirm=${CONFIRM} --days=${days}`);
+  console.log(`\nDRY RUN OK (only GET requests were sent; nothing was created or stored). The real mode will:
+  - ask for the token with a hidden prompt (nothing is echoed);
+  - check it reads project ${project.projectId}, is denied the account and other projects,
+    and works with the pinned Vercel CLI (installed into a temporary folder, removed afterwards);
+  - store PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL, then VERCEL_TOKEN (last) in the "${ENVIRONMENT}" Environment.
+${dashboardSteps}
+Run: node .github/tools/secrets/register-preview-secrets.mjs --confirm=${CONFIRM}`);
   process.exit(0);
 }
 
-// 4. Real mode ----------------------------------------------------------------
+// 3. Real mode: the dashboard token -------------------------------------------
+console.log(`\n${dashboardSteps}\n`);
+let token;
+try {
+  token = (await readHidden("토큰 붙여넣기 후 Enter (화면에 표시되지 않음): ")).trim();
+} catch (e) {
+  fail(e.code === "ABORT" ? "cancelled; nothing was stored" : e.message);
+}
+const formatProblem = tokenFormatProblem(token);
+if (formatProblem) fail(`${formatProblem}; nothing was stored`);
+const redact = (s) => String(s ?? "").replaceAll(token, "***");
+
+async function probe(path) {
+  try {
+    const res = await fetch(`https://api.vercel.com${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const text = await res.text();
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    return { status: res.status, body };
+  } catch {
+    return { status: null, body: null };
+  }
+}
+
+// The workflow runs the pinned CLI (.github/tools/vercel-cli), so the token must work there too.
+// Installed like CI does (npm ci --ignore-scripts, pinned lockfile) into a temporary folder; the token
+// reaches the child only through its environment, never its arguments; the CLI's own config goes to
+// that folder (--global-config), so the owner's local Vercel login is neither read nor changed.
+function cliCheck() {
+  const dir = mkdtempSync(join(tmpdir(), "mju-vercel-cli-"));
+  try {
+    for (const f of ["package.json", "package-lock.json"]) copyFileSync(join(ROOT, ".github/tools/vercel-cli", f), join(dir, f));
+    const npm = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
+    if (npm.status !== 0) { console.error("  npm ci for the pinned Vercel CLI failed"); return null; }
+    const pkg = JSON.parse(readFileSync(join(dir, "node_modules/vercel/package.json"), "utf8"));
+    const bin = join(dir, "node_modules/vercel", typeof pkg.bin === "string" ? pkg.bin : pkg.bin.vercel);
+    const work = join(dir, "work");
+    mkdirSync(join(work, ".vercel"), { recursive: true });
+    writeFileSync(join(work, ".vercel/project.json"), JSON.stringify({ orgId: project.orgId, projectId: project.projectId }));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VERCEL_")));
+    Object.assign(env, { VERCEL_TOKEN: token, VERCEL_ORG_ID: project.orgId, VERCEL_PROJECT_ID: project.projectId, VERCEL_TELEMETRY_DISABLED: "1", CI: "1" });
+    // Team pinned in the path (with a token the CLI does not apply VERCEL_ORG_ID by itself) and the answer
+    // must be this very project, so an empty or wrong-scope response cannot pass.
+    const r = spawnSync(process.execPath, [bin, "api", `/v9/projects/${project.projectId}?teamId=${project.orgId}`, "--global-config", join(dir, "config")], { cwd: work, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
+    if (r.status === 0) { try { return JSON.parse(r.stdout).id === project.projectId; } catch { return false; } }
+    console.error(`  Vercel CLI ${pkg.version}: exit ${r.status}: ${redact((r.stderr || "").trim().split("\n").slice(-3).join(" | ")).slice(0, 300)}`);
+    return false;
+  } finally {
+    // Windows antivirus/indexer locks: retry, and never let a cleanup failure abort the run (no token is on disk).
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.error(`  note: could not remove the temporary folder ${dir} (${e.code ?? e.message}); delete it later`); }
+  }
+}
+
+const probes = {
+  project: await probe(`/v9/projects/${project.projectId}?teamId=${project.orgId}`),
+  deployments: await probe(`/v6/deployments?projectId=${project.projectId}&teamId=${project.orgId}&limit=1`),
+  user: await probe("/v2/user"),
+  list: await probe(`/v9/projects?teamId=${project.orgId}&limit=20`),
+};
+step(`token probes: project ${probes.project.status}, deployments ${probes.deployments.status}, account ${probes.user.status} (must be denied), project list ${probes.list.status}`);
+probes.cli = cliCheck();
+step(`pinned Vercel CLI with this token: ${probes.cli === true ? "ok" : probes.cli === false ? "FAILED" : "not run"}`);
+
+const revokeHint = `Revoke this token in the dashboard (${TOKENS_URL}); it is not stored anywhere.`;
+const scopeErrors = checkTokenScope(probes, project.projectId);
+if (scopeErrors.length) {
+  console.error(`ERROR: the token was rejected, nothing was stored:\n- ${scopeErrors.join("\n- ")}\n${revokeHint}`);
+  console.error("If the dashboard offers no single-project scope for this team, do NOT use a team or full-account token: see docs/CI_CD.md 4-1 (대안).");
+  process.exit(1);
+}
+step(`token is limited to project ${probes.project.body.name ?? project.projectId}`);
+
+// 4. Store -------------------------------------------------------------------
 const { default: sodium } = await import("libsodium-wrappers");
 await sodium.ready;
 const seal = (value) => sodium.to_base64(
@@ -130,67 +193,26 @@ const seal = (value) => sodium.to_base64(
   sodium.base64_variants.ORIGINAL,
 );
 
-const date = new Date().toISOString().slice(0, 10);
-const expiresAt = Date.now() + days * 86_400_000;
-const created = await vercel(cliToken, "POST", `/v3/user/tokens?teamId=${project.orgId}`, {
-  name: `gha-preview-${date}`, expiresAt, projectId: project.projectId,
-});
-const newToken = created.bearerToken;
-const tokenId = created.token?.id;
-if (newToken && !tokenId) {
-  fail(`Vercel returned a token without an id, so it cannot be deleted automatically. Delete "gha-preview-${date}" at https://vercel.com/account/settings/tokens, then re-run. Nothing was stored.`);
-}
-if (!newToken || !tokenId) fail("Vercel did not return a token");
-step(`Vercel token ${tokenId} created (project-scoped, expires ${new Date(expiresAt).toISOString().slice(0, 10)})`);
-
-// Ctrl+C / SIGTERM between creation and the end: delete the token before exiting.
-let finished = false;
-const onSignal = async (sig) => {
-  if (finished) return;
-  finished = true;
-  console.error(`\n${sig}: deleting the new Vercel token ${tokenId}...`);
-  await vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`).then(
-    () => console.error("deleted. GitHub may already hold PREVIEW_* (harmless); VERCEL_TOKEN is only replaced by the last request, so run this tool again to make the state certain."),
-    (e) => console.error(`could not delete token ${tokenId}: ${e.message} - delete it at https://vercel.com/account/settings/tokens`),
-  );
-  process.exit(130);
-};
-process.on("SIGINT", () => onSignal("SIGINT"));
-process.on("SIGTERM", () => onSignal("SIGTERM"));
-
 const result = await storeSecrets({
   dbSecrets: { PREVIEW_DATABASE_URL: preview.DATABASE_URL, PREVIEW_DIRECT_URL: preview.DIRECT_URL },
   tokenName: "VERCEL_TOKEN",
-  tokenValue: newToken,
-  preflight: async () => {
-    // The workflow lists this project's deployments and deploys to it.
-    await vercel(newToken, "GET", `/v6/deployments?projectId=${project.projectId}&teamId=${project.orgId}&limit=1`);
-    step("new token can read this project's deployments");
-    const projects = await vercel(newToken, "GET", `/v9/projects?teamId=${project.orgId}&limit=20`).then((r) => r.projects ?? [], () => null); // null = lookup failed -> rejected (fail-closed)
-    const scopeErrors = checkTokenScope(projects, project.projectId);
-    if (scopeErrors.length) throw new Error(scopeErrors.join("; "));
-    step("new token cannot see other projects");
-  },
+  tokenValue: token,
+  preflight: async () => {},
   storeSecret: async (name, value) => {
     await gh("PUT", `${envPath}/secrets/${name}`, { encrypted_value: seal(value), key_id: key.key_id });
     step(`stored secret ${name}`);
   },
-  deleteToken: () => vercel(cliToken, "DELETE", `/v3/user/tokens/${tokenId}`),
 });
 
-finished = true;
 if (!result.ok) {
-  console.error(`ERROR: ${result.error.message}`);
-  console.error(result.tokenDeleted
-    ? `deleted the new Vercel token ${tokenId}.`
-    : `could not delete token ${tokenId}: ${result.deleteError.message} - delete it at https://vercel.com/account/settings/tokens`);
+  console.error(`ERROR: ${redact(result.error.message)}`);
   console.error(`stored before the failure: ${result.stored.join(", ") || "(nothing)"}. PREVIEW_* values are the same as .env.preview.local, so keeping them is harmless.`);
   console.error(result.tokenSecretUncertain
-    ? "The VERCEL_TOKEN request failed, so GitHub may or may not hold the NEW (now deleted) token. Run this tool again to make the state certain."
-    : "VERCEL_TOKEN in GitHub was not touched (still the previous value, if any).");
+    ? `The VERCEL_TOKEN request failed, so GitHub may or may not hold the new token. Run this tool again with the same token to make the state certain, or ${revokeHint.charAt(0).toLowerCase()}${revokeHint.slice(1)}`
+    : `VERCEL_TOKEN in GitHub was not touched (still the previous value, if any). ${revokeHint}`);
   process.exit(1);
 }
 
 const names = (await gh("GET", `${envPath}/secrets?per_page=30`)).secrets.map((s) => `${s.name} (${s.updated_at})`);
 console.log(`\nDONE. ${ENVIRONMENT} secrets now: ${names.join(", ")}`);
-console.log(`Vercel token id ${tokenId}; renew before it expires by running this script again (then delete the old token).`);
+console.log("Renew before the token expires: create a new project token in the dashboard, run this tool again, then revoke the old one.");

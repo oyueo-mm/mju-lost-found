@@ -83,7 +83,7 @@ Settings → Environments. 보호 규칙과 vars는 2026-12-07~08 API로 적용�
 | `preview` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PREVIEW_DATABASE_URL`(6543 풀러), `PREVIEW_DIRECT_URL`(5432) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PREVIEW_SUPABASE_URL`, (선택) `MAX_DEPLOYMENTS` |
 | `production` | 승인자 `oyueo-mm`, 관리자 우회 금지, 배포 브랜치 `vercel` | `VERCEL_TOKEN`, `PRODUCTION_DB_GATE_URL`(backup_reader, 5432), `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL` | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PRODUCTION_SUPABASE_URL`, `PREVIEW_SUPABASE_URL` |
 
-- `VERCEL_TOKEN`: **환경별로 따로**, 만료 기간을 두고 발급한다(회수 범위 축소). Vercel API `POST /v3/user/tokens`에 `teamId`와 `projectId`를 주면 **이 프로젝트 하나로 제한된 토큰**을 만들 수 있다(CLI 59.11.7에 들어 있는 공식 OpenAPI 명세로 확인). 같은 프로젝트 안의 Preview와 Production을 나누지는 못한다. 로컬 CLI 로그인은 비상 수단으로 유지한다.
+- `VERCEL_TOKEN`: **환경별로 따로**, 만료 기간을 두고 발급한다(회수 범위 축소). 토큰은 **소유자가 Vercel 대시보드(Account → Settings → Tokens)에서 Scope = 팀 → 이 프로젝트 하나**로 만든다(Vercel changelog "Project-scoped Tokens"). API `POST /v3/user/tokens`는 classic 전체 계정 토큰만 쓸 수 있고 `vercel login`(OAuth) 세션은 `HTTP 403 Cannot create tokens for this app`으로 거부된다(Vercel CLI 59.11.7 `tokens add` 안내문, 2026-12-08 소유자 실행에서 실측). 프로젝트 한정 토큰도 같은 프로젝트의 Preview와 Production을 나누지는 못한다. 로컬 CLI 로그인은 비상 수단으로 유지한다.
 
 ### 4-1. 시크릿 등록 도구 (소유자 실행 전용)
 
@@ -92,17 +92,18 @@ Settings → Environments. 보호 규칙과 vars는 2026-12-07~08 API로 적용�
 ```bash
 npm ci --ignore-scripts --prefix .github/tools/secrets          # libsodium-wrappers 0.8.4 (lockfile 고정)
 node .github/tools/secrets/register-preview-secrets.mjs --dry-run
-node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW --days=90
+node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVIEW   # 대시보드 토큰을 숨김 입력으로 받음
 ```
 
-- dry-run: **GET 요청만** 보낸다(GitHub 저장소·`preview` vars·공개키·시크릿 이름 목록, Vercel 사용자·프로젝트). 토큰 생성·시크릿 저장·삭제는 하지 않는다. 로컬에서는 `npx vercel whoami`가 CLI 토큰을 갱신하며 `auth.json`이 바뀔 수 있다. `--dry-run`이 있으면 `--confirm`이 있어도 실제 등록은 하지 않는다.
+- dry-run: **GET 요청만** 보낸다(GitHub 저장소·`preview` vars·공개키·시크릿 이름 목록). Vercel에는 요청하지 않고 로컬 Vercel CLI 로그인도 읽지 않는다. 대시보드 발급 절차를 출력한다. `--dry-run`이 있으면 `--confirm`이 있어도 실제 등록은 하지 않는다.
 - 확인: `.env.preview.local`의 두 URL이 Preview 프로젝트의 풀러(6543/5432)이고 Production ref가 섞이지 않았는지, GitHub `preview` vars가 `.vercel/project.json`과 같은지(dry-run에서도 확인), GitHub 자격증명이 저장소 관리자인지.
-- 실행: 이 PC의 Vercel CLI 로그인으로 **프로젝트 한정 토큰**(`gha-preview-<날짜>`, 기본 90일, 최대 365)을 만든다. 새 토큰으로 이 프로젝트의 배포 목록을 읽을 수 있고 **다른 프로젝트는 볼 수 없는지** 확인한 뒤(범위가 새거나 확인 조회가 실패하면 fail-closed로 토큰 삭제·중단), 세 값을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다. 저장 순서는 `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL`, 마지막에 `VERCEL_TOKEN`이다.
-- 중간 실패 시 정리(자동): 새 토큰을 바로 삭제한다. `VERCEL_TOKEN`은 마지막 요청에서만 바뀌므로 그 이전 실패에서는 기존 값(있다면)이 그대로 유효하다. 먼저 저장된 `PREVIEW_*`는 로컬 파일과 같은 값이라 남겨도 무해하며 저장된 이름이 출력된다. 값은 출력·기록·파일 저장하지 않는다.
-- Ctrl+C/SIGTERM이면 새 토큰을 삭제하고 종료한다. 토큰 응답에 id가 없으면 자동 삭제가 불가능하므로 저장 전에 중단하고 `gha-preview-<날짜>` 수동 삭제를 안내한다.
-- 정리 실패·불확실 시(수동): 토큰 삭제 실패 메시지가 나오면 https://vercel.com/account/settings/tokens 에서 `gha-preview-<날짜>`를 삭제한다. `VERCEL_TOKEN` 요청 자체가 실패하면 GitHub 값이 새(삭제된) 토큰일 수 있으므로 도구를 다시 실행한다. 등록을 취소하려면 저장소 Settings → Environments → preview에서 시크릿을 삭제한다.
-- 갱신: 만료 전에 같은 명령을 다시 실행하고, 이전 토큰은 https://vercel.com/account/settings/tokens 에서 삭제한다.
-- 미검증: 프로젝트 한정 토큰으로 `vercel deploy`·`vercel curl`이 되는지는 첫 Preview 배포에서 확인한다. 안 되면 토큰을 지우고 팀 범위 토큰으로 바꾼다(도구 수정 필요).
+- 토큰 발급(소유자, 대시보드): https://vercel.com/account/settings/tokens → Create Token → 이름 `gha-preview-<날짜>`, **Scope: 팀 선택 뒤 이 프로젝트 하나**(All Projects·Full Account 금지), Expiration 90 days. 표시된 값을 복사만 하고 파일·메모장에 붙이지 않는다.
+- 실행: 도구가 토큰을 **숨김 입력**으로 받는다(화면·스크롤백 미표시, 인자·환경변수·파일 미사용, TTY가 아니면 거부, Ctrl+C면 아무것도 저장하지 않음). 그 뒤 범위를 증명한다: 이 프로젝트와 배포 목록은 읽히고(200), 계정 `/v2/user`와 다른 프로젝트는 **거부**돼야 하며(401/403/404, 목록이 200이면 이 프로젝트만), 워크플로가 쓰는 **고정 버전 Vercel CLI**(`.github/tools/vercel-cli`, 임시 폴더에 `npm ci --ignore-scripts`, 별도 `--global-config`라 로컬 로그인은 읽지도 바꾸지도 않음)가 이 토큰으로 `vercel api`를 실행해야 한다. 하나라도 아니거나 판정 불가면 fail-closed로 **아무것도 저장하지 않고** 중단한다. 통과하면 `PREVIEW_DATABASE_URL`, `PREVIEW_DIRECT_URL`, 마지막에 `VERCEL_TOKEN`을 Environment 공개키로 봉인(libsodium sealed box)해 저장한다.
+- 중간 실패 시 정리: `VERCEL_TOKEN`은 마지막 요청에서만 바뀌므로 그 이전 실패에서는 기존 값(있다면)이 그대로 유효하다. 먼저 저장된 `PREVIEW_*`는 로컬 파일과 같은 값이라 남겨도 무해하며 저장된 이름이 출력된다. 대시보드 토큰은 도구가 지울 수 없으므로(프로젝트 한정 토큰은 계정 토큰 목록에 접근 못 함) 거부·실패 시 대시보드에서 직접 삭제(Revoke)하라고 안내한다. `VERCEL_TOKEN` 요청 자체가 실패하면 같은 토큰으로 도구를 다시 실행해 상태를 확정한다. 값은 출력·기록·파일 저장하지 않는다(오류 메시지의 토큰 문자열은 `***`로 가린다).
+- 갱신: 만료 전에 대시보드에서 새 프로젝트 토큰을 만들어 같은 명령을 다시 실행하고, 이전 토큰을 삭제한다.
+- 가정(첫 실행 전 미확인, 이 세션은 vercel.com 문서에 접근 불가): 대시보드가 단일 프로젝트 Scope를 제공하고 그 토큰은 `/v2/user`에서 거부된다(changelog "Project-scoped Tokens" 검색 결과 기준). 틀리면 도구가 모든 토큰을 거부(fail-closed)하므로 아래 대안으로 간다. 도구는 고정 CLI의 `vercel api`(팀 고정, 응답이 이 프로젝트인지 비교)까지 실측하지만 `vercel deploy`·`vercel curl` 성공은 첫 Preview 배포에서 확정된다. `--alias`(고정 별칭 이동)는 자동 실행에서 쓰지 않는다.
+- Windows: 숨김 입력은 터미널(TTY)이 필요하다. PowerShell 또는 Windows Terminal에서 실행한다(Git Bash/mintty는 명령 앞에 `winpty`).
+- 대안(프로젝트 한정이 불가능하거나 배포가 거부될 때, **임의로 팀·전체 계정 토큰을 쓰지 않는다**): ① Preview 전용 Vercel 프로젝트를 분리해 그 프로젝트 한정 토큰 사용(Production 배포 권한까지 분리, 환경 변수·도메인 재설정 필요), ② 이 프로젝트만 있는 별도 Hobby 팀으로 이전 후 팀 범위 토큰(팀 이전은 도메인·환경 변수 영향 큼), ③ Vercel Git 연동 Preview(토큰 불필요하지만 현재 GitHub 미연동 정책과 게이트(`deploy.mjs` DB 호환성 검사) 우회 문제), ④ 현행 유지: Preview는 소유자 로컬 `deploy.mjs`로만. 선택은 소유자 승인 사항이다.
 
 ## 5. 브랜치 정책
 

@@ -9,7 +9,12 @@
 //   node .github/tools/setup/delivery-setup.mjs --apply              back up, apply step by step, verify; asks y/N first
 //   node .github/tools/setup/delivery-setup.mjs --apply --first-preview
 //                                                                    ... then Preview secrets (if missing) + first Preview
-//   node .github/tools/setup/delivery-setup.mjs first-preview        only the Preview part
+//   node .github/tools/setup/delivery-setup.mjs resume-preview       GitHub part already applied (checked, read only):
+//                                                                    only the Preview part (after a failed first Preview)
+//   node .github/tools/setup/delivery-setup.mjs first-preview        only the Preview part, no GitHub check
+// Re-running --apply when every GitHub step is already applied changes nothing (no backup, no prompt).
+// The Preview secrets tool asks for a Vercel token the owner created in the dashboard, limited to this
+// project (a `vercel login` session cannot mint tokens: HTTP 403 "Cannot create tokens for this app").
 //   node .github/tools/setup/delivery-setup.mjs restore <backup-dir> undo an --apply run from its backup
 //
 // What --apply changes (in this order: tighten first, relax last):
@@ -180,6 +185,10 @@ function steps(state, dependabotAppId) {
     },
   ];
 }
+/** Ids of the GitHub setup steps not yet in their intended state (pure: reads only `state`). */
+export function pendingSetupSteps(state) {
+  return steps(state, null).filter((s) => !s.done()).map((s) => s.id);
+}
 const nextVercelRulesetBackup = (r) => ({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors });
 
 function undoAll(undo) {
@@ -246,21 +255,29 @@ async function firstPreview(ask, root) {
   const names = new Set((get(`repos/${REPO}/environments/preview/secrets?per_page=100`)?.secrets ?? []).map((s) => s.name));
   const missing = ["VERCEL_TOKEN", "PREVIEW_DATABASE_URL", "PREVIEW_DIRECT_URL"].filter((n) => !names.has(n));
   if (missing.length) {
-    console.log(`\nPreview 시크릿 없음: ${missing.join(", ")} → 기존 등록 도구(docs/CI_CD.md 4-1)를 실행합니다.`);
+    console.log(`\nPreview 시크릿 없음: ${missing.join(", ")} → 등록 도구(docs/CI_CD.md 4-1)를 실행합니다.`);
+    // The Vercel token is issued by the owner in the dashboard (project scope) and typed into the tool's
+    // hidden prompt; the tool proves the scope before storing anything (vercel login cannot mint tokens).
     const run = (args) => { const r = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" }); if (r.status !== 0) throw new Error(`${args.join(" ")} failed`); };
     const npm = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--ignore-scripts", "--prefix", ".github/tools/secrets"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
     if (npm.status !== 0) throw new Error("npm ci for the secrets tool failed");
     run([".github/tools/secrets/register-preview-secrets.mjs", "--dry-run"]);
-    if (!(await ask("위 확인이 맞으면 프로젝트 한정 Vercel 토큰(90일)을 만들고 Preview 시크릿 3개를 등록할까요? [y/N] "))) throw new Error("stopped before registering secrets");
-    run([".github/tools/secrets/register-preview-secrets.mjs", "--confirm=REGISTER-PREVIEW", "--days=90"]);
-  } else console.log("\nPreview 시크릿 3개 등록되어 있음");
+    if (!(await ask("위 확인이 맞고 대시보드에서 프로젝트 한정 토큰을 만들었으면, 토큰을 입력받아 Preview 시크릿 3개를 등록할까요? [y/N] "))) throw new Error("stopped before registering secrets");
+    run([".github/tools/secrets/register-preview-secrets.mjs", "--confirm=REGISTER-PREVIEW"]);
+  } else console.log("\nPreview 시크릿 3개 등록되어 있음 (이미 있던 VERCEL_TOKEN의 범위는 다시 확인하지 않음: 바꾸려면 등록 도구를 직접 실행)");
 
   const tip = get(`repos/${REPO}/git/ref/heads/vercel`).object.sha;
   const since = new Date(Date.now() - 5000).toISOString();
-  send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
-  console.log(`Deploy Preview 실행 요청 (vercel ${tip.slice(0, 7)}, 고정 별칭 이동 없음)`);
+  const recent = (get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=10`).workflow_runs ?? []);
+  // Only an automatic (workflow_run) run is reused: it never moves the alias. A manual run may carry other inputs.
+  let run = recent.find((r) => r.status !== "completed" && r.head_sha === tip && r.event === "workflow_run") ?? null;
+  for (const other of recent.filter((r) => r.status !== "completed" && r !== run)) console.log(`참고: 다른 Deploy Preview 실행이 진행 중입니다(이 도구는 승인하지 않음): ${other.html_url}`);
+  if (run) console.log(`진행 중인 자동 Deploy Preview 실행을 이어서 봅니다: ${run.html_url}`);
+  else {
+    send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
+    console.log(`Deploy Preview 실행 요청 (vercel ${tip.slice(0, 7)}, 고정 별칭 이동 없음)`);
+  }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let run = null;
   for (let i = 0; i < 240; i += 1) { // up to 40 minutes, owner's terminal
     await sleep(10000);
     run = run ? get(`repos/${REPO}/actions/runs/${run.id}`) : (get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?event=workflow_dispatch&branch=vercel&per_page=5`).workflow_runs ?? []).find((r) => r.created_at >= since) ?? null;
@@ -287,8 +304,12 @@ async function firstPreview(ask, root) {
 async function main() {
   const argv = process.argv.slice(2);
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const ask = async (q) => /^y(es)?$/i.test((await rl.question(q)).trim());
+  // A fresh readline per question: the secrets tool runs in between with the same terminal and
+  // puts it in raw mode for its hidden token prompt, so no interface may stay open across it.
+  const ask = async (q) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try { return /^y(es)?$/i.test((await rl.question(q)).trim()); } finally { rl.close(); }
+  };
   try {
     if (argv[0] === "restore") {
       const dir = argv[1];
@@ -302,6 +323,17 @@ async function main() {
       return;
     }
     if (argv[0] === "first-preview") { await firstPreview(ask, root); return; }
+    if (argv[0] === "resume-preview" || argv[0] === "--resume-preview") {
+      // Resume after a failed Preview part: re-check (read only) that the GitHub part is fully applied,
+      // never re-apply it, then run only the Preview part.
+      const user = get("user");
+      if (user.login !== OWNER) throw new Error(`gh is logged in as ${user.login}, not ${OWNER}`);
+      const pending = pendingSetupSteps(readState());
+      if (pending.length) throw new Error(`GitHub 설정이 아직 다 적용되지 않았습니다(${pending.join(", ")}). 먼저: node .github/tools/setup/delivery-setup.mjs --apply`);
+      console.log("GitHub 설정: 모두 적용되어 있음(다시 적용하지 않음). Preview 단계만 진행합니다.");
+      await firstPreview(ask, root);
+      return;
+    }
 
     const apply = argv.includes("--apply");
     console.log(`MJU Find 자동 병합 초기 설정 (${apply ? "적용" : "dry run, 읽기만"})\n`);
@@ -315,7 +347,12 @@ async function main() {
     for (const s of plan) console.log(`  ${s.done() ? "✓ 이미 적용" : "○ 적용 예정"}  ${s.text}`);
     console.log("  — 변경 없음: 협업자, production·preview 환경 승인, 시크릿, CODEOWNERS, claude/* Ruleset");
     if (pre.problems.length) { console.error(`\n중단: 사전 확인 실패\n- ${pre.problems.join("\n- ")}`); process.exitCode = 1; return; }
-    if (!apply) { console.log("\ndry run 끝. 적용: --apply (첫 Preview까지: --apply --first-preview)"); return; }
+    if (!apply) { console.log("\ndry run 끝. 적용: --apply (첫 Preview까지: --apply --first-preview, 이미 적용했으면: resume-preview)"); return; }
+    if (plan.every((s) => s.done())) {
+      console.log("\nGitHub 설정은 모두 적용되어 있어 건너뜁니다(백업·변경 없음).");
+      if (argv.includes("--first-preview")) await firstPreview(ask, root);
+      return;
+    }
 
     const dir = join(homedir(), ".mju-find", "delivery-setup", new Date().toISOString().replace(/[:.]/g, "-"));
     mkdirSync(dir, { recursive: true });
@@ -349,8 +386,6 @@ async function main() {
   } catch (e) {
     console.error(`\nERROR: ${e.message}`);
     process.exitCode = 1;
-  } finally {
-    rl.close();
   }
 }
 

@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "AUTO-MERGE-CD",
   "goal": "위험도별 검증을 마친 일반 PR(low·medium, 작성자 oyueo-mm, 정책 파일 아님)이 소유자 클릭 없이 병합되고 vercel 병합 뒤 Preview가 자동 배포되게 한다. 권한 변경 없는 부분은 휴면 상태로 구현하고, 필요한 권한 변경은 한 번의 승인안으로 제출한다. 고위험·Production·운영 DB·시크릿 승인은 유지. 2026-12-08 소유자: #6~#10 통합 PR, 단일 초기 설정 스크립트, 협업자 제외·preview 승인 제거 보류",
-  "status": "review",
+  "status": "blocked",
   "priority": "P0",
   "risk": "high",
   "thread": "자동 병합·Preview 배포 자동화 설계",
@@ -80,11 +80,13 @@
     },
     {
       "item": "통합 PR 병합(high, 소유자)",
-      "state": "pending"
+      "state": "approved",
+      "basis": "소유자가 PR #10 병합(vercel eec04c9, 2026-12-08 01:18Z)"
     },
     {
       "item": "초기 설정 스크립트 실행(Ruleset·변수·auto-merge, 첫 Preview·Preview 시크릿)",
-      "state": "pending"
+      "state": "approved",
+      "basis": "소유자가 delivery-setup.mjs --apply --first-preview 실행(2026-12-08): GitHub 설정 적용됨, Preview 시크릿 단계는 Vercel 토큰 발급 403으로 실패 → VERCEL-TOKEN-DASHBOARD"
     },
     {
       "item": "협업자 제외",
@@ -96,28 +98,28 @@
     }
   ],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "verification-missing: 독립 심층 검증 필요(high), 이후 소유자 병합"
+    "state": "merged"
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
   "wait": {
-    "kind": "user_action",
-    "detail": "통합 PR 검증 뒤 병합, 설정 스크립트 실행, 클라우드 Setup script 붙여 넣기",
-    "action": "통합 PR 병합 → node .github/tools/setup/delivery-setup.mjs --apply --first-preview → env-setup.sh 붙여 넣기"
+    "kind": "dependency",
+    "detail": "첫 Preview는 VERCEL-TOKEN-DASHBOARD(대시보드 토큰 방식) 병합·소유자 재개 실행 뒤",
+    "action": "VERCEL-TOKEN-DASHBOARD 참고",
+    "on": [
+      "VERCEL-TOKEN-DASHBOARD"
+    ]
   },
-  "checkpoint": "#6~#10 통합(충돌 1건 해결), approvals JSON 비교·설정 스크립트·가드 런타임 시험 추가, 독립 검증 대기",
+  "checkpoint": "PR #10 병합, 소유자 설정 스크립트로 GitHub 설정(잠금 Ruleset 2·변수·allow_auto_merge·Ruleset 28936456) 적용. Preview 시크릿 단계는 토큰 발급 403으로 실패",
   "remaining": [
-    "통합 HEAD 독립 심층 검증",
-    "소유자: 통합 PR 병합·설정 스크립트·Setup script",
-    "적용 뒤 첫 검증(AUTO-MERGE.md 6장)",
+    "적용 뒤 첫 검증(AUTO-MERGE.md 6장, low PR로 진행)",
+    "첫 Preview(VERCEL-TOKEN-DASHBOARD)",
     "preview 승인 제거 검토(토큰·신뢰 경계)"
   ],
   "next_steps": [
-    "통합 PR 번호·HEAD를 총괄에 전달",
-    "검증 지적 반영"
+    "low PR로 merge-guard·auto-merge 실환경 검증"
   ],
   "decisions": [
     {
@@ -170,5 +172,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공), 컨텍스트 최대 500k"
   },
-  "updated_at": "2026-12-07T23:48:20Z"
+  "updated_at": "2026-12-08T09:00:00Z"
 }
