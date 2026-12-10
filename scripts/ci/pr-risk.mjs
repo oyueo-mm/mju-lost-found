@@ -29,12 +29,15 @@ export const HIGH_PATHS = [
   [/^prisma\//, "DB 스키마·마이그레이션"],
   [/^prisma7?\.config\.ts$/, "DB 설정"],
   [/^(package|package-lock|npm-shrinkwrap)\.json$/, "의존성"],
+  // Any package.json: Node resolves a bare import through the nearest package.json's own `name`/`exports`
+  // (self-reference) before node_modules, so scripts/package.json could redirect the deploy job's `pg`/`jiti`.
+  [/(^|\/)package\.json$/, "패키지 해석(자기 참조, 배포 작업이 import)"],
   [/^(vercel\.json|next\.config\.ts)$/, "배포·보안 헤더 설정"],
   [/^(\.vercelignore|\.npmrc)$/, "배포 업로드 범위·패키지 설치 설정"],
   // The deploy job (VERCEL_TOKEN in its environment) resolves bare imports (`pg`, `jiti`) from the nearest
   // node_modules above the importing file, loads .env through `dotenv/config` (prisma7.config.ts), and the
   // Vercel CLI builds and runs vercel.{ts,mts,js,mjs,cjs} config files: none of those may be auto-merged.
-  [/(^|\/)node_modules(\/|$)/,"패키지 해석 경로(배포 작업이 import)"],
+  [/(^|\/)node_modules(\/|$)/, "패키지 해석 경로(배포 작업이 import)"],
   [/(^|\/)\.env/, "환경 변수 파일(dotenv가 토큰 작업에 주입)"],
   [/^vercel\.(ts|mts|js|mjs|cjs|toml)$/, "Vercel CLI가 실행하는 설정 파일"],
   [/^certs\//, "운영·Preview DB 인증서(CA)"],
