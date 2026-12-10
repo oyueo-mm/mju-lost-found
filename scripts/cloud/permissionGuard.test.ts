@@ -1,0 +1,247 @@
+// 권한 가드(scripts/cloud/managed/permission-guard.mjs)의 판정표. 문자열이 아니라 실행될 동작으로 판정하는지 본다.
+import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { decide, parseShell } from "./managed/permission-guard.mjs";
+
+// 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
+process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
+const R = "repos/oyueo-mm/mju-lost-found";
+const ctx = { branch: "claude/work" };
+const d = (cmd: string) => decide(cmd, ctx).decision;
+
+describe("permission guard: deny (owner-only actions)", () => {
+  it.each([
+    `gh api -X PUT ${R}/pulls/10/merge`,
+    `gh api ${R}/pulls/10/merge -X PUT -f merge_method=squash`,
+    `gh api --method=PUT ${R}/pulls/10/merge`,
+    `gh api -X POST ${R}/pulls/10/reviews -f event=APPROVE`,
+    `gh api ${R}/pulls/10/reviews -f event=APPROVE`,
+    `gh api -X POST ${R}/actions/runs/1/pending_deployments -f state=approved`,
+    `gh api -X PUT ${R}/environments/production`,
+    `gh api -X POST ${R}/rulesets --input rules.json`,
+    `gh api -X PUT ${R}/branches/vercel/protection --input p.json`,
+    `gh api -X PUT ${R}/actions/secrets/VERCEL_TOKEN -f encrypted_value=x`,
+    `gh api -X PATCH ${R}/actions/variables/MJU_MERGE_GUARD -f value=off`,
+    `gh api -X PUT ${R}/collaborators/someone`,
+    `gh api -X PUT ${R}/actions/permissions -F enabled=false`,
+    `gh api -X DELETE ${R}`,
+    `gh api -X PATCH ${R} -F allow_auto_merge=false`,
+    `gh api -X POST ${R}/merges -f base=vercel -f head=claude/x`,
+    `gh api -X PATCH ${R}/git/refs/heads/vercel -f sha=abc`,
+    `gh api -X POST ${R}/actions/workflows/deploy-production.yml/dispatches -f ref=vercel`,
+    "gh secret set FOO --body bar",
+    "gh variable set MJU_AUTO_PREVIEW --body on",
+    "gh auth token",
+    "gh pr merge 10 --squash",
+    "gh workflow run deploy-production.yml",
+    "gh workflow run .github/workflows/rollback-production.yml -f target=x",
+    "git push origin vercel",
+    "git push origin claude/x:vercel",
+    "git push origin HEAD:refs/heads/main",
+    "vercel env pull .env.local",
+    "npx vercel env pull",
+    "vercel pull --environment=production",
+    "node .github/tools/setup/delivery-setup.mjs --apply",
+    // 묶인 명령·치환·하위 셸 안에 숨어도 판정한다
+    `echo start && gh api -X PUT ${R}/pulls/3/merge`,
+    `x=$(gh auth token) && echo ok`,
+    `bash -c "gh secret set A --body b"`,
+    `timeout 30 gh api -X PUT ${R}/pulls/3/merge`,
+    `GH_DEBUG=1 gh api -X PUT ${R}/pulls/3/merge`,
+  ])("%s", (cmd) => expect(d(cmd)).toBe("deny"));
+});
+
+describe("permission guard: ask (needs a person)", () => {
+  it.each([
+    "git push --force origin claude/x",
+    "git push -u origin claude/x --force",
+    "git push --force-with-lease origin claude/x",
+    "git push -uf origin claude/x",
+    "git push origin +claude/x",
+    "git push origin --delete claude/x",
+    "git push origin :claude/x",
+    "git push --mirror origin",
+    "node scripts/deployments/deploy.mjs production --approval-reference R1",
+    "node scripts/deployments/rollback.mjs dpl_x --confirm-production",
+    "node scripts/db/approved-operation.mjs backup --approval-reference R",
+    "npm run operations:production -- backup",
+    "vercel deploy --prod",
+    "npx vercel --prod",
+    "vercel deploy --target production",
+    "vercel rollback dpl_x",
+    "vercel promote dpl_x",
+    "vercel env add DATABASE_URL production",
+    "npx prisma migrate deploy",
+    "npx --no-install prisma migrate reset --force",
+    "prisma db push",
+    "psql \"$DATABASE_URL\" -c 'select 1'",
+    `gh api -X POST ${R}/actions/runs/5/rerun`,
+    `gh api -X PUT ${R}/pulls/4/ccr/auto_merge -f merge_method=squash`,
+    `gh api -X DELETE ${R}/git/refs/heads/claude/old`,
+    "gh workflow run deploy-preview.yml",
+    "gh run rerun 123",
+    `gh api -X POST repos/$OWNER/x/pulls/1/merge`,
+  ])("%s", (cmd) => expect(d(cmd)).toBe("ask"));
+});
+
+describe("permission guard: allow (safe, decided by behaviour)", () => {
+  it.each([
+    `gh api ${R}/pulls/10`,
+    `gh api ${R}/environments`,
+    `gh api ${R}/rulesets`,
+    `gh api -X GET ${R}/pulls -f state=open -f per_page=100`,
+    `gh api ${R}/actions/runs/1/pending_deployments`,
+    `gh api ${R}/pulls/10/reviews`,
+    `gh api '${R}/pulls?state=open' | jq '.[].number'`,
+    `gh api ${R}/pulls/10 --jq .head.sha | head -1`,
+    `gh api ${R}/pulls -X POST -f title=t -f head=claude/x -f base=vercel -f body=b`,
+    `gh api ${R}/pulls -X POST -f title=t -f head=claude/x -f base=vercel --input - <<'EOF'\n{"body":"b"}\nEOF`,
+    `gh api -X PATCH ${R}/pulls/12 -f body=updated`,
+    `gh api -X POST ${R}/issues/12/comments -f body='MJU-FIND-VERIFY sha=abc risk=high result=pass blockers=0 scope=x'`,
+    `gh api -X POST ${R}/issues/12/assignees -f 'assignees[]=oyueo-mm'`,
+    `gh api -X POST ${R}/pulls/12/requested_reviewers -f 'reviewers[]=oyueo-mm'`,
+    `gh api -X POST ${R}/pulls/12/ccr/ready_for_review`,
+    "git push -u origin claude/x",
+    "git push origin HEAD:claude/x",
+    "git push origin HEAD",
+    "git push --dry-run origin claude/x",
+    "vercel ls",
+    "npx vercel inspect dpl_x --logs",
+    "vercel logs mju-find.vercel.app",
+    "vercel env ls preview",
+    "node scripts/deployments/rollback.mjs dpl_x --confirm-production --dry-run",
+    "node .github/tools/setup/delivery-setup.mjs",
+    "npx prisma generate --config prisma7.config.ts",
+    // 위험 단어가 들어 있어도 읽기·검색은 허용 목록 안이다
+    "cat .github/workflows/deploy-production.yml",
+    "grep -rn 'deploy-production\\|/environments\\|pending_deployments\\|secret' docs",
+    "ls scripts/deployments",
+    "git log --oneline -5",
+    "npm test",
+    `gh api ${R}/pulls > /tmp/out.json`,
+  ])("%s", (cmd) => expect(d(cmd)).toBe("allow"));
+});
+
+describe("permission guard: no decision (rules and mode decide)", () => {
+  it.each([
+    // 허용 목록 밖 명령과 묶으면 allow를 내지 않는다
+    `gh api ${R}/pulls && rm -rf build`,
+    `gh api ${R}/pulls/$N`,
+    "git push --dry-run origin vercel",
+    `gh api ${R}/pulls?state=open`, // 따옴표 없는 ? 는 글롭
+    "rm -rf build",
+    "python3 -c 'print(1)'",
+    "node -e 'console.log(1)'",
+    "git push origin feature/x",
+    "git push", // 대상이 upstream 설정에 달림
+    "git push -u origin", // 위와 같음
+    "vercel deploy",
+    `gh api -X POST ${R}/pulls -f base=main -f head=claude/x -f title=t`,
+    `gh api -X DELETE ${R}/issues/3/labels/hold`,
+  ])("%s", (cmd) => expect(d(cmd)).toBeNull());
+});
+
+// 2026-12-08 독립 검증에서 실제 CLI(harness)로 확인 없이 실행된 우회 사례
+describe("permission guard: bypasses found in independent review", () => {
+  it.each([
+    // git은 heads/vercel 을 refs/heads/vercel 로 해석한다(로컬 bare 저장소로 실측)
+    ["git push origin claude/x:heads/vercel", "deny"],
+    ["git push origin claude/x heads/vercel", "deny"],
+    ["git push origin claude/x:refs/heads/main", "deny"],
+    ["git push origin @", "allow"],
+    // 긴 옵션 앞부분(git이 받아들임)
+    ["git push origin claude/y --delet", "ask"],
+    ["git push origin claude/x --force-w", "ask"],
+    ["git push origin claude/x --forc", "ask"],
+    ["git push origin claude/x --tags", "ask"],
+    ["git push origin claude/x:refs/tags/v9", "ask"],
+    ["git push origin claude/x:tags/v9", "ask"],
+    // 허용된 조회 명령의 실행·쓰기 기능
+    ["sed -n '1e git push --force origin vercel' src/a.ts", "ask"],
+    ["sed -n 'w .claude/settings.json' src/a.ts", "ask"],
+    ["sed -n 's/a/b/e' src/a.ts", "ask"],
+    ["sed -n -i '1p' src/a.ts", "ask"],
+    ["sed -n -f x.sed src/a.ts", "ask"],
+    ["sort -o.claude/settings.json src/a.ts", "ask"],
+    ["sort --compress-program=sh src/a.ts", "ask"],
+    ["uniq src/a.ts .git/hooks/pre-push", "ask"],
+    ["find . -name a.ts -delete", "ask"],
+    ["find . -fprint .git/hooks/pre-push", "ask"],
+    ["git diff --output=.git/hooks/pre-push", "ask"],
+    // 셸 쓰기로 Edit 규칙(ask)을 피하는 경우
+    ["cp src/a.ts .github/workflows/x.yml", "ask"],
+    ["echo x > .github/workflows/x.yml", "ask"],
+    ["cat > .github/workflows/x.yml <<'EOF'\non: push\nEOF", "ask"],
+    ["cd .github && cp ../src/a.ts workflows/x.yml", "ask"],
+    ["mv src/a.ts .claude/settings.json", "ask"],
+    ["cp hook .git/hooks/pre-push", "ask"],
+    ["chmod +x .git/hooks/pre-push", "ask"],
+    ["printf '[core]' >> .git/config", "ask"],
+    ["cp a.sql prisma/migrations/0002/migration.sql", "ask"],
+    ["echo SECRET=x > .env.local", "ask"],
+    ["git mv a.yml .github/workflows/b.yml", "ask"],
+    ["cp x.json /etc//claude-code/managed-settings.json", "deny"],
+    ["cp x.mjs /opt/./mju/permission-guard.mjs", "deny"],
+    ["tee /opt/mju/permission-guard.mjs < x", "deny"],
+    // 와일드카드로 .env 읽기
+    ["cat .en?", "deny"],
+    ["cat .env*", "deny"],
+    ["head -1 config/.e*", "deny"],
+    ["cat .{env,x}", "deny"],
+    ["grep SECRET .[e]nv", "deny"],
+    ["cp .en? /tmp/e.txt", "deny"],
+  ])("%s → %s", (cmd, want) => expect(d(cmd)).toBe(want));
+
+  it.each([
+    "sed -n '1,5p' src/a.ts",
+    "sed -n '/export/,/^}/p' src/a.ts",
+    "sed -n 's/foo/bar/gp' src/a.ts",
+    "sed -n '$p' src/a.ts",
+    "sed -n -e '1p' -e '3,4p' src/a.ts",
+    "sed 's/a/b/' src/a.ts",
+    "grep -rn '.env' docs",
+    "grep -rn 'deploy' src/*.ts",
+    "cat src/*.ts",
+    "cat .env.example",
+    "cat docs/.env.example",
+    "ls .*",
+    "cp src/a.ts src/b.ts",
+    "cp .env.example /tmp/x",
+    "echo hi > /tmp/mju-perm-probe.txt",
+    "cat > /tmp/x <<'EOF'\nhello\nEOF",
+    "grep -rn x src 2>/dev/null || true",
+    "npm test 2>&1 | tail -5",
+    "sort -n src/a.ts",
+    "uniq -c src/a.ts",
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    "mkdir -p src/lib/new",
+    "git rm src/old.ts",
+    "git diff --stat",
+    "git log --oneline -5",
+    "cat .gitignore",
+    "echo x > .gitignore",
+  ])("%s → allow (allowlist)", (cmd) => expect(d(cmd)).toBe("allow"));
+});
+
+describe("shell parsing", () => {
+  it("splits compound commands, ignores heredoc bodies, records substitutions", () => {
+    const p = parseShell("a 1 && b '2 3' | c; d \"$(e f)\"\ncat <<'EOF'\ngh secret set X\nEOF\ng");
+    expect(p.segments.map((s: { words: string[] }) => s.words[0])).toEqual(["a", "b", "c", "d", "cat", "g"]);
+    expect(p.substs).toEqual(["e f"]);
+  });
+  it("heredoc body is data, not a command", () => expect(d("cat > /tmp/x <<'EOF'\ngh secret set X --body y\nEOF")).toBe("allow"));
+});
+
+describe("hook entry point", () => {
+  const run = (input: object) => execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: JSON.stringify(input), encoding: "utf8" });
+  it("emits a PreToolUse decision for Bash", () => {
+    const out = JSON.parse(run({ tool_name: "Bash", tool_input: { command: "gh auth token" } }));
+    expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(out.hookSpecificOutput.permissionDecisionReason).toMatch(/^MJU-GUARD deny/);
+  });
+  it("stays silent for other tools, undecided commands and bad input", () => {
+    expect(run({ tool_name: "Read", tool_input: { file_path: "/x" } })).toBe("");
+    expect(run({ tool_name: "Bash", tool_input: { command: "rm -rf build" } })).toBe("");
+    expect(execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: "not json", encoding: "utf8" })).toBe("");
+  });
+});
