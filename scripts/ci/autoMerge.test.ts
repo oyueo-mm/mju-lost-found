@@ -176,7 +176,7 @@ describe("automatic Preview", () => {
 
 describe("pr-risk: files the deploy job runs with the token", () => {
   it.each([".vercelignore", ".npmrc", "certs/supabase-prod-ca-2021.crt", "src/lib/devstats/vercelDeployment.mjs",
-    "scripts/node_modules/pg/index.js", "node_modules/x/index.js", "src/node_modules/jiti/lib/index.cjs",
+    "scripts/node_modules/pg/index.js", "node_modules/x/index.js", "scripts/node_modules", "npm-shrinkwrap.json","src/node_modules/jiti/lib/index.cjs",
     ".env", ".env.preview.local", "scripts/.env", "vercel.ts", "vercel.mjs", "vercel.toml"])("%s is high", (p) => {
     expect(classifyRisk([file(p)]).risk).toBe("high");
   });
