@@ -1,6 +1,6 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-10 (자동 병합·자동 Preview 무개입 검증 완료 `61c69db`, 인프라 구축 종료. PR #22 병합 `2888cf4` push CI·자동 Preview 성공 확인, 서비스 기능 개발 재개).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-10 (자동 병합·자동 Preview 무개입 검증 완료 `61c69db`, 인프라 구축 종료. PR #22 병합 `2888cf4` push CI `verify` 성공 확인(문서만 바뀌어 자동 Preview는 gate가 정상적으로 건너뜀), 서비스 기능 개발 재개).** 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
