@@ -197,5 +197,5 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 ## 8. 사용자가 할 일 (전부)
 
 1. 통합 PR 병합(독립 검증 통과 뒤).
-2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번). 2026-12-08 실행에서 GitHub 설정은 적용됐고 Vercel 토큰 발급(CLI 로그인)만 403으로 실패했다. 남은 것: 대시보드에서 프로젝트 한정 토큰 발급 → `node .github/tools/setup/delivery-setup.mjs resume-preview`.
+2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번). 2026-12-08 실행에서 GitHub 설정은 적용됐고 Vercel 토큰 발급(CLI 로그인)만 403으로 실패했다. 남은 것: 대시보드에서 프로젝트 한정 토큰 발급 → `node .github/tools/setup/delivery-setup.mjs resume-preview`(Windows는 PowerShell 또는 Windows Terminal에서, 토큰 숨김 입력에 TTY 필요).
 3. claude.ai/code → 환경 "MJU Find" → Setup script에 `scripts/cloud/env-setup.sh` 전체 붙여 넣기(프로젝트 파일 `cloud-setup/env-setup.sh`와 같은 파일).

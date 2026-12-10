@@ -154,12 +154,15 @@ function cliCheck() {
     writeFileSync(join(work, ".vercel/project.json"), JSON.stringify({ orgId: project.orgId, projectId: project.projectId }));
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VERCEL_")));
     Object.assign(env, { VERCEL_TOKEN: token, VERCEL_ORG_ID: project.orgId, VERCEL_PROJECT_ID: project.projectId, VERCEL_TELEMETRY_DISABLED: "1", CI: "1" });
-    const r = spawnSync(process.execPath, [bin, "api", `/v6/deployments?projectId=${project.projectId}&limit=1`, "--global-config", join(dir, "config")], { cwd: work, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
-    if (r.status === 0) { try { return Array.isArray(JSON.parse(r.stdout).deployments); } catch { return false; } }
+    // Team pinned in the path (with a token the CLI does not apply VERCEL_ORG_ID by itself) and the answer
+    // must be this very project, so an empty or wrong-scope response cannot pass.
+    const r = spawnSync(process.execPath, [bin, "api", `/v9/projects/${project.projectId}?teamId=${project.orgId}`, "--global-config", join(dir, "config")], { cwd: work, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
+    if (r.status === 0) { try { return JSON.parse(r.stdout).id === project.projectId; } catch { return false; } }
     console.error(`  Vercel CLI ${pkg.version}: exit ${r.status}: ${redact((r.stderr || "").trim().split("\n").slice(-3).join(" | ")).slice(0, 300)}`);
     return false;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    // Windows antivirus/indexer locks: retry, and never let a cleanup failure abort the run (no token is on disk).
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.error(`  note: could not remove the temporary folder ${dir} (${e.code ?? e.message}); delete it later`); }
   }
 }
 

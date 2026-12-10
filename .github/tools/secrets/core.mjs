@@ -42,8 +42,10 @@ export function tokenFormatProblem(token) {
 /**
  * A dashboard-issued token must be limited to THIS project. Vercel documents that a
  * project-scoped token is denied every request outside its project, including team- and
- * user-level resources (changelog "Project-scoped Tokens"; CLI docs: `vercel login` OAuth
- * sessions cannot mint tokens, so the owner creates it in the dashboard).
+ * user-level resources (changelog "Project-scoped Tokens", per search results; not yet observed
+ * here, so a wrong assumption makes this reject every token, never accept a broad one).
+ * Vercel CLI 59.11.7 `tokens add` text: `vercel login` OAuth sessions cannot mint tokens, so the
+ * owner creates it in the dashboard.
  * `probes` holds the HTTP status (and body) the token got for:
  *   project      GET /v9/projects/<id>?teamId=<team>      must be 200 with this id
  *   deployments  GET /v6/deployments?projectId=<id>        must be 200 (the workflow lists them)
@@ -79,7 +81,7 @@ export function checkTokenScope(probes, projectId) {
 export function readHidden(prompt, { input = process.stdin, output = process.stdout } = {}) {
   return new Promise((resolveLine, reject) => {
     if (!input.isTTY || typeof input.setRawMode !== "function") {
-      const e = new Error("the token prompt needs an interactive terminal (stdin is not a TTY)");
+      const e = new Error(`the token prompt needs an interactive terminal (stdin is not a TTY)${process.platform === "win32" ? ": run it from PowerShell or Windows Terminal (Git Bash/mintty: prefix the command with winpty)" : ""}`);
       e.code = "NOT_TTY";
       reject(e);
       return;

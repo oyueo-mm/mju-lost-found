@@ -189,7 +189,7 @@ function steps(state, dependabotAppId) {
 export function pendingSetupSteps(state) {
   return steps(state, null).filter((s) => !s.done()).map((s) => s.id);
 }
-const nextVercelRulesetBackup =(r) => ({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors });
+const nextVercelRulesetBackup = (r) => ({ name: r.name, target: r.target, enforcement: r.enforcement, conditions: r.conditions, rules: r.rules, bypass_actors: r.bypass_actors });
 
 function undoAll(undo) {
   const problems = [];
@@ -264,13 +264,15 @@ async function firstPreview(ask, root) {
     run([".github/tools/secrets/register-preview-secrets.mjs", "--dry-run"]);
     if (!(await ask("위 확인이 맞고 대시보드에서 프로젝트 한정 토큰을 만들었으면, 토큰을 입력받아 Preview 시크릿 3개를 등록할까요? [y/N] "))) throw new Error("stopped before registering secrets");
     run([".github/tools/secrets/register-preview-secrets.mjs", "--confirm=REGISTER-PREVIEW"]);
-  } else console.log("\nPreview 시크릿 3개 등록되어 있음");
+  } else console.log("\nPreview 시크릿 3개 등록되어 있음 (이미 있던 VERCEL_TOKEN의 범위는 다시 확인하지 않음: 바꾸려면 등록 도구를 직접 실행)");
 
   const tip = get(`repos/${REPO}/git/ref/heads/vercel`).object.sha;
   const since = new Date(Date.now() - 5000).toISOString();
   const recent = (get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=10`).workflow_runs ?? []);
-  let run = recent.find((r) => r.status !== "completed" && r.head_sha === tip) ?? null;
-  if (run) console.log(`진행 중인 Deploy Preview 실행을 이어서 봅니다: ${run.html_url}`);
+  // Only an automatic (workflow_run) run is reused: it never moves the alias. A manual run may carry other inputs.
+  let run = recent.find((r) => r.status !== "completed" && r.head_sha === tip && r.event === "workflow_run") ?? null;
+  for (const other of recent.filter((r) => r.status !== "completed" && r !== run)) console.log(`참고: 다른 Deploy Preview 실행이 진행 중입니다(이 도구는 승인하지 않음): ${other.html_url}`);
+  if (run) console.log(`진행 중인 자동 Deploy Preview 실행을 이어서 봅니다: ${run.html_url}`);
   else {
     send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
     console.log(`Deploy Preview 실행 요청 (vercel ${tip.slice(0, 7)}, 고정 별칭 이동 없음)`);
