@@ -12,10 +12,10 @@
 | 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 완료 2026-12-08 | PR #1 병합 `65bef53`, push CI 성공, Ruleset 2개, CODEOWNERS |
 | 0-5 | Claude Code Web 첫 세션 검증 | 완료 2026-12-08(빌드 제외) | Built-in 환경에서 빌드 외 전 단계 통과. 세션 내 빌드는 전용 환경(Hugging Face 허용) 지정 시 가능, 선택 사항. CLOUD_DEVELOPMENT.md 2-1 |
 | 0-8 | AI 자원·토큰 효율·전달 정책, 작업 기록 체계, 읽기 전용 상태 도구(YachtLab 이식) | 완료 2026-12-08 (PR #5 병합) | AGENTS.md "AI 자원·전달 정책", `docs/tasks/`, `scripts/ci/*`·`scripts/context/*` |
-| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | 환경 생성 완료. Preview 시크릿은 소유자가 등록 도구 1회 실행(dry-run 통과 2026-12-08) | CI_CD.md 전환 단계 |
+| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | **완료 2026-12-10**: Preview 시크릿(프로젝트 한정 토큰), 첫 CI Preview run 48556456427 성공(PR #19). Production 시크릿은 별도 승인 | CI_CD.md 4-1 |
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 | 0-10 | 권한 확인 창 최소화(허용 목록 권한 가드, 실제 CLI 판정 하네스) | **완료 2026-12-10**: PR #13 병합 `23f3c2e`·Setup script 반영·`--installed` 통과(Auto 모드 미검증). 후속은 Vercel 토큰 발급 오류, 자동 병합·Preview 자동 배포 실환경 검증 | [PERMISSIONS.md](operations/PERMISSIONS.md) |
-| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용 완료(2026-12-08). 남은 것: Preview 시크릿 등록 완료(2026-12-10, 프로젝트 한정 토큰) → 첫 Preview는 `deploy.mjs --scope`로 CLI가 `/v2/user`를 조회해 404 실패, 수정 PR(`PREVIEW-PROJECT-TOKEN-DEPLOY`) 병합 뒤 재배포, low PR로 auto-merge 실환경 검증(PR #16은 CI 종료 뒤라 켜기 거부 → CI 진행 중에 켜야 함). 이후 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
+| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). 남은 것: `preview` 승인 제거·`MJU_AUTO_PREVIEW` 켜기(소유자 승인, AUTO-MERGE.md 5장 끝) → 앱 변경 low PR로 PR→CI→자동 병합→자동 Preview 무개입 검증 → 인프라 작업 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 

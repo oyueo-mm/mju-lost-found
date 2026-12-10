@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "PREVIEW-PROJECT-TOKEN-DEPLOY",
   "goal": "첫 CI Preview 배포 실패(Vercel CLI 59.11.7: Not able to load user ... User not found (404)) 해결: 토큰 권한을 넓히지 않고 프로젝트 한정 토큰으로 deploy.mjs가 배포되게 하고, 소유자 도구의 DEP0190 경고를 없앤 뒤 Preview 재배포로 확인한다. Production 변경 없음.",
-  "status": "review",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "Preview 배포 404 오류 해결",
@@ -38,32 +38,26 @@
   "tests": [
     { "name": "vitest scripts/deployments, previewSecrets, autoMerge", "result": "pass" },
     { "name": "cli-scope-check.mjs (고정 CLI 59.11.7, 모의 API): deploy·curl 기존 형식 실패 재현, 수정 형식 통과", "result": "pass" },
-    { "name": "독립 심층 검증 a1784f0: vercel curl --deployment도 /v2/user 조회로 실패(차단 1)", "result": "fail", "sha": "a1784f0847e46c529dcf35dc152f82fb82d905e1" }
+    { "name": "독립 심층 검증 a1784f0: vercel curl --deployment도 /v2/user 조회로 실패(차단 1)", "result": "fail", "sha": "a1784f0847e46c529dcf35dc152f82fb82d905e1" },
+    { "name": "Deploy Preview run 48556456427: READY, 커밋·CSP 확인 통과", "result": "pass", "sha": "32c4d2c" }
   ],
   "verification": {
     "scope": "--scope 제거 조건(VERCEL_TOKEN), curl 전체 URL 형식, 로컬 로그인 경로 유지, 토큰 권한 불변, DEP0190 제거, Production 미접촉",
-    "status": "pending"
+    "status": "passed",
+    "sha": "e199e958fad6df14c2f4e5f4e16a3ebedf1cf6c8"
   },
   "approvals": [],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "verification-missing: 독립 심층 검증(high), 이후 소유자 병합"
+    "state": "merged"
   },
   "deploy": {
     "target": "preview",
-    "state": "pending",
-    "blocked_by": "PR 병합 뒤 Deploy Preview 실행과 preview 환경 승인(소유자)"
+    "state": "deployed"
   },
   "wait": null,
-  "checkpoint": "검증 차단 1(curl) 수정, 재검증 전",
-  "remaining": [
-    "독립 재검증",
-    "소유자 병합",
-    "Preview 재배포로 vercel deploy·curl 확정"
-  ],
-  "next_steps": [
-    "새 HEAD 독립 재검증·검증 기록"
-  ],
+  "checkpoint": "PR #19 소유자 병합(32c4d2c), Preview dpl_2gNmdfT61DveCxaYBm8PWbwEYKtH 배포·확인",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     {
       "what": "VERCEL_TOKEN이 있으면 --scope를 붙이지 않음(로컬 로그인은 유지)",
@@ -87,5 +81,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
   },
-  "updated_at": "2026-12-10T13:05:00Z"
+  "updated_at": "2026-12-10T16:55:00Z"
 }

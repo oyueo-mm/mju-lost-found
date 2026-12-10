@@ -45,6 +45,12 @@ describe("workflow policy", () => {
     expect(t).not.toMatch(/pull_request/);
   });
 
+  it("deploy-preview: a manual run (or re-run) only by the repository owner", () => {
+    const t = code(workflows.find((w) => w.name === "deploy-preview.yml")!.text);
+    expect(t).toContain("github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner");
+    expect(t).not.toMatch(/\(github\.event_name == 'workflow_dispatch' \|\|/);
+  });
+
   it("no workflow turns auto-merge on or merges", () => {
     for (const w of workflows) expect(code(w.text)).not.toMatch(/enablePullRequestAutoMerge|merge-watch\.mjs (enable|drain)|pulls\/[^\s]*\/merge(\s|$)/);
   });

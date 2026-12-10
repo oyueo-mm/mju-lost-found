@@ -11,7 +11,8 @@
 # owner sets it), the gate runs scripts/ci/auto-preview.mjs and deploys only
 # when app files changed since the last successful Preview and fewer than
 # MJU_AUTO_PREVIEW_DAILY_MAX (default 3) Preview deployments started in 24 h.
-# The `preview` environment approval still applies to automatic runs.
+# Whether the `preview` environment still asks the owner is an environment
+# setting (docs/operations/AUTO-MERGE.md 5장 끝); manual runs are owner-only.
 #
 # Manual:
 #   - Actions > Deploy Preview > Run workflow (branch: vercel), or
@@ -60,10 +61,13 @@ concurrency:
 
 jobs:
   gate:
-    # manual: any vercel run. automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
+    # manual: a vercel run started (or re-run) by the repository owner only -- with no `preview` reviewer, this keeps
+    # write collaborators from running the token job outside the automatic path and its daily cap.
+    # automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
     # (github.sha of a workflow_run event is the default-branch tip; an older CI run deploys nothing).
     if: >-
-      github.ref == 'refs/heads/vercel' && (github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/vercel' &&
+      ((github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
       (vars.MJU_AUTO_PREVIEW == 'on' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-24.04
