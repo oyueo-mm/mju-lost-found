@@ -89,7 +89,7 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 - 시크릿 없는 `gate`가 기존 신뢰된 커밋 검사를 그대로 하고, 마지막으로 성공한 `preview` 배포 이후 **앱 파일**이 바뀌었는지(문서·테스트·CI 도구·워크플로만 바뀌면 건너뜀)와 24시간 배포 수(`MJU_AUTO_PREVIEW_DAILY_MAX`, 기본 3)를 본다. Function Storage(배포당 약 0.31GB)와 Active CPU 예산 때문이다. `deploy` 작업의 Storage 가드(`MAX_DEPLOYMENTS`)도 그대로다.
 - 자동 실행은 고정 별칭을 옮기지 않고 CSP는 report-only다.
 - `concurrency: deploy-preview`(취소 없음)로 실행 1개 + 대기 1개만 남는다. 여러 병합이 몰리면 최신 커밋 하나로 묶인다.
-- `preview` 환경 승인은 그대로 걸린다. 승인 제거와 `MJU_AUTO_PREVIEW` 켜기는 토큰 권한·배포 신뢰 경계 검증 뒤로 보류(5장 끝).
+- `preview` 환경 승인 제거와 `MJU_AUTO_PREVIEW` 켜기의 조건·절차는 5장 끝. 수동 실행은 저장소 소유자만.
 
 ### 3-7. Dependabot
 
@@ -169,7 +169,16 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 
 바꾸지 않는 것: 협업자(제외는 별도 승인), `production`·`preview` 환경 승인 규칙, 시크릿(첫 Preview의 Preview 시크릿 등록은 기존 도구와 소유자 y/N), CODEOWNERS, `claude/*` Ruleset, high·정책·승인 PR의 소유자 병합.
 
-**보류: `preview` 환경 승인자 제거.** `VERCEL_TOKEN`이 Production 배포 권한도 가지므로, (a) 프로젝트 한정 토큰으로 Preview 배포가 되는지(첫 Preview), (b) 토큰이 닿는 코드가 모두 high인지(`autoMerge.test.ts`의 배포 도구 import 시험), (c) Preview 전용 Vercel 프로젝트 분리 여부를 검증한 뒤 별도로 제안한다. 그 전까지 자동 Preview(`MJU_AUTO_PREVIEW`)도 켜지 않는다(켜면 병합마다 승인 요청이 생김).
+**`preview` 환경 승인자 제거 + 자동 Preview (2026-12-10 조건 확인, 소유자 승인 사항).** `VERCEL_TOKEN`이 같은 프로젝트의 Production 배포 권한도 가지므로 아래 조건을 확인했다.
+
+| 조건 | 결과 |
+| --- | --- |
+| (a) 프로젝트 한정 토큰으로 Preview 배포 | 통과: run 48556456427(`32c4d2c`, `dpl_2gNmdfT61DveCxaYBm8PWbwEYKtH`), 토큰은 `/v2/user`·다른 프로젝트 거부(등록 도구 증명) |
+| (b) 토큰과 함께 실행되는 코드가 모두 high(소유자 병합) | 통과: `scripts/deployments/*`와 그 import 폐포(`autoMerge.test.ts`), `prisma7.config.ts`와 그 import(`src/lib/db/*`), `prisma/`, 의존성(`package-lock.json`·`npm-shrinkwrap.json`, 그리고 Node 자기 참조 해석에 쓰이는 모든 `package.json`), 고정 CLI(`.github/`), `.npmrc`·`.vercelignore`·`vercel.json`·`vercel.{ts,mts,js,mjs,cjs,toml}`·`certs/`, 그리고 bare import가 해석되는 모든 `node_modules`(디렉터리·심볼릭 링크)와 dotenv가 읽는 `.env*`(독립 검증 B2~B5로 추가). 자동 병합되는 low·medium 변경은 토큰 작업에서 실행되지 않고 Vercel 원격 빌드에만 쓰인다(빌드에는 이 토큰이 없음) |
+| (c) 실행 진입점 | 자동: `vercel` push CI 성공 + 신뢰된 커밋(끝·CI 통과) + 앱 변경 + 24시간 3건 + Storage 가드(20개). 수동 실행·재실행: `gate`와 토큰 작업 `deploy`가 각각 `github.triggering_actor`를 확인한다. 토큰 작업은 소유자가 시작한 실행(재실행 포함)이거나 자동 실행의 첫 시도일 때만 돈다(`deploy`만 재실행하면 `gate`가 건너뛰어지므로 독립 검증 B1로 `deploy`에도 넣음, `workflowPolicy.test.ts`). 승인자가 없으면 쓰기 협업자가 수동 실행·재실행으로 상한 밖 배포를 할 수 있어서 추가했다. 소유자 계정 자격으로 도는 에이전트 세션도 소유자로 판정되므로, 에이전트는 Deploy Preview를 수동 실행·재실행하지 않는다(AGENTS.md 금지 작업과 같음). 새 조건은 정의 이후 실행에만 적용되므로, 옛 정의로 재실행될 수 있는 기존 Deploy Preview 실행(48538935293, 48556456427, 재실행 가능 30일)은 승인자 해제 전에 삭제한다. 건너뛴(skipped) 옛 자동 실행은 재실행되어도 옛 `gate`의 끝 커밋 검사에서 막히므로, ①(병합)이 ④(변수)보다 먼저여야 한다. 환경 배포 브랜치는 `vercel`만, 브랜치 생성·Push는 Admin만(1·2단계 Ruleset) |
+| (d) Preview 전용 Vercel 프로젝트 분리 | 하지 않음(환경 변수·도메인·OAuth 재설정이 커서 인프라 개편 금지 지시와 충돌). 남은 위험: 소유자 병합된 high 코드가 토큰으로 Production 배포를 할 수 있다(승인 클릭은 실행할 코드를 보여 주지 않아 이 위험은 원래 막지 못했다. 승인 클릭이 막던 협업자 수동 실행·재실행은 (c)의 실행자 확인이 대신한다). Production 배포는 `production` 환경 승인·별도 시크릿이 유지된다 |
+
+소유자 조작(되돌리기 쉬움, 순서대로): ① 실행자 확인 PR 병합 ② Actions → Deploy Preview → 기존 실행 48538935293·48556456427 삭제(실행 화면 ⋯ → Delete workflow run) ③ Settings → Environments → `preview` → Required reviewers 해제 → Save(배포 브랜치 규칙은 그대로) ④ `gh variable set MJU_AUTO_PREVIEW --body on --repo oyueo-mm/mju-lost-found`. 끄기: 변수 삭제 또는 `off`, 승인자 다시 지정.
 
 ## 6. 적용 후 첫 검증 (에이전트, 소유자 조작 없음)
 

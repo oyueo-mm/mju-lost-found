@@ -11,7 +11,8 @@
 # owner sets it), the gate runs scripts/ci/auto-preview.mjs and deploys only
 # when app files changed since the last successful Preview and fewer than
 # MJU_AUTO_PREVIEW_DAILY_MAX (default 3) Preview deployments started in 24 h.
-# The `preview` environment approval still applies to automatic runs.
+# Whether the `preview` environment still asks the owner is an environment
+# setting (docs/operations/AUTO-MERGE.md 5장 끝); manual runs are owner-only.
 #
 # Manual:
 #   - Actions > Deploy Preview > Run workflow (branch: vercel), or
@@ -22,8 +23,10 @@
 # like a Production one (docs/CI_CD.md, "시크릿 격리"):
 #   * job `gate` has NO secrets: trusted-commit check (vercel tip, CI passed)
 #     and the quality gate run there, with the normal npm install;
-#   * job `deploy` waits for the `preview` environment reviewer (owner, no
-#     admin bypass; deployment branch: vercel only), installs with
+#   * job `deploy` runs only for the owner or the first attempt of an
+#     automatic run (re-checked in the job itself), in the `preview`
+#     environment (deployment branch: vercel only; a reviewer only if the
+#     owner keeps one, AUTO-MERGE.md 5장 끝), installs with
 #     --ignore-scripts and a lockfile-pinned Vercel CLI while no secret is in
 #     the environment, and hands VERCEL_TOKEN / DB URLs only to the steps
 #     that use them;
@@ -60,10 +63,13 @@ concurrency:
 
 jobs:
   gate:
-    # manual: any vercel run. automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
+    # manual: a vercel run started (or re-run) by the repository owner only -- with no `preview` reviewer, this keeps
+    # write collaborators from running the token job outside the automatic path and its daily cap.
+    # automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
     # (github.sha of a workflow_run event is the default-branch tip; an older CI run deploys nothing).
     if: >-
-      github.ref == 'refs/heads/vercel' && (github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/vercel' &&
+      ((github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
       (vars.MJU_AUTO_PREVIEW == 'on' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-24.04
@@ -110,7 +116,12 @@ jobs:
 
   deploy:
     needs: gate
-    if: needs.gate.outputs.deploy == 'true'
+    # Checked again here, not only in `gate`: re-running just this job reuses the old gate outputs and skips the
+    # gate. So the token job runs only for the owner (any run, any attempt) or the first attempt of an automatic run.
+    if: >-
+      needs.gate.outputs.deploy == 'true' &&
+      (github.triggering_actor == github.repository_owner ||
+      (github.event_name == 'workflow_run' && github.run_attempt == 1))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: preview
