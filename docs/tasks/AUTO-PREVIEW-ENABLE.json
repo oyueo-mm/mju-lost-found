@@ -2,13 +2,13 @@
   "schema": "mju-find-task-v1",
   "id": "AUTO-PREVIEW-ENABLE",
   "goal": "preview 환경 수동 승인을 없애고 MJU_AUTO_PREVIEW를 켜서, 일반 저위험 PR이 PR 생성 → CI → 자동 병합 → Preview 자동 배포(앱 변경 시, 24시간 3건)까지 사용자 개입 없이 끝나는지 실환경으로 검증한 뒤 인프라 작업을 종료한다. Production 권한·승인 정책은 유지.",
-  "status": "blocked",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "Preview 배포 404 오류 해결",
   "branch": "claude/project-thread-3pbtex",
-  "prs": [20],
-  "head": null,
+  "prs": [20, 21],
+  "head": "25ac77af1bd88607ef79fe1efb00319cdeb532dc",
   "scope": {
     "files": [
       ".github/workflows/deploy-preview.yml",
@@ -35,38 +35,33 @@
     "escalations": []
   },
   "tests": [
-    { "name": "vitest workflowPolicy, autoMerge", "result": "pass" }
+    { "name": "verify.sh --skip-install --skip-build", "result": "pass", "sha": "25ac77af1bd88607ef79fe1efb00319cdeb532dc" },
+    { "name": "CI verify", "result": "pass", "sha": "25ac77af1bd88607ef79fe1efb00319cdeb532dc" },
+    { "name": "무개입 실환경: PR #21 → CI → auto-merge → Deploy Preview run 48624718390 → 커밋 확인", "result": "pass", "sha": "61c69dbdad00452e0f2b65a8cceacab6bc22abff" }
   ],
   "verification": {
-    "scope": "수동 실행·재실행 소유자 한정(gate와 deploy 모두 triggering_actor), 토큰 작업 실행 코드 high 폐포(node_modules·.env·vercel.* 포함), 자동 Preview 게이트 유지",
-    "status": "pending"
+    "scope": "수동 실행·재실행 소유자 한정(gate와 deploy 모두 triggering_actor, 자동은 첫 시도만), 토큰 작업 실행 코드 high 폐포(node_modules·package.json·npm-shrinkwrap·.env·vercel.*), 소유자 조작 문서, Production 워크플로 무변경",
+    "status": "passed",
+    "sha": "25ac77af1bd88607ef79fe1efb00319cdeb532dc"
   },
   "approvals": [
-    { "item": "preview 환경 승인자 제거 + 기존 Deploy Preview 실행 2건 삭제 + MJU_AUTO_PREVIEW=on", "state": "pending" }
+    {
+      "item": "preview 환경 승인자 제거 + 기존 Deploy Preview 실행 2건 삭제 + MJU_AUTO_PREVIEW=on",
+      "state": "approved",
+      "basis": "소유자(호호)가 프로젝트 스레드 결정 카드에서 승인(2026-12-10 18:52Z)하고 PR #20 병합·실행 삭제·변수 설정을 직접 수행했다고 스레드에 알림(19:03Z)"
+    }
   ],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "verification-missing: cb45a6f 독립 검증 fail(blockers=1) 수정 후 재검증, 이후 소유자 병합"
+    "state": "merged"
   },
   "deploy": {
     "target": "preview",
-    "state": "blocked",
-    "blocked_by": "소유자 승인·설정(실행 삭제, 승인자 해제, 변수)"
+    "state": "deployed"
   },
-  "wait": {
-    "kind": "user_action",
-    "detail": "보안 조건(AUTO-MERGE.md 5장 끝) 확인 뒤 소유자 승인과 조작 4개",
-    "action": "PR 병합 → 기존 Deploy Preview 실행 48538935293·48556456427 삭제 → Environments/preview Required reviewers 해제 → gh variable set MJU_AUTO_PREVIEW --body on"
-  },
-  "checkpoint": "4352f57 검증 fail(B1 deploy 단독 재실행, B2 node_modules) → a4bae10 검증 fail(B3 npm-shrinkwrap.json, B4 node_modules 심볼릭 링크) → cb45a6f 검증 fail(B5 scripts/package.json 자기 참조) → 수정 완료, 재검증 전",
-  "remaining": [
-    "재검증",
-    "소유자 승인·조작",
-    "앱 변경 low PR로 무개입 검증",
-    "인프라 작업 종료 기록"
-  ],
+  "checkpoint": "완료: 독립 검증 4회차 pass(25ac77a), 소유자 조작 완료, PR #21로 무개입 흐름 성공(dpl_ATJ2oBb74RRgRnQHAj4PyYscyW3E, 61c69db). 인프라 구축 종료",
+  "remaining": [],
   "next_steps": [
-    "새 HEAD 독립 검증"
+    "서비스 기능 개발 재개(ROADMAP 단계 1·2)"
   ],
   "decisions": [
     {
@@ -75,7 +70,7 @@
     },
     {
       "what": "node_modules(디렉터리·심볼릭 링크), npm-shrinkwrap.json, 모든 package.json(자기 참조 해석), .env*, vercel.{ts,mts,js,mjs,cjs,toml}를 high로",
-      "why": "토큰 작업의 bare import(pg, jiti)는 scripts/node_modules에서 먼저 해석되고, dotenv·Vercel CLI가 .env·vercel.* 설정을 읽음"
+      "why": "토큰 작업의 bare import(pg, jiti)는 가장 가까운 package.json과 scripts/node_modules에서 먼저 해석되고, npm ci는 shrinkwrap을 우선하며, dotenv·Vercel CLI가 .env·vercel.* 설정을 읽음"
     },
     {
       "what": "Preview 전용 Vercel 프로젝트 분리는 하지 않음",
@@ -83,9 +78,9 @@
     }
   ],
   "metrics": {
-    "owner_questions": 0,
+    "owner_questions": 1,
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
   },
-  "updated_at": "2026-12-10T17:25:00Z"
+  "updated_at": "2026-12-10T19:30:00Z"
 }
