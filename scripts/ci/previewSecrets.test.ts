@@ -133,3 +133,15 @@ describe("storeSecrets partial failure", () => {
     expect((r.deleteError as Error).message).toBe("403");
   });
 });
+
+describe("owner-run tools avoid DEP0190 (Node 24: args + shell: true)", () => {
+  it("passes npm on Windows as one command string, never an args array with a shell", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    for (const f of [".github/tools/secrets/register-preview-secrets.mjs", ".github/tools/setup/delivery-setup.mjs"]) {
+      const src = readFileSync(join(__dirname, "../..", f), "utf8");
+      expect(src, f).not.toMatch(/spawnSync\([^;]*\[[^;]*shell: process\.platform === "win32"/);
+      expect(src, f).toContain('spawnSync(["npm", ...npmArgs].join(" ")');
+    }
+  });
+});

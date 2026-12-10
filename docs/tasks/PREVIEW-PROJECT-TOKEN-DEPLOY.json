@@ -1,0 +1,85 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PREVIEW-PROJECT-TOKEN-DEPLOY",
+  "goal": "첫 CI Preview 배포 실패(Vercel CLI 59.11.7: Not able to load user ... User not found (404)) 해결: 토큰 권한을 넓히지 않고 프로젝트 한정 토큰으로 deploy.mjs가 배포되게 하고, 소유자 도구의 DEP0190 경고를 없앤 뒤 Preview 재배포로 확인한다. Production 변경 없음.",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "Preview 배포 404 오류 해결",
+  "branch": "claude/project-thread-3pbtex",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/deployments/deploy.mjs",
+      "scripts/deployments/vercelScope.mjs",
+      "scripts/deployments/vercelScope.test.ts",
+      "scripts/deployments/cli-scope-check.mjs",
+      ".github/tools/secrets/register-preview-secrets.mjs",
+      ".github/tools/setup/delivery-setup.mjs",
+      "scripts/ci/previewSecrets.test.ts",
+      "docs/CI_CD.md",
+      "docs/operations/handover.md"
+    ]
+  },
+  "depends_on": [
+    "VERCEL-TOKEN-DASHBOARD"
+  ],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "원인 조사와 CLI 소스 분석(총괄 지정)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "vitest scripts/deployments, previewSecrets, autoMerge", "result": "pass" },
+    { "name": "cli-scope-check.mjs (고정 CLI 59.11.7, 모의 API): --scope 재현 실패, 수정 인자 배포 성공", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "--scope 제거 조건(VERCEL_TOKEN), 로컬 로그인 경로 유지, 토큰 권한 불변, DEP0190 제거, Production 미접촉",
+    "status": "pending"
+  },
+  "approvals": [],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "verification-missing: 독립 심층 검증(high), 이후 소유자 병합"
+  },
+  "deploy": {
+    "target": "preview",
+    "state": "pending",
+    "blocked_by": "PR 병합 뒤 Deploy Preview 실행과 preview 환경 승인(소유자)"
+  },
+  "wait": null,
+  "checkpoint": "수정·테스트·오프라인 재현 완료, PR 전",
+  "remaining": [
+    "PR·독립 검증",
+    "소유자 병합",
+    "Preview 재배포로 vercel deploy·curl 확정"
+  ],
+  "next_steps": [
+    "PR 생성·검증 기록"
+  ],
+  "decisions": [
+    {
+      "what": "VERCEL_TOKEN이 있으면 --scope를 붙이지 않음(로컬 로그인은 유지)",
+      "why": "CLI는 --scope가 있으면 /v2/user를 먼저 조회하고 프로젝트 한정 토큰은 거부됨. 토큰이 환경에서 오면 CLI가 기억된 팀을 버리고 링크(VERCEL_ORG_ID/PROJECT_ID)로 팀을 정하므로 --scope의 원래 목적이 없음. vercel/vercel#16999가 지원하는 경로"
+    },
+    {
+      "what": "토큰 재발급·권한 확대·워크플로 구조 변경 없음",
+      "why": "사용자 지시(기존 토큰 재사용, 최소 권한, 인프라 개편 금지)"
+    },
+    {
+      "what": "rollback.mjs는 이번에 바꾸지 않음",
+      "why": "Production 경로이고 vercel rollback·inspect의 프로젝트 토큰 지원은 미확인. 별도 작업으로 보고"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
+  },
+  "updated_at": "2026-12-10T12:53:00Z"
+}
