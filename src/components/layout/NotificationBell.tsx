@@ -31,6 +31,7 @@ export function NotificationBell({ unreadCount }: { unreadCount: number }) {
   return (
     <Link
       href="/notifications"
+      prefetch={false}
       aria-label={
         liveUnreadCount > 0
           ? `${t("nav.notifications")} (${t("nav.unreadNotifications", { count: liveUnreadCount })})`

@@ -19,7 +19,7 @@
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 
-1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정). 2026-12-10: 홈 카테고리 칩 10개의 `/search` prefetch 끔(Preview 자동 배포, Production은 다음 승인 릴리스에 포함). 콜드 스타트 측정은 남음.
+1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정). 2026-12-10: 홈 카테고리 칩 10개의 `/search` prefetch 끔(Preview 자동 배포, Production은 다음 승인 릴리스에 포함). 2026-12-11(S3-CPU): 전역 내비게이션·목록·페이지네이션·검색 빠른 링크 등 공통 `<Link>`와 `LinkButton`도 prefetch 끔(가드 테스트 `linkPrefetch.test.ts`). 모델 로딩은 이미 프로세스당 1회 promise 캐시라 코드 변경 없음, 콜드 스타트 실측은 남음. robots·cron 점검 결과 추가 변경 불필요.
 2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
 3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
 4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부(보류), 두 번째 승인자 계정 또는 Preview 전용 Vercel 프로젝트(개발 브랜치 Preview 허용 조건), Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
