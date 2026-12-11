@@ -4,7 +4,7 @@
   "goal": "강조색이 라이트·다크·시스템 모드와 고대비에서 항상 글자·버튼으로 읽히도록(WCAG AA 4.5:1, 고대비 7:1) 테마 토큰을 보정한다. 기존 디자인(명지 블루 기본값)은 바꾸지 않는다.",
   "status": "in_progress",
   "priority": "P2",
-  "risk": "low",
+  "risk": "medium",
   "thread": "UI/UX와 강조색 개선",
   "branch": "claude/project-thread-jvvmr2",
   "prs": [],
@@ -39,8 +39,7 @@
   "approvals": [
     {
       "item": "병합·Preview",
-      "state": "not_needed",
-      "basis": "low 위험, 자동 병합 대상"
+      "state": "not_needed"
     }
   ],
   "merge": {
