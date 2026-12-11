@@ -366,6 +366,13 @@ function noteObservation() {
   });
 }
 
+// "<day>|<metric>": split at the first "|" only (the day never has one), so
+// a metric name can never be cut short and collide with another in a batch.
+export function splitDailyKey(key: string): { day: string; metric: string } {
+  const at = key.indexOf("|");
+  return { day: key.slice(0, at), metric: key.slice(at + 1) };
+}
+
 export async function flushTimings(): Promise<void> {
   await Promise.all([...classifications]);
   if (pending.size === 0 && pendingDaily.size === 0 && pendingDailyMinimum.size === 0 && hourlySinceMarked) return;
@@ -390,9 +397,9 @@ export async function flushTimings(): Promise<void> {
   // a batch is written
   // whole or not at all. If it fails it goes back into memory and is retried
   // with the next batch (never written twice: nothing was committed).
-  const dailyJson = JSON.stringify(daily.map(([key, n]) => ({ day: key.split("|")[0], metric: key.split("|")[1], value: n })));
+  const dailyJson = JSON.stringify(daily.map(([key, n]) => ({ ...splitDailyKey(key), value: n })));
   const rowsJson = JSON.stringify(rows.map((r) => ({ hour: r.hour, route: r.route, count: r.count, errors: r.errors, total_ms: r.totalMs, buckets: r.buckets })));
-  const minimaJson = JSON.stringify(minima.map(([key, value]) => ({ day: key.split("|")[0], metric: key.split("|")[1], value })));
+  const minimaJson = JSON.stringify(minima.map(([key, value]) => ({ ...splitDailyKey(key), value })));
   try {
     await prisma.$transaction([
       prisma.$executeRaw`INSERT INTO "MetricDaily" ("day", "metric", "value")

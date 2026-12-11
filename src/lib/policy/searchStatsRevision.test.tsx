@@ -33,6 +33,10 @@ describe("검색어 통계 개정 (개인정보처리방침)", () => {
     expect(s5).toContain(`검색어별 합계는 ${SEARCH_TERM_RETENTION_DAYS}일간 보관 후 삭제하며`);
     expect(s5).toContain(`${MIN_TERM_COUNT}회 이상 검색된 검색어만 표시합니다`);
     expect(s5).toContain("화면 간 이동(바로 앞 화면 종류)");
+    // 2항 no longer says typed search text is never kept: it points to 5항
+    expect(s5).not.toContain("검색에 입력한 문장·사진은 결과를 만드는 데만 사용하고 저장하지 않습니다");
+    expect(s5).toContain("검색에 입력한 사진은 결과를 만드는 데만 사용하고 저장하지 않습니다");
+    expect(s5).toContain("5항의 검색어 통계(검색한 사람과 연결하지 않는 검색어별 횟수");
   });
 
   it("keeps the 2026-11-05 text as a sourced archive without the new items, linked from the history page", () => {

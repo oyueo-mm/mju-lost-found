@@ -49,7 +49,10 @@ export const isSearchBoard = (v: unknown): v is SearchBoard => (SEARCH_BOARDS as
 
 const EDGE = "[\\s\"'`.,!?~·…()\\[\\]{}<>\\-_/\\\\|:;*#+=]+";
 const EDGE_PUNCTUATION = new RegExp(`^${EDGE}|${EDGE}$`, "gu");
-const DIGIT_RUN = /\d(?:[\s.\-_/]?\d){4,}/u;
+// Five or more digits with nothing but separators between them (spaces,
+// punctuation of any kind): 60231234, 010-1234-5678, 010,1234,5678,
+// "010 -1234 -5678". A letter between numbers breaks the run (아이폰 15 프로).
+const DIGIT_RUN = /\d(?:[^\p{L}\d]*\d){4,}/u;
 const ADDRESS = /@|https?:|www\.|:\/\/|\.(?:com|net|org|kr|io|me|ly)\b/iu;
 
 // The term a search is counted under, or why its words are not kept
@@ -59,7 +62,9 @@ export function searchTermOf(raw: string | null | undefined): { term: string } |
   const text = raw
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    // "|" separates a counter's day and name in the batched write
+    // (record.ts): never part of a stored name
+    .replace(/[\p{Cc}\p{Cf}|]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim()
     .replace(EDGE_PUNCTUATION, "");

@@ -10,6 +10,9 @@ describe("searchTermOf (what is kept of a search's words)", () => {
     expect(searchTermOf("에어팟​ 케이스\n")).toEqual({ term: "에어팟 케이스" });
     expect(searchTermOf("아이폰 15 프로")).toEqual({ term: "아이폰 15 프로" });
     expect(searchTermOf("갤럭시 s24")).toEqual({ term: "갤럭시 s24" });
+    // "|" is the batched write's key separator: never inside a stored name
+    expect(searchTermOf("우산|x")).toEqual({ term: "우산 x" });
+    expect(searchTermOf("|우산|")).toEqual({ term: "우산" });
   });
 
   it("has nothing to count for empty words", () => {
@@ -22,6 +25,10 @@ describe("searchTermOf (what is kept of a search's words)", () => {
     ["010-1234-5678", "number"],
     ["01012345678 연락주세요", "number"],
     ["카드 1234.5678", "number"],
+    ["010,1234,5678", "number"],
+    ["010 -1234 -5678", "number"],
+    ["(010) 1234 5678", "number"],
+    ["학번:60 23 12 34", "number"],
     ["someone@mju.ac.kr", "address"],
     ["https://example.com/x", "address"],
     ["www.example.org", "address"],
@@ -35,6 +42,7 @@ describe("searchTermOf (what is kept of a search's words)", () => {
 
   it("keeps a 4-digit number and up to four words", () => {
     expect(searchTermOf("2024 학생증")).toEqual({ term: "2024 학생증" });
+    expect(searchTermOf("아이폰 15 프로 256")).toEqual({ term: "아이폰 15 프로 256" }); // a word between the numbers
     expect(searchTermOf("검정 가죽 반지갑 프라다")).toEqual({ term: "검정 가죽 반지갑 프라다" });
     expect(searchTermOf("가".repeat(MAX_TERM_CHARS))).toEqual({ term: "가".repeat(MAX_TERM_CHARS) });
   });
