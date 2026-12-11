@@ -100,6 +100,7 @@
 | 쓰기 권한 협업자 3명 정리 | 접근 정책 | 제외는 보류(사용자 결정 2026-12-08). 개인 저장소라 읽기 하향은 불가(공식 문서) → 브랜치·태그 잠금 Ruleset으로 대체([AUTO-MERGE.md](AUTO-MERGE.md) 4-1) |
 | 자동 병합·Preview 자동 배포(AUTO-MERGE-CD) | 통합 PR 병합 + 소유자 초기 설정 스크립트 1회 | PR #10 병합(2026-12-08), 소유자 설정 스크립트로 GitHub 설정 적용 완료(`allow_auto_merge=true` 확인). 첫 Preview 완료(2026-12-10). low PR auto-merge 실환경 확인(PR #18). **완료(2026-12-10)**: PR #20(토큰 작업 실행자 제한, 토큰 작업 실행 코드 high, 독립 검증 4회차 pass) 병합 후 소유자가 옛 실행 2건 삭제·`preview` 승인자 해제·`MJU_AUTO_PREVIEW=on` 적용. PR #21(앱 주석 1줄, low)로 PR 생성 → CI → 자동 병합 → 자동 Preview → 커밋 확인이 사용자 개입 없이 성공(위 1장). 인프라 구축 작업 종료. 끄기: 변수 삭제 또는 `off` |
 | Claude Code 권한 정책 개편(PERMISSIONS-1) | 완료(2026-12-10) | PR #13 병합 `23f3c2e`, 환경 Setup script 반영(소유자 승인). 새 컨테이너 시작 로그 `MJU-INIT managed=0fd749520fe8 guard=57357218282f`(이전 561d20e529b7과 다름). `harness.mjs --installed`(manual) 274건 전부 통과·MASKED 0(25건 묶음 단위 간헐 missing은 해당 묶음 재실행으로 통과). Auto 모드 판정은 이 환경에서 측정 불가라 미검증. 가드는 보안 경계가 아니며 서버 측 보호가 경계다. 상세 [PERMISSIONS.md](PERMISSIONS.md). 권한 인프라 추가 개선 없음 |
+| 반복 확인 창 제거(PERMISSIONS-STALL) | 정책 파일 PR(high) → 소유자 병합 → Setup script 갱신 | 2026-12-11: auto 스레드 3개가 가드 자신의 `sed -i` ask로 멈춤(실측). 대체 가능한 명령은 ask 대신 deny+대체 방법(PERMISSIONS.md 7장). `denyInsteadOfPrompting`은 SDK 모드 실측으로 동작 확인, 마이그레이션·워크플로 편집이 막히는 영향 때문에 소유자 결정 대기. 다른 세션에서 멈춘 스레드 취소는 불가(실측). 병합 뒤 Setup script 갱신, 새 스레드 `guard=` 해시 확인 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |

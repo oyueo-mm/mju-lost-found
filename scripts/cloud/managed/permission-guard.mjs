@@ -178,6 +178,12 @@ export function normalize(words) {
 // ── 개별 동작 분류 ──────────────────────────────────────────────────────────────────────────────────────────
 const D = (decision, reason) => ({ decision, reason });
 const NONE = D(null, "");
+// 대체 가능한 명령(2026-12-11): 확인 창(ask)을 띄우면 사람이 올 때까지 스레드가 멈춘다(auto 모드에서도 훅의 ask는
+// 분류기가 아니라 확인 창으로 간다). 정상 도구로 같은 일을 할 수 있는 명령은 확인 대신 거부하고, 거부 사유에 허용된
+// 대체 방법을 적어 에이전트가 바로 다른 방법으로 이어가게 한다. 승인이 실제로 필요한 동작(강제 Push, 보호 경로 쓰기,
+// 배포·DB·워크플로 실행 등)은 여기에 넣지 않는다.
+const REPLACEABLE = (what, alt) => D("deny", `${what}. 대체: ${alt}`);
+const ALT_EDIT = "파일 수정은 Edit 도구, 새 파일은 Write 도구를 쓴다. 읽기는 Read·Grep 도구나 sed -n 'N,Mp'. 묶은 명령은 나눠서 다시 실행한다";
 
 // gh api 인자 해석
 export function parseGhApi(args) {
@@ -541,19 +547,20 @@ export function classifySed(args) {
     files.push(a);
   }
   if (!scripts.length && files.length) scripts.push(files.shift());
-  if (inPlace) return { ...D("ask", "sed -i(파일 직접 수정)는 Edit 도구를 쓰거나 확인이 필요하다"), files };
-  if (scriptFile) return { ...D("ask", "sed -f 스크립트 파일은 내용을 판정할 수 없다"), files };
-  if (!sandbox && !scripts.every(isSafeSedScript)) return { ...D("ask", "sed 스크립트에 명령 실행·파일 쓰기(e·w·r 등)가 있을 수 있다"), files };
+  if (inPlace) return { ...REPLACEABLE("sed -i(파일 직접 수정)는 쓰지 않는다", ALT_EDIT), files };
+  if (scriptFile) return { ...REPLACEABLE("sed -f 스크립트 파일은 내용을 판정할 수 없다", ALT_EDIT), files };
+  if (!sandbox && !scripts.every(isSafeSedScript)) return { ...REPLACEABLE("sed 스크립트에 명령 실행·파일 쓰기(e·w·r 등)나 판정할 수 없는 명령이 있다", ALT_EDIT), files };
   return { ...NONE, files };
 }
 
 // 허용 규칙에 있는 조회 명령 가운데 파일을 쓰거나 다른 프로그램을 실행하는 옵션
 function classifyReaderOptions(base, a) {
-  if (base === "sort" && a.some((x) => /^-[^-]*o/.test(x) || /^--(o|ou|out|outp|outpu|output|com|comp|compr|compre|compres|compress|compress-)/.test(x))) return D("ask", "sort 출력 파일·압축 프로그램 옵션은 확인이 필요하다");
-  if (base === "uniq" && a.filter((x) => !/^-/.test(x)).length > 1) return D("ask", "uniq의 두 번째 인자는 출력 파일이다");
-  if (base === "tree" && a.some((x) => x === "-o" || /^-o./.test(x))) return D("ask", "tree -o는 파일을 쓴다");
-  if (base === "find" && a.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(x))) return D("ask", "find의 실행·삭제·파일 쓰기 동작은 확인이 필요하다");
-  if (base === "date" && a.some((x) => /^-s|^--set/.test(x))) return D("ask", "시스템 시간 변경은 확인이 필요하다");
+  const ALT_REDIRECT = "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)이나 Write 도구를 쓴다";
+  if (base === "sort" && a.some((x) => /^-[^-]*o/.test(x) || /^--(o|ou|out|outp|outpu|output|com|comp|compr|compre|compres|compress|compress-)/.test(x))) return REPLACEABLE("sort 출력 파일·압축 프로그램 옵션은 쓰지 않는다", ALT_REDIRECT);
+  if (base === "uniq" && a.filter((x) => !/^-/.test(x)).length > 1) return REPLACEABLE("uniq의 두 번째 인자(출력 파일)는 쓰지 않는다", ALT_REDIRECT);
+  if (base === "tree" && a.some((x) => x === "-o" || /^-o./.test(x))) return REPLACEABLE("tree -o(파일 쓰기)는 쓰지 않는다", ALT_REDIRECT);
+  if (base === "find" && a.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/.test(x))) return REPLACEABLE("find의 실행·삭제·파일 쓰기 동작(-exec -delete -fprint 등)은 쓰지 않는다", "find로 목록만 얻고, 내용 검색은 Grep 도구, 수정은 Edit 도구, 그 밖의 처리는 대상 파일을 이름으로 적은 단일 명령으로 한다");
+  if (base === "date" && a.some((x) => /^-s|^--set/.test(x))) return REPLACEABLE("시스템 시간 변경은 하지 않는다", "date는 옵션 없이 조회만 한다");
   return NONE;
 }
 
@@ -595,8 +602,8 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
-      if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(D("ask", "git grep 의 추적 밖 파일 검색 옵션은 확인이 필요하다"));
-      if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(D("ask", "git 출력 파일 옵션은 확인이 필요하다"));
+      if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
+      if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
     }
     if (READERS.has(base)) {
       let files = a.filter((x) => !/^-/.test(x));
@@ -635,6 +642,15 @@ function classifyCommand(rawWords, ctx = {}) {
   if (base === "npm" && (a[0] === "run" || a[0] === "run-script") && NPM_SCRIPTS[a[1]]) return classifyScript(NPM_SCRIPTS[a[1]], a.slice(2));
   if ((base === "bash" || base === "sh" || base === "zsh") && a[0] === "-c" && a[1] !== undefined) return { ...decide(a[1], ctx), nested: true };
   if (base === "eval") return { ...decide(a.join(" "), ctx), nested: true };
+  // 인라인 인터프리터 스크립트(python -c·heredoc·표준 입력, perl -e·-i)는 내용을 판정할 수 없어 분류기·확인 창으로 가고,
+  // 대부분 파일 수정이라 Edit·Write로 대체된다(2026-12-11 auto 스레드 정지 사례).
+  if (/^python(\d+(\.\d+)?)?$/.test(base)) {
+    const k = a.findIndex((x) => !/^-/.test(x) || x === "-");
+    const opts = k < 0 ? a : a.slice(0, k);
+    const versionOnly = a.length > 0 && a.every((x) => /^(-V|--version|-h|--help)$/.test(x));
+    if (!versionOnly && !opts.some((x) => /^-[A-Za-z]*m/.test(x)) && (opts.some((x) => /^-[A-Za-z]*c/.test(x)) || k < 0 || a[k] === "-")) return REPLACEABLE(`${base} 인라인 스크립트(-c·heredoc·표준 입력)는 쓰지 않는다`, `${ALT_EDIT}. 데이터 처리는 jq, 또는 Write 도구로 만든 스크립트 파일을 node로 실행한다`);
+  }
+  if (base === "perl" && (a.some((x) => /^-[A-Za-z]*[ieE]/.test(x)) || !a.some((x) => !/^-/.test(x)))) return REPLACEABLE("perl 인라인 스크립트·파일 직접 수정(-e·-i)은 쓰지 않는다", ALT_EDIT);
   if (base === "sed") return classifySed(a);
   if (FILTERS.has(base)) return D("filter", "");
   return NONE;
@@ -661,7 +677,7 @@ export function decide(command, ctx = {}) {
   for (const { r } of results) if (RANK[r.decision] && (!worst || RANK[r.decision] > RANK[worst.decision])) worst = r;
   if (worst) return D(worst.decision, worst.reason);
   // `>|`(noclobber 무시 쓰기)는 리다이렉션으로 해석되지 않아 보호 경로 판정을 우회하므로 직접 확인을 요구한다.
-  if (/>\|/.test(String(command))) return D("ask", "`>|` 쓰기 리다이렉션은 확인이 필요하다");
+  if (/>\|/.test(String(command))) return REPLACEABLE("`>|` 쓰기 리다이렉션은 쓰지 않는다", "`>` 리다이렉션이나 Write 도구를 쓴다");
   // allow는 위험 탐지 층이 아니라 엄격 허용 목록(strictAllow)만 낸다. 위 층의 allow·filter 판정은 쓰지 않는다.
   if (parsed.unsafe) return NONE;
   const s = strictAllow(String(command), ctx);
@@ -1682,7 +1698,7 @@ export function strictAllow(command, ctx = {}) {
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
     // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
-    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 커 비밀 파일 확인 불가`, ask: true }; }
+    try { if (scanSecrets(realish(p), opt).length) return { ok: false, reason: `${why}: 범위 안에 비밀 파일`, deny: true }; } catch { return { ok: false, reason: `${why}: 범위가 너무 커 비밀 파일 확인 불가. 대체: 검색 범위를 좁히거나(예: src) Grep 도구를 쓴다`, deny: true }; }
   }
   return { ok: true, reason: `허용 목록: ${[...names].join(", ")}` };
 }

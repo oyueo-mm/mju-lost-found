@@ -25,7 +25,7 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 
 | 구분 | 허용 목록(요약, 정확한 옵션은 가드의 명세) | 허용 목록 밖 → 사람 확인·분류기 | 거부(deny) |
 |---|---|---|---|
-| 조회·검색 | `ls` `cat` `head` `tail` `wc` `grep` `rg` `find`(이름 조건만) `sed`(출력·주소·치환 스크립트만) `sort` `uniq` `cut` `tr` `diff` `jq` `stat` `du` `tree` 등 | `sed` `e`·`w`·`r`·`-i`, `sort -o`·`--compress-program`, `find -exec`·`-delete`, 작업 루트 밖 경로 | `.env` 비밀 파일 읽기(와일드카드 포함), 인증 파일 |
+| 조회·검색 | `ls` `cat` `head` `tail` `wc` `grep` `rg` `find`(이름 조건만) `sed`(출력·주소·치환 스크립트만) `sort` `uniq` `cut` `tr` `diff` `jq` `stat` `du` `tree` 등 | 작업 루트 밖 경로 | `.env` 비밀 파일 읽기(와일드카드 포함), 인증 파일. **대체 가능 명령(7장)**: `sed -i`·`-f`·`e`·`w`·`r`, `sort -o`·`--compress-program`, `uniq` 출력 파일, `tree -o`, `find -exec`·`-delete`·`-fprint`, `git grep --untracked`·`--no-index`, `git diff/log --output`, `>|`, `python -c`·heredoc·표준 입력, `perl -e`·`-i`, 깊이 초과 재귀 검색 |
 | 파일 쓰기 | `cp` `mv` `mkdir` `touch` `chmod +x`, `echo`·`printf`·heredoc 리다이렉션(작업 루트 안, 보호 경로 밖) | 보호 경로 쓰기, 쓰기 명령의 글롭 | 관리 설정·가드 파일 |
 | 테스트·빌드·의존성 | `npm test` `npm run lint/build/test/download-model/operations:validate` `npm ci` `npm install <레지스트리 패키지>` `npx vitest/eslint/tsc/next typegen·build/prisma generate·validate·format/playwright test` `bash scripts/ci/verify.sh` | 알 수 없는 도구 옵션, `npm` 다른 스크립트 | |
 | Git | 조회 하위 명령(옵션 목록 안), add·commit·switch·checkout -b·restore --staged·stash·merge·cherry-pick·fetch/pull `origin`·ls-remote, `git push origin <claude/*>`(`HEAD:claude/*`, `-u`, `--dry-run`) | 전역 옵션 `-c`·`--git-dir`, `--upload-pack`·`--receive-pack`, 강제·삭제·태그 Push, 축약 옵션 | `vercel`·`main`으로 Push(`heads/vercel` 포함) |
@@ -87,3 +87,35 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 - 허용 목록이 좁아져 전보다 확인이 늘 수 있는 명령: 변수·명령 치환을 쓰는 셸, `node -e`·`python -c`, 허용 목록에 없는 옵션. 자주 쓰는 형태가 확인에 걸리면 위 5장 절차로 옵션을 더한다.
 - 인자 없는 `git push`는 대상이 upstream 설정에 달려 허용하지 않는다. 작업 브랜치는 `git push -u origin claude/<이름>`으로 Push한다.
 - 로컬 Windows 세션은 경로 형식이 달라 허용 목록의 경로 검사가 보수적으로 동작한다(작업 루트 밖으로 보이면 확인).
+
+## 7. 대체 가능한 명령은 확인 대신 거부 (2026-12-11)
+
+### 7-1. 원인 (실측)
+
+2026-12-11 auto 모드 스레드 3개(UI·캠퍼스·CPU)가 `sed -i … && npx vitest …`, `sed -i … && sed -n 16p …`에서 사람을 기다리며 멈췄다. 세션 기록의 확인 요청 사유는 모두 `MJU-GUARD ask: sed -i…`였다. 즉 **가드 자신의 ask**가 원인이다. 훅이 ask를 내면 auto 모드에서도 분류기가 아니라 확인 창으로 간다(공식 문서 hooks "PreToolUse decision control", 아래 실측 일치). 네 번째 스레드(공유)는 `git push -u -f`(강제 Push, 실제 승인 대상)에서 멈췄다.
+
+### 7-2. 변경
+
+정상 도구로 같은 일을 할 수 있는 명령은 ask 대신 **deny + 사유에 대체 방법**을 낸다(가드 `REPLACEABLE`). 에이전트는 거부 사유를 읽고 바로 Edit·Write·Read·Grep 도구나 나눈 단일 명령으로 이어간다. 대상은 2장 표의 "대체 가능 명령"이다. 이 변경은 기존 판정을 엄격하게만 바꾼다(ask → deny). allow가 늘어난 사례는 없다.
+
+그대로 ask인 것(실제 승인 대상): 강제·삭제·태그 Push, 보호 경로(`.github` `.claude` `.git` `prisma/migrations` `.env*`) 쓰기(`>|` 포함), 워크플로 실행·재실행, 배포·롤백, DB 작업, 인증 변경. 관리 설정의 ask 규칙도 그대로다.
+
+회귀: `permissionGuard.test.ts`의 "replaceable commands" 묶음(실제 멈춘 명령 포함), `cases.mjs` 17절(`stall.*`). 실제 CLI 하네스(manual·auto) 통과.
+
+### 7-3. 조사·실측: denyInsteadOfPrompting, PermissionRequest, PreToolUse
+
+실측 도구: [`sdk-probe.mjs`](../../scripts/cloud/permissions/sdk-probe.mjs). 웹 세션과 같은 SDK(stream-json) 모드로 실제 CLI(2.1.345)를 돌려 확인 창 요청(`can_use_tool`)이 화면으로 가는지 본다.
+
+| 설정 | 가드 ask(`sed -i`, 변경 전)·강제 Push | 결과 |
+|---|---|---|
+| 기본(default·auto 모두) | 확인 창 요청이 화면으로 간다 | 사람이 답할 때까지 멈춤. 웹 스레드 사례와 같다 |
+| `permissions.denyInsteadOfPrompting: true`(`--settings`) | 확인 창 없이 자동 거부 | Claude는 "approval surface 없음, 재시도 말고 사용자에게 알리고 나머지 진행" 문구와 원래 사유를 받는다. default·auto 모두 같다 |
+| PermissionRequest 훅(deny) | 훅은 불리지만 **확인 창 요청도 함께** 화면으로 간다 | 훅이 먼저 답하면 훅 결정이 이긴다(화면 지연 8초 실측). 화면에는 잠깐 확인 창이 보일 수 있다 |
+
+공식 문서 요약: `denyInsteadOfPrompting`은 2.1.319+, user·managed 설정과 `--settings`에서만 읽는다(저장소 `.claude/settings.json`은 안 됨). 문서의 지원 표면 목록에 클라우드(웹) 세션은 없지만, 웹 세션도 같은 CLI가 관리 설정(`/etc/claude-code`)을 읽으므로 관리 설정에 넣으면 적용될 것으로 본다(**웹 실환경 미검증**, Setup script 적용 뒤 확인 필요). 켜면 질문·계획 도구가 빠지고, auto 모드의 "분류기 3회 연속 차단 시 확인 창으로 전환"도 거부로 바뀐다.
+
+**적용하지 않은 이유(소유자 결정 대상)**: 켜면 확인 창이 하나도 뜨지 않는 대신, 지금 사람이 승인해 진행하는 작업(`prisma/migrations` 새 마이그레이션 파일, `.github/workflows` 수정, 강제 Push)이 클라우드 스레드에서 **항상 거부**되어 할 수 없게 된다. 단계 3 기능 개발에 마이그레이션이 필요할 수 있어 이번 변경에는 넣지 않았다.
+
+### 7-4. 이미 멈춘 스레드 (실측)
+
+다른 세션에서 프로젝트 스레드를 멈추거나 확인 창에 답할 수 없다. `interrupt_session`은 "a non-user event from another session is not accepted", `send_message` priority `now`는 "an interrupting priority from another session is not accepted"로 거부됐다. priority `next`는 전달되지만 대기 중인 확인 창을 풀지 않는다(해당 사례는 사용자가 거부해 풀렸다). 따라서 멈춘 스레드는 화면에서 사람이 거부·승인해야 하고, 해결책은 처음부터 확인 창이 뜨지 않게 하는 것(7-2, 선택적으로 7-3)이다. 확인 창이 풀린 뒤에는 스레드 맥락이 그대로 이어진다.

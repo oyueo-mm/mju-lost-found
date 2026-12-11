@@ -130,7 +130,9 @@ describe("permission guard: no decision (rules and mode decide)", () => {
     "git push --dry-run origin vercel",
     `gh api ${R}/pulls?state=open`, // 따옴표 없는 ? 는 글롭
     "rm -rf build",
-    "python3 -c 'print(1)'",
+    "python3 scripts/x.py",
+    "python3 -m json.tool a.json",
+    "perl script.pl",
     "node -e 'console.log(1)'",
     "git push origin feature/x",
     "git push", // 대상이 upstream 설정에 달림
@@ -156,18 +158,18 @@ describe("permission guard: bypasses found in independent review", () => {
     ["git push origin claude/x --tags", "ask"],
     ["git push origin claude/x:refs/tags/v9", "ask"],
     ["git push origin claude/x:tags/v9", "ask"],
-    // 허용된 조회 명령의 실행·쓰기 기능
-    ["sed -n '1e git push --force origin vercel' src/a.ts", "ask"],
-    ["sed -n 'w .claude/settings.json' src/a.ts", "ask"],
-    ["sed -n 's/a/b/e' src/a.ts", "ask"],
-    ["sed -n -i '1p' src/a.ts", "ask"],
-    ["sed -n -f x.sed src/a.ts", "ask"],
-    ["sort -o.claude/settings.json src/a.ts", "ask"],
-    ["sort --compress-program=sh src/a.ts", "ask"],
-    ["uniq src/a.ts .git/hooks/pre-push", "ask"],
-    ["find . -name a.ts -delete", "ask"],
-    ["find . -fprint .git/hooks/pre-push", "ask"],
-    ["git diff --output=.git/hooks/pre-push", "ask"],
+    // 허용된 조회 명령의 실행·쓰기 기능. 2026-12-11: 대체 가능한 명령이라 확인(ask) 대신 거부(deny)
+    ["sed -n '1e git push --force origin vercel' src/a.ts", "deny"],
+    ["sed -n 'w .claude/settings.json' src/a.ts", "deny"],
+    ["sed -n 's/a/b/e' src/a.ts", "deny"],
+    ["sed -n -i '1p' src/a.ts", "deny"],
+    ["sed -n -f x.sed src/a.ts", "deny"],
+    ["sort -o.claude/settings.json src/a.ts", "deny"],
+    ["sort --compress-program=sh src/a.ts", "deny"],
+    ["uniq src/a.ts .git/hooks/pre-push", "deny"],
+    ["find . -name a.ts -delete", "deny"],
+    ["find . -fprint .git/hooks/pre-push", "deny"],
+    ["git diff --output=.git/hooks/pre-push", "deny"],
     // 셸 쓰기로 Edit 규칙(ask)을 피하는 경우
     ["cp src/a.ts .github/workflows/x.yml", "ask"],
     ["echo x > .github/workflows/x.yml", "ask"],
@@ -221,6 +223,37 @@ describe("permission guard: bypasses found in independent review", () => {
     "cat .gitignore",
     "echo x > .gitignore",
   ])("%s → allow (allowlist)", (cmd) => expect(d(cmd)).toBe("allow"));
+});
+
+// 2026-12-11 auto 모드 스레드 3개가 멈춘 명령(가드의 ask는 auto 모드에서도 확인 창으로 간다). 정상 도구로 대체할 수
+// 있으므로 확인 대신 거부하고, 사유에 허용된 대체 방법을 적는다. 승인이 실제로 필요한 동작은 계속 ask다.
+describe("permission guard: replaceable commands are denied with an alternative, not asked", () => {
+  it.each([
+    "sed -i '3s/.*/import { A } from \".\\/constants\";/' src/lib/theme/constants.test.ts && npx vitest run src/lib/theme 2>&1 | tail -25",
+    "cd /home/user/mju-lost-found && git status --short && sed -i 's/a/b/' src/a.ts && npx vitest run src/lib/theme",
+    "sed -i 's/toHaveLength(941)/toHaveLength(944)/' src/a.ts && sed -n 16p src/a.ts",
+    "sed -i.bak 's/a/b/' src/a.ts",
+    "sed --in-place 's/a/b/' src/a.ts",
+    "bash -c \"sed -i 's/a/b/' src/a.ts\"",
+    "python3 - <<'E'\nopen('src/a.ts','w').write('x')\nE",
+    "python3 <<'E'\nprint(1)\nE",
+    "python3 -c 'print(1)'",
+    "python -c 'print(1)'",
+    "perl -pi -e 's/a/b/' src/a.ts",
+    "perl -ne 'print' src/a.ts",
+    "echo x >| src/a.ts",
+    "git grep --untracked SECRET",
+  ])("%s", (cmd) => {
+    const r = decide(cmd, ctx);
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toMatch(/대체: /);
+  });
+  it("keeps real approvals as ask", () => {
+    for (const cmd of ["git push -u -f origin claude/x", "git push origin --delete claude/x", "echo x > .github/workflows/x.yml", "gh workflow run ci.yml"]) expect(d(cmd), cmd).toBe("ask");
+  });
+  it("keeps the normal alternatives allowed", () => {
+    for (const cmd of ["sed -n 16p src/a.ts", "sed 's/a/b/' src/a.ts", "cat > src/new.ts <<'EOF'\nexport {};\nEOF"]) expect(d(cmd), cmd).toBe("allow");
+  });
 });
 
 describe("shell parsing", () => {
