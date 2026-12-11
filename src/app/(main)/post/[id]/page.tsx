@@ -36,6 +36,10 @@ import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 import { campusLabelKey, postCategoryLabel, postTypeLabelKey, statusLabelKeyOrNull } from "@/lib/i18n/labels";
 import { recordDaily } from "@/lib/metrics/record";
+import type { Metadata } from "next";
+import { PUBLIC_POST_WHERE } from "@/lib/posts/service";
+import { ShareButtons } from "@/components/post/ShareButtons";
+import { postShareDescription } from "@/lib/share/postShare";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그를
 // 쓴다. 타임존은 언제나 Asia/Seoul 그대로 -- 캠퍼스에서 실제로 일어난
@@ -76,6 +80,46 @@ function Notice({ short, full, more }: { short: string; full: string; more: stri
       <p className="mt-1.5 [overflow-wrap:anywhere]">{full.replace(/^\p{Extended_Pictographic}️?\s*/u, "")}</p>
     </details>
   );
+}
+
+// 링크 미리보기(OG): 공개 글(숨김·삭제 아님)만, 제목·종류·캠퍼스 정도의 최소
+// 정보로 만든다. 본문·작성자·사진·연락 정보는 넣지 않는다. 숨김·삭제·없는 글,
+// 잘못된 주소는 일반 메타데이터(색인 제외)로 돌려 존재 여부도 드러내지 않는다.
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ type?: string }>;
+}): Promise<Metadata> {
+  const [{ id: idParam }, { type: typeParam }] = await Promise.all([params, searchParams]);
+  const id = Number(idParam);
+  const typeResult = postTypeSchema.safeParse(typeParam);
+  const generic: Metadata = { robots: { index: false, follow: false } };
+  if (!Number.isInteger(id) || id < 1 || !typeResult.success) return generic;
+  const type = typeResult.data;
+  try {
+    const select = { title: true, campus: true } as const;
+    const row =
+      type === "lost"
+        ? await prisma.lostPost.findFirst({ where: { id, ...PUBLIC_POST_WHERE }, select })
+        : await prisma.foundPost.findFirst({ where: { id, ...PUBLIC_POST_WHERE }, select });
+    if (!row) return generic;
+    const t = await getTranslator();
+    const typeLabel = t(postTypeLabelKey(type));
+    const campusKey = campusLabelKey(row.campus);
+    const title = `[${typeLabel}] ${row.title}`;
+    const description = postShareDescription([typeLabel, campusKey ? t(campusKey) : row.campus, t("brand.name")]);
+    return {
+      title,
+      description,
+      alternates: { canonical: `/post/${id}?type=${type}` },
+      openGraph: { type: "article", title, description, siteName: t("brand.name") },
+    };
+  } catch (error) {
+    console.error("Failed to build post metadata", error);
+    return generic;
+  }
 }
 
 export default async function PostDetailPage({
@@ -399,6 +443,8 @@ export default async function PostDetailPage({
           </dl>
 
           <ExpandableDescription text={post.description} className="text-[15px] leading-relaxed text-foreground" />
+
+          {!tempHidden && !post.removedAt && <ShareButtons type={type} id={post.id} title={post.title} />}
 
           {/* The main action. Phase 10/14: someone else's post only (never a
               chat with yourself); signed out, the same button goes through
