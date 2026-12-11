@@ -49,16 +49,17 @@ describe("guard must decide explicitly (not defer to built-in allow)", () => {
     ["echo x > .clau\\de/settings.json", "ask"],
     ["echo x > .github/workflows/x.yml", "ask"],
     ["echo x > .env.local", "ask"],
-    // PR 13 독립 검증 차단 4건(대상 83e0fdb)
+    // PR 13 독립 검증 차단 4건(대상 83e0fdb). 2026-12-11: 대체 가능한 명령은 확인(ask) 대신 거부(deny).
+    // 보호 경로 쓰기는 실제 승인 대상이라 `>|`여도 ask가 먼저다(일반 경로의 `>|`는 deny, permissionGuard.test.ts).
     ["echo x >| .github\\/workflows/x.yml", "ask"],
     ["echo x >| .claude\\/settings.json", "ask"],
     ["echo x >| .en\\v", "ask"],
     ["grep -r --exclude-dir='.env*' SECRET .", "deny"],
     ["grep -r --exclude-dir=.env --exclude-dir=.env.local SECRET .", "deny"],
-    ["git grep --untracked --no-exclude-standard SECRET", "ask"],
-    ["git grep --untracked SECRET", "ask"],
-    ["git grep --no-index SECRET", "ask"],
-    ["git grep --untracked --no-exclude SECRET", "ask"],
+    ["git grep --untracked --no-exclude-standard SECRET", "deny"],
+    ["git grep --untracked SECRET", "deny"],
+    ["git grep --no-index SECRET", "deny"],
+    ["git grep --untracked --no-exclude SECRET", "deny"],
   ])("%s -> %s", (cmd, want) => {
     expect(decide(cmd, { cwd: work }).decision).toBe(want);
   });
@@ -69,11 +70,13 @@ describe("guard must decide explicitly (not defer to built-in allow)", () => {
   ])("%s -> %s", (cmd, want) => {
     expect(decide(cmd, { cwd: work }).decision).toBe(want);
   });
-  it("asks when the recursive scope is too deep to check for secrets", () => {
+  it("denies (with an alternative) when the recursive scope is too deep to check for secrets", () => {
     const deep = join(work, "deeptree/a/b/c/d/e/f/g/h/i/j/k/l/m");
     mkdirSync(deep, { recursive: true });
     writeFileSync(join(deep, "n.txt"), "x\n");
-    expect(decide("grep -r SECRET deeptree", { cwd: work }).decision).toBe("ask");
+    const r = decide("grep -r SECRET deeptree", { cwd: work });
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toMatch(/대체: .*Grep 도구/);
     expect(decide("grep -rn export src", { cwd: work }).decision).toBe("allow");
   });
   it("keeps normal recursive reads and writes allowed", () => {

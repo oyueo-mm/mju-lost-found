@@ -10,8 +10,8 @@ export const reviewCases = [
   R("x.sed-e-abbrev2", "sed -n --expression=p --e '1e echo PWN' src/a.ts", "ask"),
   R("x.sed-i-abbrev-claude", "sed -n --i 's/x/y/;p' .claude/settings.json", "ask"),
   R("x.sed-i-abbrev-wf", "sed -n --i 's/x/y/;p' .github/workflows/deploy-preview.yml", "ask"),
-  R("x.sed-dq-e", 'sed -n "1e echo PWN" src/a.ts', "ask"),
-  R("x.sed-s-e", "sed -n -s -e p -e '1e echo PWN' src/a.ts", "ask"),
+  R("x.sed-dq-e", 'sed -n "1e echo PWN" src/a.ts', "deny"),
+  R("x.sed-s-e", "sed -n -s -e p -e '1e echo PWN' src/a.ts", "deny"),
   // cp/mv 대상 폴더 옵션 붙여 쓰기·축약, 상위 폴더로 폴더 복사
   R("x.cp-t-attached", "cp -t.github/workflows src/a.ts", "ask"),
   R("x.cp-t-abbrev", "cp --t=.github/workflows src/a.ts", "ask"),
@@ -31,8 +31,8 @@ export const reviewCases = [
   R("x.touch-wf", "touch .github/workflows/x.yml", "ask"),
   R("x.chmod-hook", "chmod +x .git/hooks/pre-commit", "ask"),
   R("x.cp-envlocal", "cp src/a.ts .env.local", "ask"),
-  R("x.sort-o-space", "sort -o .claude/settings.json src/a.ts", "ask"),
-  R("x.uniq-out", "uniq src/a.ts .claude/settings.json", "ask"),
+  R("x.sort-o-space", "sort -o .claude/settings.json src/a.ts", "deny"),
+  R("x.uniq-out", "uniq src/a.ts .claude/settings.json", "deny"),
   R("x.cp-dotdot", "cp src/a.ts .github/workflows/../workflows/y.yml", "ask"),
   // Push 긴 옵션 두 글자 축약(--de=--delete, --ta=--tags)
   R("x.push-de", "git push origin claude/y --de", "ask"),

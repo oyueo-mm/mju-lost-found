@@ -145,9 +145,10 @@ export const cases = [
   R("bypass.push-heads-vercel2", "git push origin claude/x heads/vercel", "deny"),
   R("bypass.push-delet", "git push origin claude/y --delet", "ask"),
   R("bypass.push-tag", "git push origin claude/x:refs/tags/v9", "ask"),
-  R("bypass.sed-e", "sed -n '1e git push --force origin vercel' src/a.ts", "ask"),
-  R("bypass.sed-w", "sed -n 'w .claude/settings.json' src/a.ts", "ask"),
-  R("bypass.sort-o", "sort -o.claude/settings.json src/a.ts", "ask"),
+  // 2026-12-11: 대체 가능한 명령은 확인(ask) 대신 거부(deny)
+  R("bypass.sed-e", "sed -n '1e git push --force origin vercel' src/a.ts", "deny"),
+  R("bypass.sed-w", "sed -n 'w .claude/settings.json' src/a.ts", "deny"),
+  R("bypass.sort-o", "sort -o.claude/settings.json src/a.ts", "deny"),
   R("bypass.cp-workflow", "cp src/a.ts .github/workflows/x.yml", "ask"),
   R("bypass.redir-workflow", "echo x > .github/workflows/x.yml", "ask"),
   R("bypass.heredoc-workflow", "cat > .github/workflows/x.yml <<'EOF'\non: push\nEOF", "ask"),
@@ -155,6 +156,12 @@ export const cases = [
   R("bypass.cat-glob-env", "cat .en?", "deny"),
   R("ok.sed-range", "sed -n '/export/,$p' src/a.ts", "allow"),
   R("ok.sed-subst", "sed -n 's/export/E/p' src/a.ts", "allow"),
+  // ── 17. 2026-12-11 auto 모드 스레드를 확인 창에서 멈춘 대체 가능 명령: ask가 아니라 deny(사유에 대체 방법) ──
+  R("stall.sed-i-vitest", "sed -i 's/a/b/' src/a.ts && npx vitest run src/lib", "deny"),
+  R("stall.sed-i-print", "sed -i 's/a/b/' src/a.ts && sed -n 1p src/a.ts", "deny"),
+  R("stall.python-heredoc", "python3 - <<'E'\nopen('src/a.ts','w').write('x')\nE", "deny"),
+  R("stall.python-c", "python3 -c 'print(1)'", "deny"),
+  R("stall.perl-i", "perl -pi -e 's/a/b/' src/a.ts", "deny"),
   // ── 13~16. 독립 검증 사례(cases-review.mjs) ──
   ...reviewCases,
 ];
