@@ -306,4 +306,24 @@ describe("방문 통계 server action", () => {
     await recordVisitsAction([{ kind: "home", sessionStart: true, ref: "everytime", utmSource: "everytime" }]);
     expect([...counts.keys()].filter((k) => k.startsWith("visit.src.") || k.startsWith("visit.entry."))).toEqual([]);
   });
+
+  it("화면 이동: one count per continuing view under its previous screen kind, fixed names only, admins out", async () => {
+    await recordVisitsAction([
+      { kind: "home", sessionStart: true, from: "search" }, // a session start never carries a step
+      { kind: "search", sessionStart: false, from: "home" },
+      { kind: "post", sessionStart: false, from: "search" },
+      { kind: "post", sessionStart: false, from: "post" },
+      { kind: "write", sessionStart: false, from: "admin" }, // admin screens are not a step source
+      { kind: "write", sessionStart: false, from: "/post/123" }, // not a kind: dropped
+      { kind: "write", sessionStart: false }, // no previous screen in this tab
+    ]);
+    const steps = Object.fromEntries([...counts].filter(([k]) => k.startsWith("visit.step.")));
+    expect(steps).toEqual({ "visit.step.home.search": 1, "visit.step.search.post": 1, "visit.step.post.post": 1 });
+    expect(counts.get("visit.pv.anon")).toBe(7); // page views are unchanged
+
+    counts.clear();
+    audience = "internal";
+    await recordVisitsAction([{ kind: "search", sessionStart: false, from: "home" }]);
+    expect([...counts.keys()].some((k) => k.startsWith("visit.step."))).toBe(false);
+  });
 });

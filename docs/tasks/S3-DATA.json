@@ -1,0 +1,64 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S3-DATA",
+  "goal": "관리자 분석 센터(S3-ADMIN)가 쓸 데이터 계층: 화면→화면 이동 집계와 등록 퍼널 단계 간 이탈 조회(PR A), 검색어·0건 결과(미충족 수요) 집계(PR B, 개인정보 최소 수집·보관 기간·표시 임계값 문서화). 기존 flow·inflow·landing·postFunnel과 중복하지 않고 관리자 page.tsx는 바꾸지 않는다. 운영 DB 변경 없음.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "medium",
+  "thread": "검색어와 행동 경로 분석 데이터",
+  "branch": "claude/project-thread-fg9h6l",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/metrics/transitions.ts",
+      "src/lib/metrics/postFunnelReport.ts",
+      "src/lib/metrics/pathAnalysis.ts",
+      "src/lib/metrics/visits.ts",
+      "src/components/layout/VisitBeacon.tsx",
+      "src/app/visitActions.ts",
+      "docs/operations.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "개인정보 최소 수집과 집계 설계(총괄 지정)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "vitest visitActions·transitions·postFunnelReport·pathAnalysis", "result": "pass" },
+    { "name": "tsc --noEmit, eslint(변경 파일)", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "화면 이동 수집이 고정 이름(16x16)만 만들고 경로·번호·식별자를 보내지 않는지, 관리자·통계 제외 브라우저 제외, 조회 함수가 원시 SQL 없이 수집 시작일 이후만 합산하는지",
+    "status": "pending"
+  },
+  "approvals": [
+    { "item": "PR A 병합(medium, auto-merge 적격)", "state": "not_needed", "basis": "DELIVERY-POLICY: low·medium은 독립 검증 후 auto-merge" },
+    { "item": "PR B 병합(high: 개인정보 경로·보유기간 정리 변경)", "state": "pending" },
+    { "item": "Production 배포", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "PR 생성·CI·독립 검증" },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
+  "wait": null,
+  "checkpoint": "PR A 구현·단위 테스트 통과(화면 이동 집계, pathAnalysis 조회 함수)",
+  "remaining": [
+    "PR A: verify.sh, PR, 독립 검증 댓글, auto-merge",
+    "PR B: 검색어·0건 결과 집계, 개인정보처리방침 안내, 90일 보관 정리, 조회 함수",
+    "코디네이터에 데이터 계층 병합 알림(S3-ADMIN 시작)"
+  ],
+  "next_steps": ["verify.sh --skip-install", "PR A 생성"],
+  "decisions": [
+    { "what": "화면 이동은 새 테이블 없이 MetricDaily 고정 이름 카운터(visit.step.<from>.<to>)로", "why": "마이그레이션 불필요, 기존 배치 쓰기 재사용(추가 DB 쓰기·CPU 없음), 개인별 경로 비저장 원칙 유지" },
+    { "what": "이전 화면은 탭별 sessionStorage로 판단", "why": "localStorage 공유 시 나란히 연 두 탭이 서로의 이동으로 섞임" },
+    { "what": "조회 함수는 prisma 타입 쿼리(groupBy)만 사용", "why": "원시 SQL 없이 새 이름공간(audience_v3.visit.step.)만 읽으면 되고, 위험도·검토 범위를 줄임" },
+    { "what": "PR을 화면 이동(medium)과 검색어(high)로 분리", "why": "S3-ADMIN이 화면 이동 데이터로 먼저 시작할 수 있고, 개인정보 경로만 소유자 병합 대상으로 좁힘" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-11T03:30:00Z"
+}
