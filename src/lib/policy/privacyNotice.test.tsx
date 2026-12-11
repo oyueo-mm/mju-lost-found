@@ -39,8 +39,9 @@ describe("개인정보처리방침 변경 안내", () => {
     const notice = privacyNotice(effective, effective)!;
     expect(notice.id).toBe(effective);
     expect(notice.href).toBe("/policy/privacy#changes");
-    expect(notice.summary).toContain("감사 후기");
-    expect(notice.summary).toContain("회원탈퇴 시 처리");
+    // the newest revision's own summary (the 2026-12 검색어 통계 revision)
+    expect(notice.summary).toContain("검색어 통계");
+    expect(notice.summary).toContain("90일 보관");
   });
 
   it("renders a non-blocking bar: text, link and a close button, no dialog", () => {

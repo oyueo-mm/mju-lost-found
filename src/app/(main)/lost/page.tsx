@@ -12,6 +12,7 @@ import { BoardHeader } from "@/components/search/BoardHeader";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
+import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, LOST_STATUSES, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
@@ -88,6 +89,11 @@ export default async function LostListPage({
         </div>
       </div>
     );
+  }
+
+  // 검색어·미충족 수요 (lib/metrics/searchDemand.ts), with the same first-page rule
+  if (posts && searchWords && (query.page ?? 1) === 1) {
+    recordSearchDemand({ board: "lost", q: searchWords, total: posts.total, filtered: narrowsResults(query) });
   }
 
   return (

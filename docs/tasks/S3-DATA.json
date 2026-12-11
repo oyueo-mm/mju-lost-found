@@ -2,22 +2,28 @@
   "schema": "mju-find-task-v1",
   "id": "S3-DATA",
   "goal": "관리자 분석 센터(S3-ADMIN)가 쓸 데이터 계층: 화면→화면 이동 집계와 등록 퍼널 단계 간 이탈 조회(PR A), 검색어·0건 결과(미충족 수요) 집계(PR B, 개인정보 최소 수집·보관 기간·표시 임계값 문서화). 기존 flow·inflow·landing·postFunnel과 중복하지 않고 관리자 page.tsx는 바꾸지 않는다. 운영 DB 변경 없음.",
-  "status": "in_progress",
+  "status": "review",
   "priority": "P1",
-  "risk": "medium",
+  "risk": "high",
   "thread": "검색어와 행동 경로 분석 데이터",
   "branch": "claude/project-thread-fg9h6l",
-  "prs": [],
+  "prs": [29],
   "head": null,
   "scope": {
     "files": [
       "src/lib/metrics/transitions.ts",
       "src/lib/metrics/postFunnelReport.ts",
       "src/lib/metrics/pathAnalysis.ts",
-      "src/lib/metrics/visits.ts",
-      "src/components/layout/VisitBeacon.tsx",
-      "src/app/visitActions.ts",
-      "docs/operations.md"
+      "src/lib/metrics/searchTerm.ts",
+      "src/lib/metrics/searchDemand.ts",
+      "src/lib/metrics/searchDemandReport.ts",
+      "src/lib/retention/policy.ts",
+      "src/lib/retention/service.ts",
+      "src/app/(policy)/policy/privacy/page.tsx",
+      "src/lib/policy/privacyPolicy.ts",
+      "src/lib/posts/aiService.ts",
+      "src/lib/posts/unifiedSearch.ts",
+      "docs/operations/search-demand.md"
     ]
   },
   "depends_on": [],
@@ -31,11 +37,11 @@
     "escalations": []
   },
   "tests": [
-    { "name": "vitest visitActions·transitions·postFunnelReport·pathAnalysis", "result": "pass" },
-    { "name": "tsc --noEmit, eslint(변경 파일)", "result": "pass" }
+    { "name": "PR A: verify.sh 전체(빌드 포함)", "result": "pass", "sha": "10f4109aa8e5f86bebf6e905f55476869ddcd26f" },
+    { "name": "PR B: vitest 검색어·처리방침·보유기간·통합 검색", "result": "pass" }
   ],
   "verification": {
-    "scope": "화면 이동 수집이 고정 이름(16x16)만 만들고 경로·번호·식별자를 보내지 않는지, 관리자·통계 제외 브라우저 제외, 조회 함수가 원시 SQL 없이 수집 시작일 이후만 합산하는지",
+    "scope": "PR B(high): 검색어에서 개인 식별 가능 값 제외 규칙, 검색한 사람과의 연결 부재, 3회 미만 검색어가 조회 계층을 벗어나지 않음, 90일 삭제가 검색어 합계만 지움, 관리자·봇 제외, 검색 실패로 번지지 않음, 처리방침 고지·보관본",
     "status": "pending"
   },
   "approvals": [
@@ -43,22 +49,27 @@
     { "item": "PR B 병합(high: 개인정보 경로·보유기간 정리 변경)", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "waiting", "blocked_by": "PR 생성·CI·독립 검증" },
+  "merge": { "state": "waiting", "blocked_by": "PR B 심층 독립 검증 후 소유자 병합" },
   "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
   "wait": null,
-  "checkpoint": "PR A 구현·단위 테스트 통과(화면 이동 집계, pathAnalysis 조회 함수)",
+  "checkpoint": "PR A 병합(9136009, 2026-12-11). PR B 구현·테스트 완료",
   "remaining": [
-    "PR A: verify.sh, PR, 독립 검증 댓글, auto-merge",
-    "PR B: 검색어·0건 결과 집계, 개인정보처리방침 안내, 90일 보관 정리, 조회 함수",
-    "코디네이터에 데이터 계층 병합 알림(S3-ADMIN 시작)"
+    "PR B: PR 생성, 심층 독립 검증(MJU-FIND-VERIFY), 소유자 병합",
+    "Production 릴리스 때 처리방침 개정 시행일을 실제 반영일로 맞춤"
   ],
-  "next_steps": ["verify.sh --skip-install", "PR A 생성"],
+  "next_steps": ["verify.sh --skip-install", "PR B 생성·구독"],
   "decisions": [
     { "what": "화면 이동은 새 테이블 없이 MetricDaily 고정 이름 카운터(visit.step.<from>.<to>)로", "why": "마이그레이션 불필요, 기존 배치 쓰기 재사용(추가 DB 쓰기·CPU 없음), 개인별 경로 비저장 원칙 유지" },
     { "what": "이전 화면은 탭별 sessionStorage로 판단", "why": "localStorage 공유 시 나란히 연 두 탭이 서로의 이동으로 섞임" },
-    { "what": "조회 함수는 prisma 타입 쿼리(groupBy)만 사용", "why": "원시 SQL 없이 새 이름공간(audience_v3.visit.step.)만 읽으면 되고, 위험도·검토 범위를 줄임" },
-    { "what": "PR을 화면 이동(medium)과 검색어(high)로 분리", "why": "S3-ADMIN이 화면 이동 데이터로 먼저 시작할 수 있고, 개인정보 경로만 소유자 병합 대상으로 좁힘" }
+    { "what": "조회 함수는 prisma 타입 쿼리(groupBy)만 사용", "why": "원시 SQL 없이 새 이름공간만 읽으면 되고, 위험도·검토 범위를 줄임" },
+    { "what": "PR을 화면 이동(medium)과 검색어(high)로 분리", "why": "S3-ADMIN이 화면 이동 데이터로 먼저 시작할 수 있고, 개인정보 경로만 소유자 병합 대상으로 좁힘" },
+    { "what": "검색어도 새 테이블 없이 MetricDaily 이름(search.term.v1.*)으로, 90일 뒤 보유기간 정리에서 삭제", "why": "마이그레이션·Preview/Production DB 순서 부담 없음, 기존 CSP 카운터 삭제와 같은 방식, 검색마다 DB 쓰기 없음" },
+    { "what": "숫자 5자리 이상·이메일·웹 주소·30자 초과·5단어 이상 검색어는 저장하지 않고 skip 수만", "why": "학번·전화번호·자연어 문장(상황·사람 묘사) 노출 방지. 4자리(연식·모델명)는 유지" },
+    { "what": "표시 임계값 3회를 조회 계층(loadSearchDemand)에서 강제", "why": "화면·내보내기 구현이 실수로 소수 검색어를 노출하지 않게" },
+    { "what": "중복 방지는 네트워크+브라우저 해시(메모리만) 30분 창, 하루 50회", "why": "캠퍼스 와이파이처럼 IP를 공유하는 여러 사람을 한 명으로 합치지 않으면서 새로고침 중복은 제거" },
+    { "what": "0건은 카테고리·캠퍼스·기간 필터가 없을 때만 미충족 수요로", "why": "필터 때문에 생긴 0건은 수요 부족이 아님. 상태 필터는 게시판 기본값이라 제외" },
+    { "what": "처리방침 5항 개정(notice), 직전판 23498c4 보관, 회원별 알림은 감사 후기용 유지", "why": "기존 이용 통계 목적 안의 익명 합계. 알림 본문·시행일이 이미 보낸 알림과 어긋나지 않게" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-11T03:30:00Z"
+  "updated_at": "2026-12-11T12:10:00Z"
 }

@@ -7,6 +7,8 @@ vi.mock("@/lib/images/supabaseAdmin", () => ({ deleteObjectSafely: vi.fn() }));
 vi.mock("./service", async (original) => ({ ...await original<typeof import("./service")>(), searchPosts: keyword }));
 vi.mock("./aiService", () => ({ searchTextCandidatesForFusion: meaning }));
 vi.mock("@/lib/metrics/record", () => ({ recordDaily: record }));
+const demand = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/metrics/searchDemand", async () => ({ ...await import("@/lib/metrics/searchTerm"), recordSearchDemand: demand }));
 const { searchUnifiedPosts } = await import("./unifiedSearch");
 const q = "어제 도서관에서 검은색 반지갑을 잃어버렸어요";
 const post = (id: number, type = "found", fields = {}) => ({
@@ -18,6 +20,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   keyword.mockResolvedValue(pageOf([post(1), post(2), post(3)]));
   meaning.mockResolvedValue([post(2, "found", { score: 0.9 }), post(3), post(4)]);
+});
+
+describe("검색어·미충족 수요 recording", () => {
+  it("records a first-page query with the final total and whether it was narrowed; never later pages", async () => {
+    keyword.mockResolvedValue({ ...pageOf([]), limit: 20 });
+    meaning.mockResolvedValue([]);
+    await searchUnifiedPosts({ type: "found", q: "핑크 우산", page: 1, limit: 20, status: "보관 중" });
+    expect(demand).toHaveBeenCalledWith({ board: "found", q: "핑크 우산", total: 0, filtered: false });
+    demand.mockClear();
+    await searchUnifiedPosts({ type: "lost", q: "지갑", page: 1, limit: 20, campus: "인문캠퍼스" });
+    expect(demand).toHaveBeenCalledWith(expect.objectContaining({ board: "lost", filtered: true }));
+    demand.mockClear();
+    keyword.mockResolvedValue({ ...pageOf([], 30), page: 2, limit: 20 });
+    await searchUnifiedPosts({ type: "lost", q: "지갑", page: 2, limit: 20 });
+    await searchUnifiedPosts({ type: "lost", page: 1, limit: 20 });
+    expect(demand).not.toHaveBeenCalled();
+  });
 });
 
 describe("unified search orchestration", () => {

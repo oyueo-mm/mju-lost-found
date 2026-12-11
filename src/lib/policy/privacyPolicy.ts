@@ -38,6 +38,18 @@ export type PrivacyPolicyRevision = {
 // Production -- set it at the release.
 export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   {
+    // Preview: set to the actual KST day it reaches Production (S3-DATA)
+    date: "2026-12-11",
+    summary:
+      "5항에 검색어 통계(검색어를 게시판·날짜별 검색 횟수와 결과 없음 횟수로만 집계, 검색한 사람과 연결하지 않음, 학번·전화번호 같은 숫자·이메일·웹 주소·긴 문장은 저장하지 않음, 90일 보관, 3회 이상 검색된 검색어만 관리자 통계에 표시)와 방문 통계의 화면 간 이동 합계를 추가했습니다.",
+    consent: "notice",
+    history: {
+      summary: "검색어 통계·화면 간 이동 합계 안내",
+      before: "검색어 통계 안내 없음, 방문 통계는 첫 화면·마지막 화면 등의 합계",
+      after: "검색어별 검색·결과 없음 횟수(90일 보관, 3회 이상만 표시)와 화면 간 이동 합계 추가",
+    },
+  },
+  {
     // Preview: set to the actual KST day it reaches Production
     date: "2026-11-05",
     summary:

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { PRIVACY_POLICY_EFFECTIVE_DATE } from "@/lib/policy/privacyPolicy";
 import { PRIVACY_CONTACT_TEAM, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { LAST_ACTIVE_INTERVAL_MINUTES } from "@/lib/metrics/activityTime";
+import { MIN_TERM_COUNT } from "@/lib/metrics/searchTerm";
+import { SEARCH_TERM_RETENTION_DAYS } from "@/lib/retention/policy";
 
 type Section = { title: string; body: React.ReactNode };
 
@@ -182,7 +184,14 @@ const SECTIONS: Section[] = [
             <strong className="font-medium text-foreground">방문 통계·브라우저 저장소</strong>: 방문 시각·화면 종류 등 방문
             요약과 미전송 조회 기록, 변경 안내를 닫은 시행일을 브라우저에 저장합니다. 방문 요약은 다음 방문 때 교체하며,
             7일이 지난 요약은 통계에 반영하지 않습니다. 서버에는 조회·방문 수, 로그인 여부·기기 종류·유입 경로·캠페인,
-            방문 시간대·체류 시간·첫 화면·마지막 화면 등의 개인을 식별할 수 없는 날짜별 합계만 저장합니다.
+            방문 시간대·체류 시간·첫 화면·마지막 화면·화면 간 이동(바로 앞 화면 종류) 등의 개인을 식별할 수 없는 날짜별 합계만 저장합니다.
+          </li>
+          <li>
+            <strong className="font-medium text-foreground">검색어 통계</strong>: 검색 개선과 찾는 물건의 수요 파악을 위해 검색어를
+            게시판·날짜별 검색 횟수와 결과가 없었던 횟수로만 집계합니다. 검색한 사람·계정·IP·기기와 연결해 저장하지 않으며,
+            다섯 자리 이상 숫자(학번·전화번호 등)·이메일·웹 주소가 들어 있거나 긴 문장인 검색어는 저장하지 않습니다.
+            검색어별 합계는 {SEARCH_TERM_RETENTION_DAYS}일간 보관 후 삭제하며, 관리자 통계 화면에는 조회 기간에 {MIN_TERM_COUNT}회 이상
+            검색된 검색어만 표시합니다.
           </li>
           <li>
             <strong className="font-medium text-foreground">회원별 이용 일자</strong>: 로그인 상태로 이용한 날짜를 하루

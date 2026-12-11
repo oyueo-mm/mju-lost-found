@@ -57,6 +57,10 @@ export default function PrivacyPolicyHistoryPage() {
       </details>
 
       <div className="space-y-2 text-muted-foreground">
+        <Link href="/policy/privacy/history/23498c4" className="inline-block font-medium text-primary hover:opacity-80">
+          2026-11-05 시행 개인정보처리방침(검색어 통계 안내 추가 전) 전문 보기
+        </Link>
+        <p className="text-xs">검색어 통계와 화면 간 이동 합계 안내를 추가한 개정 직전까지 적용된 처리방침의 보관본입니다.</p>
         <Link href="/policy/privacy/history/97837f2" className="inline-block font-medium text-primary hover:opacity-80">
           2026-10-18 시행 개인정보처리방침(감사 후기 안내 추가 전) 전문 보기
         </Link>

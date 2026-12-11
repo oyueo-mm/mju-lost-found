@@ -2,6 +2,7 @@ import { after } from "next/server";
 
 import { prisma } from "@/lib/db/prisma";
 import { recordDaily } from "@/lib/metrics/record";
+import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { isCurrentlySuspended } from "@/lib/auth/suspension";
 import { embedPostBestEffort } from "@/lib/ai/postEmbedding";
 import { getEmbeddingProvider } from "@/lib/ai/embedding";
@@ -405,12 +406,14 @@ export async function searchPosts({
   if (q?.trim() && (params.page ?? 1) === 1) {
     recordDaily(mode === "semantic" ? "search.semantic" : "search.keyword", [type, q.trim(), params]);
   }
-  if (mode === "semantic") {
+  const result = mode === "semantic"
     // q is guaranteed non-empty here by listQuerySchema's superRefine.
-    if (type === "all") return searchPostsSemanticAll(q as string, params);
-    return searchPostsSemantic(type, q as string, params);
-  }
-  return searchPostsKeywordOnly({ type, q, ...params });
+    ? type === "all" ? await searchPostsSemanticAll(q as string, params) : await searchPostsSemantic(type, q as string, params)
+    : await searchPostsKeywordOnly({ type, q, ...params });
+  // 검색어·미충족 수요: the words (filtered, never with who searched) and
+  // whether the first page found anything (lib/metrics/searchDemand.ts)
+  if (q?.trim() && (params.page ?? 1) === 1) recordSearchDemand({ board: type, q, total: result.total, filtered: narrowsResults(params) });
+  return result;
 }
 
 // ---------- Image search (Phase 32) ----------

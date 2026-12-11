@@ -121,6 +121,15 @@ export function recordDaily(metric: DailyMetric, dedupeParts?: unknown[]): Promi
   return task;
 }
 
+// A metrics task started while handling a request (it reads the request's
+// headers / session right away) is kept alive after the response and
+// awaited by the batched write, the same way recordDaily's is.
+export function keepMetricsTask(task: Promise<boolean>): void {
+  classifications.add(task);
+  void task.finally(() => classifications.delete(task));
+  later(() => task);
+}
+
 // Adds to a per-day counter in the same batched write (방문 통계 uses its
 // own "visit.*" names -- see lib/metrics/visits.ts and app/visitActions.ts).
 // `day` (KST "YYYY-MM-DD"): for a count that belongs to another day than
