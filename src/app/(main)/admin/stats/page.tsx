@@ -1,3 +1,4 @@
+import { PathAnalysisStats } from "@/components/admin/PathAnalysisStats";
 import { PostFunnelStats } from "@/components/admin/PostFunnelStats";
 import { StatsSectionNavigation } from "@/components/admin/StatsSectionNavigation";
 import { AdminRoleFilters } from "@/components/admin/AdminRoleFilters";
@@ -444,6 +445,7 @@ export default async function AdminStatsPage({
 
       {/* 핵심 지표 */}
       <PostFunnelStats from={period.range.from} until={period.range.until} />
+      <PathAnalysisStats from={period.range.from} until={period.range.until} />
 
       <section id="stats-overview" data-stats-section="핵심 지표" tabIndex={-1} className="flex flex-col gap-2" aria-labelledby="stats-core">
         <h2 id="stats-core" className="text-base font-semibold text-foreground">

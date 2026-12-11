@@ -42,7 +42,7 @@
 | S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치기(S3-CPU) |
 | S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 진행: 화면 이동 집계·단계 간 이탈 조회 함수(PR A, `pathAnalysis.ts`), 검색어 집계는 별도 high PR | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
 | S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 착수 | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
-| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 대기 | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 진행: 1차 화면 이동·등록 전환 이탈 구간 표시(검색어 화면은 PR B 병합 뒤) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
 
 ## 백로그 (작은 개선·기술 부채)
 
