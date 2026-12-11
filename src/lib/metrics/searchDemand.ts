@@ -7,18 +7,19 @@ import { isBotUserAgent } from "./visits";
 
 export { narrowsResults } from "./searchTerm";
 
-// Recording side of 검색어·미충족 수요 (what is counted and what is never
-// kept: lib/metrics/searchTerm.ts).
+// Recording side of 검색어 통계 (what is counted, and why no search text is
+// ever kept: lib/metrics/searchTerm.ts).
 // - Admins (and unclassified sign-ins) are left out like every visit
 //   counter; so are bots. Callers count only a query's first page.
-// - The same words from the same client (network + browser) count once per
-//   REPEAT_WINDOW_MS on a server instance (a refresh, back/forward, paging
-//   back to page 1), and one client adds at most MAX_TERMS_PER_CLIENT
-//   searches a day -- held as a salted hash in this instance's memory only,
-//   never stored, dropped at the next day. A person searching the same
-//   words on several days or visits still counts each time: the display
-//   threshold (MIN_TERM_COUNT) is what keeps a single person's words out of
-//   view, not this.
+// - The same search from the same client (network + browser) counts once
+//   per REPEAT_WINDOW_MS on a server instance (a refresh, back/forward,
+//   paging back to page 1, the page and the search API both reporting it),
+//   and one client adds at most MAX_TERMS_PER_CLIENT searches a day -- held
+//   as a salted hash in this instance's memory only, never stored, dropped
+//   at the next day. A person searching the same words on several days
+//   still counts each time; what is stored is only vocabulary words, so a
+//   repeated search can raise an item's count but never put a person's
+//   words in view.
 // - At most MAX_NEW_TERMS_PER_DAY distinct terms a day per instance become
 //   counter names; later new terms count in the board totals only, so no
 //   request pattern can grow the table without bound.
@@ -44,14 +45,22 @@ function resetFor(day: string) {
 
 const hashOf = (...parts: string[]) => createHash("sha256").update(salt).update(parts.join("\u0000")).digest("base64url").slice(0, 22);
 
-// Admission for one observation: not a repeat of the same words by the same
-// client within REPEAT_WINDOW_MS, within the client's daily share, and may
-// its term still become a counter name today? The client is the network
-// and browser together (a campus network is shared by many people).
-export function admitSearch(client: string, board: string, words: string, day: string, now = Date.now()): { count: boolean; keepTerm: boolean } {
+// Admission for one observation: not a repeat of the same search by the
+// same client within REPEAT_WINDOW_MS, within the client's daily share, and
+// may its term (vocabulary words; null: none) still become a counter name
+// today? The client is the network and browser together (a campus network
+// is shared by many people). `text` is the normalized search, only hashed.
+export function admitSearch(
+  client: string,
+  board: string,
+  text: string,
+  term: string | null,
+  day: string,
+  now = Date.now(),
+): { count: boolean; keepTerm: boolean } {
   resetFor(day);
   const who = hashOf("client", client);
-  const key = hashOf("search", client, board, words);
+  const key = hashOf("search", client, board, text);
   const last = seen.get(key);
   if (last !== undefined && now - last < REPEAT_WINDOW_MS) return { count: false, keepTerm: false };
   const used = perClient.get(who) ?? 0;
@@ -59,7 +68,8 @@ export function admitSearch(client: string, board: string, words: string, day: s
   if (last === undefined && seen.size >= MAX_SEEN) return { count: false, keepTerm: false };
   seen.set(key, now);
   perClient.set(who, used + 1);
-  const name = `${board}.${words}`;
+  if (term === null) return { count: true, keepTerm: false };
+  const name = `${board}.${term}`;
   if (termsToday.has(name)) return { count: true, keepTerm: true };
   if (termsToday.size >= MAX_NEW_TERMS_PER_DAY) return { count: true, keepTerm: false };
   termsToday.add(name);
@@ -80,10 +90,9 @@ export function recordSearchDemand(o: SearchObservation): void {
       if (audience !== "anon" && audience !== "member") return false;
       const network = (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0].trim() || "unknown";
       const day = kstDay();
-      const words = "term" in found ? found.term : `skip:${found.skip}`;
-      const admitted = admitSearch(`${network}\u0000${h.get("user-agent") ?? ""}`, o.board, words, day);
+      const admitted = admitSearch(`${network}\u0000${h.get("user-agent") ?? ""}`, o.board, found.text, found.term, day);
       if (!admitted.count) return false;
-      for (const [metric, n] of searchDemandCounts(o, admitted.keepTerm) ?? []) addDailyCount(metric, n, day);
+      for (const [metric, n] of searchDemandCounts(o, admitted.keepTerm, found) ?? []) addDailyCount(metric, n, day);
       return true;
     } catch {
       return false; // statistics never fail a search

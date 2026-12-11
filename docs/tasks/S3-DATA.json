@@ -5,17 +5,19 @@
   "status": "review",
   "priority": "P1",
   "risk": "high",
-  "thread": "검색어와 행동 경로 분석 데이터",
+  "thread": "검색어 통계 개인정보 보호 보완(구 스레드 '검색어와 행동 경로 분석 데이터'에서 인계, 2026-12-11)",
   "branch": "claude/project-thread-fg9h6l",
-  "prs": [29],
+  "prs": [29, 34],
   "head": null,
   "scope": {
     "files": [
       "src/lib/metrics/transitions.ts",
       "src/lib/metrics/postFunnelReport.ts",
       "src/lib/metrics/pathAnalysis.ts",
+      "src/lib/metrics/searchVocabulary.ts",
       "src/lib/metrics/searchTerm.ts",
       "src/lib/metrics/searchDemand.ts",
+      "src/lib/metrics/report.ts",
       "src/lib/metrics/searchDemandReport.ts",
       "src/lib/retention/policy.ts",
       "src/lib/retention/service.ts",
@@ -38,11 +40,13 @@
   },
   "tests": [
     { "name": "PR A: verify.sh 전체(빌드 포함)", "result": "pass", "sha": "10f4109aa8e5f86bebf6e905f55476869ddcd26f" },
-    { "name": "PR B: vitest 검색어·처리방침·보유기간·통합 검색", "result": "pass" }
+    { "name": "PR B: vitest 검색어·처리방침·보유기간·통합 검색", "result": "pass" },
+    { "name": "PR B 허용 어휘 전환: vitest metrics·policy·retention·unifiedSearch", "result": "pass" }
   ],
   "verification": {
-    "scope": "PR B(high): 검색어에서 개인 식별 가능 값 제외 규칙, 검색한 사람과의 연결 부재, 3회 미만 검색어가 조회 계층을 벗어나지 않음, 90일 삭제가 검색어 합계만 지움, 관리자·봇 제외, 검색 실패로 번지지 않음, 처리방침 고지·보관본",
-    "status": "pending"
+    "scope": "PR B(high): 허용 어휘 밖 낱말(이름·학번·전화번호·이메일·문장·비ASCII 숫자)이 저장 전에 버려지는지, 어휘 없는 검색은 횟수·0건 여부만인지, 검색한 사람과의 연결 부재, 3회 미만·비어휘 낱말이 조회 계층을 벗어나지 않음, 90일 삭제가 낱말 합계만 지움, 관리자·봇 제외, 검색 실패로 번지지 않음, 처리방침 2·5항·개정 이력과 동작 일치",
+    "status": "pending",
+    "history": "6412a60 fail(차단 2) → 76f58ec pass. 이후 소유자가 이름 포함 검색어 저장을 거부해 허용 어휘 방식으로 재설계, 재검증 필요"
   },
   "approvals": [
     { "item": "PR A 병합(medium, 독립 검증 후 auto-merge 적격)", "state": "not_needed" },
@@ -52,9 +56,10 @@
   "merge": { "state": "waiting", "blocked_by": "PR B 심층 독립 검증 후 소유자 병합" },
   "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
   "wait": null,
-  "checkpoint": "PR A 병합(9136009, 2026-12-11). PR B 구현·테스트 완료",
+  "checkpoint": "PR A 병합(9136009, 2026-12-11). PR B(#34) 허용 어휘 방식으로 재설계·테스트 완료",
   "remaining": [
-    "PR B: PR 생성, 심층 독립 검증(MJU-FIND-VERIFY), 소유자 병합",
+    "PR B(#34): 재설계 범위 독립 재검증(MJU-FIND-VERIFY), 소유자 병합",
+    "병합 뒤 S3-ADMIN에 loadSearchDemand 반환 형태(search-demand.md 4장) 전달",
     "Production 릴리스 때 처리방침 개정 시행일을 실제 반영일로 맞춤"
   ],
   "next_steps": ["verify.sh --skip-install", "PR B 생성·구독"],
@@ -64,12 +69,16 @@
     { "what": "조회 함수는 prisma 타입 쿼리(groupBy)만 사용", "why": "원시 SQL 없이 새 이름공간만 읽으면 되고, 위험도·검토 범위를 줄임" },
     { "what": "PR을 화면 이동(medium)과 검색어(high)로 분리", "why": "S3-ADMIN이 화면 이동 데이터로 먼저 시작할 수 있고, 개인정보 경로만 소유자 병합 대상으로 좁힘" },
     { "what": "검색어도 새 테이블 없이 MetricDaily 이름(search.term.v1.*)으로, 90일 뒤 보유기간 정리에서 삭제", "why": "마이그레이션·Preview/Production DB 순서 부담 없음, 기존 CSP 카운터 삭제와 같은 방식, 검색마다 DB 쓰기 없음" },
-    { "what": "숫자 5자리 이상·이메일·웹 주소·30자 초과·5단어 이상 검색어는 저장하지 않고 skip 수만", "why": "학번·전화번호·자연어 문장(상황·사람 묘사) 노출 방지. 4자리(연식·모델명)는 유지" },
+    { "what": "(대체됨) 숫자 5자리 이상·이메일·웹 주소·30자 초과·5단어 이상 검색어는 저장하지 않고 skip 수만", "why": "차단 목록 방식은 이름을 거를 수 없어 소유자가 거부(2026-12-11)" },
+    { "what": "허용 어휘(searchVocabulary.ts)에 있는 낱말만 대표 낱말로 저장, 나머지 낱말은 저장 전 버림, 어휘 없는 검색은 other·otherzero 횟수만", "why": "소유자 요구: 이름 등 식별 정보 저장 위험 불수용. 판단하지 않고 목록에 없으면 버리는 방식이 가장 단순하고 확실함. 사전 조회만이라 CPU 부담 없음, 외부 API 없음" },
+    { "what": "일부 낱말을 버린 검색은 p 카운터(0건 미집계), 어휘로만 된 검색만 n·z", "why": "버린 낱말 때문에 0건일 수 있어 미충족 수요를 부풀리지 않게" },
+    { "what": "숫자는 브랜드·모델 낱말이 있을 때 세 자리 이하 ASCII 하나만, 검색 글 숫자(\\p{Nd}) 5개 이상이면 없음", "why": "모델 번호(아이폰 15)는 살리고 학번·전화번호를 쪼갠 입력과 비ASCII 숫자 우회를 막음" },
+    { "what": "조회 계층이 비어휘 낱말 행을 표시하지 않음(isVocabularyTerm), 대시보드 search.%.% 조회에서 search.term·search.demand 제외", "why": "저장 경로 밖에서 생긴 행도 화면에 나가지 않게, 낱말 행을 서버 메모리로 읽지 않게(검증 비차단 지적)" },
     { "what": "표시 임계값 3회를 조회 계층(loadSearchDemand)에서 강제", "why": "화면·내보내기 구현이 실수로 소수 검색어를 노출하지 않게" },
     { "what": "중복 방지는 네트워크+브라우저 해시(메모리만) 30분 창, 하루 50회", "why": "캠퍼스 와이파이처럼 IP를 공유하는 여러 사람을 한 명으로 합치지 않으면서 새로고침 중복은 제거" },
     { "what": "0건은 카테고리·캠퍼스·기간 필터가 없을 때만 미충족 수요로", "why": "필터 때문에 생긴 0건은 수요 부족이 아님. 상태 필터는 게시판 기본값이라 제외" },
     { "what": "처리방침 5항 개정(notice), 직전판 23498c4 보관, 회원별 알림은 감사 후기용 유지", "why": "기존 이용 통계 목적 안의 익명 합계. 알림 본문·시행일이 이미 보낸 알림과 어긋나지 않게" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-11T12:10:00Z"
+  "updated_at": "2026-12-11T16:27:00Z"
 }

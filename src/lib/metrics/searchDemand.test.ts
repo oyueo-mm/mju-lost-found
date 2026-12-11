@@ -50,6 +50,22 @@ describe("recordSearchDemand", () => {
     expect([...state.counts.keys()].some((k) => k.includes("198.51") || k.includes("iPhone"))).toBe(false);
   });
 
+  it("stores no name or number from a search: vocabulary words, or only how many and whether they found anything", async () => {
+    recordSearchDemand({ board: "lost", q: "학생증 홍길동", total: 0, filtered: false });
+    recordSearchDemand({ board: "lost", q: "홍길동 60231234", total: 0, filtered: false });
+    recordSearchDemand({ board: "lost", q: "김민지", total: 1, filtered: false });
+    await settle();
+    expect(Object.fromEntries(state.counts)).toEqual({
+      "search.demand.v1.lost.all": 3,
+      "search.demand.v1.lost.zero": 2,
+      "search.demand.v1.lost.partial": 1,
+      "search.term.v1.lost.p.학생증": 1,
+      "search.demand.v1.lost.other": 2,
+      "search.demand.v1.lost.otherzero": 1,
+    });
+    expect(JSON.stringify([...state.counts.keys()])).not.toMatch(/홍길동|김민지|6023/);
+  });
+
   it("leaves admins, unclassified sign-ins and bots out", async () => {
     state.audience = "internal";
     recordSearchDemand({ board: "found", q: "에어팟", total: 1, filtered: false });
@@ -78,26 +94,35 @@ describe("recordSearchDemand", () => {
 
 describe("admitSearch (memory-only limits)", () => {
   const day = "2026-12-11";
-  it("counts the same words from the same client again only after the repeat window", () => {
+  it("counts the same search from the same client again only after the repeat window", () => {
     const t0 = 1_800_000_000_000;
-    expect(admitSearch("c1", "lost", "지갑", day, t0).count).toBe(true);
-    expect(admitSearch("c1", "lost", "지갑", day, t0 + REPEAT_WINDOW_MS - 1).count).toBe(false);
-    expect(admitSearch("c2", "lost", "지갑", day, t0 + 1).count).toBe(true); // another person on the same network
-    expect(admitSearch("c1", "found", "지갑", day, t0 + 2).count).toBe(true); // another board
-    expect(admitSearch("c1", "lost", "지갑", day, t0 + REPEAT_WINDOW_MS).count).toBe(true);
+    expect(admitSearch("c1", "lost", "지갑", "지갑", day, t0).count).toBe(true);
+    expect(admitSearch("c1", "lost", "지갑", "지갑", day, t0 + REPEAT_WINDOW_MS - 1).count).toBe(false);
+    expect(admitSearch("c2", "lost", "지갑", "지갑", day, t0 + 1).count).toBe(true); // another person on the same network
+    expect(admitSearch("c1", "found", "지갑", "지갑", day, t0 + 2).count).toBe(true); // another board
+    expect(admitSearch("c1", "lost", "지갑", "지갑", day, t0 + REPEAT_WINDOW_MS).count).toBe(true);
+  });
+
+  it("tells searches apart by their whole text, also those with no vocabulary word", () => {
+    const t0 = 1_800_000_000_000;
+    expect(admitSearch("c3", "lost", "학생증 홍길동", "학생증", day, t0).count).toBe(true);
+    expect(admitSearch("c3", "lost", "학생증 김민지", "학생증", day, t0 + 1).count).toBe(true);
+    expect(admitSearch("c3", "lost", "홍길동", null, day, t0 + 2)).toEqual({ count: true, keepTerm: false });
+    expect(admitSearch("c3", "lost", "김민지", null, day, t0 + 3)).toEqual({ count: true, keepTerm: false });
+    expect(admitSearch("c3", "lost", "김민지", null, day, t0 + 4).count).toBe(false);
   });
 
   it("caps one client's searches a day", () => {
     const now = 1_800_000_000_000;
-    for (let i = 0; i < MAX_TERMS_PER_CLIENT; i++) expect(admitSearch("cap", "all", `w${i}`, "2026-12-12", now).count).toBe(true);
-    expect(admitSearch("cap", "all", "one more", "2026-12-12", now).count).toBe(false);
-    expect(admitSearch("cap", "all", "next day", "2026-12-13", now).count).toBe(true);
+    for (let i = 0; i < MAX_TERMS_PER_CLIENT; i++) expect(admitSearch("cap", "all", `w${i}`, null, "2026-12-12", now).count).toBe(true);
+    expect(admitSearch("cap", "all", "one more", null, "2026-12-12", now).count).toBe(false);
+    expect(admitSearch("cap", "all", "next day", null, "2026-12-13", now).count).toBe(true);
   });
 
   it("stops adding new term names past the daily limit, still counting the search", () => {
     const now = 1_800_000_000_000;
-    for (let i = 0; i < MAX_NEW_TERMS_PER_DAY; i++) admitSearch(`client${i}`, "all", `term${i}`, "2026-12-14", now);
-    expect(admitSearch("late", "all", "brand new", "2026-12-14", now)).toEqual({ count: true, keepTerm: false });
-    expect(admitSearch("late", "all", "term1", "2026-12-14", now)).toEqual({ count: true, keepTerm: true });
+    for (let i = 0; i < MAX_NEW_TERMS_PER_DAY; i++) admitSearch(`client${i}`, "all", `term${i}`, `term${i}`, "2026-12-14", now);
+    expect(admitSearch("late", "all", "brand new", "brand new", "2026-12-14", now)).toEqual({ count: true, keepTerm: false });
+    expect(admitSearch("late", "all", "term1", "term1", "2026-12-14", now)).toEqual({ count: true, keepTerm: true });
   });
 });

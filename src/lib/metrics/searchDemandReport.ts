@@ -1,15 +1,31 @@
 import { prisma } from "@/lib/db/prisma";
 import { SEARCH_TERM_RETENTION_DAYS } from "@/lib/retention/policy";
-import { MIN_TERM_COUNT, SEARCH_BOARDS, SEARCH_DEMAND_PREFIX, SEARCH_TERM_PREFIX, STORED_PREFIX, type SearchBoard } from "./searchTerm";
+import { isVocabularyTerm, MIN_TERM_COUNT, SEARCH_BOARDS, SEARCH_DEMAND_PREFIX, SEARCH_TERM_PREFIX, STORED_PREFIX, type SearchBoard } from "./searchTerm";
 
-// Read side of 검색어·미충족 수요 (lib/metrics/searchTerm.ts) for the
-// admin statistics views. Only terms named by at least MIN_TERM_COUNT
-// searches over the range leave this module -- the threshold is applied
-// here, not left to a view. Typed queries over MetricDaily only; a missing
-// table or an unreachable DB reads as not measured.
+// Read side of 검색어 통계 (lib/metrics/searchTerm.ts) for the admin
+// statistics views. Only terms named by at least MIN_TERM_COUNT searches
+// over the range leave this module, and only terms made of vocabulary words
+// -- both applied here, not left to a view. Typed queries over MetricDaily
+// only; a missing table or an unreachable DB reads as not measured.
 
-export type BoardDemand = { board: SearchBoard; searches: number; zero: number; skipped: number; overflow: number; zeroRate: number | null };
-export type TermDemand = { board: SearchBoard; term: string; searches: number; zero: number; zeroRate: number };
+export type BoardDemand = {
+  board: SearchBoard;
+  searches: number; // every counted search
+  zero: number; // of those, found nothing without a narrowing filter
+  zeroRate: number | null; // zero / searches (null: no searches)
+  partial: number; // searches counted under a term after other words were dropped
+  other: number; // searches with no vocabulary word: no text kept
+  otherZero: number; // of those, found nothing without a narrowing filter
+  overflow: number; // past an instance's daily limit of new terms
+};
+export type TermDemand = {
+  board: SearchBoard;
+  term: string; // vocabulary words, canonical form ("검정 지갑")
+  searches: number; // exact + searches reduced to the term
+  exact: number; // searches made only of the term's words
+  zero: number; // of the exact ones, found nothing without a narrowing filter
+  zeroRate: number | null; // zero / exact (null: no exact searches)
+};
 export type SearchDemandReport = {
   since: string | null; // first day with search counters (null: not measured yet)
   termsFrom: string | null; // first day whose term totals are still kept in the range
@@ -19,39 +35,40 @@ export type SearchDemandReport = {
   hidden: number; // distinct terms left out by the threshold
 };
 
-const TERM_RE = /^search\.term\.v1\.(lost|found|all)\.([nz])\.([^\n]+)$/u;
-const BOARD_RE = /^search\.demand\.v1\.(lost|found|all)\.(all|zero|skip|overflow)$/u;
+const TERM_RE = /^search\.term\.v1\.(lost|found|all)\.([npz])\.([^\n]+)$/u;
+const BOARD_RE = /^search\.demand\.v1\.(lost|found|all)\.(all|zero|partial|other|otherzero|overflow)$/u;
 const strip = (metric: string) => (metric.startsWith(STORED_PREFIX) ? metric.slice(STORED_PREFIX.length) : metric);
+const BOARD_FIELD = { all: "searches", zero: "zero", partial: "partial", other: "other", otherzero: "otherZero", overflow: "overflow" } as const;
 
 export function searchDemandReportOf(
   totals: Iterable<[string, number]>,
   { since = null, termsFrom = null, limit = 50 }: { since?: string | null; termsFrom?: string | null; limit?: number } = {},
 ): SearchDemandReport {
   const boards = new Map<SearchBoard, BoardDemand>(
-    SEARCH_BOARDS.map((board) => [board, { board, searches: 0, zero: 0, skipped: 0, overflow: 0, zeroRate: null }]),
+    SEARCH_BOARDS.map((board) => [board, { board, searches: 0, zero: 0, zeroRate: null, partial: 0, other: 0, otherZero: 0, overflow: 0 }]),
   );
-  const terms = new Map<string, TermDemand>();
+  const terms = new Map<string, { board: SearchBoard; term: string; n: number; p: number; z: number }>();
   for (const [stored, raw] of totals) {
     const n = Math.max(0, Number(raw) || 0);
     if (!n) continue;
     const metric = strip(stored);
     let m: RegExpExecArray | null;
     if ((m = BOARD_RE.exec(metric))) {
-      const b = boards.get(m[1] as SearchBoard)!;
-      if (m[2] === "all") b.searches += n;
-      else if (m[2] === "zero") b.zero += n;
-      else if (m[2] === "skip") b.skipped += n;
-      else b.overflow += n;
-    } else if ((m = TERM_RE.exec(metric))) {
+      boards.get(m[1] as SearchBoard)![BOARD_FIELD[m[2] as keyof typeof BOARD_FIELD]] += n;
+    } else if ((m = TERM_RE.exec(metric)) && isVocabularyTerm(m[3])) {
       const key = `${m[1]}\u0000${m[3]}`;
-      const t = terms.get(key) ?? { board: m[1] as SearchBoard, term: m[3], searches: 0, zero: 0, zeroRate: 0 };
-      if (m[2] === "n") t.searches += n;
-      else t.zero += n;
+      const t = terms.get(key) ?? { board: m[1] as SearchBoard, term: m[3], n: 0, p: 0, z: 0 };
+      t[m[2] as "n" | "p" | "z"] += n;
       terms.set(key, t);
     }
   }
-  for (const b of boards.values()) b.zeroRate = b.searches ? b.zero / b.searches : null;
-  const all = [...terms.values()].map((t) => ({ ...t, zero: Math.min(t.zero, t.searches), zeroRate: t.searches ? Math.min(t.zero, t.searches) / t.searches : 0 }));
+  for (const b of boards.values()) {
+    b.zeroRate = b.searches ? b.zero / b.searches : null;
+  }
+  const all: TermDemand[] = [...terms.values()].map(({ board, term, n, p, z }) => {
+    const zero = Math.min(z, n);
+    return { board, term, searches: n + p, exact: n, zero, zeroRate: n ? zero / n : null };
+  });
   const shown = all.filter((t) => t.searches >= MIN_TERM_COUNT);
   const byName = (a: TermDemand, b: TermDemand) => a.board.localeCompare(b.board) || a.term.localeCompare(b.term);
   return {
@@ -59,7 +76,10 @@ export function searchDemandReportOf(
     termsFrom,
     boards: [...boards.values()],
     terms: [...shown].sort((a, b) => b.searches - a.searches || byName(a, b)).slice(0, limit),
-    unmet: shown.filter((t) => t.zero >= MIN_TERM_COUNT).sort((a, b) => b.zero - a.zero || b.zeroRate - a.zeroRate || byName(a, b)).slice(0, limit),
+    unmet: shown
+      .filter((t) => t.zero >= MIN_TERM_COUNT)
+      .sort((a, b) => b.zero - a.zero || (b.zeroRate ?? 0) - (a.zeroRate ?? 0) || byName(a, b))
+      .slice(0, limit),
     hidden: all.length - shown.length,
   };
 }
