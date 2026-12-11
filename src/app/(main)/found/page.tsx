@@ -12,6 +12,7 @@ import { BoardHeader } from "@/components/search/BoardHeader";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
+import { recordSearchTerm } from "@/lib/metrics/searchTerms";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, FOUND_STATUSES, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
@@ -82,6 +83,9 @@ export default async function FoundListPage({
       </div>
     );
   }
+
+  // 검색어·미충족 수요: the word and whether it found anything (totals only).
+  if (posts && searchWords && (query.page ?? 1) === 1) recordSearchTerm(searchWords, posts.total);
 
   return (
     // data-wide-board: on a wide screen the page shell widens for a

@@ -14,6 +14,11 @@ export const API_METRIC_RETENTION_DAYS = 90;
 // Report-Only period and compare before/after enforcement.
 export const CSP_REPORT_RETENTION_DAYS = 90;
 export const CSP_REPORT_METRIC_PREFIX = "csp.";
+// 검색어·미충족 수요 daily totals (MetricDaily "terms.q.*" / "terms.zero.*",
+// lib/metrics/searchTerms.ts): no person or session attached, still deleted
+// after 90 days so a rare word never lingers.
+export const SEARCH_TERM_RETENTION_DAYS = 90;
+export const SEARCH_TERM_METRIC_PREFIXES = ["terms.q.", "terms.zero."] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS);

@@ -14,6 +14,8 @@ import {
   API_METRIC_RETENTION_DAYS,
   CSP_REPORT_METRIC_PREFIX,
   CSP_REPORT_RETENTION_DAYS,
+  SEARCH_TERM_METRIC_PREFIXES,
+  SEARCH_TERM_RETENTION_DAYS,
   daysBefore,
   evidenceReleased,
   type ReportFacts,
@@ -76,6 +78,7 @@ export type RetentionResult = {
   rejoinRequestsDeleted: number;
   metricsDeleted: number;
   cspReportMetricsDeleted: number;
+  searchTermMetricsDeleted: number;
   withdrawnActivityDeleted: number;
   adminActivityDeleted: number;
   adminVisitsDeleted: number;
@@ -101,6 +104,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     rejoinRequestsDeleted: 0,
     metricsDeleted: 0,
     cspReportMetricsDeleted: 0,
+    searchTermMetricsDeleted: 0,
     adminActivityDeleted: 0,
     adminVisitsDeleted: 0,
     withdrawnActivityDeleted: 0,
@@ -318,6 +322,15 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     ).count;
   } catch (error) {
     console.error("CSP report retention skipped:", error instanceof Error ? error.name : "unknown");
+  }
+  try {
+    result.searchTermMetricsDeleted = (
+      await prisma.metricDaily.deleteMany({
+        where: { OR: SEARCH_TERM_METRIC_PREFIXES.map((prefix) => ({ metric: { startsWith: prefix } })), day: { lt: daysBefore(now, SEARCH_TERM_RETENTION_DAYS) } },
+      })
+    ).count;
+  } catch (error) {
+    console.error("Search term retention skipped:", error instanceof Error ? error.name : "unknown");
   }
   try {
     result.withdrawnActivityDeleted = await deleteActivityMarks(prisma, withdrawn.map((w) => w.id));

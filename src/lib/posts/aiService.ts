@@ -2,6 +2,7 @@ import { after } from "next/server";
 
 import { prisma } from "@/lib/db/prisma";
 import { recordDaily } from "@/lib/metrics/record";
+import { recordSearchTerm } from "@/lib/metrics/searchTerms";
 import { isCurrentlySuspended } from "@/lib/auth/suspension";
 import { embedPostBestEffort } from "@/lib/ai/postEmbedding";
 import { getEmbeddingProvider } from "@/lib/ai/embedding";
@@ -405,12 +406,12 @@ export async function searchPosts({
   if (q?.trim() && (params.page ?? 1) === 1) {
     recordDaily(mode === "semantic" ? "search.semantic" : "search.keyword", [type, q.trim(), params]);
   }
-  if (mode === "semantic") {
+  const result = mode === "semantic"
     // q is guaranteed non-empty here by listQuerySchema's superRefine.
-    if (type === "all") return searchPostsSemanticAll(q as string, params);
-    return searchPostsSemantic(type, q as string, params);
-  }
-  return searchPostsKeywordOnly({ type, q, ...params });
+    ? type === "all" ? await searchPostsSemanticAll(q as string, params) : await searchPostsSemantic(type, q as string, params)
+    : await searchPostsKeywordOnly({ type, q, ...params });
+  if (q?.trim() && (params.page ?? 1) === 1) recordSearchTerm(q, result.total);
+  return result;
 }
 
 // ---------- Image search (Phase 32) ----------
@@ -519,9 +520,11 @@ export async function searchPostsAI(
   }
 
   if (hasQuery && !hasImage) {
-    return type === "all"
+    const result = await (type === "all"
       ? searchPostsSemanticAll(trimmedQuery, { page, limit, ...filters }, "ai")
-      : searchPostsSemantic(type, trimmedQuery, { page, limit, ...filters }, "ai");
+      : searchPostsSemantic(type, trimmedQuery, { page, limit, ...filters }, "ai"));
+    if (countSearch && page === 1) recordSearchTerm(trimmedQuery, result.total);
+    return result;
   }
 
   if (hasImage && !hasQuery) {

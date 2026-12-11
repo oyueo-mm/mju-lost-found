@@ -1,4 +1,3 @@
-import { LATEST_PRIVACY_POLICY_REVISION } from "./privacyPolicy";
 import { TERMS_REVISIONS } from "./termsRevisions";
 
 // 이용약관·개인정보처리방침 변경 안내 (Phase 3-B): one in-app notification per
@@ -17,7 +16,11 @@ export const POLICY_REVISION_NOTICE = {
   relatedType: "policy_revision",
   // YYYYMMDD of the revision; a new revision gets a new number
   relatedId: 20261105,
-  effectiveDate: LATEST_PRIVACY_POLICY_REVISION.date,
+  // Pinned to the revision this notification is about (감사 후기), not to the
+  // newest one: a later notice-only revision (2026-12-11 검색어 집계) is shown
+  // by the in-service banner and the history page, and gets its own number
+  // here only if it is announced by notification too.
+  effectiveDate: "2026-11-05",
   termsEffectiveDate: TERMS_REVISIONS[0].date,
   // stored text (Korean, like every stored notification); the list shows the
   // reader's language instead (notifications/page.tsx)

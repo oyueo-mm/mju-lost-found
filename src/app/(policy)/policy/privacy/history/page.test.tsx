@@ -85,7 +85,7 @@ describe("이전 개인정보처리방침과 변경 내역", () => {
     expect(html).toContain("회원별 이용 일자");
     expect(html).not.toContain("최근 이용일(날짜만)"); // added after that release (450f78a)
     expect(html).not.toContain("최근 이용 시각");
-    expect(PRIVACY_POLICY_REVISIONS[2].date).toBe("2026-10-17");
+    expect(PRIVACY_POLICY_REVISIONS[3].date).toBe("2026-10-17");
   });
 
   it("serves a frozen, sourced archive with all eleven original sections", () => {

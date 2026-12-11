@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/lib/i18n/translate";
 import { ko } from "@/lib/i18n/messages/ko";
 import { ACCEPTED_PRIVACY_VERSIONS, CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "@/lib/auth/terms";
-import { LATEST_PRIVACY_POLICY_REVISION } from "@/lib/policy/privacyPolicy";
+import { LATEST_PRIVACY_POLICY_REVISION, PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
 import { TERMS_EFFECTIVE_DATE, TERMS_REVISIONS } from "@/lib/policy/termsRevisions";
 import { POLICY_REVISION_NOTICE } from "@/lib/policy/revisionNotice";
 import termsArchive from "@/lib/policy/archives/terms-450f78a.json";
@@ -76,6 +76,8 @@ describe("감사 후기 개정 (이용약관·개인정보처리방침)", () => 
     expect(html).toContain(LATEST_PRIVACY_POLICY_REVISION.summary);
     for (const href of ["/policy/terms", "/policy/terms/history", "/policy/privacy", "/policy/privacy/history"]) expect(html).toContain(`href="${href}"`);
     expect(html).toContain(ko["policyChanges.note"]);
-    expect(POLICY_REVISION_NOTICE.relatedId).toBe(Number(LATEST_PRIVACY_POLICY_REVISION.date.replaceAll("-", "")));
+    // the notification is about the 감사 후기 revision, not whichever is newest
+    expect(POLICY_REVISION_NOTICE.relatedId).toBe(Number(POLICY_REVISION_NOTICE.effectiveDate.replaceAll("-", "")));
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.date === POLICY_REVISION_NOTICE.effectiveDate)?.summary).toContain("감사 후기");
   });
 });

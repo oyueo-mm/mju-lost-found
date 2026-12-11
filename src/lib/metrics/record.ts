@@ -9,7 +9,8 @@ import { classifyActor, type ActorClassification } from "./audience";
 // 운영 통계 recording (admin dashboard, /admin/stats). Rules:
 // - Only what the existing tables can't answer is recorded here: search
 //   counts by kind, recommendations shown, active members, API timings.
-// - No search text, no user id in the clear, no IP, no path ids.
+// - No user id in the clear, no IP, no path ids. Search text is kept only as
+//   anonymous daily word totals (searchTerms.ts: filtered, threshold, 90 days).
 // - Never on the request's critical path, never able to fail a request:
 //   writes run after the response (next/server after()) and swallow errors
 //   (a missing table -- e.g. before the migration -- just means no data).

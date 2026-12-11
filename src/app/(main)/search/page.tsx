@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Lost112Notice } from "@/components/search/Lost112Notice";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
+import { recordSearchTerm } from "@/lib/metrics/searchTerms";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
@@ -65,6 +66,9 @@ export default async function SearchPage({
       </div>
     );
   }
+
+  // 검색어·미충족 수요: the word and whether it found anything (totals only).
+  if (results && searchWords && (query.page ?? 1) === 1) recordSearchTerm(searchWords, results.total);
 
   return (
     <div className="flex flex-col gap-6">

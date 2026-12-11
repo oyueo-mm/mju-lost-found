@@ -4,6 +4,7 @@ import type { PostListType } from "./schema";
 import { usesSemanticSearch } from "./searchIntent";
 import { reciprocalRankFusion, DEFAULT_RRF_K } from "./reciprocalRankFusion";
 import { recordDaily } from "@/lib/metrics/record";
+import { recordSearchTerm } from "@/lib/metrics/searchTerms";
 
 export const UNIFIED_KEYWORD_CANDIDATES = 100;
 export type UnifiedSearchResult = PagedResult<PostDTO> & {
@@ -19,6 +20,7 @@ export async function searchUnifiedPosts(input: Input, { k = DEFAULT_RRF_K, disa
   const { type, page, limit, ...filters } = input;
   const semantic = usesSemanticSearch(input.q);
   const finish = (result: UnifiedSearchResult) => {
+    if (input.q?.trim() && page === 1) recordSearchTerm(input.q, result.total);
     if (input.q?.trim() && page === 1) recordDaily(result.search.strategy === "hybrid" || result.search.strategy === "semantic-fallback" ? "search.semantic" : "search.keyword", [type, input.q.trim(), filters]);
     return result;
   };

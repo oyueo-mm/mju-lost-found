@@ -44,6 +44,19 @@ describe("runRetention: 탈퇴 회원의 이용 일자 기록", () => {
   });
 });
 
+describe("runRetention: 검색어 집계", () => {
+  it("deletes search word totals (asked and unmet) older than 90 days, and nothing newer", async () => {
+    withdrawn = [];
+    calls.length = 0;
+    await runRetention(new Date("2026-12-11T00:00:00Z"));
+    const del = calls.filter((c) => c.model === "metricDaily" && JSON.stringify(c.args).includes("terms."));
+    expect(del).toHaveLength(1);
+    expect(del[0].args).toEqual({
+      where: { OR: [{ metric: { startsWith: "terms.q." } }, { metric: { startsWith: "terms.zero." } }], day: { lt: new Date("2026-09-12T00:00:00Z") } },
+    });
+  });
+});
+
 describe("runRetention: 관리자 활동 기록", () => {
   it("deletes every admin's task records older than one year, and nothing newer", async () => {
     withdrawn = [];

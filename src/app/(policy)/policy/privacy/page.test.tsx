@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { formatEffectiveDate, PRIVACY_POLICY_EFFECTIVE_DATE } from "@/lib/auth/terms";
-import { ACTIVITY_RETENTION_DAYS } from "@/lib/retention/policy";
+import { ACTIVITY_RETENTION_DAYS, SEARCH_TERM_RETENTION_DAYS } from "@/lib/retention/policy";
 import PrivacyPolicyPage from "./page";
 
 const html = renderToStaticMarkup(PrivacyPolicyPage());
@@ -35,6 +35,16 @@ describe("개인정보처리방침: 이용 통계", () => {
     expect(section(5)).toContain("최대 5분 간격으로 덮어쓰며 이력은 남기지 않음");
     expect(section(5)).toContain("관리자 사용자 상세 보기에만 표시하며(관리자 계정은 7항의 관리자 활동 화면에도 표시), 회원탈퇴 시 삭제합니다");
     expect(section(5)).toContain("날짜·시간대별 로그인 횟수·조회 수·이용 회원 수");
+  });
+
+  it("discloses 검색어 집계: totals only, not linked to anyone, what is never kept, threshold, 90 days", () => {
+    const s5 = section(5);
+    expect(s5).toContain("검색어 집계");
+    expect(s5).toMatch(/회원·\s*접속 정보·시각과 연결하지 않으며/);
+    expect(s5).toContain("전화번호·학번 같은 숫자, 이메일·링크, 긴 문장은 저장하지 않습니다");
+    expect(s5).toContain("3회 이상 검색된 단어만 표시");
+    expect(s5).toContain(`검색일로부터 ${SEARCH_TERM_RETENTION_DAYS}일 뒤 삭제`);
+    expect(s5).toContain("검색어 집계(90일 보관)를 제외하고");
   });
 
   it("says past active-member / revisit counts can drop after withdrawal", () => {
