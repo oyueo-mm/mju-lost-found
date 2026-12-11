@@ -1,0 +1,79 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S3-UI",
+  "goal": "강조색이 라이트·다크·시스템 모드와 고대비에서 항상 글자·버튼으로 읽히도록(WCAG AA 4.5:1, 고대비 7:1) 테마 토큰을 보정한다. 기존 디자인(명지 블루 기본값)은 바꾸지 않는다.",
+  "status": "in_progress",
+  "priority": "P2",
+  "risk": "medium",
+  "thread": "UI/UX와 강조색 개선",
+  "branch": "claude/project-thread-jvvmr2",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/theme/constants.ts",
+      "src/lib/theme/constants.test.ts",
+      "src/app/globals.css",
+      "docs/tasks/S3-UI.json"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "sonnet-medium",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "rationale": "일반 UI 구현(총괄 지정)",
+    "verified": "unverifiable",
+    "escalations": []
+  },
+  "tests": [
+    {
+      "name": "vitest src/lib/theme (6 tests)",
+      "result": "pass"
+    }
+  ],
+  "verification": {
+    "scope": "테마 토큰 계산·CSS 변수 폴백, 첫 페인트 init 스크립트 일치, 기본 강조색 무변화",
+    "status": "pending"
+  },
+  "approvals": [
+    {
+      "item": "병합·Preview",
+      "state": "not_needed"
+    }
+  ],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "PR 생성 전"
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "wait": null,
+  "checkpoint": "구현·단위 테스트 완료, verify.sh와 PR 남음",
+  "remaining": [
+    "verify.sh",
+    "PR",
+    "독립 검증",
+    "자동 병합"
+  ],
+  "next_steps": [
+    "ROADMAP 단계 3 표 자기 행 갱신"
+  ],
+  "decisions": [
+    {
+      "what": "범위를 강조색 대비 보정으로 한정",
+      "why": "기존 디자인 시스템이 이미 성숙. 실측에서 기본 강조색이 다크에서 3.75:1, 핑크·장미·녹색이 라이트에서 약 3.3~3.8:1, 연보라가 다크에서 3.4:1로 AA 미달. 인라인 --primary가 다크 CSS를 덮어쓰던 구조 문제."
+    },
+    {
+      "what": "목표 뷰포트 320/390/1440, 성능 예산: 추가 CSS 변수만(번들 증가 1KB 미만, 렌더 비용 없음)",
+      "why": "토큰 변경만이라 레이아웃 영향 없음"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0
+  },
+  "updated_at": "2026-12-11T03:27:00Z"
+}

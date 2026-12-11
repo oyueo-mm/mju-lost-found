@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ACCENT_COLORS, DEFAULT_ACCENT, normalizeCustomAccent, resolveStoredAccent } from "./constants";
+import { ACCENT_COLORS, DEFAULT_ACCENT, accentSchemeVars, normalizeCustomAccent, resolveStoredAccent, themeInitScript } from "./constants";
 
 describe("theme accent preferences", () => {
   it("keeps the six requested presets in display order with Myongji blue as the default", () => {
@@ -27,5 +27,37 @@ describe("theme accent preferences", () => {
     expect(resolveStoredAccent("custom", "not-a-color")).toEqual({ accent: "mjuBlue", customAccent: null });
     expect(resolveStoredAccent("green", null)).toEqual({ accent: "green", customAccent: null });
     expect(resolveStoredAccent("blue", null)).toEqual({ accent: "mjuBlue", customAccent: null });
+  });
+});
+
+describe("accent contrast adaptation", () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+
+  it("keeps every preset readable as text on the lightest and darkest card surfaces", () => {
+    for (const color of ACCENT_COLORS) {
+      const vars = accentSchemeVars(color.swatch, 4.5);
+      expect(ratio(vars["--accent-l"], "#f6f8fa"), color.value).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars["--accent-d"], "#1c1f27"), color.value).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars["--accent-l"], vars["--accent-l-fg"])).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars["--accent-d"], vars["--accent-d-fg"])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("leaves an already readable color unchanged and applies a stricter target for high contrast", () => {
+    expect(accentSchemeVars("#002968", 4.5)["--accent-l"]).toBe("#002968");
+    expect(ratio(accentSchemeVars("#7c3aed", 7)["--accent-l"], "#f6f8fa")).toBeGreaterThanOrEqual(7);
+  });
+
+  it("serializes the same function into the blocking init script", () => {
+    const script = themeInitScript();
+    expect(script).toContain("--accent-l");
+    expect(() => new Function(script)).not.toThrow();
   });
 });
