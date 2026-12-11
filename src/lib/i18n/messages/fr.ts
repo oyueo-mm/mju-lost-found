@@ -1,6 +1,9 @@
 import type { Dictionary } from "../translate";
 
 export const fr: Dictionary = {
+  "form.deferred.back": "Revenir au brouillon",
+  "form.deferred.notice": "La connexion Google est requise pour publier. Le brouillon et les photos sont conservés temporairement dans cet onglet.",
+  "form.deferred.storageFailed": "Impossible de conserver le brouillon. Vérifiez le stockage et les paramètres de confidentialité puis réessayez.",
   "chatThread.pollingStatus": "Reconnexion au chat en direct. Les nouveaux messages sont vérifiés régulièrement en attendant.",
   "thanks.error.rateLimited": "Trop de demandes. Veuillez réessayer dans un instant.",
   "thanks.error.unavailable": "Le service de limitation est temporairement indisponible. Veuillez réessayer.",

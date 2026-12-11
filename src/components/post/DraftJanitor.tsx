@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { browserStorage, sweepDrafts } from "@/lib/posts/postDraft";
+import { sweepDeferredDrafts } from "@/lib/posts/deferredDraft";
 
 // 임시저장 shared-PC cleanup, on every page of the main layout: signed out
 // removes every post draft in this browser; signed in keeps only this
@@ -11,6 +12,7 @@ import { browserStorage, sweepDrafts } from "@/lib/posts/postDraft";
 export function DraftJanitor({ userId }: { userId: number | null }) {
   useEffect(() => {
     sweepDrafts(browserStorage(), userId);
+    sweepDeferredDrafts(userId);
   }, [userId]);
   return null;
 }

@@ -1,3 +1,5 @@
+vi.mock("@/app/postSubmissionActions", () => ({ preparePostSubmission: vi.fn() }));
+vi.mock("@/app/postFunnelActions", () => ({ recordPostFunnelAction: vi.fn() }));
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
