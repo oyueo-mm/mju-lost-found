@@ -39,7 +39,7 @@
     "status": "pending"
   },
   "approvals": [
-    { "item": "PR A 병합(medium, auto-merge 적격)", "state": "not_needed", "basis": "DELIVERY-POLICY: low·medium은 독립 검증 후 auto-merge" },
+    { "item": "PR A 병합(medium, 독립 검증 후 auto-merge 적격)", "state": "not_needed" },
     { "item": "PR B 병합(high: 개인정보 경로·보유기간 정리 변경)", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
   ],
