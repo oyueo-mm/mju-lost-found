@@ -19,7 +19,7 @@
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 
-1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정). 2026-12-10: 홈 카테고리 칩 10개의 `/search` prefetch 끔(Preview 자동 배포, Production은 다음 승인 릴리스에 포함). 콜드 스타트 측정은 남음.
+1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정). 2026-12-10: 홈 카테고리 칩 10개의 `/search` prefetch 끔(Preview 자동 배포, Production은 다음 승인 릴리스에 포함). 2026-12-11(S3-CPU): 전역 내비게이션·목록·페이지네이션·검색 빠른 링크 등 공통 `<Link>`와 `LinkButton`도 prefetch 끔(가드 테스트 `linkPrefetch.test.ts`). 모델 로딩은 이미 프로세스당 1회 promise 캐시라 코드 변경 없음, 콜드 스타트 실측은 남음. robots·cron 점검 결과 추가 변경 불필요.
 2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
 3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
 4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부(보류), 두 번째 승인자 계정 또는 Preview 전용 Vercel 프로젝트(개발 브랜치 Preview 허용 조건), Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
@@ -39,7 +39,7 @@
 | --- | --- | --- | --- | --- |
 | S3-UI | UI/UX·강조색 개선 | 1차 | 착수 | `globals.css` `--primary`, `src/lib/theme`, `docs/design/ui-pilot` |
 | S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 착수 | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의) |
-| S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 착수 | 유입 출처 everytime 판별(`metrics/visits.ts`), UTM 빌더. 공유 버튼·게시글 OG 없음 |
+| S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치기(S3-CPU) |
 | S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 진행: 화면 이동 집계·단계 간 이탈 조회 함수(PR A, `pathAnalysis.ts`), 검색어 집계는 별도 high PR | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
 | S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 착수 | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
 | S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 대기 | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |

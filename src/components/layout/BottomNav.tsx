@@ -64,6 +64,7 @@ export function BottomNav({ unreadChatCount, isAdmin = false }: { unreadChatCoun
             <li key={item.key} className="flex-1">
               <Link
                 href={item.href}
+                prefetch={false}
                 aria-label={t(item.labelKey)}
                 aria-current={active ? "page" : undefined}
                 className={`relative flex min-w-0 flex-col items-center gap-0.5 py-2.5 text-[10px] leading-tight font-medium transition-colors ${

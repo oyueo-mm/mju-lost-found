@@ -58,6 +58,7 @@ export function BoardFab({ href, label, watchId }: { href: string; label: string
 
   return (
     <Link
+      prefetch={false}
       href={href}
       aria-label={label}
       title={label}
