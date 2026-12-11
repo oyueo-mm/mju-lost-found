@@ -40,6 +40,7 @@ import { campusLabelKey } from "@/lib/i18n/labels";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { nowAsKstDateTimeLocalValue } from "@/lib/posts/kstDateTime";
 import type { NextPostDefaults } from "@/lib/posts/nextPostDefaults";
+import { DEPARTMENT_OPTIONS, campusForDepartment, readDepartmentPref, writeDepartmentPref } from "@/lib/posts/departmentCampus";
 
 const FIELD_CLASS =
   "rounded-lg border border-border bg-transparent px-3 py-2.5 text-sm text-foreground disabled:opacity-60";
@@ -274,6 +275,35 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // (DB/zod가 아는 한국어 문자열)이고, 이 키는 화면에 보여줄 라벨을
   // 고를 때만 쓴다.
   const campusKey = campusLabelKey(campus);
+  // 학과별 기본 캠퍼스 추천: 신규 등록에서만, 이 기기에 저장된 학과 선택으로
+  // 캠퍼스 초기값을 정한다(서버 전송 없음). 사용자가 캠퍼스를 직접 바꿨거나
+  // 연속 등록 기본값이 있으면 건드리지 않고, 추천으로 정해진 값은 "시작"
+  // 지표의 기준(baselineCampus)으로 삼아 입력 시작으로 세지 않는다.
+  const [department, setDepartment] = useState("");
+  const [baselineCampus, setBaselineCampus] = useState<string>(DEFAULT_CAMPUS);
+  const campusTouchedRef = useRef(false);
+  useEffect(() => {
+    if (postId !== undefined || nextDefaults) return;
+    const stored = readDepartmentPref(browserStorage());
+    const suggested = campusForDepartment(stored);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (stored && suggested) setDepartment(stored);
+    if (suggested && !campusTouchedRef.current) {
+      setCampus(suggested);
+      setBaselineCampus(suggested);
+    }
+    // 처음 한 번만 읽는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const chooseDepartment = (value: string) => {
+    setDepartment(value);
+    writeDepartmentPref(browserStorage(), value || null);
+    const suggested = campusForDepartment(value);
+    if (suggested) {
+      campusTouchedRef.current = true;
+      setCampus(suggested);
+    }
+  };
   // Phase P-5: "미상" toggles -- initialized from whether the existing post
   // (edit mode) actually has a null location/date, never guessed from an
   // empty string. Create mode has no initialValues at all, so both default
@@ -412,7 +442,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     if (postId !== undefined || !deferredReady || draftClosedRef.current) return;
     const snapshot = { ...currentDraft(), savedAt: Date.now() };
     const photos = items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file);
-    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || snapshot.custody || snapshot.campus !== DEFAULT_CAMPUS || snapshot.organizationId !== null) void trackPostFunnel(funnelRef.current, "start");
+    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || snapshot.custody || snapshot.campus !== baselineCampus || snapshot.organizationId !== null) void trackPostFunnel(funnelRef.current, "start");
     const save = () => draftClosedRef.current ? Promise.resolve() : saveDeferredDraft(type, draftOwnerId, snapshot, photos);
     // Persist on every edit, including photos, and flush on pagehide. Encryption
     // of unchanged files is cached; text changes only encrypt the small fields.
@@ -1035,7 +1065,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                     size="sm"
                     aria-pressed={campus === c}
                     disabled={fieldsLocked}
-                    onClick={() => setCampus(c)}
+                    onClick={() => { campusTouchedRef.current = true; setCampus(c); }}
                     className="h-auto min-h-9 max-w-full px-3 py-1.5 text-xs leading-tight whitespace-normal"
                   >
                     {key ? t(key) : c}
@@ -1043,6 +1073,23 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                 );
               })}
             </div>
+            {postId === undefined && !nextDefaults && (
+              <label className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground">
+                <span>{t("form.campusDepartment")}</span>
+                <select
+                  value={department}
+                  disabled={fieldsLocked}
+                  onChange={(e) => chooseDepartment(e.target.value)}
+                  className="h-9 w-full max-w-xs rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                >
+                  <option value="">{t("form.campusDepartmentNone")}</option>
+                  {DEPARTMENT_OPTIONS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <span>{t("form.campusDepartmentHint")}</span>
+              </label>
+            )}
           </div>
         </div>
       </section>
