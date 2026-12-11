@@ -380,7 +380,7 @@ export function AISearchPanel({
             <span className="text-xs font-medium text-muted-foreground">{quickSearchLabel}</span>
             {quickSearchItems.map((item) =>
               quickSearchHref ? (
-                <Link key={item.query} href={quickSearchHref(item.query)} className={QUICK_SEARCH_CLASS}>
+                <Link key={item.query} href={quickSearchHref(item.query)} prefetch={false} className={QUICK_SEARCH_CLASS}>
                   {item.label}
                 </Link>
               ) : (

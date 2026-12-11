@@ -70,6 +70,7 @@ export function DesktopNav({
           <Link
             key={item.key}
             href={item.href}
+            prefetch={false}
             aria-current={active ? "page" : undefined}
               // Header 정렬 Phase: Header의 콘텐츠 폭이 이제 viewport와 무관하게
               // Footer와 같은 max-w-4xl로 고정되므로, "넓은 화면일수록 더

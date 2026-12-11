@@ -17,6 +17,7 @@ export function KeywordSearchLink({ className, tabIndex, children }: { className
   return (
     <Link
       href={keywordSearchHref()}
+      prefetch={false}
       tabIndex={tabIndex}
       className={className}
       onClick={(e) => {

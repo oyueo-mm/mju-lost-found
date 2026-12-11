@@ -34,6 +34,7 @@ export async function SectionHeader({
       {href ? (
         <Link
           href={href}
+          prefetch={false}
           className={`flex shrink-0 items-center gap-0.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground${centered ? " col-start-3 justify-self-end" : ""}`}
         >
           {hrefLabel ?? t("common.viewAll")}
