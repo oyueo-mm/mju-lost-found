@@ -33,6 +33,77 @@ export const ENV_RULES = {
 /** Values that are configuration, not secrets: stored as "encrypted" (readable in the dashboard), not "sensitive". */
 export const PLAIN_KEYS = new Set(["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_ORG_SCOPE_ENABLED", "ADMIN_ACTIVITY_VIEWER_IDS", "VAPID_PUBLIC_KEY", "VAPID_SUBJECT"]);
 
+/**
+ * Copied when a proven value is found, otherwise skipped without stopping the setup: the current code no longer reads
+ * it (src/lib/admin/activityLog.ts canViewAllAdminActivity uses the stats.admins permission and ignores the variable).
+ */
+export const OPTIONAL_KEYS = new Set(["ADMIN_ACTIVITY_VIEWER_IDS"]);
+
+/** Google's answer to a token request with a deliberately invalid code tells whether client id + secret pair:
+ * invalid_grant = the client authenticated (pair ok), invalid_client/unauthorized_client = wrong pair. Anything else
+ * is inconclusive and refused. @param {number | null} status @param {any} body */
+export function googlePairProblem(status, body) {
+  if (body?.error === "invalid_grant") return null;
+  if (body?.error === "invalid_client" || body?.error === "unauthorized_client") return "GOOGLE_CLIENT_SECRET: does not belong to the chosen GOOGLE_CLIENT_ID";
+  return `GOOGLE_CLIENT_SECRET: Google's answer was inconclusive (HTTP ${status ?? "error"}${body?.error ? `, ${body.error}` : ""})`;
+}
+
+/** Offline shape checks for values that no public endpoint can prove. @param {string} key @param {string} value */
+export function shapeProblems(key, value) {
+  if (key === "GOOGLE_CLIENT_ID" && !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(value)) return [`${key}: not a Google OAuth client id`];
+  if (key === "ADMIN_ACTIVITY_VIEWER_IDS" && !/^\s*\d+(\s*,\s*\d+)*\s*$/.test(value)) return [`${key}: not a comma-separated list of user ids`];
+  // the right KIND of Supabase key: a secret key in a NEXT_PUBLIC_ variable would ship to every browser
+  if (key.startsWith("NEXT_PUBLIC_SUPABASE_") && (value.startsWith("sb_secret_") || jwtRole(value) === "service_role")) return [`${key}: is a secret (service role) key`];
+  if (key === "SUPABASE_SERVICE_ROLE_KEY" && (value.startsWith("sb_publishable_") || jwtRole(value) === "anon")) return [`${key}: is a public (anon/publishable) key`];
+  return [];
+}
+
+/** The deploy-preview.yml step that only the isolated token can complete (kept equal by a test). */
+export const ALIAS_STEP = "Move the fixed Preview address (isolated project)";
+/** The deploy-preview.yml step that deploys with the token (a run counts only if it actually ran; kept equal by a test). */
+export const DEPLOY_STEP = "Deploy (scripts/deployments/deploy.mjs preview)";
+
+/** Old GitHub Preview tokens (docs/CI_CD.md: gha-preview-<date>); the isolated ones are gha-preview-isolated-<date>. */
+export const OLD_TOKEN_NAME = /^gha-preview-\d{4}-\d{2}-\d{2}$/;
+export const ISOLATED_TOKEN_NAME = /^gha-preview-isolated-[0-9]{8}-[0-9]{4}$/;
+/** The token name the setup asks for (UTC minute, so a rotation never collides with the stored one). @param {Date} now */
+export const isolatedTokenName = (now = new Date()) => `gha-preview-isolated-${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}`;
+/**
+ * Tokens to revoke once the stored one is proven: every old gha-preview-<date> token and every OTHER isolated token.
+ * Nothing at all unless the stored token is identified beyond doubt: its name (preview variable VERCEL_TOKEN_NAME)
+ * names EXACTLY ONE listed token. A token created from an hour before the token was stored onwards is never revoked
+ * (a mistyped name for the new token must not get it deleted). Anything else is left alone.
+ * @param {Array<{id?: string, name?: string, createdAt?: number}>} tokens @param {string | null} keepName
+ * @param {string} storedAt ISO time the secret was stored
+ * @returns {{ revoke: Array<{id: string, name: string}>, problem: string | null }}
+ */
+export function tokensToRevoke(tokens, keepName, storedAt) {
+  const list = tokens ?? [];
+  if (!keepName) return { revoke: [], problem: "the stored token's name is not recorded (VERCEL_TOKEN_NAME)" };
+  const same = list.filter((t) => t?.name === keepName).length;
+  if (same !== 1) return { revoke: [], problem: `${same} tokens are named ${keepName}: the stored token cannot be identified` };
+  const guard = Date.parse(storedAt ?? "") - 3_600_000;
+  if (!Number.isFinite(guard)) return { revoke: [], problem: "the time the token was stored is unknown" };
+  const named = list.filter((t) => typeof t?.id === "string" && t.name !== keepName && (OLD_TOKEN_NAME.test(t.name ?? "") || ISOLATED_TOKEN_NAME.test(t.name ?? "")));
+  const undated = named.filter((t) => typeof t.createdAt !== "number" || !Number.isFinite(t.createdAt));
+  if (undated.length) return { revoke: [], problem: `the creation time of ${undated.map((t) => t.name).join(", ")} is unknown` };
+  const revoke = named.filter((t) => t.createdAt < guard).map((t) => ({ id: t.id, name: t.name }));
+  return { revoke, problem: null };
+}
+
+/**
+ * The old token may be revoked only after the NEW one has done the real job: a Deploy Preview run on vercel, created
+ * after the token was stored, whose step "Move the fixed Preview address" succeeded (that step runs only with the
+ * isolation switch on, after the project check, the Preview migration and the deployment).
+ * @param {{ storedAt: string, runs: Array<{id: number, created_at: string, head_branch?: string, conclusion?: string | null, steps?: Array<{name: string, conclusion?: string | null}>}> }} input
+ */
+export function newTokenProvenProblem({ storedAt, runs }) {
+  const since = Date.parse(storedAt ?? "");
+  if (!Number.isFinite(since)) return "the time the new token was stored is unknown";
+  const ok = (runs ?? []).find((r) => r.head_branch === "vercel" && Date.parse(r.created_at) > since && r.conclusion === "success" && (r.steps ?? []).some((st) => st.name === ALIAS_STEP && st.conclusion === "success"));
+  return ok ? null : "no successful Deploy Preview run with the new token has moved the fixed address yet";
+}
+
 /** @param {string} key */
 export function envRule(key) {
   if (ENV_RULES[key]) return ENV_RULES[key];
@@ -81,15 +152,18 @@ export const SUPABASE_KEYS = new Set(["NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUB
 /** Keys whose ownership needs a public lookup (ownershipProblems). */
 export const OWNERSHIP_KEYS = new Set([...SUPABASE_KEYS, "MJU_REALTIME_PRIVATE_JWK"]);
 
-/** The `ref` claim of a JWT-shaped value, or null (not a JWT, or no ref). Signature is NOT checked: only who it names. */
-export function jwtRef(value) {
+function jwtClaim(value, claim) {
   const parts = String(value ?? "").split(".");
   if (parts.length !== 3) return null;
   try {
-    const ref = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.ref;
-    return typeof ref === "string" && ref ? ref : null;
+    const v = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.[claim];
+    return typeof v === "string" && v ? v : null;
   } catch { return null; }
 }
+/** The `ref` claim of a JWT-shaped value, or null (not a JWT, or no ref). Signature is NOT checked: only who it names. */
+export const jwtRef = (value) => jwtClaim(value, "ref");
+/** The `role` claim (anon / service_role) of a legacy Supabase JWT key, or null. */
+export const jwtRole = (value) => jwtClaim(value, "role");
 
 /**
  * Proof that a secret belongs to the Preview Supabase project, from public endpoints only (nothing is sent to the
