@@ -60,7 +60,7 @@ import { checkPreviewEnv, readHidden, tokenFormatProblem } from "../secrets/core
 import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../../src/lib/devstats/vercelDeployment.mjs";
 import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
-  boundaryProblems, checkProductionRuleset, DEPLOY_STEP, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
+  boundaryProblems, checkProductionRuleset, cliBodyProblem, DEPLOY_STEP, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
   newTokenProvenProblem, OPTIONAL_KEYS, PLAIN_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
   PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem, shapeProblems, valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
@@ -101,10 +101,14 @@ function cliBin() {
 /** The owner's own login: any VERCEL_* variable (a token above all) is removed from the child's environment. */
 const ownerEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VERCEL_"))), VERCEL_TELEMETRY_DISABLED: "1" });
 function vapi(method, path, body) {
-  const args = [cliBin(), "api", path, "-X", method, "--raw", "--non-interactive", ...(method === "DELETE" ? ["--dangerously-skip-permissions"] : []), ...(body !== undefined ? ["--input", "-"] : [])];
+  const bodyProblem = cliBodyProblem(body);
+  if (bodyProblem) throw new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${bodyProblem}`);
+  const args =[cliBin(), "api", path, "-X", method, "--raw", "--non-interactive", ...(method === "DELETE" ? ["--dangerously-skip-permissions"] : []), ...(body !== undefined ? ["--input", "-"] : [])];
   const r = spawnSync(process.execPath, args, { cwd: ROOT, env: ownerEnv(), encoding: "utf8", input: body !== undefined ? JSON.stringify(body) : undefined, maxBuffer: 32 << 20, timeout: 120_000 });
   if (r.status !== 0) {
-    const e = new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${(r.stderr || r.stdout || "").trim().split("\n").slice(-2).join(" | ").slice(0, 300)}`);
+    // the CLI's own stderr only (never the request body); a "<claude-code-hint …>" line it prints under Claude Code is dropped
+    const lines = (r.stderr || r.stdout || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<claude-code-hint"));
+    const e = new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${lines.slice(-2).join(" | ").slice(0, 300)}`);
     e.notFound = /404|not[_ ]found/i.test(r.stderr ?? "");
     throw e;
   }
@@ -407,7 +411,8 @@ async function ensureEnv(s, previewId) {
     required.push(u.key);
   }
   for (const e of toSet) console.log(`    set ${e.key} (${e.source}${e.sensitive ? ", sensitive" : ""})`);
-  if (toSet.length) vapi("POST", `/v10/projects/${previewId}/env?${t}&upsert=true`, toSet.map((e) => ({ key: e.key, value: e.value, type: e.sensitive ? "sensitive" : "encrypted", target: ["preview"] })));
+  // one variable per request: the pinned CLI cannot send an array body (cliBodyProblem); upsert makes a rerun safe
+  for (const e of toSet) vapi("POST", `/v10/projects/${previewId}/env?${t}&upsert=true`, { key: e.key, value: e.value, type: e.sensitive ? "sensitive" : "encrypted", target: ["preview"] });
   const after = new Set((vapi("GET", `/v10/projects/${previewId}/env?${t}`)?.envs ?? []).map((e) => e.key));
   const missing = required.filter((k) => !after.has(k));
   if (missing.length) throw new Error(`variables missing after write: ${missing.join(", ")}`);

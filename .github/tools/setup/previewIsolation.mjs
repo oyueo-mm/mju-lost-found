@@ -39,6 +39,17 @@ export const PLAIN_KEYS = new Set(["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPA
  */
 export const OPTIONAL_KEYS = new Set(["ADMIN_ACTIVITY_VIEWER_IDS"]);
 
+/**
+ * `vercel api --input` (pinned CLI 59.11.7) JSON-serialises only a plain object: an array body reaches the API as the
+ * text "[object Object],…" and is refused with "Invalid JSON" (measured on the owner's PC and against a local server).
+ * So each request carries one plain object. @param {unknown} body
+ */
+export function cliBodyProblem(body) {
+  if (body === undefined) return null;
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return "the Vercel CLI api command sends only a plain JSON object as a request body (an array arrives as \"[object Object]\"); send one object per request";
+  return null;
+}
+
 /** Google's answer to a token request with a deliberately invalid code tells whether client id + secret pair:
  * invalid_grant = the client authenticated (pair ok), invalid_client/unauthorized_client = wrong pair. Anything else
  * is inconclusive and refused. @param {number | null} status @param {any} body */

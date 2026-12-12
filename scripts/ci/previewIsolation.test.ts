@@ -8,7 +8,7 @@ import { classifyRisk } from "./pr-risk.mjs";
 import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
-import { ALIAS_STEP, DEPLOY_STEP, boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
+import { ALIAS_STEP, DEPLOY_STEP, boundaryProblems, checkProductionRuleset, cliBodyProblem, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
 const SHA = "a".repeat(40);
 const file = (filename: string, patch = "+x") => ({ filename, patch, status: "modified" });
@@ -180,6 +180,14 @@ describe("owner setup tool (pure parts)", () => {
     expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-preview", "X1", "Y1"), productionJwks: null })).not.toEqual([]);
     expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", "{}", { previewJwks: pub("a", "b", "c"), productionJwks: pub("d", "e", "f") })).not.toEqual([]);
     expect(ownershipProblems("GOOGLE_CLIENT_SECRET", "anything", {})).toEqual([]);
+  });
+  it("Vercel CLI api bodies are single plain objects (an array arrives as \"[object Object]\" and is refused as Invalid JSON)", () => {
+    expect(cliBodyProblem(undefined)).toBeNull();
+    expect(cliBodyProblem({ key: "A", value: "v", target: ["preview"] })).toBeNull();
+    for (const b of [[{ key: "A" }], [], null, "text", 1]) expect(cliBodyProblem(b)).toMatch(/plain JSON object/);
+    const setup = readFileSync(".github/tools/setup/preview-isolation-setup.mjs", "utf8");
+    expect(setup).toMatch(/const bodyProblem = cliBodyProblem\(body\);\s*if \(bodyProblem\) throw/);
+    expect(setup).not.toMatch(/vapi\("(POST|PUT|PATCH)",[^;\n]*\.map\(/);
   });
   it("a Google secret is used only when Google says it pairs with the id; anything else is refused", () => {
     expect(googlePairProblem(400, { error: "invalid_grant" })).toBeNull();
