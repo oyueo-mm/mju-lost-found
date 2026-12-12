@@ -50,6 +50,21 @@ export function cliBodyProblem(body) {
   return null;
 }
 
+/**
+ * Vercel deletes an alias by its id, not by its name: `DELETE /v2/aliases/<name>` answered "Alias not found (404)"
+ * on the owner's PC while `GET /v4/aliases/<name>` found it (the pinned CLI's own `alias rm` also deletes by `uid`).
+ * @param {any} alias a /v4/aliases answer @param {string} query e.g. "teamId=team_x" @returns {string | null}
+ */
+export function aliasDeletePath(alias, query) {
+  const id = alias?.uid ?? alias?.id;
+  return typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? `/v2/aliases/${id}?${query}` : null;
+}
+
+/** Aliases the boundary proof creates (`mju-boundary-<8 hex>[-n|-own].vercel.app`); left behind when a cleanup failed. */
+export const PROBE_ALIAS = /^mju-boundary-[0-9a-f]{8}(-n|-own)?\.vercel\.app$/;
+/** @param {any[] | null | undefined} list /v4/aliases entries @returns {any[]} */
+export const leftoverProbeAliases = (list) => (list ?? []).filter((a) => PROBE_ALIAS.test(a?.alias ?? ""));
+
 /** Google's answer to a token request with a deliberately invalid code tells whether client id + secret pair:
  * invalid_grant = the client authenticated (pair ok), invalid_client/unauthorized_client = wrong pair. Anything else
  * is inconclusive and refused. @param {number | null} status @param {any} body */

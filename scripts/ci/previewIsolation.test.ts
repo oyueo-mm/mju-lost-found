@@ -8,7 +8,7 @@ import { classifyRisk } from "./pr-risk.mjs";
 import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
-import { ALIAS_STEP, DEPLOY_STEP, boundaryProblems, checkProductionRuleset, cliBodyProblem, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
+import { ALIAS_STEP, DEPLOY_STEP, aliasDeletePath, leftoverProbeAliases, boundaryProblems, checkProductionRuleset, cliBodyProblem, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
 const SHA = "a".repeat(40);
 const file = (filename: string, patch = "+x") => ({ filename, patch, status: "modified" });
@@ -188,6 +188,19 @@ describe("owner setup tool (pure parts)", () => {
     const setup = readFileSync(".github/tools/setup/preview-isolation-setup.mjs", "utf8");
     expect(setup).toMatch(/const bodyProblem = cliBodyProblem\(body\);\s*if \(bodyProblem\) throw/);
     expect(setup).not.toMatch(/vapi\("(POST|PUT|PATCH)",[^;\n]*\.map\(/);
+  });
+  it("aliases are deleted by id (Vercel answers 404 to a name), and only the boundary probe's leftovers are swept", () => {
+    expect(aliasDeletePath({ uid: "abc123XYZ", alias: "mju-lost-found-preview.vercel.app" }, "teamId=team_1")).toBe("/v2/aliases/abc123XYZ?teamId=team_1");
+    expect(aliasDeletePath({ id: "def456" }, "teamId=t")).toBe("/v2/aliases/def456?teamId=t");
+    for (const a of [null, {}, { alias: "x.vercel.app" }, { uid: "a/b" }, { uid: "x?y" }]) expect(aliasDeletePath(a, "teamId=t")).toBeNull();
+    const list = [
+      { alias: "mju-boundary-0a1b2c3d.vercel.app", uid: "u1" }, { alias: "mju-boundary-0a1b2c3d-n.vercel.app", uid: "u2" }, { alias: "mju-boundary-0a1b2c3d-own.vercel.app", uid: "u3" },
+      { alias: "mju-lost-found-preview.vercel.app", uid: "u4" }, { alias: "mju-find.vercel.app", uid: "u5" }, { alias: "mju-boundary-zzzz.vercel.app", uid: "u6" }, { alias: "x-mju-boundary-0a1b2c3d.vercel.app", uid: "u7" },
+    ];
+    expect(leftoverProbeAliases(list).map((a) => a.uid)).toEqual(["u1", "u2", "u3"]);
+    expect(leftoverProbeAliases(null)).toEqual([]);
+    const setup = readFileSync(".github/tools/setup/preview-isolation-setup.mjs", "utf8");
+    expect(setup).not.toMatch(/vapi(Or)?\("DELETE", `\/v2\/aliases\/\$\{(a|PREVIEW_ALIAS|name)\}/);
   });
   it("a Google secret is used only when Google says it pairs with the id; anything else is refused", () => {
     expect(googlePairProblem(400, { error: "invalid_grant" })).toBeNull();
