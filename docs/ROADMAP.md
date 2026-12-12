@@ -37,12 +37,12 @@
 
 | ID | 항목 | 순서 | 상태 | 기존 구현(중복 금지) |
 | --- | --- | --- | --- | --- |
-| S3-UI | UI/UX·강조색 개선 | 1차 | 착수 | `globals.css` `--primary`, `src/lib/theme`, `docs/design/ui-pilot` |
-| S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 착수 | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의) |
-| S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치기(S3-CPU) |
-| S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어·0건 집계(`searchDemandReport.ts`)와 처리방침 개정은 high PR(소유자 병합) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
-| S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 착수 | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
-| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 진행: 1차 화면 이동·등록 전환 이탈 구간 표시(검색어 화면은 PR B 병합 뒤) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+| S3-UI | UI/UX·강조색 개선 | 1차 | 병합(PR #31, 강조색 AA·고대비 7:1 보정. 레이아웃은 기존 디자인 유지) | `globals.css` `--primary`, `src/lib/theme`, `docs/design/ui-pilot` |
+| S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 병합(PR #30, 등록 화면 기본값·기기 로컬 선택. 검색 기본 캠퍼스는 결과를 숨길 수 있어 제외) | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의) |
+| S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치고 A-5 요청 제한 뒤로(단계 3 통합 점검 PR) |
+| S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어는 허용 어휘 낱말만 집계(`searchDemandReport.ts`, PR #34 병합, 처리방침 시행일은 Production 반영일로) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
+| S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 병합(PR #23·#27 prefetch 끔, 게시글 OG·본문 조회 1회로). 남은 것: 모델 콜드 스타트 실측(Production 지표) | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
+| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 독립 검증 pass, 소유자 병합 대기) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
 
 ## 백로그 (작은 개선·기술 부채)
 

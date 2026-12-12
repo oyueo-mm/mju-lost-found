@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { guardPublicPage } from "@/lib/security/readGuardPage";
+import { guardPublicPage, publicPageAdmitted } from "@/lib/security/readGuardPage";
 import { managementScope, inManagementScope, managementHistory } from "@/lib/posts/management";
 import { PostManagement } from "@/components/post/PostManagement";
 import { custodyView, MANAGEMENT_ACTION_LABELS } from "@/lib/posts/custodySchema";
@@ -37,7 +37,7 @@ import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 import { campusLabelKey, postCategoryLabel, postTypeLabelKey, statusLabelKeyOrNull } from "@/lib/i18n/labels";
 import { recordDaily } from "@/lib/metrics/record";
 import type { Metadata } from "next";
-import { PUBLIC_POST_WHERE } from "@/lib/posts/service";
+import { cache } from "react";
 import { ShareButtons } from "@/components/post/ShareButtons";
 import { postShareDescription } from "@/lib/share/postShare";
 
@@ -82,6 +82,12 @@ function Notice({ short, full, more }: { short: string; full: string; more: stri
   );
 }
 
+// Request-scoped (React cache): generateMetadata and the page body share one
+// read of the post instead of querying it twice.
+const loadPost = cache((type: "lost" | "found", id: number): Promise<PostDTO | null> =>
+  type === "lost" ? getLostPost(id) : getFoundPost(id),
+);
+
 // 링크 미리보기(OG): 공개 글(숨김·삭제 아님)만, 제목·종류·캠퍼스 정도의 최소
 // 정보로 만든다. 본문·작성자·사진·연락 정보는 넣지 않는다. 숨김·삭제·없는 글,
 // 잘못된 주소는 일반 메타데이터(색인 제외)로 돌려 존재 여부도 드러내지 않는다.
@@ -98,13 +104,13 @@ export async function generateMetadata({
   const generic: Metadata = { robots: { index: false, follow: false } };
   if (!Number.isInteger(id) || id < 1 || !typeResult.success) return generic;
   const type = typeResult.data;
+  // Same A-5 brake as the page body (one shared admission per request): an
+  // over-limit request gets the generic metadata and no database work.
+  if (!(await publicPageAdmitted())) return generic;
   try {
-    const select = { title: true, campus: true } as const;
-    const row =
-      type === "lost"
-        ? await prisma.lostPost.findFirst({ where: { id, ...PUBLIC_POST_WHERE }, select })
-        : await prisma.foundPost.findFirst({ where: { id, ...PUBLIC_POST_WHERE }, select });
-    if (!row) return generic;
+    // The page body reads the same row through loadPost(): one query serves both.
+    const row = await loadPost(type, id);
+    if (!row || row.tempHiddenAt || row.removedAt) return generic;
     const t = await getTranslator();
     const typeLabel = t(postTypeLabelKey(type));
     const campusKey = campusLabelKey(row.campus);
@@ -166,10 +172,7 @@ export default async function PostDetailPage({
   // on a subsequently-404'd id/type, which it didn't before -- its result
   // is never used on that path either way, so this changes nothing about
   // what the viewer sees.)
-  const [post, currentUser] = await Promise.all([
-    type === "lost" ? getLostPost(id) : getFoundPost(id),
-    getCurrentUser(),
-  ]);
+  const [post, currentUser] = await Promise.all([loadPost(type, id), getCurrentUser()]);
   if (!post) notFound();
 
   const isOwner = currentUser?.id === post.author.id;
