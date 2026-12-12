@@ -77,7 +77,7 @@ export function evaluate({ pr, files, checkRuns, comments, inherited = null, com
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const { loadPr, repoFromArgs } = await import("./github-read.mjs");
   const args = process.argv.slice(2);
   const n = Number(args.find((a) => /^\d+$/.test(a)));

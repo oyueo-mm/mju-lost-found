@@ -73,7 +73,7 @@ export function readWorkflows(root) {
   return texts;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const { ghGetAsync, repoFromArgs } = await import("./github-read.mjs");
   const args = process.argv.slice(2);
   const repo = repoFromArgs(args);

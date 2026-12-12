@@ -44,7 +44,7 @@ export function diffSnapshots(prev, next) {
 
 export const formatEvent = (e, now = new Date()) => `${now.toISOString().slice(11, 19)} ${e.level} #${e.pr} ${e.text}`;
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   const cmd = args[0];
   const repo = repoFromArgs(args);

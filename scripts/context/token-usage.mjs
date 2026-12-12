@@ -100,7 +100,7 @@ export function render(list, top = 10) {
   return lines.join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   const topIdx = args.indexOf("--top");
   const top = topIdx >= 0 ? Number(args[topIdx + 1]) || 10 : 10;
