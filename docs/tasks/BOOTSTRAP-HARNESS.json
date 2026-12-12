@@ -8,7 +8,7 @@
   "thread": "통합 권한 하네스 구축",
   "branch": "claude/project-thread-nq57d0",
   "prs": [],
-  "head": "742ca14",
+  "head": "275502d",
   "scope": {
     "files": [
       "scripts/cloud/bootstrap.mjs",
@@ -54,25 +54,29 @@
     },
     {
       "item": "권한 인프라 설치 묶음(PR #39·#40 병합, 클라우드 Setup script 갱신, PC 설치)",
+      "state": "approved",
+      "basis": "소유자 승인 카드 '전부 승인' 2026-12-12. #39·#40 병합, Setup script 갱신 완료"
+    },
+    {
+      "item": "이 후속 PR 병합(high·정책 파일, 소유자)",
       "state": "pending"
     }
   ],
   "merge": {
     "state": "waiting",
-    "blocked_by": "PR #40 병합 뒤 후속 PR, Opus High 독립 검증, 소유자 병합"
+    "blocked_by": "Opus High 독립 검증, 소유자 병합"
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
   "wait": {
-    "kind": "user_action",
-    "detail": "권한 인프라 설치 묶음 승인 카드 응답",
-    "action": "승인 카드에서 선택"
+    "kind": "external_reply",
+    "detail": "독립 검증 결과"
   },
-  "checkpoint": "로컬 구현·테스트 완료(PR #40 위 별도 커밋). PR #40 병합 뒤 브랜치를 최신 vercel에서 다시 시작해 후속 PR",
+  "checkpoint": "PR #40 병합 뒤 최신 vercel 위에 후속 커밋, PR·독립 검증 요청",
   "remaining": [
-    "PR #40 병합 뒤 후속 PR·독립 검증",
+    "독립 검증 → 소유자 병합",
     "병합 뒤 bootstrap.mjs loader로 Setup script 갱신, Remote Control로 PC 설치(UAC 1회), 재시작 뒤 -Status·확인 창 실측"
   ],
   "next_steps": [
