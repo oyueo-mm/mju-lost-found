@@ -41,8 +41,11 @@
 // it never deploys Production and never authenticates against the Production Supabase project (it reads that
 // project's PUBLIC signing keys, to refuse a Production realtime key). Preview secrets are proven to be Preview's
 // (previewIsolation.mjs valueProblems/ownershipProblems) before anything is written; the dry run shows the verdict.
-// "Dry run (GET only)" means nothing is changed anywhere; to prove ownership it does send each Preview Supabase key
-// to the Preview project's own public endpoint (and a fake one for comparison), never to Production.
+// "Dry run (GET only)" means nothing is changed anywhere. To prove values it does decrypt the local DPAPI key file,
+// send each candidate Supabase key to the Preview project's own public endpoint (and a fake one for comparison; a
+// Production key found in a local file would be sent there too, and refused), and POST each candidate Google client
+// id+secret with a dummy code to Google's token endpoint. Nothing goes to the Production Supabase project but a GET
+// of its public signing keys.
 // An existing `production` branch is adopted only if it holds nothing unreviewed (existingBranchProblem).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -58,7 +61,7 @@ import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } f
 import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
   boundaryProblems, checkProductionRuleset, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
-  newTokenProvenProblem, OPTIONAL_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
+  newTokenProvenProblem, OPTIONAL_KEYS, PLAIN_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
   PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem, shapeProblems, valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
 
@@ -389,7 +392,7 @@ async function ensureEnv(s, previewId) {
   for (const k of plan.skipped) console.log(`    skip ${k.key}: ${k.why}`);
   if (plan.problems.length) throw new Error(`Preview values refused:\n- ${plan.problems.join("\n- ")}`);
   const toSet = plan.set.filter((e) => !existing.has(e.key));
-  const sensitive = (key) => !key.startsWith("NEXT_PUBLIC_") && key !== "GOOGLE_CLIENT_ID";
+  const sensitive = (key) => !PLAIN_KEYS.has(key);
   for (const r of s.env.resolved.filter((x) => !existing.has(x.key))) toSet.push({ key: r.key, value: r.value, source: r.source, sensitive: sensitive(r.key) });
   for (const o of s.env.optionalSkipped) console.log(`    skip ${o.key} (optional): ${o.why}`);
   const required = [...plan.set.map((e) => e.key), ...s.env.resolved.map((r) => r.key)];
@@ -466,13 +469,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function acquireToken(name) {
   console.log(`  Vercel 대시보드 https://vercel.com/account/settings/tokens → Create Token
     이름 ${name}, Scope: 팀 선택 뒤 프로젝트 ${PREVIEW_PROJECT_NAME} 하나만, Expiration 90 days → Create → Copy`);
-  if (OPTS.tokenFrom !== "clipboard") return (await readHidden("  토큰 붙여넣기 후 Enter (화면에 표시되지 않음): ")).trim();
+  if (OPTS.tokenFrom !== "clipboard") {
+    if (OPTS.yes || !process.stdin.isTTY) throw new Error("--yes needs --token-from=clipboard (no prompt in an unattended run)");
+    return (await readHidden("  토큰 붙여넣기 후 Enter (화면에 표시되지 않음): ")).trim();
+  }
   const before = clipboardRead();
   if (before === null) throw new Error("this system's clipboard cannot be read: use --token-from=prompt");
-  console.log("  클립보드에 새 토큰이 복사되기를 기다립니다(최대 15분, 값은 표시하지 않음)…");
+  console.log("  클립보드에 새 토큰이 복사되기를 기다립니다(최대 15분, 값은 표시하지 않음). 그동안 다른 것을 복사하지 마세요: 토큰 모양의 값은 경계 증명에 쓰였다가 거부됩니다.");
   for (let i = 0; i < 300; i++) {
     const now = clipboardRead();
-    if (now && now !== before && !tokenFormatProblem(now)) { clipboardClear(); console.log("  ✓ 토큰을 읽고 클립보드를 비웠습니다"); return now; }
+    if (now && now !== before && !tokenFormatProblem(now)) {
+      clipboardClear();
+      const cleared = clipboardRead() !== now;
+      console.log(cleared ? "  ✓ 토큰을 읽고 클립보드를 비웠습니다(Windows 클립보드 기록 Win+V를 쓰면 그 기록에서도 지우세요)" : "  주의: 클립보드를 비우지 못했습니다. 다른 텍스트를 복사해 덮어쓰세요");
+      return now;
+    }
     await sleep(3000);
   }
   throw new Error("no new token appeared in the clipboard within 15 minutes");
@@ -497,35 +508,41 @@ function dispatchPreview() {
   send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
   console.log("  Deploy Preview 실행 요청(vercel, 새 토큰으로 배포 → 고정 주소 이동 → 정리)");
 }
+const DEPLOY_STEP = "Deploy (scripts/deployments/deploy.mjs preview)";
 function runsWithSteps(sinceIso) {
-  const runs = get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=10`)?.workflow_runs ?? [];
+  const runs = get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=20`)?.workflow_runs ?? [];
   return runs.filter((r) => Date.parse(r.created_at) > Date.parse(sinceIso)).map((r) => ({
     id: r.id, created_at: r.created_at, head_branch: r.head_branch, status: r.status, conclusion: r.conclusion, html_url: r.html_url,
-    steps: r.status === "completed" ? (get(`repos/${REPO}/actions/runs/${r.id}/jobs?per_page=20`)?.jobs ?? []).flatMap((j) => j.steps ?? []) : [],
+    steps: (get(`repos/${REPO}/actions/runs/${r.id}/jobs?per_page=20`)?.jobs ?? []).flatMap((j) => j.steps ?? []),
   }));
 }
+// a run "used the token" only if its deploy step actually ran (gate skipped/cancelled or deploy-less runs don't count)
+const deployRan = (r) => r.steps.some((st) => st.name === DEPLOY_STEP && ["success", "failure"].includes(st.conclusion));
 /** Waits (up to 30 min, one GitHub read every 30 s) for a Deploy Preview run that used the stored token, then revokes
- * the old tokens through the owner's login. Never revokes before that proof. */
+ * the old tokens through the owner's login. Never revokes before that proof, never anything it cannot identify. */
 async function finish() {
+  if (getOr(`repos/${REPO}/actions/variables/MJU_PREVIEW_ISOLATION`)?.value !== "on") throw new Error("MJU_PREVIEW_ISOLATION is not on: finish the setup first");
   const stored = get(`repos/${REPO}/environments/preview/secrets/VERCEL_TOKEN`);
   const keepName = getOr(`repos/${REPO}/environments/preview/variables/VERCEL_TOKEN_NAME`)?.value ?? null;
-  if (getOr(`repos/${REPO}/actions/variables/MJU_PREVIEW_ISOLATION`)?.value !== "on") throw new Error("MJU_PREVIEW_ISOLATION is not on: finish the setup first");
   console.log(`\n새 토큰 작동 확인 (저장 ${stored.updated_at}, 이름 ${keepName ?? "미기록"})`);
-  let proof = "not checked";
+  let proof = "not checked", dispatchedAt = null;
   for (let i = 0; i < 60; i++) {
     const runs = runsWithSteps(stored.updated_at);
     proof = newTokenProvenProblem({ storedAt: stored.updated_at, runs });
     if (!proof) { console.log("  ✓ 새 토큰으로 Preview 배포·고정 주소 이동 성공"); break; }
-    const failed = runs.find((r) => r.status === "completed" && r.conclusion !== "success");
+    // only a run started by this finish (or later) can fail it; an older failure is reported, then a fresh run is asked for
+    const failed = runs.find((r) => r.status === "completed" && r.conclusion !== "success" && deployRan(r) && dispatchedAt && Date.parse(r.created_at) >= dispatchedAt);
     if (failed) throw new Error(`Deploy Preview failed with the new token (${failed.html_url}): old tokens kept`);
-    if (i === 0 && !runs.length) dispatchPreview();
+    const active = runs.find((r) => r.status !== "completed");
+    if (!active && !dispatchedAt) { dispatchedAt = Date.now() - 60_000; dispatchPreview(); }
+    if (active && i % 4 === 0) console.log(`  실행 중: ${active.html_url}${active.status === "waiting" ? " (preview 환경 승인 대기: GitHub에서 승인 필요)" : ""}`);
     await sleep(30_000);
   }
   if (proof) throw new Error(`${proof}: old tokens kept (run finish again later)`);
   let list;
-  try { list = vapi("GET", "/v6/user/tokens?limit=100")?.tokens ?? []; } catch (e) { throw new Error(`token list unavailable with this login (${e.message}): revoke in the dashboard instead`); }
-  const revoke = tokensToRevoke(list, keepName);
-  if (keepName && !list.some((t) => t.name === keepName)) console.log(`  참고: 저장된 토큰 이름 ${keepName}이 목록에 없습니다(대시보드에서 다른 이름으로 만들었을 수 있음). 그 토큰은 남겨 둡니다.`);
+  try { list = vapi("GET", "/v6/user/tokens?limit=100")?.tokens ?? []; } catch (e) { throw new Error(`token list unavailable with this login (${e.message}): revoke the old gha-preview-<date> token in the dashboard instead`); }
+  const { revoke, problem } = tokensToRevoke(list, keepName, stored.updated_at);
+  if (problem) { console.log(`  폐기하지 않음: ${problem}. 옛 gha-preview-<날짜> 토큰은 대시보드에서 Revoke 하세요.`); return; }
   if (!revoke.length) { console.log("  폐기할 옛 Preview 토큰 없음"); return; }
   for (const t of revoke) {
     try { vapi("DELETE", `/v3/user/tokens/${encodeURIComponent(t.id)}`); console.log(`  ✓ 폐기 ${t.name}`); } catch (e) { console.error(`  폐기 실패 ${t.name}: ${e.message} (대시보드에서 Revoke)`); process.exitCode = 1; }
@@ -609,11 +626,14 @@ async function main() {
       await storeProvenToken(s, project.id, isolatedTokenName());
       setVariable(`repos/${REPO}/environments/preview/variables`, "VERCEL_PROJECT_ID", project.id, []);
       console.log("  ✓ VERCEL_TOKEN(새 프로젝트 한정)·VERCEL_TOKEN_NAME·VERCEL_PROJECT_ID");
+    } else console.log("V4·G1 이미 적용(preview 환경이 새 프로젝트를 가리킴)");
+    // its own step (after the token is proven, in this run or an earlier one), so a failed release is retried on re-run
+    if (!done.alias(s)) {
       console.log("V3 고정 주소");
       const alias = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
       if (alias && alias.projectId === PRODUCTION_PROJECT_ID) vapi("DELETE", `/v2/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
       console.log(`  ✓ ${PREVIEW_ALIAS} 해제(다음 Preview 배포가 새 프로젝트로 지정)`);
-    } else console.log("V4·V3·G1 이미 적용(preview 환경이 새 프로젝트를 가리킴)");
+    }
 
     console.log(`G2 브랜치 ${PRODUCTION_BRANCH}`);
     if (!s.branch) { send("POST", `repos/${REPO}/git/refs`, { ref: `refs/heads/${PRODUCTION_BRANCH}`, sha: s.liveSha }); undo.push({ kind: "delete-branch", sha: s.liveSha }); save(); }

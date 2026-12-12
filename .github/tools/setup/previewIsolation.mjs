@@ -52,6 +52,9 @@ export function googlePairProblem(status, body) {
 export function shapeProblems(key, value) {
   if (key === "GOOGLE_CLIENT_ID" && !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(value)) return [`${key}: not a Google OAuth client id`];
   if (key === "ADMIN_ACTIVITY_VIEWER_IDS" && !/^\s*\d+(\s*,\s*\d+)*\s*$/.test(value)) return [`${key}: not a comma-separated list of user ids`];
+  // the right KIND of Supabase key: a secret key in a NEXT_PUBLIC_ variable would ship to every browser
+  if (key.startsWith("NEXT_PUBLIC_SUPABASE_") && (value.startsWith("sb_secret_") || jwtRole(value) === "service_role")) return [`${key}: is a secret (service role) key`];
+  if (key === "SUPABASE_SERVICE_ROLE_KEY" && (value.startsWith("sb_publishable_") || jwtRole(value) === "anon")) return [`${key}: is a public (anon/publishable) key`];
   return [];
 }
 
@@ -64,15 +67,26 @@ export const ISOLATED_TOKEN_NAME = /^gha-preview-isolated-[0-9]{8}-[0-9]{4}$/;
 /** The token name the setup asks for (UTC minute, so a rotation never collides with the stored one). @param {Date} now */
 export const isolatedTokenName = (now = new Date()) => `gha-preview-isolated-${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}`;
 /**
- * Tokens to revoke once the stored one is proven: every old gha-preview-<date> token, and every OTHER isolated token
- * when the stored one's name is known (preview environment variable VERCEL_TOKEN_NAME). Anything else is left alone.
- * @param {Array<{id?: string, name?: string}>} tokens @param {string | null} keepName
- * @returns {Array<{id: string, name: string}>}
+ * Tokens to revoke once the stored one is proven: every old gha-preview-<date> token and every OTHER isolated token.
+ * Nothing at all unless the stored token is identified beyond doubt: its name (preview variable VERCEL_TOKEN_NAME)
+ * names EXACTLY ONE listed token. A token created from an hour before the token was stored onwards is never revoked
+ * (a mistyped name for the new token must not get it deleted). Anything else is left alone.
+ * @param {Array<{id?: string, name?: string, createdAt?: number}>} tokens @param {string | null} keepName
+ * @param {string} storedAt ISO time the secret was stored
+ * @returns {{ revoke: Array<{id: string, name: string}>, problem: string | null }}
  */
-export function tokensToRevoke(tokens, keepName) {
-  return (tokens ?? [])
-    .filter((t) => typeof t?.id === "string" && t.name !== keepName && (OLD_TOKEN_NAME.test(t.name ?? "") || (Boolean(keepName) && ISOLATED_TOKEN_NAME.test(t.name ?? ""))))
+export function tokensToRevoke(tokens, keepName, storedAt) {
+  const list = tokens ?? [];
+  if (!keepName) return { revoke: [], problem: "the stored token's name is not recorded (VERCEL_TOKEN_NAME)" };
+  const same = list.filter((t) => t?.name === keepName).length;
+  if (same !== 1) return { revoke: [], problem: `${same} tokens are named ${keepName}: the stored token cannot be identified` };
+  const guard = Date.parse(storedAt ?? "") - 3_600_000;
+  if (!Number.isFinite(guard)) return { revoke: [], problem: "the time the token was stored is unknown" };
+  const revoke = list
+    .filter((t) => typeof t?.id === "string" && t.name !== keepName && (OLD_TOKEN_NAME.test(t.name ?? "") || ISOLATED_TOKEN_NAME.test(t.name ?? "")))
+    .filter((t) => Number.isFinite(t.createdAt) && Number(t.createdAt) < guard)
     .map((t) => ({ id: t.id, name: t.name }));
+  return { revoke, problem: null };
 }
 
 /**
@@ -136,15 +150,18 @@ export const SUPABASE_KEYS = new Set(["NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUB
 /** Keys whose ownership needs a public lookup (ownershipProblems). */
 export const OWNERSHIP_KEYS = new Set([...SUPABASE_KEYS, "MJU_REALTIME_PRIVATE_JWK"]);
 
-/** The `ref` claim of a JWT-shaped value, or null (not a JWT, or no ref). Signature is NOT checked: only who it names. */
-export function jwtRef(value) {
+function jwtClaim(value, claim) {
   const parts = String(value ?? "").split(".");
   if (parts.length !== 3) return null;
   try {
-    const ref = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.ref;
-    return typeof ref === "string" && ref ? ref : null;
+    const v = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.[claim];
+    return typeof v === "string" && v ? v : null;
   } catch { return null; }
 }
+/** The `ref` claim of a JWT-shaped value, or null (not a JWT, or no ref). Signature is NOT checked: only who it names. */
+export const jwtRef = (value) => jwtClaim(value, "ref");
+/** The `role` claim (anon / service_role) of a legacy Supabase JWT key, or null. */
+export const jwtRole = (value) => jwtClaim(value, "role");
 
 /**
  * Proof that a secret belongs to the Preview Supabase project, from public endpoints only (nothing is sent to the
