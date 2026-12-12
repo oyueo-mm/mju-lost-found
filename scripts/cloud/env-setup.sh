@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=70508d99ad6d mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=43e9e344f2cc mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -198,7 +198,8 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 import { execFileSync } from "node:child_process";
 import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
 import nodePath, { posix } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 
 const REPO = "oyueo-mm/mju-lost-found";
 const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
@@ -1841,7 +1842,23 @@ const NODE_SCRIPTS = {
   ".github/tools/setup/preview-isolation-setup.mjs": (a) => a.length === 0,
   "scripts/cloud/permissions/prompt-count.mjs": () => true,
   "scripts/cloud/managed/mju-run.mjs": (a, c) => mjuRunArgsOk(a, c),
+  // Bootstrap·Self-update: 조회(status)와 로더 생성(loader)만. --out 은 쓰기 검사, 원격은 기본 저장소만.
+  "scripts/cloud/bootstrap.mjs": (a, c) => bootstrapArgsOk(a, c),
 };
+function bootstrapArgsOk(a, c) {
+  if (!c) return false;
+  const [sub, ...rest] = a;
+  if (sub !== "status" && sub !== "loader") return false;
+  for (let i = 0; i < rest.length; i += 2) {
+    const [k, v] = [rest[i], rest[i + 1]];
+    if (v === undefined) return false;
+    if (k === "--remote") { if (v !== "https://github.com/oyueo-mm/mju-lost-found.git") return false; }
+    else if (sub === "loader" && k === "--commit") { if (!/^[0-9a-f]{40}$/.test(v)) return false; }
+    else if (sub === "loader" && k === "--out") c.writes.push([c.abs(v), "bootstrap loader --out"]);
+    else return false;
+  }
+  return true;
+}
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
@@ -2489,8 +2506,58 @@ mjuRunPlanCheck = (planPath, cwd) => {
 };
 
 // ── 훅 진입점 ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── 프로젝트 범위(2026-12-12, 소유자 PC의 다른 프로젝트 분리) ───────────────────────────────────────────────
+// 가드 옆에 projects.json({"projects":["C:/proj_claude/mju-lost-found-vercel"]})이 있으면(Windows 설치본) 그 폴더 안의
+// 세션에만 판정한다. 다른 프로젝트(YachtLab 등)에는 아무 판정도 내지 않는다. 파일이 없으면(클라우드·저장소 훅) 항상 판정한다.
+// 파일을 읽지 못하면 닫힌 쪽(판정함)으로 간다. 이 파일은 관리자 폴더에 있어 에이전트가 바꿀 수 없다.
+const GUARD_DIR = (() => { try { return nodePath.dirname(fileURLToPath(import.meta.url)); } catch { return null; } })();
+const fold = (p) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
+export function inProjectScope(req, cfgPath = GUARD_DIR && nodePath.join(GUARD_DIR, "projects.json")) {
+  if (!cfgPath || !existsSync(cfgPath)) return true;
+  let list;
+  try { list = JSON.parse(readFileSync(cfgPath, "utf8")).projects; } catch { return true; }
+  if (!Array.isArray(list) || !list.length) return true;
+  const dir = process.env.CLAUDE_PROJECT_DIR || req?.cwd;
+  if (!dir) return true;
+  let real; try { real = fold(realish(P.resolve(nativePath(dir)))); } catch { return true; }
+  return list.some((r) => { if (typeof r !== "string") return false; let rr; try { rr = fold(realish(P.resolve(nativePath(r)))); } catch { return false; } return inside(real, rr); });
+}
+
+// 파일 도구(Edit·Write·MultiEdit·NotebookEdit·Read). 권한 설정 파일과 정책 설치 폴더, 비밀 파일만 본다(나머지는 규칙·모드).
+const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "Read"]);
+export function decideFileTool(tool, filePath, cwd) {
+  if (typeof filePath !== "string" || !filePath) return NONE;
+  const abs = P.resolve(nativePath(cwd || process.cwd()), nativePath(filePath));
+  const real = realish(abs);
+  const cs = [abs, real].map((p) => cparts(p));
+  if (tool === "Read") {
+    for (const q of [abs, real]) { const s = isSecretPath(q); if (s === "env" || s === "cred") return D("deny", "비밀 파일·인증 정보는 읽지 않는다"); }
+    return NONE;
+  }
+  const home = cparts(homedir());
+  for (const ps of cs) {
+    const j = ps.join("/");
+    if (/(^|\/)(program files\/claudecode|etc\/claude-code|opt\/mju)(\/|$)/.test(j)) return D("deny", "관리 정책 설치 폴더는 에이전트가 바꾸지 않는다");
+    const b = ps[ps.length - 1] ?? "";
+    const parent = ps[ps.length - 2] ?? "";
+    const underHomeClaude = ps.length > home.length && home.every((x, k) => ps[k] === x) && ps[home.length] === ".claude";
+    if (underHomeClaude && (/^settings(\.local)?\.json$/.test(b) || ps.includes("hooks"))) return D("deny", "사용자 수준 Claude 설정·훅은 에이전트가 바꾸지 않는다(권한 자기 확대 방지)");
+    if (parent === ".claude" && b === "settings.local.json") return D("deny", "로컬 Claude 설정(settings.local.json)은 에이전트가 바꾸지 않는다(권한 자기 확대 방지)");
+    if (parent === ".claude" && b === "settings.json") return D("ask", "Claude 설정: 프로젝트 권한 정책 변경");
+    if (b === ".mcp.json") return D("ask", "Claude 설정: MCP 서버 등록 변경");
+  }
+  return NONE;
+}
+
 export function hookResponse(req) {
-  if (!req || (req.tool_name !== "Bash" && req.tool_name !== "PowerShell")) return null;
+  if (!req || !inProjectScope(req)) return null;
+  if (FILE_TOOLS.has(req.tool_name)) {
+    const r = decideFileTool(req.tool_name, req.tool_input?.file_path ?? req.tool_input?.notebook_path, req.cwd);
+    if (r.decision !== "deny" && r.decision !== "ask") return null;
+    const out = { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.decision === "ask" ? `MJU-GUARD ask: ${askCard(r.reason, String(req.tool_input?.file_path ?? ""))}` : `MJU-GUARD deny: ${r.reason}` };
+    return { hookSpecificOutput: out };
+  }
+  if (req.tool_name !== "Bash" && req.tool_name !== "PowerShell") return null;
   const command = req.tool_input?.command;
   if (typeof command !== "string" || !command.trim()) return null;
   const ctx = { cwd: req.cwd };
@@ -2511,7 +2578,8 @@ async function main() {
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
 }
 
-const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url).pathname); } catch { return false; } })();
+// fileURLToPath: Windows에서 URL.pathname("/C:/Program%20Files/…")은 실제 경로가 아니어서 가드가 아무 판정도 하지 않았다.
+const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (isMain) {
   main().catch(() => { /* 판정 없음: 규칙과 모드가 결정 */ }).finally(() => process.exit(0));
 }

@@ -174,10 +174,12 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 
 | 항목 | 내용 |
 |---|---|
-| 설치 | 관리자 PowerShell에서 `.\scripts\cloud\windows\install-managed.ps1 -Commit <vercel에 병합된 커밋 40자리>`(계획·해시만) → 같은 명령에 `-Apply`. 작업 트리가 아니라 **병합된 커밋**에서 파일을 꺼내고(`git archive` + blob 해시 대조), `origin/vercel`에 병합되지 않은 커밋은 거부한다. 기존 관리 설정은 `.bak-<시각>`으로 남기고, 설치 후 대표 명령 6개로 자체 점검한다 |
-| 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
-| 설정 | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json): 클라우드와 같은 규칙 + PowerShell 규칙 + Windows 인증 저장소 읽기 deny, `disableBypassPermissionsMode: "disable"`, `allowManagedHooksOnly: true`(저장소·사용자 훅은 실행 안 됨 → 작업 트리의 가드를 고쳐도 적용되지 않음), `allowManagedPermissionRulesOnly: true`(저장소·사용자·로컬 설정의 권한 규칙 무시 → 에이전트가 `.claude/settings.local.json`에 allow 규칙을 써도 적용되지 않음. 확인 창에서 "항상 허용"을 골라도 저장되지 않는다) |
-| 영향 범위 | 관리 설정은 **PC 전체 Claude Code**에 적용된다. 다른 프로젝트에서도 같은 가드가 돈다(`git add -A`는 대체 안내와 거부 등). 되돌리기: 관리자 권한으로 `managed-settings.json` 삭제 또는 `.bak` 복원 |
+| 설치 | 8-9장 Bootstrap 설치기 `install-managed.ps1`. 커밋을 주지 않으면 원격 `vercel`의 실제 끝을 쓰고, 한 번의 UAC 승인으로 스스로 관리자 권한을 얻는다. 사람이 커밋 해시·SHA256을 입력하지 않는다 |
+| 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`·`projects.json`, 설치 기록 `…\mju\installed.json`, 백업 `…\mju-backup\<시각>\`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
+| 설정(2026-12-12 프로젝트 분리) | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json)은 **가드 훅 등록만** 한다(`Bash\|PowerShell\|Edit\|Write\|MultiEdit\|NotebookEdit\|Read`). 권한 규칙·`allowManaged*`·`disableBypassPermissionsMode`처럼 PC 전체에 걸리는 설정은 두지 않는다. MJU의 allow/ask/deny 규칙은 저장소 `.claude/settings.json`(프로젝트 범위)에 그대로 있다 |
+| 영향 범위 | 가드는 관리자 폴더의 `projects.json`에 등록된 폴더(설치기가 저장소 폴더를 등록) 안의 세션에서만 판정한다. YachtLab·RL_Playground 같은 다른 프로젝트에서는 아무 판정도 하지 않는다(훅이 빈 응답). `projects.json`이 없으면(클라우드) 항상 판정한다 |
+| 자기 보호 | 관리 설정이 권한 규칙을 독점하지 않는 대신, 가드가 파일 도구도 판정한다: `.claude/settings.local.json`·`~/.claude/settings*.json`·`~/.claude/hooks`·관리 폴더 쓰기 deny, 저장소 `.claude/settings.json`·`.mcp.json` 쓰기는 한국어 카드로 ask, `.env`·인증 파일 Read deny. 셸 명령의 같은 경로 쓰기는 원래 deny. 훅의 deny는 어떤 allow 규칙보다 먼저다 |
+| 되돌리기 | `install-managed.ps1 -Restore`(가장 최근 백업 복원) |
 | 모드 | Desktop·Remote Control은 로컬 설정과 훅을 그대로 쓴다. 폴더별 권한 모드 선택은 사용자가 화면에서 auto로 고른다(Desktop은 폴더별로 기억, Remote Control은 `claude remote-control --permission-mode auto`) |
 | 자격증명 분리 | Preview 자동화의 주체는 GitHub Actions(프로젝트 한정 토큰, [PREVIEW-ISOLATION](PREVIEW-ISOLATION.md))이고 PC의 Production 자격증명은 쓰지 않는다. PC의 gh·Vercel 인증 파일 읽기는 deny, Production 배포·DB 명령은 ask. 더 강한 분리가 필요하면 Production 작업 전용 Windows 사용자 계정을 따로 두고 Claude Code는 일반 계정에서만 실행한다(권장, 선택) |
 
@@ -209,7 +211,27 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 | Windows 이름 정규화(`.env.`, `'.env '`, `.env::$DATA`, `ENV~1`) | 구성 요소의 끝 점·공백·NTFS 스트림을 지운 이름으로 비교, 8.3 짧은 이름은 자동 허용하지 않음, Windows는 native realpath |
 | (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내) |
 | (권고) `git fetch origin a:refs/remotes/origin/vercel`로 로컬 참조 위조 → 설치기 병합 확인 우회 | fetch는 참조 이름만 허용(`src:dst`·`+` 불가). 설치기는 `ls-remote`로 원격의 실제 끝을 확인 |
-| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | Windows 관리 설정에 `allowManagedPermissionRulesOnly: true` |
+| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | 742ca14에서 `allowManagedPermissionRulesOnly: true`로 막았으나 PC 전체 프로젝트에 걸려, 후속(8-9)에서 가드의 파일 도구 판정(`settings.local.json` 쓰기 deny)으로 바꿨다 |
+
+### 8-9. Bootstrap·Self-update 하네스 (2026-12-12)
+
+자동화 인프라(관리 설정·가드·mju-run) 자체의 설치·갱신을 사람이 해시를 옮겨 적지 않고 하게 한다. 원칙: 에이전트는 정책을 스스로 바꾸거나 승인하지 않는다. 정책 변경은 PR 병합(소유자 승인)으로만 들어오고, 설치기는 **원격 `vercel`에 병합된 커밋**만 설치한다.
+
+| 항목 | 클라우드 ([`bootstrap.mjs`](../../scripts/cloud/bootstrap.mjs)) | Windows ([`install-managed.ps1`](../../scripts/cloud/windows/install-managed.ps1)) |
+|---|---|---|
+| 기준 커밋 | `git ls-remote <고정 주소> refs/heads/vercel`의 실제 끝(로컬 `origin/vercel`은 믿지 않음). `--commit`을 주면 그 끝의 조상이어야 함 | 같음(`-Commit` 생략 시 원격 끝) |
+| 무결성 | `loader`: 그 커밋의 `env-setup.sh` SHA256과 커밋을 로더 틀([`setup-loader.sh`](../../scripts/cloud/setup-loader.sh))에 채워 출력. 로더는 실행 전 SHA256, 설치 후 파일별 해시를 다시 확인 | `git archive`로 꺼낸 파일을 blob 해시로 대조, 설치 후 `installed.json`에 파일별 SHA256 기록 |
+| 버전 불일치 감지 | `status`: 설치된 `/etc/claude-code`·`/opt/mju` 파일과 원격 최신 `env-setup.sh` 머리말 해시 비교(0 최신, 10 갱신 필요) | `-Status`: 0 최신, 10 갱신 필요·미설치, 11 설치본 변조 |
+| 사전 점검·백업 | 로더가 실패하면 세션이 정책 없이 시작되지 않음(0이 아닌 종료) | 기존 관리 설정이 이 설치기의 것이 아니면(`installed.json` 없음) 덮어쓰지 않음. 바꾸기 전 `mju-backup\<시각>\`에 백업 |
+| 자체 테스트·복구 | 로더의 설치 후 해시 확인 | 설치 후 10건(셸 allow/deny, 파일 도구 deny, 다른 프로젝트 무판정 등). 실패하면 백업으로 자동 복구(종료 7). `-Restore`로 수동 복구 |
+| 중복 설치 방지 | 같은 커밋이면 로더 내용이 같음 | 모든 파일이 같으면 쓰지 않고 끝냄 |
+| 실행 권한 | 클라우드 환경 Setup script 갱신은 claude.ai 화면(소유자 승인 뒤 브라우저 조작) | 관리자 권한이 필요할 때만 스스로 한 번 UAC 요청(`-NoElevate`로 끔) |
+
+가드 판정: `node scripts/cloud/bootstrap.mjs status|loader`는 allow(원격은 기본 주소만, `--commit`은 40자리, `--out`은 쓰기 검사). Windows 설치기 실행(`-Apply`)은 관리자 폴더 쓰기라 사람이 UAC로 승인한다.
+
+함께 고친 결함: 가드의 직접 실행 판정(`isMain`)이 `URL.pathname`을 써서 **Windows에서 가드가 아무 판정도 하지 않았다**(경로가 `/C:/…`). `fileURLToPath`+`realpath`로 고쳤다.
+
+다른 프로젝트 재사용: 가드·설치기는 저장소 주소·브랜치·대상 폴더를 인자로 받고(`-RemoteUrl`·`-Branch`·`-RepoDir`), 프로젝트 등록은 `projects.json` 목록이라 다른 저장소도 같은 구조로 등록할 수 있다. 규칙 자체는 각 저장소의 `.claude/settings.json`에 둔다.
 
 ### 8-8. 남은 한계
 

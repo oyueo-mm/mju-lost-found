@@ -2,10 +2,10 @@
 // 막혀야 하는 사례는 절대 allow·rewrite가 아니어야 한다. PowerShell 해석은 실제 pwsh가 있으면(PWSH 경로) 실제 인자와 대조한다.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askCard, decideFull, decidePowerShell, hasUnquoted, hookResponse, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
+import { askCard, decideFileTool, decideFull, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
 
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
 const ctx = { branch: "claude/work" };
@@ -108,6 +108,59 @@ describe("PR #40 verification findings", () => {
     }
     expect(ps("git log HEAD~1 --oneline").decision).toBe("allow");
   });
+});
+
+// 소유자 PC의 다른 프로젝트 분리(2026-12-12): projects.json에 등록된 폴더의 세션에만 판정하고, 파일 도구로 권한 설정을 넓히지 못한다.
+describe("project scope and file tools", () => {
+  const root = mkdtempSync(join(tmpdir(), "mju-scope-"));
+  const mju = join(root, "mju-lost-found-vercel"), other = join(root, "YachtLab");
+  mkdirSync(mju); mkdirSync(other);
+  const cfg = join(root, "projects.json");
+  writeFileSync(cfg, JSON.stringify({ projects: [mju.toUpperCase() === mju ? mju : mju] }));
+  const prev = process.env.CLAUDE_PROJECT_DIR;
+  const scoped = (dir: string, file = cfg) => { process.env.CLAUDE_PROJECT_DIR = dir; try { return inProjectScope({ cwd: dir }, file); } finally { process.env.CLAUDE_PROJECT_DIR = prev; } };
+  it("judges only registered projects when projects.json exists", () => {
+    expect(scoped(mju)).toBe(true);
+    expect(scoped(join(mju, "src"))).toBe(true);
+    expect(scoped(other)).toBe(false);
+    expect(scoped(`${mju}-evil`)).toBe(false);
+    expect(scoped(other, join(root, "missing.json"))).toBe(true); // 클라우드·저장소 훅: 항상 판정
+    writeFileSync(join(root, "bad.json"), "{");
+    expect(scoped(other, join(root, "bad.json"))).toBe(true); // 읽지 못하면 닫힌 쪽(판정)
+  });
+  it.each([
+    ["Write", ".claude/settings.local.json", "deny"], ["Edit", ".CLAUDE/Settings.Local.json", "deny"],
+    ["Write", join(homedir(), ".claude/settings.json"), "deny"], ["Write", join(homedir(), ".claude/hooks/x.sh"), "deny"],
+    ["Edit", ".claude/settings.json", "ask"], ["Write", ".mcp.json", "ask"],
+    ["Write", "/etc/claude-code/managed-settings.json", "deny"], ["Write", "/opt/mju/permission-guard.mjs", "deny"],
+    ["Write", "C:/Program Files/ClaudeCode/managed-settings.json", "deny"],
+    ["Read", ".env", "deny"], ["Read", ".ENV.", "deny"], ["Read", join(homedir(), ".config/gh/hosts.yml"), "deny"],
+    ["Read", "src/a.ts", null], ["Edit", "src/a.ts", null], ["Write", "docs/x.md", null], ["Read", ".env.example", null],
+  ])("%s %s → %s", (tool, file, want) => expect(decideFileTool(tool, file, process.cwd()).decision ?? null).toBe(want));
+  it("hook output for file tools", () => {
+    expect(hookResponse({ tool_name: "Write", tool_input: { file_path: ".claude/settings.local.json" }, cwd: process.cwd() })?.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(hookResponse({ tool_name: "Edit", tool_input: { file_path: "src/a.ts" }, cwd: process.cwd() })).toBeNull();
+  });
+});
+
+// Bootstrap·Self-update(scripts/cloud/bootstrap.mjs): 조회와 로더 생성만, 원격은 기본 저장소만, --out 은 쓰기 검사.
+describe("bootstrap.mjs", () => {
+  it.each([
+    "node scripts/cloud/bootstrap.mjs status",
+    "node scripts/cloud/bootstrap.mjs loader",
+    `node scripts/cloud/bootstrap.mjs loader --commit ${"a".repeat(40)} --out loader.sh`,
+    "node scripts/cloud/bootstrap.mjs status --remote https://github.com/oyueo-mm/mju-lost-found.git",
+  ])("allows %s", (cmd) => expect(full(cmd).decision, cmd).toBe("allow"));
+  it.each([
+    "node scripts/cloud/bootstrap.mjs",
+    "node scripts/cloud/bootstrap.mjs install",
+    "node scripts/cloud/bootstrap.mjs status --remote https://example.invalid/evil.git",
+    "node scripts/cloud/bootstrap.mjs loader --commit HEAD",
+    "node scripts/cloud/bootstrap.mjs loader --out",
+    "node scripts/cloud/bootstrap.mjs loader --out .claude/settings.local.json",
+    "node scripts/cloud/bootstrap.mjs loader --out .github/workflows/x.yml",
+    "node scripts/cloud/bootstrap.mjs status --out x.sh",
+  ])("never allows %s", (cmd) => expect(full(cmd).decision === "allow", cmd).toBe(false));
 });
 
 describe(">| only counts outside quotes", () => {
