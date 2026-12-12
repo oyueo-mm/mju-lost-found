@@ -68,6 +68,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           MJU_MERGE_GUARD: ${{ vars.MJU_MERGE_GUARD }}
+          # set by the owner's setup tool only after the Preview/Production boundary is proven
+          # (docs/operations/PREVIEW-ISOLATION.md): high APPLICATION changes may then merge with a high verification
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}

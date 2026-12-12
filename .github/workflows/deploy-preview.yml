@@ -32,6 +32,12 @@
 #     that use them;
 #   * every action is pinned to a commit SHA; no pull_request trigger.
 #
+# Preview isolation (docs/operations/PREVIEW-ISOLATION.md), when the owner's setup tool has set the
+# repository variable MJU_PREVIEW_ISOLATION=on: VERCEL_PROJECT_ID / VERCEL_TOKEN are the SEPARATE
+# Preview project (mju-find-preview) and a token denied the Production project. The deploy job then
+# also checks the project, applies migrations to the Preview DB, moves the fixed address
+# mju-lost-found-preview.vercel.app to the verified deployment and prunes older Previews.
+#
 # GitHub environment `preview` holds (docs/CI_CD.md, "시크릿"):
 #   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
 #   vars     VERCEL_ORG_ID, VERCEL_PROJECT_ID, PREVIEW_SUPABASE_URL,
@@ -178,6 +184,23 @@ jobs:
             if [ -n "$PREVIEW_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PREVIEW_SUPABASE_URL"; fi
           } > .env.preview.local
 
+      # Preview isolation (docs/operations/PREVIEW-ISOLATION.md): with MJU_PREVIEW_ISOLATION=on this environment
+      # holds a token for the separate Preview project only. Refuse before anything is uploaded unless the linked
+      # project IS that project (never the Production one).
+      - name: Isolated Preview project check
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node scripts/deployments/preview-alias.mjs check
+
+      # Preview DB only (PREVIEW_DIRECT_URL, session pooler 5432). `migrate deploy` applies committed migrations;
+      # migrate dev/reset and db push stay forbidden on remote databases (AGENTS.md).
+      - name: Apply migrations to the Preview DB
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+        run: npx --no-install prisma migrate deploy --config prisma7.config.ts
+
       - name: Function Storage guard (Hobby 10 GB)
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -219,3 +242,22 @@ jobs:
             echo "- fixed alias moved: $ALIAS, CSP: $CSP_MODE"
           } >> "$GITHUB_STEP_SUMMARY"
           test "$sha" = "$expected"
+          echo "$url" > "$RUNNER_TEMP/deployment-url"
+
+      # Only after the commit check passed: the fixed address always serves a verified, successful Preview.
+      - name: Move the fixed Preview address (isolated project)
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          node scripts/deployments/preview-alias.mjs assign "$(cat "$RUNNER_TEMP/deployment-url")"
+          echo "- fixed address: mju-lost-found-preview.vercel.app moved" >> "$GITHUB_STEP_SUMMARY"
+
+      # Hobby storage is shared with Production (10 GB, ~0.31 GB per deployment): keep the newest READY Previews
+      # and the aliased one, delete the rest of THIS project's Preview deployments (never a production target).
+      - name: Remove older Preview deployments (isolated project)
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          KEEP: ${{ vars.MJU_PREVIEW_KEEP || '3' }}
+        run: node scripts/deployments/preview-alias.mjs prune --keep "$KEEP"
