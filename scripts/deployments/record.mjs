@@ -50,6 +50,20 @@ export function recordProjectId(env) {
   return typeof id === "string" && /^prj_[A-Za-z0-9]+$/.test(id) ? id : PROJECT_ID;
 }
 
+/**
+ * Which deployment the fixed Preview address shows, or null when it shows none of this project's (only marks
+ * "current"; never a reason to fail the record). @param {() => any} read @returns {string | null}
+ */
+export function optionalAliasDeployment(read) {
+  try {
+    const id = read()?.deploymentId;
+    return typeof id === "string" ? id : null;
+  } catch (error) {
+    console.warn(`note: fixed Preview address not read (${error instanceof Error ? error.message : String(error)}); recorded without it`);
+    return null;
+  }
+}
+
 export function parseArgs(argv) {
   const opts = { db: "preview", dbs: /** @type {string[]} */ ([]), all: false, dryRun: false, confirmProduction: false, targets: /** @type {string[]} */ ([]) };
   for (let i = 0; i < argv.length; i++) {
@@ -141,7 +155,9 @@ function collect(opts) {
   // (in the isolated Preview project "production" is only Vercel's first-deployment slot, never the live service)
   const project = vercelApi(`/v9/projects/${projectId}`);
   const productionId = projectId === PROJECT_ID ? project?.targets?.production?.id ?? null : null;
-  const previewAliasId = vercelApi(`/v4/aliases/${PREVIEW_ALIAS}?projectId=${projectId}`)?.deploymentId ?? null;
+  // optional: the fixed address may point at no deployment of this project (released from the old project by the
+  // isolation setup, moved here only after this recorder runs), and the CLI exits 1 on any non-2xx answer
+  const previewAliasId = optionalAliasDeployment(() => vercelApi(`/v4/aliases/${PREVIEW_ALIAS}?projectId=${projectId}`));
   return { rows, productionId, previewAliasId };
 }
 
