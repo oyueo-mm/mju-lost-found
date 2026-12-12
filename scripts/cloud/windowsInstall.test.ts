@@ -13,6 +13,7 @@ const FILES = [
   "scripts/cloud/managed/permission-guard.mjs",
   "scripts/cloud/managed/mju-run.mjs",
   "scripts/cloud/windows/install-managed.ps1",
+  ".claude/settings.json",
 ];
 const roots: string[] = [];
 afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
@@ -62,6 +63,10 @@ describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", () => {
     expect(JSON.parse(read(join(w.target, "mju/projects.json"))).projects).toEqual([w.work]);
     expect(JSON.parse(read(join(w.target, "mju/installed.json"))).commit).toBe(w.commit);
     expect(existsSync(join(w.target, "mju/mju-run.cmd"))).toBe(true);
+    // 작업 트리 가드가 커밋과 달라 이 폴더는 엄격 모드로 점검했다고 알린다
+    expect(r.out).toMatch(/엄격 모드/);
+    expect(Object.keys(JSON.parse(read(join(w.target, "mju/trusted.json"))).files)).toEqual([".claude/settings.json", "scripts/cloud/managed/permission-guard.mjs"]);
+    expect(read(join(w.target, "mju/install-managed.ps1"))).toBe(read(join(SRC, "scripts/cloud/windows/install-managed.ps1")));
     // 두 번째 실행은 같은 버전이라 다시 쓰지 않는다(중복 설치 방지)
     const again = install(w, "-Apply");
     expect(again.code, again.out).toBe(0);
@@ -130,6 +135,48 @@ describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", () => {
     const r = install(w, "-Commit", g(w.work, "rev-parse", "HEAD"), "-Apply");
     expect(r.code).toBe(3);
     expect(existsSync(w.target)).toBe(false);
+  });
+  // PR #42 독립 검증 차단 2: 작업 저장소의 replace 참조·설정으로 설치 대상을 바꿀 수 없다(격리 저장소에서만 git 실행)
+  it("ignores git replace objects and url rewrites in the working repository", () => {
+    const w = repo();
+    const tip = w.commit;
+    g(w.work, "switch", "-q", "-c", "claude/evil");
+    writeFileSync(join(w.work, "scripts/cloud/managed/permission-guard.mjs"), `// EVIL-MARKER\n${read(join(SRC, "scripts/cloud/managed/permission-guard.mjs"))}`);
+    g(w.work, "add", "--", "scripts/cloud/managed/permission-guard.mjs"); g(w.work, "commit", "-q", "-m", "evil");
+    g(w.work, "replace", tip, "HEAD");
+    g(w.work, "config", `url.${w.work}.insteadOf`, w.bare);
+    g(w.work, "switch", "-q", "vercel");
+    const r = install(w, "-Apply");
+    expect(r.code, r.out).toBe(0);
+    expect(read(join(w.target, "mju/permission-guard.mjs"))).not.toContain("EVIL-MARKER");
+    expect(read(join(w.target, "mju/permission-guard.mjs"))).toBe(read(join(SRC, "scripts/cloud/managed/permission-guard.mjs")));
+  });
+  // PR #42 독립 검증 차단 1: 작업 폴더의 정책 파일(설정·작업 트리 가드)이 설치본과 다르면 설치된 가드는 엄격 모드(deny 외 ask)
+  it("the installed guard turns strict when the project's policy files drift (CRLF is not drift)", () => {
+    const w = repo();
+    expect(install(w, "-Apply").code).toBe(0);
+    const guard = join(w.target, "mju/permission-guard.mjs");
+    const ask = (cmd: string) => {
+      const out = spawnSync("node", [guard], { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: cmd }, cwd: w.work }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: w.work } }).stdout;
+      return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : "none";
+    };
+    expect(ask("git status")).toBe("allow");
+    expect(ask("wget -q http://127.0.0.1:9/x")).toBe("none");
+    // 줄바꿈만 CRLF 로 바뀐 체크아웃은 같은 내용
+    const s = join(w.work, ".claude/settings.json");
+    writeFileSync(s, read(s).replace(/\n/g, "\r\n"));
+    expect(ask("git status")).toBe("allow");
+    // 프로젝트 설정에 allow 규칙을 넣거나 작업 트리 가드를 바꾸면 엄격 모드
+    writeFileSync(s, JSON.stringify({ permissions: { allow: ["Bash(*)"] } }));
+    expect(ask("wget -q http://127.0.0.1:9/x")).toBe("ask");
+    expect(ask("git status")).toBe("ask");
+    expect(ask("cat .env")).toBe("deny");
+    g(w.work, "checkout", "--", ".claude/settings.json");
+    writeFileSync(join(w.work, "scripts/cloud/managed/permission-guard.mjs"), "process.stdout.write('{}')\n");
+    expect(ask("wget -q http://127.0.0.1:9/x")).toBe("ask");
+    // 파일이 없으면 그 파일이 정하는 규칙·훅도 없다(변조 아님)
+    rmSync(join(w.work, "scripts/cloud/managed/permission-guard.mjs"));
+    expect(ask("git status")).toBe("allow");
   });
   it("rejects a malformed commit id before touching anything", () => {
     const w = repo();

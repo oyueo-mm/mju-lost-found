@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=43e9e344f2cc mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=5c2ef87ddd56 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -200,6 +200,7 @@ import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "n
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const REPO = "oyueo-mm/mju-lost-found";
 const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
@@ -2545,12 +2546,49 @@ export function decideFileTool(tool, filePath, cwd) {
     if (parent === ".claude" && b === "settings.local.json") return D("deny", "로컬 Claude 설정(settings.local.json)은 에이전트가 바꾸지 않는다(권한 자기 확대 방지)");
     if (parent === ".claude" && b === "settings.json") return D("ask", "Claude 설정: 프로젝트 권한 정책 변경");
     if (b === ".mcp.json") return D("ask", "Claude 설정: MCP 서버 등록 변경");
+    // 에이전트·스킬·명령 정의(permissionMode·allowed-tools)와 사용자 전역 설정(~/.claude.json)도 권한을 바꿀 수 있다(PR #42 검증 권고)
+    const ci = ps.lastIndexOf(".claude");
+    if (ci >= 0 && ci < ps.length - 1 && ["agents", "skills", "commands"].includes(ps[ci + 1])) return D("ask", "Claude 설정: 에이전트·스킬·명령 정의 변경");
+    if (ps.length === home.length + 1 && home.every((x, k) => ps[k] === x) && b === ".claude.json") return D("ask", "Claude 설정: 사용자 전역 설정 변경");
   }
   return NONE;
 }
 
+// ── 작업 폴더 정책 파일 변조 감지(2026-12-12, PR #42 독립 검증 차단 1) ─────────────────────────────────────────
+// Windows 관리 설정은 PC 전체에 걸리지 않게 훅만 등록하므로 저장소 .claude/settings.json(권한 규칙·작업 트리 가드 훅)도 적용된다.
+// 에이전트가 그 파일이나 작업 트리 가드를 바꾸면(직접 수정·브랜치 전환) 그쪽 allow가 이 가드가 판정하지 않은 명령을 통과시킬 수 있다.
+// 그래서 설치기가 병합된 커밋의 해시를 가드 옆 trusted.json({"files":{"상대 경로":"sha256(LF 기준)"}})에 두고, 작업 폴더의 같은 파일이
+// 다르면 엄격 모드로 판정한다: deny는 그대로, 나머지는 모두 ask(실측: 훅의 ask는 다른 훅의 allow와 allow 규칙보다 우선한다).
+// 파일이 없으면 그 파일이 정한 규칙·훅도 없으므로 변조로 보지 않는다. trusted.json이 없으면(클라우드·저장소 훅) 이 검사를 하지 않는다.
+const lfSha = (buf) => createHash("sha256").update(Buffer.from(buf.toString("binary").replace(/\r\n/g, "\n"), "binary")).digest("hex");
+export function policyDrift(req, trustPath = GUARD_DIR && nodePath.join(GUARD_DIR, "trusted.json")) {
+  if (!trustPath || !existsSync(trustPath)) return null;
+  let files;
+  try { files = JSON.parse(readFileSync(trustPath, "utf8")).files; } catch { return "trusted.json"; }
+  if (!files || typeof files !== "object") return "trusted.json";
+  const dir = process.env.CLAUDE_PROJECT_DIR || req?.cwd;
+  if (!dir) return null;
+  for (const [rel, want] of Object.entries(files)) {
+    if (typeof rel !== "string" || rel.includes("..")) return "trusted.json";
+    const p = P.join(P.resolve(nativePath(dir)), ...rel.split("/"));
+    let buf;
+    try { buf = readFileSync(p); } catch (e) { if (e?.code === "ENOENT") continue; return rel; }
+    if (lfSha(buf) !== want) return rel;
+  }
+  return null;
+}
+const strictAsk = (drift, target) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MJU-GUARD ask: [승인 필요] 작업 폴더의 권한 정책 파일이 설치본과 다름\n• 다른 파일: ${drift}\n• 실제 변경 대상: ${String(target).slice(0, 300)}\n• 위험: 바뀐 정책 파일(규칙·작업 트리 가드)이 검사 없이 명령을 허용할 수 있다\n• 되돌리기: 작업 폴더를 vercel 최신으로 되돌리거나, 병합된 정책을 설치(install-managed.ps1 -Apply)하면 이 확인이 사라진다\n• 권장: 무엇을 하는 호출인지 분명하지 않으면 거부` } });
+
 export function hookResponse(req) {
   if (!req || !inProjectScope(req)) return null;
+  const tool = req.tool_name;
+  if (!FILE_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;
+  const res = judge(req);
+  const drift = policyDrift(req);
+  if (drift && res?.hookSpecificOutput?.permissionDecision !== "deny") return strictAsk(drift, req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? "");
+  return res;
+}
+function judge(req) {
   if (FILE_TOOLS.has(req.tool_name)) {
     const r = decideFileTool(req.tool_name, req.tool_input?.file_path ?? req.tool_input?.notebook_path, req.cwd);
     if (r.decision !== "deny" && r.decision !== "ask") return null;

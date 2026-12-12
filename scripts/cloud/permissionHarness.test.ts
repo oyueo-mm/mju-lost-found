@@ -136,6 +136,9 @@ describe("project scope and file tools", () => {
     ["Write", "C:/Program Files/ClaudeCode/managed-settings.json", "deny"],
     ["Read", ".env", "deny"], ["Read", ".ENV.", "deny"], ["Read", join(homedir(), ".config/gh/hosts.yml"), "deny"],
     ["Read", "src/a.ts", null], ["Edit", "src/a.ts", null], ["Write", "docs/x.md", null], ["Read", ".env.example", null],
+    // PR #42 검증 권고: 에이전트·스킬·명령 정의와 사용자 전역 설정
+    ["Write", ".claude/agents/x.md", "ask"], ["Write", ".claude/skills/x/SKILL.md", "ask"], ["Edit", ".claude/commands/x.md", "ask"],
+    ["Write", join(homedir(), ".claude/agents/x.md"), "ask"], ["Write", join(homedir(), ".claude.json"), "ask"], ["Write", "docs/agents/x.md", null],
   ])("%s %s → %s", (tool, file, want) => expect(decideFileTool(tool, file, process.cwd()).decision ?? null).toBe(want));
   it("hook output for file tools", () => {
     expect(hookResponse({ tool_name: "Write", tool_input: { file_path: ".claude/settings.local.json" }, cwd: process.cwd() })?.hookSpecificOutput.permissionDecision).toBe("deny");

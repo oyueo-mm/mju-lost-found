@@ -178,7 +178,8 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 | 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`·`projects.json`, 설치 기록 `…\mju\installed.json`, 백업 `…\mju-backup\<시각>\`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
 | 설정(2026-12-12 프로젝트 분리) | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json)은 **가드 훅 등록만** 한다(`Bash\|PowerShell\|Edit\|Write\|MultiEdit\|NotebookEdit\|Read`). 권한 규칙·`allowManaged*`·`disableBypassPermissionsMode`처럼 PC 전체에 걸리는 설정은 두지 않는다. MJU의 allow/ask/deny 규칙은 저장소 `.claude/settings.json`(프로젝트 범위)에 그대로 있다 |
 | 영향 범위 | 가드는 관리자 폴더의 `projects.json`에 등록된 폴더(설치기가 저장소 폴더를 등록) 안의 세션에서만 판정한다. YachtLab·RL_Playground 같은 다른 프로젝트에서는 아무 판정도 하지 않는다(훅이 빈 응답). `projects.json`이 없으면(클라우드) 항상 판정한다 |
-| 자기 보호 | 관리 설정이 권한 규칙을 독점하지 않는 대신, 가드가 파일 도구도 판정한다: `.claude/settings.local.json`·`~/.claude/settings*.json`·`~/.claude/hooks`·관리 폴더 쓰기 deny, 저장소 `.claude/settings.json`·`.mcp.json` 쓰기는 한국어 카드로 ask, `.env`·인증 파일 Read deny. 셸 명령의 같은 경로 쓰기는 원래 deny. 훅의 deny는 어떤 allow 규칙보다 먼저다 |
+| 자기 보호 | 관리 설정이 권한 규칙을 독점하지 않는 대신, 가드가 파일 도구도 판정한다: `.claude/settings.local.json`·`~/.claude/settings*.json`·`~/.claude/hooks`·관리 폴더 쓰기 deny, 저장소 `.claude/settings.json`·`.mcp.json` 쓰기는 한국어 카드로 ask, `.env`·인증 파일 Read deny. 셸 명령의 같은 경로 쓰기는 원래 deny. 에이전트·스킬·명령 정의(`.claude/agents|skills|commands`)와 `~/.claude.json`은 ask. 훅의 deny는 어떤 allow 규칙보다 먼저다 |
+| 작업 폴더 변조 감지 | 저장소 `.claude/settings.json`(권한 규칙, 작업 트리 가드를 부르는 훅)은 Windows에서도 적용된다. 설치기가 병합된 커밋의 `.claude/settings.json`·`permission-guard.mjs` 해시(줄바꿈 LF 기준)를 `mju\trusted.json`에 두고, 작업 폴더의 같은 파일이 다르면(직접 수정·브랜치 전환) 설치된 가드가 **엄격 모드**로 판정한다: deny는 그대로, 나머지는 모두 한국어 카드로 ask. 실측(실제 CLI 2.1.346): 훅의 ask는 다른 훅의 allow와 allow 규칙보다 우선한다. 파일이 없으면 그 규칙·훅도 없으므로 변조로 보지 않는다 |
 | 되돌리기 | `install-managed.ps1 -Restore`(가장 최근 백업 복원) |
 | 모드 | Desktop·Remote Control은 로컬 설정과 훅을 그대로 쓴다. 폴더별 권한 모드 선택은 사용자가 화면에서 auto로 고른다(Desktop은 폴더별로 기억, Remote Control은 `claude remote-control --permission-mode auto`) |
 | 자격증명 분리 | Preview 자동화의 주체는 GitHub Actions(프로젝트 한정 토큰, [PREVIEW-ISOLATION](PREVIEW-ISOLATION.md))이고 PC의 Production 자격증명은 쓰지 않는다. PC의 gh·Vercel 인증 파일 읽기는 deny, Production 배포·DB 명령은 ask. 더 강한 분리가 필요하면 Production 작업 전용 Windows 사용자 계정을 따로 두고 Claude Code는 일반 계정에서만 실행한다(권장, 선택) |
@@ -225,11 +226,14 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 | 사전 점검·백업 | 로더가 실패하면 세션이 정책 없이 시작되지 않음(0이 아닌 종료) | 기존 관리 설정이 이 설치기의 것이 아니면(`installed.json` 없음) 덮어쓰지 않음. 바꾸기 전 `mju-backup\<시각>\`에 백업 |
 | 자체 테스트·복구 | 로더의 설치 후 해시 확인 | 설치 후 10건(셸 allow/deny, 파일 도구 deny, 다른 프로젝트 무판정 등). 실패하면 백업으로 자동 복구(종료 7). `-Restore`로 수동 복구 |
 | 중복 설치 방지 | 같은 커밋이면 로더 내용이 같음 | 모든 파일이 같으면 쓰지 않고 끝냄 |
-| 실행 권한 | 클라우드 환경 Setup script 갱신은 claude.ai 화면(소유자 승인 뒤 브라우저 조작) | 관리자 권한이 필요할 때만 스스로 한 번 UAC 요청(`-NoElevate`로 끔) |
+| 실행 권한 | 클라우드 환경 Setup script 갱신은 환경 설정 변경(소유자 승인 창) | 관리자 권한이 필요할 때만 한 번 UAC 요청(`-NoElevate`로 끔). 관리자로 실행하는 것은 검증한 커밋에서 꺼낸 설치기 사본이고, 설치 뒤에는 관리 폴더의 `mju\install-managed.ps1`로 갱신한다 |
+| git 격리 | — | git은 매번 새로 만든 임시 bare 저장소에서 고정 주소의 `vercel`만 받아 쓴다. 작업 저장소의 객체·`git replace`·설정(`core.fsmonitor`, `url.*.insteadOf`)과 시스템·전역 git 설정은 쓰지 않는다(`GIT_NO_REPLACE_OBJECTS`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=NUL`). 자체 점검에서 가드가 작업 폴더에 `git rev-parse`만 실행한다(설정의 명령을 부르지 않는 읽기) |
 
 가드 판정: `node scripts/cloud/bootstrap.mjs status|loader`는 allow(원격은 기본 주소만, `--commit`은 40자리, `--out`은 쓰기 검사). Windows 설치기 실행(`-Apply`)은 관리자 폴더 쓰기라 사람이 UAC로 승인한다.
 
 함께 고친 결함: 가드의 직접 실행 판정(`isMain`)이 `URL.pathname`을 써서 **Windows에서 가드가 아무 판정도 하지 않았다**(경로가 `/C:/…`). `fileURLToPath`+`realpath`로 고쳤다.
+
+PR #42 독립 검증(1차 fail blockers=2) 반영: ① `allowManagedHooksOnly`를 빼자 작업 트리 가드(저장소 훅)의 allow가 설치된 가드가 판정하지 않은 명령(`wget`·`curl|sh`)을 통과시킴(실제 CLI 재현) → 위 "작업 폴더 변조 감지" 엄격 모드. ② 설치기가 작업 저장소의 git 상태를 믿어 `git replace`로 조작한 가드가 설치됨 → 위 "git 격리"와 검증한 사본으로 관리자 실행. 권고 반영: 에이전트·스킬·명령 정의 쓰기 ask. 남긴 것: 클라우드도 저장소 훅·규칙이 적용되는 같은 구조이나(이전부터), 프로젝트 스레드는 저장소 밖에서 시작해 저장소 설정을 읽지 않고, `allowManagedHooksOnly`는 플랫폼 훅까지 끌 수 있어 넣지 않았다. PC의 `disableBypassPermissionsMode`는 PC 전체 설정이라 소유자 결정으로 남긴다. Setup script 로더의 병합 확인은 `bootstrap.mjs loader`가 만들 때 한다.
 
 다른 프로젝트 재사용: 가드·설치기는 저장소 주소·브랜치·대상 폴더를 인자로 받고(`-RemoteUrl`·`-Branch`·`-RepoDir`), 프로젝트 등록은 `projects.json` 목록이라 다른 저장소도 같은 구조로 등록할 수 있다. 규칙 자체는 각 저장소의 `.claude/settings.json`에 둔다.
 
