@@ -60,7 +60,7 @@ import { checkPreviewEnv, readHidden, tokenFormatProblem } from "../secrets/core
 import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../../src/lib/devstats/vercelDeployment.mjs";
 import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
-  boundaryProblems, checkProductionRuleset, DEPLOY_STEP, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
+  aliasDeletePath, boundaryProblems, checkProductionRuleset, cliBodyProblem, DEPLOY_STEP, leftoverProbeAliases, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
   newTokenProvenProblem, OPTIONAL_KEYS, PLAIN_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
   PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem, shapeProblems, valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
@@ -101,16 +101,40 @@ function cliBin() {
 /** The owner's own login: any VERCEL_* variable (a token above all) is removed from the child's environment. */
 const ownerEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VERCEL_"))), VERCEL_TELEMETRY_DISABLED: "1" });
 function vapi(method, path, body) {
-  const args = [cliBin(), "api", path, "-X", method, "--raw", "--non-interactive", ...(method === "DELETE" ? ["--dangerously-skip-permissions"] : []), ...(body !== undefined ? ["--input", "-"] : [])];
+  const bodyProblem = cliBodyProblem(body);
+  if (bodyProblem) throw new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${bodyProblem}`);
+  const args =[cliBin(), "api", path, "-X", method, "--raw", "--non-interactive", ...(method === "DELETE" ? ["--dangerously-skip-permissions"] : []), ...(body !== undefined ? ["--input", "-"] : [])];
   const r = spawnSync(process.execPath, args, { cwd: ROOT, env: ownerEnv(), encoding: "utf8", input: body !== undefined ? JSON.stringify(body) : undefined, maxBuffer: 32 << 20, timeout: 120_000 });
   if (r.status !== 0) {
-    const e = new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${(r.stderr || r.stdout || "").trim().split("\n").slice(-2).join(" | ").slice(0, 300)}`);
+    // the CLI's own stderr only (never the request body); a "<claude-code-hint …>" line it prints under Claude Code is dropped
+    const lines = (r.stderr || r.stdout || "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<claude-code-hint"));
+    const e = new Error(`vercel api ${method} ${path.replace(/[?].*/, "")}: ${lines.slice(-2).join(" | ").slice(0, 300)}`);
     e.notFound = /404|not[_ ]found/i.test(r.stderr ?? "");
     throw e;
   }
   try { return r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch { return null; }
 }
 const vapiOr = (method, path, fallback = null) => { try { return vapi(method, path); } catch (e) { if (e.notFound) return fallback; throw e; } };
+/** Removes an alias by its id (Vercel refuses a name in DELETE). @returns {boolean} false when there was no such alias. */
+function removeAlias(name, query) {
+  const alias = vapiOr("GET", `/v4/aliases/${name}?${query}`);
+  if (!alias) return false;
+  const path = aliasDeletePath(alias, query);
+  if (!path) throw new Error(`alias ${name}: the API answer has no alias id`);
+  vapi("DELETE", path);
+  return true;
+}
+/** Probe aliases a failed cleanup left on either project (an earlier run deleted them by name, which Vercel refuses). */
+function removeLeftoverProbeAliases(teamId, projectIds) {
+  for (const projectId of projectIds) {
+    const list = vapiOr("GET", `/v4/aliases?teamId=${teamId}&projectId=${projectId}&limit=100`)?.aliases;
+    for (const a of leftoverProbeAliases(list)) {
+      const path = aliasDeletePath(a, `teamId=${teamId}`);
+      if (!path) { console.error(`    note: remove alias ${a.alias} by hand (no alias id)`); continue; }
+      try { vapi("DELETE", path); console.log(`    removed leftover probe alias ${a.alias}`); } catch (e) { console.error(`    note: remove alias ${a.alias} by hand (${e.message})`); }
+    }
+  }
+}
 
 // ---------------------------------------------------------------- probes with the NEW token (fetch, never logged)
 async function tokenCall(token, method, path, body) {
@@ -176,7 +200,7 @@ async function boundaryProof(token, { teamId, previewId }) {
     if (after && (after.deploymentId ?? after.deployment?.id) !== prodDpl.id) p.prodAliasMove = { status: 200 };
     return boundaryProblems(p, { previewId });
   } finally {
-    for (const a of created.aliases) { try { vapiOr("DELETE", `/v2/aliases/${a}?${t}`); } catch (e) { console.error(`    note: remove alias ${a} by hand (${e.message})`); } }
+    for (const a of created.aliases) { try { removeAlias(a, t); } catch (e) { console.error(`    note: remove alias ${a} by hand (${e.message})`); } }
     if (created.deployment) { try { vapiOr("DELETE", `/v13/deployments/${created.deployment}?${t}`); } catch (e) { console.error(`    note: delete probe deployment ${created.deployment} by hand (${e.message})`); } }
   }
 }
@@ -407,7 +431,8 @@ async function ensureEnv(s, previewId) {
     required.push(u.key);
   }
   for (const e of toSet) console.log(`    set ${e.key} (${e.source}${e.sensitive ? ", sensitive" : ""})`);
-  if (toSet.length) vapi("POST", `/v10/projects/${previewId}/env?${t}&upsert=true`, toSet.map((e) => ({ key: e.key, value: e.value, type: e.sensitive ? "sensitive" : "encrypted", target: ["preview"] })));
+  // one variable per request: the pinned CLI cannot send an array body (cliBodyProblem); upsert makes a rerun safe
+  for (const e of toSet) vapi("POST", `/v10/projects/${previewId}/env?${t}&upsert=true`, { key: e.key, value: e.value, type: e.sensitive ? "sensitive" : "encrypted", target: ["preview"] });
   const after = new Set((vapi("GET", `/v10/projects/${previewId}/env?${t}`)?.envs ?? []).map((e) => e.key));
   const missing = required.filter((k) => !after.has(k));
   if (missing.length) throw new Error(`variables missing after write: ${missing.join(", ")}`);
@@ -630,10 +655,18 @@ async function main() {
     // its own step (after the token is proven, in this run or an earlier one), so a failed release is retried on re-run
     if (!done.alias(s)) {
       console.log("V3 고정 주소");
-      const alias = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
-      if (alias && alias.projectId === PRODUCTION_PROJECT_ID) vapi("DELETE", `/v2/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
+      const q = `teamId=${s.teamId}`;
+      const alias = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?${q}`);
+      if (alias && alias.projectId === PRODUCTION_PROJECT_ID) {
+        const path = aliasDeletePath(alias, q);
+        if (!path) throw new Error(`${PREVIEW_ALIAS}: the API answer has no alias id; nothing more written`);
+        vapi("DELETE", path);
+        const after = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?${q}`);
+        if (after && after.projectId === PRODUCTION_PROJECT_ID) throw new Error(`${PREVIEW_ALIAS} still points at the Production project after the release`);
+      }
       console.log(`  ✓ ${PREVIEW_ALIAS} 해제(다음 Preview 배포가 새 프로젝트로 지정)`);
     }
+    removeLeftoverProbeAliases(s.teamId, [PRODUCTION_PROJECT_ID, project.id]);
 
     console.log(`G2 브랜치 ${PRODUCTION_BRANCH}`);
     if (!s.branch) { send("POST", `repos/${REPO}/git/refs`, { ref: `refs/heads/${PRODUCTION_BRANCH}`, sha: s.liveSha }); undo.push({ kind: "delete-branch", sha: s.liveSha }); save(); }
