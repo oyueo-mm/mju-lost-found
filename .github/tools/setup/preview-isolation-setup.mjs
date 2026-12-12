@@ -9,8 +9,20 @@
 //
 //   npm ci --ignore-scripts --prefix .github/tools/secrets
 //   node .github/tools/setup/preview-isolation-setup.mjs                          dry run (GET only)
-//   node .github/tools/setup/preview-isolation-setup.mjs --confirm=ISOLATE-PREVIEW
+//   node .github/tools/setup/preview-isolation-setup.mjs --confirm=ISOLATE-PREVIEW [--yes] [--token-from=clipboard]
+//   node .github/tools/setup/preview-isolation-setup.mjs finish                    prove the stored token, revoke old ones
+//   node .github/tools/setup/preview-isolation-setup.mjs rotate-token --confirm=ISOLATE-PREVIEW [--yes] [--token-from=clipboard]
 //   node .github/tools/setup/preview-isolation-setup.mjs restore <backup-dir>     undo the GitHub part
+//
+// No value is typed by hand when a proven one exists: Sensitive Preview values the old project cannot give back are
+// taken from .env.preview.local, .env.development.local, .vercel/regression-preview.env, the old project's readable
+// development values and (Realtime key) the DPAPI file of realtime-manual-key.ps1, each only after its proof
+// (Supabase ownership, Google client id+secret pair). --yes never prompts: an unproven value stops the run instead.
+// The token itself must come from the dashboard (Vercel: an OAuth `vercel login` session cannot create tokens);
+// --token-from=clipboard waits for it to be copied there, reads it once and clears the clipboard.
+// After the setup (and after rotate-token) `finish` dispatches Deploy Preview, waits until that run has deployed with
+// the stored token AND moved the fixed address, and only then revokes the old gha-preview-<date> tokens (and, on a
+// rotation, the other gha-preview-isolated-* tokens) through the owner's login.
 //
 // Order (each step is skipped when already in place; the first failure stops the run):
 //   V1  Vercel project mju-find-preview (build settings and Deployment Protection copied from Production)
@@ -45,15 +57,17 @@ import { checkPreviewEnv, readHidden, tokenFormatProblem } from "../secrets/core
 import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../../src/lib/devstats/vercelDeployment.mjs";
 import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
-  boundaryProblems, checkProductionRuleset, envPlan, existingBranchProblem, OWNERSHIP_KEYS, ownershipProblems,
-  PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH, PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem,
-  valueProblems, VARIABLES,
+  boundaryProblems, checkProductionRuleset, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
+  newTokenProvenProblem, OPTIONAL_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
+  PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem, shapeProblems, valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const REPO = "oyueo-mm/mju-lost-found";
 const OWNER = "oyueo-mm";
 const CONFIRM = "ISOLATE-PREVIEW";
+/** --yes: no y/N question and no hidden prompt (Remote Control); --token-from=clipboard: wait for the copied token. */
+const OPTS = { yes: false, tokenFrom: "prompt" };
 
 // ---------------------------------------------------------------- GitHub (owner's gh)
 function gh(args, input) {
@@ -279,11 +293,93 @@ function oldPreviewEntries(teamId) {
   });
 }
 
-/** envPlan plus the ownership proof of every value it would copy (dry run included: GET only). */
+// ---------------------------------------------------------------- values the old project cannot give back (Sensitive)
+// Looked for, in this order, on the owner's PC; a candidate is used only if it passes the same proofs as a copied value
+// (plus the Google pair check). Values are never printed: the dry run shows only which SOURCE proved each name.
+function envFile(rel) {
+  const p = join(ROOT, rel);
+  try { return existsSync(p) ? parseEnv(readFileSync(p, "utf8")) : {}; } catch { return {}; }
+}
+/** The Preview Realtime private key kept by scripts/operations/realtime-manual-key.ps1 (Windows DPAPI, CurrentUser). */
+function dpapiRealtimeKey() {
+  const file = join(ROOT, ".vercel/realtime-preview-manual.dpapi");
+  if (process.platform !== "win32" || !existsSync(file)) return null;
+  const script = "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;"
+    + "$c=[Convert]::FromBase64String([IO.File]::ReadAllText($env:MJU_DPAPI_FILE));"
+    + "$e=[Text.Encoding]::UTF8.GetBytes('MJU Find Preview Realtime manual v1');"
+    + "$p=[Security.Cryptography.ProtectedData]::Unprotect($c,$e,[Security.Cryptography.DataProtectionScope]::CurrentUser);"
+    + "[Console]::Out.Write([Convert]::ToBase64String($p))";
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MJU_DPAPI_FILE: file }, encoding: "utf8", maxBuffer: 1 << 20, timeout: 60_000 });
+  if (r.status !== 0) return null;
+  try {
+    const v = JSON.parse(Buffer.from(r.stdout.trim(), "base64").toString("utf8"));
+    return v?.version === 1 && v.project === PREVIEW_DB_PROJECT && v.key ? JSON.stringify(v.key) : null;
+  } catch { return null; }
+}
+/** The old project's development-target values that are readable (Vercel never stores development as Sensitive). */
+function oldDevelopmentValues(teamId, keys) {
+  const t = `teamId=${teamId}`;
+  const list = vapi("GET", `/v10/projects/${PRODUCTION_PROJECT_ID}/env?${t}`)?.envs ?? [];
+  const out = {};
+  for (const e of list) {
+    if (!keys.includes(e.key) || out[e.key] || e.gitBranch || e.type === "sensitive") continue;
+    const targets = e.target ?? [];
+    if (!targets.includes("development") || targets.includes("production")) continue;
+    const full = vapi("GET", `/v1/projects/${PRODUCTION_PROJECT_ID}/env/${e.id}?${t}`);
+    if (typeof full?.value === "string" && full.value) out[e.key] = full.value;
+  }
+  return out;
+}
+function candidates(key, sources) {
+  const out = [];
+  for (const [name, values] of sources) if (typeof values[key] === "string" && values[key]) out.push({ source: name, value: values[key] });
+  if (key === "MJU_REALTIME_PRIVATE_JWK") { const v = dpapiRealtimeKey(); if (v) out.push({ source: ".vercel/realtime-preview-manual.dpapi", value: v }); }
+  return out;
+}
+async function googlePair(clientId, secret) {
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: "authorization_code", code: `mju-pair-check-${randomBytes(6).toString("hex")}`, redirect_uri: `https://${PREVIEW_ALIAS}/api/auth/callback/google` }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    return googlePairProblem(res.status, await res.json().catch(() => null));
+  } catch { return googlePairProblem(null, null); }
+}
+/** Every proof a value must pass before it is written to the Preview project. */
+async function prove(key, value, chosen) {
+  const p = [...valueProblems(key, value), ...shapeProblems(key, value), ...(await ownership(key, value))];
+  if (!p.length && key === "GOOGLE_CLIENT_SECRET") {
+    if (!chosen.GOOGLE_CLIENT_ID) p.push("GOOGLE_CLIENT_SECRET: no proven GOOGLE_CLIENT_ID to pair it with");
+    else { const g = await googlePair(chosen.GOOGLE_CLIENT_ID, value); if (g) p.push(g); }
+  }
+  return p;
+}
+
+/** envPlan plus the proofs of every value it would copy, and a proven local source for each value it lacks. */
 async function planEnv(teamId, local) {
   const plan = envPlan({ previewEntries: oldPreviewEntries(teamId), local });
-  for (const e of plan.set) plan.problems.push(...(await ownership(e.key, e.value)));
-  return { plan };
+  for (const e of plan.set) plan.problems.push(...shapeProblems(e.key, e.value), ...(await ownership(e.key, e.value)));
+  const chosen =Object.fromEntries(plan.set.map((e) => [e.key, e.value]));
+  // a copied GOOGLE_CLIENT_SECRET still has to pair with the copied id
+  const copiedSecret = plan.set.find((e) => e.key === "GOOGLE_CLIENT_SECRET");
+  if (copiedSecret) { const g = chosen.GOOGLE_CLIENT_ID ? await googlePair(chosen.GOOGLE_CLIENT_ID, copiedSecret.value) : "GOOGLE_CLIENT_SECRET: no GOOGLE_CLIENT_ID to pair it with"; if (g) plan.problems.push(g); }
+  const sources = [[".env.preview.local", local], [".env.development.local", envFile(".env.development.local")], [".vercel/regression-preview.env", envFile(".vercel/regression-preview.env")]];
+  if (plan.ask.length) sources.push(["old project development env", oldDevelopmentValues(teamId, plan.ask)]);
+  const resolved = [], unresolved = [], optionalSkipped = [];
+  for (const key of [...plan.ask].sort()) {
+    const tried = [];
+    let found = null;
+    for (const c of candidates(key, sources)) {
+      const p = await prove(key, c.value, chosen);
+      if (!p.length) { found = c; break; }
+      tried.push(`${c.source}: ${p.join("; ")}`);
+    }
+    if (found) { chosen[key] = found.value; resolved.push({ key, value: found.value, source: found.source }); }
+    else if (OPTIONAL_KEYS.has(key)) optionalSkipped.push({ key, why: tried.length ? tried.join(" | ") : "no local source (unused by the current code)" });
+    else unresolved.push({ key, why: tried.length ? tried.join(" | ") : "no local source" });
+  }
+  return { plan, resolved, unresolved, optionalSkipped, chosen };
 }
 
 async function ensureEnv(s, previewId) {
@@ -293,16 +389,24 @@ async function ensureEnv(s, previewId) {
   for (const k of plan.skipped) console.log(`    skip ${k.key}: ${k.why}`);
   if (plan.problems.length) throw new Error(`Preview values refused:\n- ${plan.problems.join("\n- ")}`);
   const toSet = plan.set.filter((e) => !existing.has(e.key));
-  for (const key of plan.ask.filter((k) => !existing.has(k))) {
-    const value = (await readHidden(`    ${key} (Preview 값, 화면에 표시되지 않음): `)).trim();
-    const p = [...valueProblems(key, value), ...(await ownership(key, value))];
+  const sensitive = (key) => !key.startsWith("NEXT_PUBLIC_") && key !== "GOOGLE_CLIENT_ID";
+  for (const r of s.env.resolved.filter((x) => !existing.has(x.key))) toSet.push({ key: r.key, value: r.value, source: r.source, sensitive: sensitive(r.key) });
+  for (const o of s.env.optionalSkipped) console.log(`    skip ${o.key} (optional): ${o.why}`);
+  const required = [...plan.set.map((e) => e.key), ...s.env.resolved.map((r) => r.key)];
+  for (const u of s.env.unresolved.filter((x) => !existing.has(x.key))) {
+    // last resort, and only for a person at a terminal: a Remote Control or --yes run stops instead
+    if (OPTS.yes || !process.stdin.isTTY) throw new Error(`no proven Preview value for ${u.key} (${u.why}); nothing more written`);
+    const value = (await readHidden(`    ${u.key} (Preview 값, 화면에 표시되지 않음): `)).trim();
+    const p = await prove(u.key, value, s.env.chosen);
     if (p.length) throw new Error(`Preview value refused, nothing more written: ${p.join("; ")}`);
-    toSet.push({ key, value, source: "typed", sensitive: !key.startsWith("NEXT_PUBLIC_") });
+    s.env.chosen[u.key] = value;
+    toSet.push({ key: u.key, value, source: "typed", sensitive: sensitive(u.key) });
+    required.push(u.key);
   }
   for (const e of toSet) console.log(`    set ${e.key} (${e.source}${e.sensitive ? ", sensitive" : ""})`);
   if (toSet.length) vapi("POST", `/v10/projects/${previewId}/env?${t}&upsert=true`, toSet.map((e) => ({ key: e.key, value: e.value, type: e.sensitive ? "sensitive" : "encrypted", target: ["preview"] })));
   const after = new Set((vapi("GET", `/v10/projects/${previewId}/env?${t}`)?.envs ?? []).map((e) => e.key));
-  const missing = [...plan.set.map((e) => e.key), ...plan.ask].filter((k) => !after.has(k));
+  const missing = required.filter((k) => !after.has(k));
   if (missing.length) throw new Error(`variables missing after write: ${missing.join(", ")}`);
 }
 
@@ -345,8 +449,109 @@ function undoAll(undo) {
   return problems;
 }
 
+// ---------------------------------------------------------------- the new token (never printed, never on disk)
+function clipboardRead() {
+  const r = process.platform === "win32"
+    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", "[Console]::Out.Write((Get-Clipboard -Raw))"], { encoding: "utf8", timeout: 20_000 })
+    : process.platform === "darwin" ? spawnSync("pbpaste", [], { encoding: "utf8", timeout: 20_000 }) : null;
+  return r && r.status === 0 ? String(r.stdout ?? "").trim() : null;
+}
+function clipboardClear() {
+  if (process.platform === "win32") spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", "Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.Clipboard]::Clear()"], { timeout: 20_000 });
+  else if (process.platform === "darwin") spawnSync("pbcopy", [], { input: "", timeout: 20_000 });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Dashboard instructions, then the value: from the clipboard (waits up to 15 min for a NEW token-shaped value, then
+ * clears the clipboard) or from a hidden prompt. */
+async function acquireToken(name) {
+  console.log(`  Vercel 대시보드 https://vercel.com/account/settings/tokens → Create Token
+    이름 ${name}, Scope: 팀 선택 뒤 프로젝트 ${PREVIEW_PROJECT_NAME} 하나만, Expiration 90 days → Create → Copy`);
+  if (OPTS.tokenFrom !== "clipboard") return (await readHidden("  토큰 붙여넣기 후 Enter (화면에 표시되지 않음): ")).trim();
+  const before = clipboardRead();
+  if (before === null) throw new Error("this system's clipboard cannot be read: use --token-from=prompt");
+  console.log("  클립보드에 새 토큰이 복사되기를 기다립니다(최대 15분, 값은 표시하지 않음)…");
+  for (let i = 0; i < 300; i++) {
+    const now = clipboardRead();
+    if (now && now !== before && !tokenFormatProblem(now)) { clipboardClear(); console.log("  ✓ 토큰을 읽고 클립보드를 비웠습니다"); return now; }
+    await sleep(3000);
+  }
+  throw new Error("no new token appeared in the clipboard within 15 minutes");
+}
+/** Boundary proof, then store the token and its name in the preview environment. */
+async function storeProvenToken(s, previewId, name) {
+  const token = await acquireToken(name);
+  const fmt = tokenFormatProblem(token);
+  if (fmt) throw new Error(fmt);
+  console.log("  경계 증명 (Production 쪽은 모두 거부돼야 함):");
+  const problems = await boundaryProof(token, { teamId: s.teamId, previewId });
+  if (problems.length) throw new Error(`토큰 거부, 아무것도 저장하지 않음:\n- ${problems.join("\n- ")}\n대시보드에서 토큰 ${name}을 Revoke 하세요.`);
+  console.log("  ✓ 경계 증명 통과");
+  const seal = await sealer();
+  send("PUT", `repos/${REPO}/environments/preview/secrets/VERCEL_TOKEN`, seal(token));
+  setVariable(`repos/${REPO}/environments/preview/variables`, "VERCEL_TOKEN_NAME", name, []);
+  return token;
+}
+
+// ---------------------------------------------------------------- proof that the stored token works, then revoke the old ones
+function dispatchPreview() {
+  send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
+  console.log("  Deploy Preview 실행 요청(vercel, 새 토큰으로 배포 → 고정 주소 이동 → 정리)");
+}
+function runsWithSteps(sinceIso) {
+  const runs = get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=10`)?.workflow_runs ?? [];
+  return runs.filter((r) => Date.parse(r.created_at) > Date.parse(sinceIso)).map((r) => ({
+    id: r.id, created_at: r.created_at, head_branch: r.head_branch, status: r.status, conclusion: r.conclusion, html_url: r.html_url,
+    steps: r.status === "completed" ? (get(`repos/${REPO}/actions/runs/${r.id}/jobs?per_page=20`)?.jobs ?? []).flatMap((j) => j.steps ?? []) : [],
+  }));
+}
+/** Waits (up to 30 min, one GitHub read every 30 s) for a Deploy Preview run that used the stored token, then revokes
+ * the old tokens through the owner's login. Never revokes before that proof. */
+async function finish() {
+  const stored = get(`repos/${REPO}/environments/preview/secrets/VERCEL_TOKEN`);
+  const keepName = getOr(`repos/${REPO}/environments/preview/variables/VERCEL_TOKEN_NAME`)?.value ?? null;
+  if (getOr(`repos/${REPO}/actions/variables/MJU_PREVIEW_ISOLATION`)?.value !== "on") throw new Error("MJU_PREVIEW_ISOLATION is not on: finish the setup first");
+  console.log(`\n새 토큰 작동 확인 (저장 ${stored.updated_at}, 이름 ${keepName ?? "미기록"})`);
+  let proof = "not checked";
+  for (let i = 0; i < 60; i++) {
+    const runs = runsWithSteps(stored.updated_at);
+    proof = newTokenProvenProblem({ storedAt: stored.updated_at, runs });
+    if (!proof) { console.log("  ✓ 새 토큰으로 Preview 배포·고정 주소 이동 성공"); break; }
+    const failed = runs.find((r) => r.status === "completed" && r.conclusion !== "success");
+    if (failed) throw new Error(`Deploy Preview failed with the new token (${failed.html_url}): old tokens kept`);
+    if (i === 0 && !runs.length) dispatchPreview();
+    await sleep(30_000);
+  }
+  if (proof) throw new Error(`${proof}: old tokens kept (run finish again later)`);
+  let list;
+  try { list = vapi("GET", "/v6/user/tokens?limit=100")?.tokens ?? []; } catch (e) { throw new Error(`token list unavailable with this login (${e.message}): revoke in the dashboard instead`); }
+  const revoke = tokensToRevoke(list, keepName);
+  if (keepName && !list.some((t) => t.name === keepName)) console.log(`  참고: 저장된 토큰 이름 ${keepName}이 목록에 없습니다(대시보드에서 다른 이름으로 만들었을 수 있음). 그 토큰은 남겨 둡니다.`);
+  if (!revoke.length) { console.log("  폐기할 옛 Preview 토큰 없음"); return; }
+  for (const t of revoke) {
+    try { vapi("DELETE", `/v3/user/tokens/${encodeURIComponent(t.id)}`); console.log(`  ✓ 폐기 ${t.name}`); } catch (e) { console.error(`  폐기 실패 ${t.name}: ${e.message} (대시보드에서 Revoke)`); process.exitCode = 1; }
+  }
+}
+
 async function main() {
-  const argv = process.argv.slice(2);
+  const argv = [];
+  for (const a of process.argv.slice(2)) {
+    if (a === "--yes") OPTS.yes = true;
+    else if (a === "--token-from=clipboard" || a === "--token-from=prompt") OPTS.tokenFrom = a.slice("--token-from=".length);
+    else argv.push(a);
+  }
+  if (argv[0] === "finish" && argv.length === 1) { await finish(); return; }
+  if (argv[0] === "rotate-token" && argv.length <= 2) {
+    // 90-day renewal: same proof, same storage, then the proof-gated revoke of every other isolated token
+    if (argv[1] !== `--confirm=${CONFIRM}`) throw new Error(`usage: rotate-token --confirm=${CONFIRM} [--token-from=clipboard] [--yes]`);
+    const { teamId } = readLocal();
+    const project = vapiOr("GET", `/v9/projects/${PREVIEW_PROJECT_NAME}?teamId=${teamId}`);
+    if (project?.name !== PREVIEW_PROJECT_NAME || getOr(`repos/${REPO}/environments/preview/variables/VERCEL_PROJECT_ID`)?.value !== project.id) throw new Error("the Preview project is not set up yet: run the setup first");
+    console.log("토큰 갱신 (경계 증명 → 저장 → 실제 Preview 배포로 확인 → 다른 토큰 폐기)");
+    await storeProvenToken({ teamId }, project.id, isolatedTokenName());
+    console.log("  ✓ 새 토큰 저장");
+    await finish();
+    return;
+  }
   if (argv[0] === "restore") {
     const dir = argv[1];
     if (!dir || !existsSync(join(dir, "undo.json"))) throw new Error("usage: restore <backup-dir containing undo.json>");
@@ -358,7 +563,7 @@ async function main() {
     console.log("복구 완료 (MJU_PREVIEW_ISOLATION 이전 규칙으로 돌아감)\n이미 success를 받고 auto-merge가 켜진 high PR이 있으면 다음 이벤트 전까지 남습니다: node scripts/ci/merge-watch.mjs plan 으로 확인하고 필요하면 GitHub에서 auto-merge를 끄세요.");
     return;
   }
-  for (const a of argv) if (a !== `--confirm=${CONFIRM}`) throw new Error(`unknown argument ${a} (dry run: no argument; apply: --confirm=${CONFIRM})`);
+  for (const a of argv) if (a !== `--confirm=${CONFIRM}`) throw new Error(`unknown argument ${a} (dry run: no argument; apply: --confirm=${CONFIRM} [--yes] [--token-from=clipboard]; later: finish | rotate-token | restore <dir>)`);
   const apply = argv.includes(`--confirm=${CONFIRM}`);
   console.log(`MJU Find Preview·Production 분리 (${apply ? "적용" : "dry run, GET만"})\n`);
   const s = await readState();
@@ -367,17 +572,21 @@ async function main() {
   line(done.project(s), `V1 Vercel 프로젝트 ${PREVIEW_PROJECT_NAME}`);
   line(false, "V2 Preview 환경 변수(이미 있는 이름은 건너뜀)");
   const { plan } = s.env;
-  console.log(`      복사·생성 ${plan.set.length}개(${plan.set.map((e) => e.key).join(", ")}), 숨김 입력 ${plan.ask.length}개(${plan.ask.join(", ") || "없음"}), 제외 ${plan.skipped.length}개(${plan.skipped.map((e) => e.key).join(", ") || "없음"})`);
-  console.log(`      Preview 소유 확인(${[...OWNERSHIP_KEYS].join(", ")}): ${plan.problems.length ? "거부 있음, 아래 참고" : "복사할 값 모두 통과(숨김 입력 값은 입력 즉시 확인)"}`);
+  console.log(`      복사·생성 ${plan.set.length}개(${plan.set.map((e) => e.key).join(", ")}), 제외 ${plan.skipped.length}개(${plan.skipped.map((e) => e.key).join(", ") || "없음"})`);
+  for (const r of s.env.resolved) console.log(`      ${r.key}: ${r.source}에서 확보, 증명 통과`);
+  for (const o of s.env.optionalSkipped) console.log(`      ${o.key}: 건너뜀(선택 항목) ${o.why}`);
+  for (const u of s.env.unresolved) console.log(`      ${u.key}: 증명된 값 없음 → ${OPTS.yes ? "중단됨" : "숨김 입력"} (${u.why})`);
+  console.log(`      Preview 소유 확인(${[...OWNERSHIP_KEYS].join(", ")}, Google 쌍): ${plan.problems.length ? "거부 있음, 아래 참고" : "복사할 값 모두 통과"}`);
   line(done.token(s), "V4 새 Preview 토큰 경계 증명 → G1 preview 환경 VERCEL_TOKEN·VERCEL_PROJECT_ID");
   line(done.alias(s), `V3 고정 주소 ${PREVIEW_ALIAS}를 옛 프로젝트에서 해제`);
   line(done.branch(s), `G2 브랜치 ${PRODUCTION_BRANCH} (${s.branch ? (s.branchNote ?? "있음, Ruleset 적용됨") : `live ${s.liveSha?.slice(0, 7)}에서 생성`})`);
   line(done.ruleset(s), `G2 Ruleset "${PRODUCTION_RULESET_NAME}"`);
   line(done.policy(s), "G3 production 환경 배포 브랜치 → production (시크릿 비움 유지)");
   line(done.variables(s), `G4 변수 ${VARIABLES.map(([n, v]) => `${n}=${v}`).join(", ")}`);
+  if (OPTS.yes) for (const u of s.env.unresolved) s.problems.push(`no proven Preview value for ${u.key}: ${u.why}`);
   if (s.problems.length) { console.error(`\n중단: 사전 확인 실패\n- ${s.problems.join("\n- ")}`); process.exitCode = 1; return; }
-  if (!apply) { console.log(`\ndry run 끝. 적용: node .github/tools/setup/preview-isolation-setup.mjs --confirm=${CONFIRM}`); return; }
-  if (!(await ask("\n위 계획대로 적용할까요? [y/N] "))) { console.log("적용하지 않음"); return; }
+  if (!apply) { console.log(`\ndry run 끝. 적용: node .github/tools/setup/preview-isolation-setup.mjs --confirm=${CONFIRM} [--yes --token-from=clipboard]`); return; }
+  if (!OPTS.yes && !(await ask("\n위 계획대로 적용할까요? [y/N] "))) { console.log("적용하지 않음"); return; }
 
   const dir = join(homedir(), ".mju-find", "preview-isolation", new Date().toISOString().replace(/[:.]/g, "-"));
   mkdirSync(dir, { recursive: true });
@@ -394,26 +603,16 @@ async function main() {
     console.log("  ✓ 환경 변수");
 
     if (!done.token(s)) {
-      console.log(`V4 토큰: Vercel 대시보드(https://vercel.com/account/settings/tokens) → Create Token
-    이름 gha-preview-isolated-${new Date().toISOString().slice(0, 10)}, Scope: 팀 선택 뒤 프로젝트 ${PREVIEW_PROJECT_NAME} 하나만, Expiration 90 days`);
-      const token = (await readHidden("  토큰 붙여넣기 후 Enter (화면에 표시되지 않음): ")).trim();
-      const fmt = tokenFormatProblem(token);
-      if (fmt) throw new Error(fmt);
-      console.log("  경계 증명 (Production 쪽은 모두 거부돼야 함):");
-      const problems = await boundaryProof(token, { teamId: s.teamId, previewId: project.id });
-      if (problems.length) throw new Error(`토큰 거부, 아무것도 저장하지 않음:\n- ${problems.join("\n- ")}\n대시보드에서 이 토큰을 Revoke 하세요.`);
-      console.log("  ✓ 경계 증명 통과");
+      console.log("V4 토큰 → G1 preview 환경");
+      // stored only after the boundary proof; not undone on a later failure: the token is already the new project's,
+      // so the project id must match it (with MJU_PREVIEW_ISOLATION still off, Deploy Preview deploys there the old way)
+      await storeProvenToken(s, project.id, isolatedTokenName());
+      setVariable(`repos/${REPO}/environments/preview/variables`, "VERCEL_PROJECT_ID", project.id, []);
+      console.log("  ✓ VERCEL_TOKEN(새 프로젝트 한정)·VERCEL_TOKEN_NAME·VERCEL_PROJECT_ID");
       console.log("V3 고정 주소");
       const alias = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
       if (alias && alias.projectId === PRODUCTION_PROJECT_ID) vapi("DELETE", `/v2/aliases/${PREVIEW_ALIAS}?teamId=${s.teamId}`);
-      console.log(`  ✓ ${PREVIEW_ALIAS} 해제(첫 Preview 배포가 새 프로젝트로 지정)`);
-      console.log("G1 preview 환경");
-      const seal = await sealer();
-      send("PUT", `repos/${REPO}/environments/preview/secrets/VERCEL_TOKEN`, seal(token));
-      // not undone on a later failure: the stored token is already the new project's, so the id must match it
-      // (with MJU_PREVIEW_ISOLATION still off, Deploy Preview simply deploys to the new project the old way)
-      setVariable(`repos/${REPO}/environments/preview/variables`, "VERCEL_PROJECT_ID", project.id, []);
-      console.log("  ✓ VERCEL_TOKEN(새 프로젝트 한정), VERCEL_PROJECT_ID");
+      console.log(`  ✓ ${PREVIEW_ALIAS} 해제(다음 Preview 배포가 새 프로젝트로 지정)`);
     } else console.log("V4·V3·G1 이미 적용(preview 환경이 새 프로젝트를 가리킴)");
 
     console.log(`G2 브랜치 ${PRODUCTION_BRANCH}`);
@@ -449,9 +648,9 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`\n완료. 마지막으로 대시보드에서 옛 Preview 토큰(옛 프로젝트 한정)을 Revoke 하세요.
-되돌리기: node .github/tools/setup/preview-isolation-setup.mjs restore "${dir}"
-첫 Preview는 다음 앱 변경 병합 때 자동으로 실행됩니다(에이전트가 확인).`);
+  console.log(`\n설정 완료. 되돌리기: node .github/tools/setup/preview-isolation-setup.mjs restore "${dir}"`);
+  // the old token goes only after the new one has really deployed a Preview and moved the fixed address
+  await finish();
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

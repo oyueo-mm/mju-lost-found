@@ -8,7 +8,7 @@ import { classifyRisk } from "./pr-risk.mjs";
 import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
-import { boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, jwtRef, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
+import { ALIAS_STEP, boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
 const SHA = "a".repeat(40);
 const file = (filename: string, patch = "+x") => ({ filename, patch, status: "modified" });
@@ -180,6 +180,37 @@ describe("owner setup tool (pure parts)", () => {
     expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-preview", "X1", "Y1"), productionJwks: null })).not.toEqual([]);
     expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", "{}", { previewJwks: pub("a", "b", "c"), productionJwks: pub("d", "e", "f") })).not.toEqual([]);
     expect(ownershipProblems("GOOGLE_CLIENT_SECRET", "anything", {})).toEqual([]);
+  });
+  it("a Google secret is used only when Google says it pairs with the id; anything else is refused", () => {
+    expect(googlePairProblem(400, { error: "invalid_grant" })).toBeNull();
+    expect(googlePairProblem(401, { error: "invalid_client" })).toMatch(/does not belong/);
+    expect(googlePairProblem(401, { error: "unauthorized_client" })).toMatch(/does not belong/);
+    for (const [s, b] of [[500, null], [null, null], [400, { error: "invalid_request" }]] as const) expect(googlePairProblem(s, b)).toMatch(/inconclusive/);
+    expect(shapeProblems("GOOGLE_CLIENT_ID", "123-abc.apps.googleusercontent.com")).toEqual([]);
+    expect(shapeProblems("GOOGLE_CLIENT_ID", "not-a-client")).not.toEqual([]);
+    expect(shapeProblems("ADMIN_ACTIVITY_VIEWER_IDS", "150, 151")).toEqual([]);
+    expect(shapeProblems("ADMIN_ACTIVITY_VIEWER_IDS", "150;x")).not.toEqual([]);
+    expect(OPTIONAL_KEYS.has("ADMIN_ACTIVITY_VIEWER_IDS")).toBe(true);
+    expect(OPTIONAL_KEYS.has("GOOGLE_CLIENT_SECRET")).toBe(false);
+  });
+  it("revokes old Preview tokens only, and other isolated tokens only when the stored one's name is known", () => {
+    const name = isolatedTokenName(new Date("2026-12-12T20:31:59Z"));
+    expect(name).toBe("gha-preview-isolated-20261212-2031");
+    expect(ISOLATED_TOKEN_NAME.test(name)).toBe(true);
+    const list = [{ id: "t1", name: "gha-preview-2026-11-01" }, { id: "t2", name }, { id: "t3", name: "gha-preview-isolated-20260901-0101" }, { id: "t4", name: "my laptop" }, { id: "t5", name: "gha-production" }, { name: "gha-preview-2026-01-01" }];
+    expect(tokensToRevoke(list, name).map((t) => t.id).sort()).toEqual(["t1", "t3"]);
+    expect(tokensToRevoke(list, null).map((t) => t.id)).toEqual(["t1"]);
+  });
+  it("the old token goes only after a Deploy Preview run with the new one moved the fixed address", () => {
+    const at = "2026-12-12T20:00:00Z";
+    const run = (over: object) => ({ id: 1, created_at: "2026-12-12T20:05:00Z", head_branch: "vercel", conclusion: "success", steps: [{ name: ALIAS_STEP, conclusion: "success" }], ...over });
+    expect(newTokenProvenProblem({ storedAt: at, runs: [run({})] })).toBeNull();
+    expect(newTokenProvenProblem({ storedAt: at, runs: [run({ created_at: "2026-12-12T19:59:00Z" })] })).not.toBeNull();
+    expect(newTokenProvenProblem({ storedAt: at, runs: [run({ conclusion: "failure" })] })).not.toBeNull();
+    expect(newTokenProvenProblem({ storedAt: at, runs: [run({ steps: [{ name: ALIAS_STEP, conclusion: "skipped" }] })] })).not.toBeNull();
+    expect(newTokenProvenProblem({ storedAt: at, runs: [run({ head_branch: "other" })] })).not.toBeNull();
+    expect(newTokenProvenProblem({ storedAt: "?", runs: [run({})] })).not.toBeNull();
+    expect(readFileSync(".github/workflows/deploy-preview.yml", "utf8")).toContain(`- name: ${ALIAS_STEP}\n`);
   });
   it("an existing production branch is adopted only when it holds nothing unreviewed", () => {
     const live = "a".repeat(40), tip = "b".repeat(40);
