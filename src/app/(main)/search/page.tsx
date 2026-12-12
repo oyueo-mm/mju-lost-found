@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Lost112Notice } from "@/components/search/Lost112Notice";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
+import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
@@ -64,6 +65,11 @@ export default async function SearchPage({
         </div>
       </div>
     );
+  }
+
+  // 검색어·미충족 수요 (lib/metrics/searchDemand.ts), with the same first-page rule
+  if (results && searchWords && (query.page ?? 1) === 1) {
+    recordSearchDemand({ board: query.type, q: searchWords, total: results.total, filtered: narrowsResults(query) });
   }
 
   return (

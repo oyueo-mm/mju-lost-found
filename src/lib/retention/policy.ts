@@ -14,6 +14,12 @@ export const API_METRIC_RETENTION_DAYS = 90;
 // Report-Only period and compare before/after enforcement.
 export const CSP_REPORT_RETENTION_DAYS = 90;
 export const CSP_REPORT_METRIC_PREFIX = "csp.";
+// 검색어 통계 (lib/metrics/searchDemand.ts): per-term daily totals hold the
+// searched words (no person), kept 90 days. The stored name carries the
+// audience namespace addDailyCount files "search.*" under. Board totals
+// without words ("search.demand.v1.*") are ordinary counters and stay.
+export const SEARCH_TERM_RETENTION_DAYS = 90;
+export const SEARCH_TERM_METRIC_PREFIX = "audience_v3.search.term.v1.";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS);
