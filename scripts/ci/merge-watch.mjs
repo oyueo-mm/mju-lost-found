@@ -16,7 +16,7 @@
  * Repository: --repo owner/name, else $GITHUB_REPOSITORY, else oyueo-mm/mju-lost-found.
  */
 import { evaluate } from "./merge-readiness.mjs";
-import { automationArmed, guardDecision, loadApprovalChanges } from "./merge-guard.mjs";
+import { automationArmed, guardDecision, loadApprovalChanges, readIsolation } from "./merge-guard.mjs";
 import { ghGetAsync, loadPr, mapPool, repoFromArgs } from "./github-read.mjs";
 import { planQueue, renderPlan, primaryCause, CAUSES } from "./merge-queue.mjs";
 import { appendFileSync } from "node:fs";
@@ -24,6 +24,7 @@ import { appendFileSync } from "node:fs";
 /** Every open PR evaluated, four at a time. */
 export async function loadOpen(repo) {
   const open = await ghGetAsync(`repos/${repo}/pulls?state=open`, { maxPages: 2 });
+  const isolation = await readIsolation(repo, ghGetAsync);
   const loaded = await mapPool(open, 4, async (p) => {
     const l = await loadPr(repo, p.number);
     return { ...l, approvals: await loadApprovalChanges(repo, l.pr, l.files, ghGetAsync) };
@@ -35,7 +36,7 @@ export async function loadOpen(repo) {
     r.author = open[i].user?.login ?? null;
     r.automation = /^automation\//.test(open[i].head?.ref ?? "");
     r.autoMerge = open[i].auto_merge != null;
-    r.guard = guardDecision(r, { author: r.author, files: l.files, approvals: l.approvals });
+    r.guard = guardDecision(r, { author: r.author, files: l.files, approvals: l.approvals, isolation });
     filesByPr[r.number] = (l.files ?? []).map((f) => f.filename);
     return r;
   });
@@ -62,12 +63,13 @@ export function enableCandidates(results) {
 async function enable(repo, numbers, apply) {
   const { enableAutoMerge } = await import("./github-write.mjs");
   const arm = await automationArmed(repo, ghGetAsync);
+  const isolation = await readIsolation(repo, ghGetAsync);
   const out = [];
   if (!arm.armed) out.push(`자동 병합 비활성(권한 변경안 미적용): ${arm.reasons.join(", ")}`);
   for (const n of numbers) {
     const loaded = await loadPr(repo, n);
     const r = evaluate(loaded);
-    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync) });
+    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync), isolation });
     if (!d.autoEligible) { out.push(`#${n} not eligible: ${d.description}`); continue; }
     if (!apply || !arm.armed) { out.push(`#${n} eligible: would switch auto-merge on (dry run) — ${d.description}`); continue; }
     enableAutoMerge(repo, n);

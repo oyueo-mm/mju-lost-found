@@ -1,7 +1,14 @@
 # Production deployment -- PREPARED, NOT ACTIVE until the operator completes
 # docs/CI_CD.md "Production 전환 단계". It keeps every existing gate:
 #
-#   * only the `vercel` branch, only by manual dispatch, only after the
+# Preview isolation (docs/operations/PREVIEW-ISOLATION.md 5장): Production is
+# released from the owner-merged `production` branch, and by design the GitHub
+# `production` environment holds NO secret (Production credentials stay on the
+# owner's PC), so this workflow cannot deploy. Before it is ever activated it
+# needs a second approver account and a rework of the Preview check below (the
+# Preview now lives in another Vercel project and a release is a merge commit).
+#
+#   * only the `production` branch, only by manual dispatch, only after the
 #     GitHub environment `production` reviewer approves the job;
 #   * a written approval reference (the same --approval-reference the CLI
 #     requires) and the exact Preview deployment verified for this commit;
@@ -52,7 +59,7 @@ concurrency:
 
 jobs:
   gate:
-    if: github.ref == 'refs/heads/vercel'
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -78,9 +85,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Trusted commit (vercel tip, CI passed)
+      - name: Trusted commit (production tip, CI passed)
         env:
           GH_TOKEN: ${{ github.token }}
+          TRUSTED_BRANCH: production
         run: bash scripts/ci/trusted-commit.sh
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

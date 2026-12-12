@@ -36,8 +36,43 @@ export const AUTO_AUTHORS = new Set(["oyueo-mm"]);
 export const OWNER_MERGE_PATHS = [
   /^(AGENTS|CLAUDE)\.md$/,
   /^docs\/CI_CD\.md$/,
-  /^docs\/operations\/(DELIVERY-POLICY|AI-RESOURCE-POLICY|TOKEN-EFFICIENCY|AUTO-MERGE)\.md$/,
+  /^docs\/operations\/(DELIVERY-POLICY|AI-RESOURCE-POLICY|TOKEN-EFFICIENCY|AUTO-MERGE|PREVIEW-ISOLATION)\.md$/,
 ];
+
+/**
+ * Preview isolation (docs/operations/PREVIEW-ISOLATION.md 4장). Once the owner's setup tool has proven the boundary
+ * (Preview deploys to its own Vercel project with a token denied the Production project; no Production credential in
+ * GitHub) it sets the repository variable MJU_PREVIEW_ISOLATION=on. Then a HIGH-risk APPLICATION change (auth, admin,
+ * DB schema/migrations...) may merge into `vercel` without the owner, still only with a current high verification
+ * record (merge-readiness). These paths stay the owner's merge even then: they define the deploy boundary, the
+ * supply chain or the agents' own guard, so an agent must not be able to widen them from inside Preview.
+ */
+export const INFRA_PATHS = [
+  /^\.github\//,
+  /^\.claude\//,
+  /^scripts\/(ci|deployments|cloud|backup|db)\//,
+  /(^|\/)package\.json$/,
+  /^(package-lock|npm-shrinkwrap)\.json$/,
+  /(^|\/)node_modules(\/|$)/,
+  /^(\.vercelignore|\.npmrc)$/,
+  /^vercel\.(json|ts|mts|js|mjs|cjs|toml)$/,
+  /^next\.config\.ts$/,
+  /^prisma7?\.config\.ts$/,
+  /(^|\/)\.env/,
+  /^certs\//,
+  /^src\/lib\/devstats\/vercelDeployment\.mjs$/,
+  /^src\/lib\/db\/accessPolicy\.mjs$/,
+  // imported by prisma7.config.ts: runs in the Preview migrate step and in the owner's Production migrations
+  /^src\/lib\/db\/tls\.ts$/,
+  // helpers the agent's permission guard runs without asking, with the owner's GitHub token
+  /^scripts\/(dev|context)\//,
+];
+
+/** The production branch counts as protected only with these rules in force (the setup's ruleset). */
+export const PRODUCTION_RULES = ["deletion", "non_fast_forward", "pull_request"];
+
+/** Pure: the switch as the workflow (env) or a caller sees it. Anything but exactly "on" is off. */
+export const isolationOn = (value) => value === "on";
 
 export const TASK_RECORD = /^docs\/tasks\/[^/]+\.json$/;
 
@@ -97,13 +132,23 @@ export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
  * Why a PR needs the owner's merge (empty = it may merge automatically). `approvals` = loadApprovalChanges() result
  * (every GitHub-reading caller passes it). Without it (pure callers) a coarse line check stands in: any +/- line that
  * mentions approvals in a task record, or a task record whose patch is unreadable.
+ * `isolation` (MJU_PREVIEW_ISOLATION=on): high stops being a reason by itself; infrastructure paths, an incomplete
+ * file list and an empty file list still are (fail-closed).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
  */
-export function ownerMergeReasons(readiness, { author, files, approvals = null }) {
+export function ownerMergeReasons(readiness, { author, files, approvals = null, isolation = false }) {
   const reasons = [];
-  if (readiness.risk === "high") reasons.push("high");
   const names = (files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+  if (readiness.risk === "high") {
+    if (!isolation) reasons.push("high");
+    else {
+      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)));
+      const partial = !names.length || (readiness.riskReasons ?? []).some((r) => /개만 읽음/.test(String(r)));
+      if (partial) reasons.push("high:file-list-incomplete");
+      else if (infra.length) reasons.push(`high:infra:${infra[0]}${infra.length > 1 ? `+${infra.length - 1}` : ""}`);
+    }
+  }
   const policy = names.filter((p) => OWNER_MERGE_PATHS.some((re) => re.test(p)));
   if (policy.length) reasons.push(`policy:${policy[0]}${policy.length > 1 ? `+${policy.length - 1}` : ""}`);
   if (!AUTO_AUTHORS.has(author ?? "")) reasons.push(`author:${author ?? "unknown"}`);
@@ -119,10 +164,10 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null }
 /**
  * Pure. `readiness` = merge-readiness.evaluate(...).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
  */
-export function guardDecision(readiness, { author, files, approvals = null }) {
-  const owner = ownerMergeReasons(readiness, { author, files, approvals });
+export function guardDecision(readiness, { author, files, approvals = null, isolation = false }) {
+  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation });
   const codes = (list) => list.map((x) => x.code).join(",");
   let state, description;
   if (readiness.blockers.length) { state = "failure"; description = `차단: ${codes(readiness.blockers)}`; }
@@ -153,7 +198,25 @@ export async function automationArmed(repo, ghGetAsync) {
   return { armed: reasons.length === 0, reasons };
 }
 
-export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000 }) {
+/**
+ * The Preview isolation switch. In Actions the workflow passes `vars.MJU_PREVIEW_ISOLATION` as an environment variable
+ * (GITHUB_TOKEN cannot read repository variables); an agent's merge-watch reads the variable with its own credential.
+ * Any read error means off (fail-closed: the PR then waits for the owner, as before).
+ * @param {string} repo @param {(path: string) => Promise<any>} ghGetAsync @param {Record<string, string | undefined>} [env]
+ */
+export async function readIsolation(repo, ghGetAsync, env = process.env) {
+  try {
+    const on = env.GITHUB_ACTIONS === "true" ? isolationOn(env.MJU_PREVIEW_ISOLATION) : isolationOn((await ghGetAsync(`repos/${repo}/actions/variables/MJU_PREVIEW_ISOLATION`))?.value);
+    if (!on) return false;
+    // the variable alone is not enough: without the protected production branch the owner would still deploy
+    // vercel, so agent-merged high changes would reach Production the old way (PREVIEW-ISOLATION.md 3장)
+    const rules = await ghGetAsync(`repos/${repo}/rules/branches/production`);
+    const types = new Set((Array.isArray(rules) ? rules : []).map((r) => r?.type));
+    return PRODUCTION_RULES.every((t) => types.has(t));
+  } catch { return false; }
+}
+
+export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
   // so the status does not stay pending only because nobody asked again.
@@ -166,7 +229,7 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   if (pr.head?.repo?.full_name !== repo) return `#${n}: fork PR, no status written (required check stays missing: owner merge)`;
   const r = evaluate(loaded);
   const approvals = await loadApprovalChanges(repo, pr, files, ghGetAsync);
-  const d = guardDecision(r, { author: pr.user?.login, files, approvals });
+  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation });
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;
@@ -192,7 +255,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
-  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write }));
+  const isolation = await readIsolation(repo, ghGetAsync);
+  if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
+  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
   if (!numbers.length) lines.push("no open PR for this commit");
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));
