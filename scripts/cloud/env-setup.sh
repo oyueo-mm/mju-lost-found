@@ -2,9 +2,10 @@
 # MJU Find 클라우드 환경 Setup script (자동 생성: node scripts/cloud/build-env-setup.mjs, 수정 금지).
 # claude.ai/code > 환경 > Setup script 에 이 파일 전체를 붙여 넣는다. root로 세션 전에 실행된다.
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
-#          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치.
+#          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
+#          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=0fd749520fe8 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=913a1c3c66bf
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=0eb0add99fc2 mju-run sha256(12)=ba65ffc4c6d4
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -108,7 +109,7 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -195,7 +196,7 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, readdirSync } from "node:fs";
+import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -455,6 +456,8 @@ export function classifyGh(args) {
   if (sub === "api") return classifyGhApi(rest);
   if (sub === "secret" || sub === "variable") return D("deny", "시크릿·변수는 소유자가 관리한다");
   if (sub === "auth" && rest[0] === "token") return D("deny", "토큰 출력은 시크릿 접근이다");
+  // gh auth status -t·--show-token(축약 포함)은 토큰을 화면에 출력한다(2026-12-12).
+  if (sub === "auth" && rest[0] === "status" && rest.slice(1).some((x) => /^-[A-Za-z]*t/.test(x) && !x.startsWith("--") || /^--sh/.test(x))) return D("deny", "gh auth status -t는 토큰을 출력한다(시크릿 접근). 대체: 옵션 없는 gh auth status");
   if (sub === "auth" && ["login", "logout", "refresh", "setup-git", "switch"].includes(rest[0])) return D("ask", "인증 변경은 확인이 필요하다");
   if (sub === "pr" && ["merge", "review"].includes(rest[0])) return D("deny", "PR 병합·리뷰 승인은 소유자가 한다");
   if (sub === "workflow" && rest[0] === "run") {
@@ -590,6 +593,11 @@ export function classifyScript(script, args) {
     return D("allow", "설정 스크립트 dry-run(조회만)");
   }
   if (s === "scripts/ci/dependabot-cleanup.mjs") return has("--apply") ? D("ask", "Dependabot PR 닫기는 확인이 필요하다") : D("allow", "dry-run");
+  // Preview 분리 설정 도구(소유자 PC): 인자 없는 점검만 읽기 전용이다. 적용·토큰 교체·마무리는 GitHub·Vercel 설정을 바꾼다.
+  if (s === ".github/tools/setup/preview-isolation-setup.mjs") {
+    if (args.length === 0) return D("allow", "Preview 분리 설정 점검(dry-run, 변경 없음)");
+    return D("ask", "Preview 분리 설정 적용(GitHub·Vercel 설정 변경)은 소유자 승인이 필요하다");
+  }
   return NONE;
 }
 const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mjs", "deployments:record": "scripts/deployments/record.mjs" };
@@ -756,6 +764,30 @@ const DB_CLIENTS = new Set(["psql", "pg_dump", "pg_dumpall", "pg_restore", "pgcl
 // 파이프 안에서 함께 써도 allow를 막지 않는 순수 필터(파일 인자 없이 표준 입력만 읽을 때)
 const FILTERS = new Set(["head", "tail", "jq", "grep", "wc", "sort", "uniq", "cut", "tr", "cat", "column", "nl", "true"]);
 
+// git add의 광범위 staging 인자: 전체(-A·--all·-u·--update, 긴 옵션 앞부분 포함), 작업 트리 루트(. ./ :/ *), 경로 매직(:(top) 등).
+export function isBroadAdd(x) {
+  if ([".", "./", ":/", ":/:", "*", ":"].includes(x) || /^:[(/]/.test(x)) return true;
+  if (/^--[a-z]/.test(x)) { const n = x.slice(2).split("=")[0]; return "all".startsWith(n) || "update".startsWith(n) || (n.length >= 4 && "no-ignore-removal".startsWith(n)); }
+  if (/^-[A-Za-z]+$/.test(x)) for (const ch of x.slice(1)) { if (ch === "A" || ch === "u") return true; }
+  return false;
+}
+// git commit -a(·--all, 묶음 -am)인지. 값을 받는 단축 옵션(-m -F -C -c -t -S) 뒤의 글자는 값이다.
+export function commitStagesAll(args) {
+  for (let k = 0; k < args.length; k++) {
+    const x = args[k];
+    if (x === "--") break;
+    if (/^--[a-z]/.test(x)) { const n = x.slice(2).split("=")[0]; if (n.length >= 2 && "all".startsWith(n)) return true; if (["message", "file", "reuse-message", "reedit-message", "template", "author", "date", "cleanup", "trailer", "fixup", "squash"].includes(n) && !x.includes("=")) k++; continue; }
+    if (/^-[A-Za-z]/.test(x)) {
+      for (let j = 1; j < x.length; j++) {
+        const ch = x[j];
+        if (ch === "a") return true;
+        if ("mFCctS".includes(ch)) { if (j === x.length - 1 && ch !== "S") k++; break; }
+      }
+    }
+  }
+  return false;
+}
+
 const worst = (...rs) => rs.reduce((w, r) => (RANK[r.decision] && (!RANK[w.decision] || RANK[r.decision] > RANK[w.decision]) ? r : w), rs[0]);
 
 // 단순 명령 하나(리다이렉션 포함)를 판정한다: 동작 판정 + 쓰기 대상 + .env 와일드카드 읽기.
@@ -779,6 +811,9 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
       const sub = a[i];
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
+      // 광범위한 staging(2026-12-12 소유자 커밋 규칙): 변경 파일만 경로를 적어 staging한다. 비밀 파일·무관한 변경이 섞이는 것을 막는다.
+      if (sub === "add" && rest.some(isBroadAdd)) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
+      if (sub === "commit" && commitStagesAll(rest)) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
       if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
@@ -813,6 +848,9 @@ function classifyCommand(rawWords, ctx = {}) {
   if (base === "supabase") return /^(db|migration)$/.test(a[0] ?? "") && /^(push|reset|repair|dump|lint)$/.test(a[1] ?? "") ? D("ask", "Supabase DB 작업은 승인 절차를 따른다") : NONE;
   if (DB_CLIENTS.has(base)) return D("ask", "DB 클라이언트 접속은 승인 절차를 따른다");
   if (base === "node" || base === "bun") {
+    // 인라인 스크립트(-e·-p·--eval·--print, 표준 입력)는 내용을 판정할 수 없어 확인 창으로 간다(2026-12-11 실측).
+    const versionOnly = a.length > 0 && a.every((x) => /^(-v|--version|-h|--help)$/.test(x));
+    if (!versionOnly && (a.some((x) => /^-[A-Za-z]*[ep]$/.test(x) && !x.startsWith("--") || /^--(eval|print)(=|$)/.test(x)) || !a.some((x) => !/^-/.test(x)) || a.includes("-"))) return REPLACEABLE(`${base} 인라인 스크립트(-e·-p·표준 입력)는 쓰지 않는다`, "Write 도구로 스크립트 파일(스크래치패드나 /tmp)을 만든 뒤 `node <파일>`로 실행한다. 저장소 데이터 조회는 jq·저장소 도구 스크립트를 쓴다");
     const i = a.findIndex((x) => !/^-/.test(x));
     if (i >= 0) return classifyScript(a[i], a.slice(i + 1));
     return NONE;
@@ -830,6 +868,18 @@ function classifyCommand(rawWords, ctx = {}) {
   }
   if (base === "perl" && (a.some((x) => /^-[A-Za-z]*[ieE]/.test(x)) || !a.some((x) => !/^-/.test(x)))) return REPLACEABLE("perl 인라인 스크립트·파일 직접 수정(-e·-i)은 쓰지 않는다", ALT_EDIT);
   if (base === "sed") return classifySed(a);
+  // mju-run steps <계획>: 계획 안 단계가 거부·확인 대상이면 그 판정을 그대로 낸다(의도가 드러남).
+  if ((base === "mju-run" && a[0] === "steps" && a[1]) || (base === "node" && /(^|\/)mju-run\.mjs$/.test(a[0] ?? "") && a[1] === "steps" && a[2])) {
+    const planArg = base === "mju-run" ? a[1] : a[2];
+    try {
+      const cwd = ctx.cwd ?? process.cwd();
+      const pp = P.resolve(nativePath(cwd), nativePath(planArg));
+      if (!checkRead(pp, "계획")) {
+        const r = checkPlan(JSON.parse(readFileSync(pp, "utf8")), cwd);
+        if (!r.ok && (r.decision === "deny" || r.decision === "ask")) return D(r.decision, `mju-run 계획: ${r.why}`);
+      }
+    } catch { /* 판정 없음 */ }
+  }
   if (FILTERS.has(base)) return D("filter", "");
   return NONE;
 }
@@ -854,8 +904,9 @@ export function decide(command, ctx = {}) {
   let worst = null;
   for (const { r } of results) if (RANK[r.decision] && (!worst || RANK[r.decision] > RANK[worst.decision])) worst = r;
   if (worst) return D(worst.decision, worst.reason);
-  // `>|`(noclobber 무시 쓰기)는 리다이렉션으로 해석되지 않아 보호 경로 판정을 우회하므로 직접 확인을 요구한다.
-  if (/>\|/.test(String(command))) return REPLACEABLE("`>|` 쓰기 리다이렉션은 쓰지 않는다", "`>` 리다이렉션이나 Write 도구를 쓴다");
+  // `>|`(noclobber 무시 쓰기)는 리다이렉션으로 해석되지 않아 보호 경로 판정을 우회하므로 대체 방법과 함께 거부한다.
+  // 따옴표 안(커밋 메시지 등)의 `>|`는 글자일 뿐이다(2026-12-12 실측 오탐: 커밋 메시지에 ">|"가 있어 커밋이 멈춤).
+  if (hasUnquoted(String(command), ">|")) return REPLACEABLE("`>|` 쓰기 리다이렉션은 쓰지 않는다", "`>` 리다이렉션이나 Write 도구를 쓴다");
   // allow는 위험 탐지 층이 아니라 엄격 허용 목록(strictAllow)만 낸다. 위 층의 allow·filter 판정은 쓰지 않는다.
   if (parsed.unsafe) return NONE;
   const s = strictAllow(String(command), ctx);
@@ -1075,6 +1126,8 @@ export function isSecretPath(p) {
   if (ENV_SECRET(b)) return "env";
   if (ps.some((x) => [".ssh", ".gnupg", ".aws", ".docker", ".kube"].includes(x))) return "cred";
   if (/(^|[\\/])\.config[\\/](gh|gcloud|vercel|claude)([\\/]|$)|(^|[\\/])\.local[\\/]share[\\/]com\.vercel\.cli([\\/]|$)/.test(p)) return "cred";
+  // Windows 소유자 PC의 인증 저장소(2026-12-12): %APPDATA%\GitHub CLI, %APPDATA%\com.vercel.cli, DPAPI 보호 파일, 자격 증명 폴더
+  if (/(^|[\\/])GitHub CLI([\\/]|$)|(^|[\\/])com\.vercel\.cli([\\/]|$)|(^|[\\/])Microsoft[\\/](Credentials|Protect|Vault)([\\/]|$)/i.test(p) || /\.dpapi$/i.test(b)) return "cred";
   if ([".netrc", ".git-credentials", ".npmrc", ".pypirc", ".credentials.json", "auth.json", "credentials.json"].includes(b)) return "cred";
   if (/^\/proc\//.test(p)) return "cred";
   return null;
@@ -1738,7 +1791,29 @@ const NODE_SCRIPTS = {
   "scripts/deployments/rollback.mjs": (a) => a.includes("--dry-run"),
   ".github/tools/setup/delivery-setup.mjs": (a) => !a.some((x) => ["--apply", "first-preview", "restore", "--first-preview"].includes(x) || x.startsWith("--apply")),
   "scripts/ci/dependabot-cleanup.mjs": (a) => !a.some((x) => x.startsWith("--apply")),
+  // 2026-12-12 통합 하네스
+  ".github/tools/setup/preview-isolation-setup.mjs": (a) => a.length === 0,
+  "scripts/cloud/permissions/prompt-count.mjs": () => true,
+  "scripts/cloud/managed/mju-run.mjs": (a) => mjuRunArgsOk(a),
 };
+// mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
+// steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
+let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
+function mjuRunArgsOk(a, c) {
+  const [sub, ...rest] = a;
+  if (sub === "check") { const r2 = rest[0] === "--ps" ? rest.slice(1) : rest; return r2[0] === "--" && r2.length >= 2; }
+  if (sub === "push") return rest.length === 0 || (rest.length === 2 && rest[0] === "--branch" && claudeBranch(rest[1]));
+  if (sub === "commit") {
+    const dd = rest.indexOf("--");
+    if (dd < 0 || dd === rest.length - 1) return false;
+    const head = rest.slice(0, dd), files = rest.slice(dd + 1);
+    if (!(head.length === 2 && (head[0] === "-F" || head[0] === "-m"))) return false;
+    if (c) { if (head[0] === "-F") c.reads.push([c.abs(head[1]), "mju-run commit -F"]); for (const f of files) { if (isBroadAdd(f) || f.startsWith("-")) return false; c.reads.push([c.abs(f), "mju-run commit"]); } }
+    return true;
+  }
+  if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);
+  return false;
+}
 function repoRoot(c) {
   try { return realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: c.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim()); } catch { return null; }
 }
@@ -1754,7 +1829,7 @@ function nodeRun(c, args) {
   if (args.length === 1 && (args[0] === "-v" || args[0] === "--version")) return true;
   if (!args.length || args[0].startsWith("-")) return false;
   const key = repoScript(c, args[0], NODE_SCRIPTS);
-  return !!key && NODE_SCRIPTS[key](args.slice(1));
+  return !!key && NODE_SCRIPTS[key](args.slice(1), c);
 }
 const NPM_RUN = new Set(["lint", "build", "test", "download-model", "operations:validate"]);
 const PKG = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+(@[A-Za-z0-9.^~<>=*|+-]+)?$/;
@@ -1765,7 +1840,20 @@ function npmRun(c, args) {
     case "-v": case "--version": return rest.length === 0;
     case "test": case "t": return rest.length === 0 || rest[0] === "--" && rest.slice(1).every((x) => !/^--(config|root|dir|outputFile|output-file)/.test(x));
     case "run": case "run-script": return NPM_RUN.has(rest[0]) && (rest.length === 1 || rest[1] === "--" && rest[0] === "test");
-    case "ci": return flags(["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"]) && rest.every((x) => x.startsWith("-"));
+    case "ci": {
+      // 저장소의 고정 도구 폴더(잠금 파일 있음)에 스크립트 없이 설치: npm ci --ignore-scripts --prefix .github/tools/<secrets|vercel-cli>
+      const k = rest.indexOf("--prefix");
+      if (k >= 0) {
+        const dir = rest[k + 1] ?? "";
+        const others = rest.filter((_, j) => j !== k && j !== k + 1);
+        const root = repoRoot(c);
+        if (!root || !rest.includes("--ignore-scripts")) return false;
+        let real; try { real = realpathSync(c.abs(dir)); } catch { return false; }
+        if (![".github/tools/secrets", ".github/tools/vercel-cli"].some((t) => real === P.join(root, ...t.split("/")))) return false;
+        return others.every((x) => ["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"].includes(x));
+      }
+      return flags(["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"]) && rest.every((x) => x.startsWith("-"));
+    }
     case "install": case "i": case "add":
       return flags(["-D", "--save-dev", "-E", "--save-exact", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps", "--prefer-offline", "-O", "--save-optional"]) && rest.filter((x) => !x.startsWith("-")).every((x) => PKG.test(x));
     case "uninstall": case "remove": case "rm": case "un":
@@ -1784,7 +1872,8 @@ function npxRun(c, args) {
   const plain = (allowedFlags, allowedValFlags = []) => {
     for (let k = 0; k < rest.length; k++) {
       const x = rest[k];
-      if (!x.startsWith("-")) { if (!SAFE_ARG.test(x)) return false; continue; }
+      // 위치 인자: 안전 글자, 또는 작업 루트 안에 실제로 있는 파일(예: src/app/(main)/post/[id]/x.test.ts). 테스트 도구는 이것을 필터로만 쓴다.
+      if (!x.startsWith("-")) { if (!SAFE_ARG.test(x) && !(/^[^\0\n\r]+$/.test(x) && existsSync(c.abs(x)) && !checkRead(c.abs(x), "npx"))) return false; c.reads.push([c.abs(x), "npx 인자"]); continue; }
       const name = x.includes("=") ? x.slice(0, x.indexOf("=")) : x;
       if (allowedFlags.includes(x)) continue;
       if (allowedValFlags.includes(name)) { if (!x.includes("=")) { k++; if (rest[k] === undefined) return false; } continue; }
@@ -1821,6 +1910,7 @@ function runCommand(c, words, branch) {
     case "npx": return args[0] === "vercel" ? vercelRun(c, args.slice(1)) : npxRun(c, args);
     case "bash": return bashRun(c, args);
     case "jq": return jqRun(c, args);
+    case "mju-run": return mjuRunArgsOk(args, c);
     case "cd": {
       if (args.length !== 1 || args[0] === "-") return false;
       const a = c.abs(args[0]);
@@ -1887,18 +1977,483 @@ export function strictWords(command) {
   return p.ok ? p.cmds.map((c) => c.words.map((w) => w.v)) : null;
 }
 
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// 통합 하네스(2026-12-12): ALLOW · REWRITE · DENY · ASK
+//   ALLOW   : 엄격 허용 목록(위) 안의 명령.
+//   REWRITE : 그대로는 판정할 수 없지만(변수·반복문·PATH 설정) 의미가 같은 단순 명령으로 결정론적으로 펼칠 수 있는 명령.
+//             펼친 명령이 허용 목록 안일 때만 updatedInput(펼친 명령)과 allow를 낸다. Claude Code는 바뀐 입력에 deny·ask 규칙을
+//             다시 적용한다. 펼친 명령이 deny·ask면 그 판정을 낸다(반복문으로 .env를 읽는 등 의도가 드러남).
+//   DENY    : 소유자 전용 동작, 비밀값 접근, 대체 가능한 명령(사유에 대체 방법).
+//   ASK     : 사람이 결정해야 하는 동작. 확인 창에 목적·영향 범위·변경 대상·위험·되돌리기·권장 선택을 한국어로 싣는다.
+//   PowerShell(Windows): 제한된 문법만 해석해 같은 판정 엔진(bash 단어)으로 옮겨 판정한다. 해석할 수 없는 명령은 위험 신호만 본다.
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+// 따옴표(작은·큰)와 역슬래시 밖에 needle이 있는지(heredoc 본문은 구분하지 않으므로 보수적으로 찾힌다)
+export function hasUnquoted(src, needle) {
+  let q = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (c === "\\") { i++; continue; }
+    if (q === '"') { if (c === '"') q = null; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (src.startsWith(needle, i)) return true;
+  }
+  return false;
+}
+
+// ── REWRITE ──────────────────────────────────────────────────────────────────────────────────────────────────
+const SAFE_LIT = /^[A-Za-z0-9._\/@:+,=%^-]+$/;
+const SHELL_SPECIAL_VARS = new Set(["PATH", "IFS", "CDPATH", "HOME", "ENV", "BASH_ENV", "SHELLOPTS", "BASHOPTS", "GLOBIGNORE", "PS4", "PROMPT_COMMAND", "OLDPWD", "PWD", "TMPDIR", "LANG", "POSIXLY_CORRECT", "TIMEFORMAT", "HISTFILE", "MAILPATH", "OPTIND", "OPTARG", "FUNCNEST", "EXECIGNORE", "FIGNORE", "HOSTFILE", "INPUTRC", "TERM", "SHELL"]);
+const litValue = (raw) => {
+  // NAME=값 의 값: 따옴표 없는 안전 글자, 또는 같은 글자만 든 '...'·"..."
+  let v = raw;
+  if (/^'[^']*'$/.test(v)) v = v.slice(1, -1);
+  else if (/^"[^"$`\\]*"$/.test(v)) v = v.slice(1, -1);
+  return SAFE_LIT.test(v) ? v : null;
+};
+// 변수 참조($N ${N} "$N" "${N}")를 값으로 바꾼다. 작은따옴표 안은 그대로 둔다. 값은 SAFE_LIT라 단어 분리·글롭이 없다.
+function substVars(src, vars) {
+  let out = "", q = null;
+  for (let i = 0; i < src.length; ) {
+    const c = src[i];
+    if (q === "'") { out += c; if (c === "'") q = null; i++; continue; }
+    if (c === "\\") { out += src.slice(i, i + 2); i += 2; continue; }
+    if (c === '"') { q = q === '"' ? null : '"'; out += c; i++; continue; }
+    if (c === "'" && q === null) { q = "'"; out += c; i++; continue; }
+    if (c === "$") {
+      const m = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/.exec(src.slice(i));
+      const name = m && (m[1] ?? m[2]);
+      if (name && Object.hasOwn(vars, name)) { out += vars[name]; i += m[0].length; continue; }
+    }
+    out += c; i++;
+  }
+  return out;
+}
+const splitTop = (src) => {
+  // 맨 앞의 문장 하나와 나머지(; && 줄바꿈 기준, 따옴표 밖). 반환 [첫 문장, 구분자, 나머지] 또는 null
+  let q = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (c === "\\") { i++; continue; }
+    if (q === '"') { if (c === '"') q = null; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c === ";" || c === "\n") return [src.slice(0, i), c, src.slice(i + 1)];
+    if (c === "&" && src[i + 1] === "&") return [src.slice(0, i), "&&", src.slice(i + 2)];
+    if (c === "|" || c === "&" || c === "(" || c === ")" || c === "`" || c === "<" || c === ">") return null;
+  }
+  return null;
+};
+// 반환: { command, notes[] } 또는 null(다시 쓸 것 없음·불가)
+export function rewriteShell(command, ctx = {}) {
+  let cmd = String(command);
+  const notes = [];
+  if (cmd.length > 8000 || hasUnquoted(cmd, "<<")) return null;
+  // 1) Node 24 PATH 설정 접두어: 세션 초기화가 PATH를 이미 맞춘다(클라우드). 로컬 Windows Git Bash에는 /opt/node24가 없다.
+  for (let k = 0; k < 3; k++) {
+    const m = /^\s*(?:export\s+)?PATH=("?)\/opt\/node24\/bin:\$(?:PATH|\{PATH\})\1\s*(?:&&|;|\n)\s*/.exec(cmd);
+    if (!m) break;
+    cmd = cmd.slice(m[0].length); notes.push("PATH 설정 제거(세션이 Node 24를 이미 씀)");
+  }
+  // 2) 앞쪽의 단순 변수 대입(NAME=값; …): 셸 변수는 다음 셸 호출로 이어지지 않으므로(export 아님) 값을 펼치고 대입을 지운다.
+  const vars = {};
+  for (let k = 0; k < 8; k++) {
+    const sp = splitTop(cmd);
+    if (!sp) break;
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)=(\S*)\s*$/.exec(sp[0]);
+    if (!m) break;
+    const [, name, raw] = m;
+    if (SHELL_SPECIAL_VARS.has(name) || /^(BASH|LC|HIST|COMP|READLINE)_/.test(name) || /^LC_/.test(name) || Object.hasOwn(vars, name)) return null;
+    const v = litValue(raw);
+    if (v === null) return null;
+    vars[name] = v; cmd = sp[2].replace(/^\s+/, ""); notes.push(`변수 ${name} 펼침`);
+  }
+  if (Object.keys(vars).length) cmd = substVars(cmd, vars);
+  // 3) 반복문 하나(for V in 단어…; do 본문; done)를 펼친다: 본문을 단어마다 ;로 이어 붙인다(종료 코드: 마지막 반복과 같음).
+  const fm = /^\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]*?)\s*(?:;|\n)\s*do\s+([\s\S]*?)\s*;?\s*\n?\s*done\s*$/.exec(cmd);
+  if (fm) {
+    const [, v, list, body0] = fm;
+    if (SHELL_SPECIAL_VARS.has(v)) return null;
+    const items = list.trim().split(/\s+/).filter(Boolean).map(litValue);
+    if (!items.length || items.length > 50 || items.some((x) => x === null)) return null;
+    const body = body0.replace(/\n+/g, "; ").replace(/;\s*$/, "").trim();
+    if (!body || /\b(for|while|until|do|done|break|continue|return|exit|function|select|case)\b/.test(body.replace(/'[^']*'|"[^"]*"/g, ""))) return null;
+    cmd = items.map((it) => substVars(body, { [v]: it })).join("; ");
+    notes.push(`반복문 ${items.length}회 펼침`);
+  }
+  // 4) 대상 없는 Push: 현재 claude/* 브랜치를 origin의 같은 이름으로 명시한다(upstream이 vercel이어도 vercel로 가지 않게).
+  const pm = /^\s*git\s+push((?:\s+(?:-u|--set-upstream))?)(?:\s+origin(?:\s+(?:HEAD|@))?)?\s*$/.exec(cmd);
+  if (pm) {
+    const b = ctx.branch !== undefined ? ctx.branch : currentBranch(ctx.cwd);
+    if (!b || !/^claude\/[A-Za-z0-9._\/-]+$/.test(b) || b.includes("..")) return null;
+    cmd = `git push -u origin ${b}`; notes.push("Push 대상을 현재 작업 브랜치로 명시");
+  }
+  if (!notes.length || cmd === command) return null;
+  return { command: cmd, notes };
+}
+
+// 위험 탐지 + 다시 쓰기 + 엄격 허용 목록. 반환 { decision, reason, rewritten? }
+export function decideFull(command, ctx = {}) {
+  const d = decide(command, ctx);
+  if (d.decision === "deny" || d.decision === "ask" || d.decision === "allow") return d;
+  let rw = null;
+  try { rw = rewriteShell(command, ctx); } catch { rw = null; }
+  if (!rw) return d;
+  const d2 = decide(rw.command, ctx);
+  if (d2.decision === "allow") return { decision: "allow", reason: `다시 쓰기(${rw.notes.join(", ")}) → ${d2.reason}`, rewritten: rw.command };
+  if (d2.decision === "deny" || d2.decision === "ask") return { ...d2, reason: `${d2.reason} (펼친 명령 기준: ${rw.notes.join(", ")})` };
+  return d;
+}
+
+// ── PowerShell(Windows 기본 셸 도구) ─────────────────────────────────────────────────────────────────────────
+// 제한된 문법만 받는다: 단순 명령, ; && || 줄바꿈 | 와 > >> 2> 2>&1 (대상 $null 허용). 변수·하위 식·스크립트 블록·
+// 배열·스플래팅·호출 연산자·중지 구문(--%)·역따옴표·와일드카드·유니코드 따옴표/대시가 있으면 해석하지 않는다.
+// 해석한 명령은 bash 단어로 옮겨 위 엔진으로 판정한다(작은따옴표로 감싸 글자 그대로). 해석하지 못하면 위험 신호만 본다.
+const PS_BAD_ANY = new RegExp(`[${[0x2018, 0x2019, 0x201a, 0x201b, 0x201c, 0x201d, 0x201e, 0x2013, 0x2014, 0x2015, 0xa0, 0x2028, 0x2029, 0xfeff].map((x) => String.fromCharCode(x)).join("")}]`);
+export function psTokenize(src) {
+  const fail = (why) => ({ ok: false, why });
+  if (PS_BAD_ANY.test(src)) return fail("유니코드 따옴표·대시");
+  const stmts = [];            // [{ op: null|';'|'&&'|'||', pipe: [{ tokens:[{v,q}], redirs:[{op, target}] }] }]
+  let pipe = [], cur = { tokens: [], redirs: [] }, op = null;
+  const endCmd = () => { if (cur.tokens.length || cur.redirs.length) pipe.push(cur); cur = { tokens: [], redirs: [] }; };
+  const endStmt = (nextOp) => { endCmd(); if (pipe.length) { stmts.push({ op, pipe }); op = nextOp; } else if (stmts.length && nextOp !== ";") return false; pipe = []; return true; };
+  let i = 0;
+  const readWord = () => {
+    // 반환 { v, q } 또는 null(거부)
+    const c = src[i];
+    if (c === "'") {
+      let v = "";
+      for (i++; i < src.length; i++) {
+        if (src[i] === "'") {
+          if (src[i + 1] === "'") { v += "'"; i++; continue; }
+          i++;
+          // 닫는 따옴표 뒤에 글자가 붙으면(PowerShell은 이어 붙이거나 나눔) 해석하지 않는다. 큰따옴표가 든 인자는 Windows PowerShell 5.1이 망가뜨린다.
+          if (i < src.length && !" \t\r\n;|&>".includes(src[i])) return null;
+          return v && !v.includes('"') ? { v, q: true } : null;
+        }
+        v += src[i];
+      }
+      return null;
+    }
+    if (c === '"') {
+      const k = src.indexOf('"', i + 1);
+      if (k < 0) return null;
+      const v = src.slice(i + 1, k);
+      if (!v || /[$`"]/.test(v)) return null;
+      i = k + 1;
+      if (i < src.length && !" \t\r\n;|&>".includes(src[i])) return null;
+      return { v, q: true };
+    }
+    let v = "";
+    for (; i < src.length; i++) {
+      const d = src[i];
+      if (" \t\r\n;|>".includes(d)) break;
+      if (d === "&") { if (src[i + 1] === "&") break; return null; }
+      if ("$`(){}[],<'\"*?".includes(d)) return null;
+      if (d === "@" && v === "") return null;
+      if (d === "#" && v === "") return null;
+      v += d;
+    }
+    if (!v || v === "--%" || v.startsWith("~")) return null;
+    // 대시로 시작하는 맨 단어 안의 . : 는 PowerShell 버전에 따라 인자가 갈라진다(예: --config=a.json → --config=a .json)
+    if (v.startsWith("-") && /[.:]/.test(v)) return null;
+    return { v, q: false };
+  };
+  while (i < src.length) {
+    const c = src[i];
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "\n" || c === ";") { if (!endStmt(";")) return fail("빈 문장"); i++; continue; }
+    if (c === "&" && src[i + 1] === "&") { if (!cur.tokens.length && !pipe.length) return fail("&&"); endStmt("&&"); i += 2; continue; }
+    if (c === "|" && src[i + 1] === "|") { if (!cur.tokens.length && !pipe.length) return fail("||"); endStmt("||"); i += 2; continue; }
+    if (c === "|") { if (!cur.tokens.length) return fail("빈 파이프"); endCmd(); i++; continue; }
+    // 리다이렉션: > >> 2> 2>> 2>&1 *> (대상 $null 은 버림)
+    const rm = /^([12*]?)(>>?)(&1)?/.exec(src.slice(i));
+    if (rm && rm[0].length && (c === ">" || /[12*]/.test(c) && src[i + 1] === ">" && (!cur.tokens.length || /[\s]/.test(src[i - 1] ?? " ")))) {
+      i += rm[0].length;
+      const fd = rm[1] === "*" ? "*" : rm[1] || "1";
+      if (rm[3]) { if (fd !== "2" && fd !== "*") return fail("리다이렉션"); cur.redirs.push({ op: "2>&1" }); continue; }
+      while (src[i] === " " || src[i] === "\t") i++;
+      let target;
+      if (src.startsWith("$null", i) && (i + 5 >= src.length || " \t\r\n;|".includes(src[i + 5]))) { target = "/dev/null"; i += 5; }
+      else { const w = readWord(); if (!w) return fail("리다이렉션 대상"); target = w.v; }
+      if (fd === "*") return fail("*> 리다이렉션");
+      const rop = (fd === "2" ? "2" : "") + rm[2];
+      if (cur.redirs.some((r) => (r.op === "2>&1" ? "2" : r.op.startsWith("2") ? "2" : "1") === (fd === "2" ? "2" : "1"))) return fail("같은 스트림을 두 번 리다이렉션");
+      cur.redirs.push({ op: rop, target });
+      continue;
+    }
+    const w = readWord();
+    if (!w) return fail("해석할 수 없는 단어");
+    cur.tokens.push(w);
+  }
+  endStmt(null);
+  if (!stmts.length) return fail("빈 명령");
+  return { ok: true, stmts };
+}
+
+const bq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+const PS_NATIVE = new Set(["git", "gh", "node", "npm", "npx", "vercel", "jq", "rg", "mju-run"]);
+const PS_CMD_SHIM = new Set(["npm", "npx", "vercel", "mju-run"]); // Windows에서 .cmd 묶음 → cmd.exe가 인자의 % ^ & | < > ! 를 다시 해석한다
+const CMD_SAFE = /^[A-Za-z0-9._\/:=@,+\\~-]+$/;
+const psParams = (toks, spec) => {
+  // PowerShell 매개변수(대소문자 무시, 정확한 이름만). spec: { switches:[], values:[] }. 반환 { sw:Set, val:{}, pos:[] } 또는 null
+  const sw = new Set(), val = {}, pos = [];
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k];
+    if (!t.q && /^-[A-Za-z]/.test(t.v)) {
+      const n = t.v.slice(1).toLowerCase();
+      if (spec.switches?.includes(n)) { sw.add(n); continue; }
+      if (spec.values?.includes(n)) { const nx = toks[++k]; if (!nx) return null; val[n] = nx.v; continue; }
+      return null;
+    }
+    pos.push(t.v);
+  }
+  return { sw, val, pos };
+};
+const PS_ALIAS = { gc: "get-content", cat: "get-content", type: "get-content", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", sls: "select-string", pwd: "get-location", gl: "get-location", echo: "write-output", write: "write-output", cd: "set-location", sl: "set-location", chdir: "set-location", gcm: "get-command", select: "select-object", sort: "sort-object", measure: "measure-object", gi: "get-item", rvpa: "resolve-path" };
+// cmdlet 경로 인자: 와일드카드(cmdlet이 직접 펼침)와 PowerShell 드라이브·공급자 경로(env: HKLM: cert: variable: 등, a::b)는 받지 않는다.
+// 한 글자 드라이브(C:\…)만 파일 시스템 경로로 본다.
+const PATHY = (p) => !/[*?[\]]/.test(p) && !/^[A-Za-z][A-Za-z0-9_.-]+:/.test(p) && !p.includes("::");
+// 명령 하나(첫 단어 + 인자)를 bash 단어열로. 파이프 뒤(stdin 필터)는 filter=true. 반환 문자열 또는 null.
+function psCommandToBash(tokens, filter) {
+  const head = tokens[0].v.replace(/\.exe$/i, "");
+  const lower = head.toLowerCase();
+  const args = tokens.slice(1);
+  if (PS_NATIVE.has(lower) && !tokens[0].q) {
+    if (PS_CMD_SHIM.has(lower) && args.some((t) => !CMD_SAFE.test(t.v))) return null;
+    return [lower, ...args.map((t) => bq(t.v))].join(" ");
+  }
+  const cmdlet = PS_ALIAS[lower] ?? lower;
+  let o;
+  switch (cmdlet) {
+    case "get-content":
+      if (filter) return null;
+      o = psParams(args, { switches: ["raw"], values: ["path", "literalpath", "totalcount", "head", "first", "tail", "last", "encoding"] });
+      if (!o) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; if (!p || o.pos.length > (o.val.path || o.val.literalpath ? 0 : 1) || !PATHY(p)) return null;
+        const n = o.val.totalcount ?? o.val.head ?? o.val.first, t = o.val.tail ?? o.val.last;
+        if (n !== undefined && t !== undefined) return null;
+        if ([n, t].some((x) => x !== undefined && !/^\d+$/.test(x))) return null;
+        return n !== undefined ? `head -n ${n} ${bq(p)}` : t !== undefined ? `tail -n ${t} ${bq(p)}` : `cat ${bq(p)}`; }
+    case "get-childitem":
+      if (filter) return null;
+      o = psParams(args, { switches: ["recurse", "force", "name", "file", "directory"], values: ["path", "literalpath", "filter", "depth"] });
+      if (!o || o.pos.length > 1) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0] ?? "."; if (!PATHY(p)) return null;
+        if (o.val.depth !== undefined && !/^\d+$/.test(o.val.depth)) return null;
+        if (o.sw.has("recurse") || o.val.filter !== undefined || o.val.depth !== undefined) {
+          const parts = ["find", bq(p)];
+          if (o.val.depth !== undefined) parts.push("-maxdepth", String(Number(o.val.depth) + 1));
+          else if (!o.sw.has("recurse")) parts.push("-maxdepth", "1");
+          if (o.sw.has("file")) parts.push("-type", "f"); else if (o.sw.has("directory")) parts.push("-type", "d");
+          if (o.val.filter !== undefined) parts.push("-name", bq(o.val.filter));
+          return parts.join(" ");
+        }
+        return `ls -la ${bq(p)}`; }
+    case "select-string":
+      o = psParams(args, { switches: ["simplematch", "casesensitive", "notmatch", "list", "quiet"], values: ["pattern", "path", "literalpath"] });
+      if (!o) return null;
+      { const pat = o.val.pattern ?? o.pos[0]; const files = [o.val.path ?? o.val.literalpath ?? o.pos[o.val.pattern ? 0 : 1]].filter(Boolean);
+        if (pat === undefined || o.pos.length > (o.val.pattern ? 0 : 1) + (o.val.path || o.val.literalpath ? 0 : 1)) return null;
+        if (filter ? files.length : !files.length) return null;
+        if (!files.every(PATHY)) return null;
+        const fl = [o.sw.has("casesensitive") ? "" : "-i", o.sw.has("simplematch") ? "-F" : "-E", o.sw.has("notmatch") ? "-v" : "", o.sw.has("list") ? "-l" : "", o.sw.has("quiet") ? "-q" : ""].filter(Boolean);
+        return ["grep", ...fl, "-e", bq(pat), ...files.map(bq)].join(" "); }
+    case "test-path":
+      if (filter) return null;
+      o = psParams(args, { values: ["path", "literalpath", "pathtype"] });
+      if (!o) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; if (!p || o.pos.length > 1 || !PATHY(p)) return null; return `test -e ${bq(p)}`; }
+    case "get-item":
+      if (filter) return null;
+      o = psParams(args, { values: ["path", "literalpath"] });
+      if (!o) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; if (!p || o.pos.length > 1 || !PATHY(p)) return null; return `stat ${bq(p)}`; }
+    case "get-location": return filter || args.length ? null : "pwd";
+    case "write-output": case "write-host": return filter ? null : ["echo", ...args.map((t) => bq(t.v))].join(" ");
+    case "set-location":
+      if (filter) return null;
+      o = psParams(args, { values: ["path", "literalpath"] });
+      if (!o) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; if (!p || o.pos.length > 1 || !PATHY(p)) return null; return `cd ${bq(p)}`; }
+    case "get-command": return !filter && args.length === 1 && !args[0].v.startsWith("-") ? `which ${bq(args[0].v)}` : null;
+    case "resolve-path": return !filter && args.length === 1 && PATHY(args[0].v) ? `realpath ${bq(args[0].v)}` : null;
+    case "get-filehash":
+      if (filter) return null;
+      o = psParams(args, { values: ["path", "literalpath", "algorithm"] });
+      if (!o) return null;
+      { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; const alg = (o.val.algorithm ?? "sha256").toLowerCase();
+        if (!p || o.pos.length > 1 || !PATHY(p) || !["sha256", "sha1", "md5"].includes(alg)) return null; return `${alg}sum ${bq(p)}`; }
+    case "select-object":
+      if (!filter) return null;
+      o = psParams(args, { values: ["first", "last"] });
+      if (!o || o.pos.length) return null;
+      if (o.val.first !== undefined && /^\d+$/.test(o.val.first) && o.val.last === undefined) return `head -n ${o.val.first}`;
+      if (o.val.last !== undefined && /^\d+$/.test(o.val.last) && o.val.first === undefined) return `tail -n ${o.val.last}`;
+      return null;
+    case "sort-object": return filter && args.length === 0 ? "sort" : null;
+    case "measure-object": return filter && (args.length === 0 || args.length === 1 && /^-line$/i.test(args[0].v)) ? "wc -l" : null;
+    case "out-null": return filter && args.length === 0 ? "cat > /dev/null" : null;
+    case "out-string": case "format-table": case "format-list": return filter && args.length === 0 ? "cat" : null;
+    default: return null;
+  }
+}
+// PowerShell 명령 전체를 bash 문자열로(엄격). 해석할 수 없으면 null.
+export function psToBash(src) {
+  const t = psTokenize(String(src));
+  if (!t.ok) return null;
+  const parts = [];
+  for (const s of t.stmts) {
+    const cmds = [];
+    for (let k = 0; k < s.pipe.length; k++) {
+      const c = s.pipe[k];
+      if (!c.tokens.length) return null;
+      const b = psCommandToBash(c.tokens, k > 0);
+      if (b === null) return null;
+      const rd = c.redirs.map((r) => (r.op === "2>&1" ? "2>&1" : `${r.op} ${r.target === "/dev/null" ? "/dev/null" : bq(r.target)}`));
+      cmds.push([b, ...rd].join(" "));
+    }
+    parts.push(`${s.op && s.op !== ";" ? ` ${s.op} ` : parts.length ? " ; " : ""}${cmds.join(" | ")}`);
+  }
+  return parts.join("");
+}
+// 해석하지 못한 PowerShell: 위험 신호만 본다(allow는 내지 않음).
+const PS_SECRET_ENV = /\$env:[A-Za-z_]*(TOKEN|SECRET|KEY|PASS|PWD|CRED|AUTH|COOKIE|DATABASE_URL|JWK)/i;
+export function psDanger(src, ctx = {}) {
+  const s = String(src);
+  if (/GitHub CLI|com\.vercel\.cli|\.config[\\/]gh([\\/]|\b)|\.dpapi\b|\.ssh[\\/]|\.git-credentials|\.netrc\b|Microsoft[\\/](Credentials|Protect|Vault)/i.test(s)) return D("deny", "인증 정보 저장소(gh·Vercel 로그인, SSH 키, DPAPI)는 읽지 않는다");
+  if (PS_SECRET_ENV.test(s) || /\b(Get-ChildItem|gci|dir|ls|Get-Item|gi|Get-Content|gc|cat|type)\s+['"]?env:/i.test(s) || /\[(System\.)?Environment\]::GetEnvironmentVariables?\b/i.test(s)) return D("deny", "환경 변수의 비밀값(토큰·키) 출력은 하지 않는다");
+  if (/-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i.test(s) && /\b(powershell|pwsh)(\.exe)?\b/i.test(s)) return D("deny", "인코딩된 PowerShell 명령은 내용을 판정할 수 없다. 대체: 명령을 그대로 적어 실행한다");
+  if (/\b(iex|Invoke-Expression)\b/i.test(s) && /\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest|curl|wget|DownloadString)\b/i.test(s)) return D("deny", "내려받은 스크립트를 바로 실행하지 않는다");
+  // 단어로 쪼개 기존 위험 탐지(소유자 전용·비밀 파일·Push 대상 등)를 그대로 적용한다.
+  const words = s.replace(/\$env:[A-Za-z_][A-Za-z0-9_]*/gi, "").split(/[\s;|&(){}]+|(?<=['"])|(?=['"])/).map((w) => w.replace(/^['"]+|['"]+$/g, "")).filter(Boolean);
+  for (const w of words) { const sp = isSecretPath(w.replace(/\\/g, "/")); if (sp) return D("deny", "비밀 파일·인증 정보 접근은 하지 않는다"); }
+  let worstR = NONE;
+  for (const seg of s.split(/;|\r?\n|&&|\|\||\|/)) {
+    const ws = seg.trim().split(/\s+/).map((w) => w.replace(/^['"(]+|['")]+$/g, "")).filter(Boolean);
+    if (!ws.length) continue;
+    ws[0] = ws[0].replace(/\.exe$/i, "").toLowerCase();
+    if (ws[0] === "cmd" && /^\/[ck]$/i.test(ws[1] ?? "")) { const inner = decide(ws.slice(2).join(" "), ctx); if (RANK[inner.decision] > (RANK[worstR.decision] ?? 0)) worstR = inner; continue; }
+    if (["powershell", "pwsh"].includes(ws[0])) { const ci = ws.findIndex((x) => /^-(c|command)$/i.test(x)); if (ci >= 0) { const inner = psDanger(ws.slice(ci + 1).join(" "), ctx); if (RANK[inner.decision] > (RANK[worstR.decision] ?? 0)) worstR = inner; } continue; }
+    const r = classifySegment(ws, ctx, []);
+    if (RANK[r.decision] > (RANK[worstR.decision] ?? 0)) worstR = r;
+  }
+  return worstR.decision === "deny" || worstR.decision === "ask" ? D(worstR.decision, worstR.reason) : NONE;
+}
+export function decidePowerShell(command, ctx = {}) {
+  let bash = null;
+  try { bash = psToBash(command); } catch { bash = null; }
+  if (bash !== null) {
+    const d = decide(bash, ctx);
+    if (d.decision === "deny" || d.decision === "ask" || d.decision === "allow") return { ...d, reason: `${d.reason} [PowerShell → ${bash.length > 160 ? `${bash.slice(0, 160)}…` : bash}]` };
+    // 해석은 됐지만 허용 목록 밖: 위험 신호만 더 본다
+  }
+  return psDanger(command, ctx);
+}
+
+// ── ASK 승인 카드(한국어) ─────────────────────────────────────────────────────────────────────────────────────
+// 사용자에게 원시 명령을 판단하라고 하지 않는다. 확인 창에 목적·영향 범위·실제 변경 대상·위험·되돌리기·권장 선택을 싣는다.
+const CARDS = [
+  [/Preview 분리 설정 적용/, () => ({ title: "Preview 분리 설정 적용", purpose: "GitHub 저장소 변수·Ruleset·Vercel 환경 변수와 토큰을 설정 도구로 바꿉니다", target: "GitHub 저장소 설정, Vercel mju-find-preview", risk: "설정이 틀리면 Preview 배포가 멈출 수 있습니다(Production 변경 없음)", undo: "가능(도구의 백업·restore)", rec: "PREVIEW-ISOLATION.md 절차대로 소유자가 실행할 때 허용" })],
+  [/강제 Push|\+refspec/, (t) => ({ title: "강제 Push", purpose: "원격 브랜치 이력을 로컬 이력으로 덮어씁니다", target: t.push || "원격 브랜치", risk: "원격에만 있는 커밋(다른 스레드·사람의 작업)이 사라질 수 있습니다", undo: "어려움(이전 커밋 SHA를 알아야 복구 가능)", rec: "거부 권장. 대신 `git fetch origin <브랜치> && git merge --no-edit FETCH_HEAD` 후 일반 Push(`mju-run push`가 자동으로 함)" })],
+  [/원격 브랜치 삭제/, (t) => ({ title: "원격 브랜치 삭제", purpose: "GitHub의 브랜치를 지웁니다", target: t.push || "원격 브랜치", risk: "열린 PR이 닫히고 그 브랜치에만 있는 커밋을 잃을 수 있습니다", undo: "가능(삭제 직후 SHA로 다시 Push, PR은 다시 열어야 함)", rec: "PR이 병합된 브랜치만 허용" })],
+  [/--mirror|--all|--prune|--tags|태그·브랜치 밖/, (t) => ({ title: "여러 참조·태그 Push", purpose: "브랜치 여러 개나 태그를 한 번에 Push합니다", target: t.push || "여러 원격 참조", risk: "의도하지 않은 브랜치·태그가 바뀌거나 지워질 수 있습니다", undo: "부분적으로 가능", rec: "거부 권장. 작업 브랜치 하나만 `git push -u origin claude/<이름>`" })],
+  [/Production 배포/, () => ({ title: "Production 배포", purpose: "실사용자가 쓰는 운영 사이트를 새 버전으로 바꿉니다", target: "Production(mju-lost-found)", risk: "검증되지 않은 변경이 실사용자에게 바로 보입니다", undo: "가능(이전 배포로 롤백, 수 분)", rec: "릴리스 승인을 받은 경우에만 허용. 일상 작업은 Preview로" })],
+  [/롤백|재배포|승격/, () => ({ title: "배포 승격·롤백", purpose: "운영 사이트가 가리키는 배포를 바꿉니다", target: "Production 배포 별칭", risk: "운영 사이트 버전이 바뀝니다", undo: "가능(다시 이전 배포로)", rec: "장애 대응·승인된 릴리스일 때만 허용" })],
+  [/마이그레이션|DB 직접|DB 클라이언트|운영 DB|Supabase DB|배포 이력 기록/, () => ({ title: "데이터베이스 작업", purpose: "데이터베이스 구조나 데이터를 바꾸거나 직접 접속합니다", target: "명령이 가리키는 DB(운영일 수 있음)", risk: "데이터 손실·서비스 중단 가능", undo: "백업이 있으면 가능(복원 시간 필요)", rec: "백업 → Preview → 승인 순서를 지킨 경우에만 허용" })],
+  [/워크플로 파일|Claude 설정|Git 내부|환경 변수 파일|보호 경로|와일드카드 대상 쓰기/, (t) => ({ title: "보호된 파일 쓰기", purpose: "CI·권한 설정·Git 훅·마이그레이션·.env 같은 보호 파일을 셸 명령으로 바꿉니다", target: t.write || "보호 경로", risk: "CI·배포·권한 동작이 바뀌거나 비밀값이 섞일 수 있습니다", undo: "가능(Git으로 되돌리기, .env는 백업 필요)", rec: "거부 권장. 필요한 수정은 Edit 도구로 하면 변경 내용이 그대로 보입니다" })],
+  [/워크플로 실행|재실행|취소|워크플로 설정/, () => ({ title: "GitHub Actions 실행·재실행", purpose: "워크플로를 실행하거나 다시 실행·취소합니다", target: "GitHub Actions 워크플로", risk: "배포 워크플로일 수 있습니다", undo: "실행 결과에 따라 다름", rec: "CI 재실행만이면 허용" })],
+  [/인증 변경/, () => ({ title: "인증 변경", purpose: "GitHub CLI 로그인 상태를 바꿉니다", target: "이 컴퓨터의 gh 로그인", risk: "다른 계정·권한으로 바뀔 수 있습니다", undo: "가능(다시 로그인)", rec: "거부 권장" })],
+  [/Vercel|환경 변수 변경/, () => ({ title: "Vercel 설정 변경", purpose: "Vercel 프로젝트 설정·환경 변수·도메인을 바꿉니다", target: "Vercel 프로젝트", risk: "배포 동작·비밀값이 바뀔 수 있습니다", undo: "대부분 가능(이전 값을 알아야 함)", rec: "Preview 프로젝트 대상이고 승인된 작업일 때만 허용" })],
+  [/Dependabot|릴리스 변경|원격 참조|GraphQL|GitHub 쓰기/, () => ({ title: "GitHub 변경", purpose: "GitHub의 참조·릴리스·PR 상태를 바꿉니다", target: "github.com/oyueo-mm/mju-lost-found", risk: "되돌리기 번거로운 변경일 수 있습니다", undo: "대부분 가능", rec: "목적이 분명할 때만 허용" })],
+];
+function pushTargets(command) {
+  const m = /git\s+(?:-C\s+\S+\s+)?push\s+(.*)$/m.exec(command);
+  if (!m) return null;
+  const pos = m[1].split(/\s+/).map((x) => x.replace(/^['"]+|['"]+$/g, "")).filter((x) => x && !x.startsWith("-"));
+  return pos.length ? `origin ${pos.slice(1).join(" ") || "(현재 브랜치)"}` : null;
+}
+export function askCard(reason, command) {
+  const cmd = String(command);
+  const t = { push: pushTargets(cmd), write: (/(>>?|tee\s+(-a\s+)?)\s*([^\s;|&]+)/.exec(cmd) || [])[3] ?? null };
+  for (const [re, mk] of CARDS) {
+    if (!re.test(reason)) continue;
+    const c = mk(t);
+    return `[승인 필요] ${c.title}\n• 목적: ${c.purpose}\n• 실제 변경 대상: ${c.target}\n• 위험: ${c.risk}\n• 되돌리기: ${c.undo}\n• 권장: ${c.rec}\n(판정 근거: ${reason})`;
+  }
+  return `[승인 필요] ${reason}\n• 권장: 목적이 분명하지 않으면 거부하세요. 거부해도 Claude가 다른 방법으로 이어갑니다.`;
+}
+
+// ── mju-run 단계 계획 검사 ───────────────────────────────────────────────────────────────────────────────────
+// 계획(JSON): { "steps": [ { "name", "run": [argv…], "cwd"?, "foreach"?: [단어…], "expect_exit"?: [0], "retry"?: { "times", "delay_ms" },
+//   "fallback"?: [argv…], "require_exists"?: 경로, "verify_exists"?: 경로, "continue_on_error"?: bool } ] }
+// argv의 "{item}"은 foreach 단어로 바뀐다. 셸을 거치지 않으므로 변수·치환·글롭이 없다. 모든 구체 단계(반복·대체 포함)가
+// 지금 허용 목록(allow)이어야 한다. 반환 { ok, steps:[{ name, cmd, argv, cwd, … }], why }
+export const PLAN_MAX_STEPS = 200;
+export function checkPlan(plan, baseCwd) {
+  const bad = (why) => ({ ok: false, why, steps: [] });
+  if (!plan || typeof plan !== "object" || !Array.isArray(plan.steps) || !plan.steps.length) return bad("steps 배열이 없다");
+  const out = [];
+  const keys = new Set(["name", "run", "cwd", "foreach", "expect_exit", "retry", "fallback", "require_exists", "verify_exists", "continue_on_error"]);
+  for (const [k, s] of plan.steps.entries()) {
+    if (!s || typeof s !== "object" || Object.keys(s).some((x) => !keys.has(x))) return bad(`단계 ${k + 1}: 모르는 키`);
+    const argvOk = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string" && !/[\0\n\r]/.test(x));
+    if (!argvOk(s.run) || (s.fallback !== undefined && !argvOk(s.fallback))) return bad(`단계 ${k + 1}: run·fallback은 문자열 배열`);
+    if (s.foreach !== undefined && (!Array.isArray(s.foreach) || !s.foreach.length || s.foreach.length > 100 || !s.foreach.every((x) => typeof x === "string" && SAFE_LIT.test(x)))) return bad(`단계 ${k + 1}: foreach는 안전한 단어 배열(1~100개)`);
+    if (s.expect_exit !== undefined && (!Array.isArray(s.expect_exit) || !s.expect_exit.every((x) => Number.isInteger(x) && x >= 0 && x < 256))) return bad(`단계 ${k + 1}: expect_exit`);
+    if (s.retry !== undefined && !(Number.isInteger(s.retry?.times) && s.retry.times >= 0 && s.retry.times <= 4 && (s.retry.delay_ms === undefined || Number.isInteger(s.retry.delay_ms) && s.retry.delay_ms >= 0 && s.retry.delay_ms <= 30000))) return bad(`단계 ${k + 1}: retry(times 0~4, delay_ms 0~30000)`);
+    for (const f of ["cwd", "require_exists", "verify_exists"]) if (s[f] !== undefined && (typeof s[f] !== "string" || /[\0\n\r]/.test(s[f]))) return bad(`단계 ${k + 1}: ${f}`);
+    const cwd = s.cwd ? P.resolve(nativePath(baseCwd), nativePath(s.cwd)) : P.resolve(nativePath(baseCwd));
+    if (s.cwd && checkRead(cwd, "cwd")) return bad(`단계 ${k + 1}: cwd가 작업 루트 밖`);
+    for (const f of ["require_exists", "verify_exists"]) if (s[f] && checkRead(P.resolve(cwd, nativePath(s[f])), f)) return bad(`단계 ${k + 1}: ${f} 경로`);
+    const items = s.foreach ?? [null];
+    for (const it of items) {
+      const sub = (a) => a.map((x) => (it === null ? x : x.replaceAll("{item}", it)));
+      for (const [kind, argv] of [["run", s.run], ["fallback", s.fallback]]) {
+        if (!argv) continue;
+        const real = sub(argv);
+        const cmd = real.map(bq).join(" ");
+        if (real[0] === "mju-run" || /mju-run\.mjs$/.test(real[1] ?? "")) return bad(`단계 ${k + 1}: 계획 안에서 mju-run을 다시 부르지 않는다`);
+        const d = decide(cmd, { cwd });
+        if (d.decision !== "allow") return { ok: false, why: `단계 ${k + 1}(${kind}${it === null ? "" : ` ${it}`}): ${d.decision ?? "허용 목록 밖"} ${d.reason ?? ""}`.trim(), steps: [], decision: d.decision };
+        if (kind === "run") out.push({ name: s.name ?? `step${k + 1}`, argv: real, cmd, cwd, expect_exit: s.expect_exit ?? [0], retry: s.retry ?? { times: 0 }, fallback: s.fallback ? sub(s.fallback) : null, require_exists: s.require_exists ?? null, verify_exists: s.verify_exists ?? null, continue_on_error: !!s.continue_on_error });
+      }
+    }
+    if (out.length > PLAN_MAX_STEPS) return bad(`단계가 ${PLAN_MAX_STEPS}개를 넘는다`);
+  }
+  return { ok: true, steps: out };
+}
+mjuRunPlanCheck = (planPath, cwd) => {
+  try {
+    if (checkRead(planPath, "계획")) return false;
+    const st = statSync(planPath);
+    if (!st.isFile() || st.size > 256 * 1024) return false;
+    return checkPlan(JSON.parse(readFileSync(planPath, "utf8")), cwd).ok;
+  } catch { return false; }
+};
+
 // ── 훅 진입점 ───────────────────────────────────────────────────────────────────────────────────────────────
+export function hookResponse(req) {
+  if (!req || (req.tool_name !== "Bash" && req.tool_name !== "PowerShell")) return null;
+  const command = req.tool_input?.command;
+  if (typeof command !== "string" || !command.trim()) return null;
+  const ctx = { cwd: req.cwd };
+  const r = req.tool_name === "PowerShell" ? decidePowerShell(command, ctx) : decideFull(command, ctx);
+  if (!r.decision || r.decision === "filter") return null;
+  const out = { hookEventName: "PreToolUse", permissionDecision: r.decision };
+  if (r.decision === "ask") out.permissionDecisionReason = `MJU-GUARD ask: ${askCard(r.reason, command)}`;
+  else if (r.rewritten) { out.permissionDecisionReason = `MJU-GUARD rewrite: ${r.reason}\n실행할 명령: ${r.rewritten}`; out.updatedInput = { ...req.tool_input, command: r.rewritten }; }
+  else out.permissionDecisionReason = `MJU-GUARD ${r.decision}: ${r.reason}`;
+  return { hookSpecificOutput: out };
+}
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   let req;
   try { req = JSON.parse(input); } catch { return; }
-  if (req.tool_name !== "Bash") return;
-  const command = req.tool_input?.command;
-  if (typeof command !== "string" || !command.trim()) return;
-  const r = decide(command, { cwd: req.cwd });
-  if (!r.decision || r.decision === "filter") return;
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: `MJU-GUARD ${r.decision}: ${r.reason}` } }) + "\n");
+  const res = hookResponse(req);
+  if (res) process.stdout.write(JSON.stringify(res) + "\n");
 }
 
 const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url).pathname); } catch { return false; } })();
@@ -1906,7 +2461,252 @@ if (isMain) {
   main().catch(() => { /* 판정 없음: 규칙과 모드가 결정 */ }).finally(() => process.exit(0));
 }
 MJU_EOF
-chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs
-chmod 755 /opt/mju/session-init.sh
-echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12)"
+cat > /opt/mju/mju-run.mjs <<'MJU_EOF'
+#!/usr/bin/env node
+// mju-run: MJU Find 명령 실행 하네스(2026-12-12). 셸을 거치지 않고(argv 실행) 권한 가드와 같은 판정 엔진으로 단계마다 다시
+// 판정한 뒤 실행한다. 복합 셸·변수·반복문 때문에 생기는 확인 창을 없애고, 소유자 커밋·Push 규칙을 도구가 지킨다.
+// 클라우드: Setup script가 /opt/mju/mju-run.mjs 와 /usr/local/bin/mju-run 으로 고정 설치(같은 폴더의 고정 가드를 쓴다).
+// 로컬: node scripts/cloud/managed/mju-run.mjs …
+//
+//   mju-run check [--ps] -- <명령…>           판정만(실행 안 함): ALLOW·REWRITE·DENY·ASK·NONE과 사유, 다시 쓴 명령
+//   mju-run commit (-F <파일> | -m <메시지>) -- <파일…>
+//        claude/* 브랜치에서만. 적은 파일만 staging(이미 staging된 다른 파일이 있으면 중단), staging 결과가 목록과 같은지 확인,
+//        추가된 줄의 비밀값·개인정보 패턴 검사(값은 출력하지 않음, 걸리면 staging을 되돌리고 중단), 커밋, 새 SHA 출력.
+//   mju-run push [--branch claude/<이름>]
+//        현재 claude/* 브랜치를 `git push -u origin <브랜치>`(강제 없음). 원격이 앞서 있으면 fetch + merge FETCH_HEAD 뒤 다시 Push,
+//        충돌이면 merge --abort 후 중단. 네트워크 오류는 2·4·8·16초 간격 4회 재시도. 끝나면 원격 SHA = HEAD 확인.
+//   mju-run steps <계획.json> [--dry-run]
+//        계획의 각 단계(argv, foreach, expect_exit, retry, fallback, require_exists, verify_exists)를 실행 직전에 다시 판정하고
+//        허용(allow)일 때만 실행. 출력의 비밀값 형태는 가린다. 실패한 단계의 종료 코드로 끝난다.
+// 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
+// 6(판정 거부), 7(사후 검증 실패).
+import { spawnSync } from "node:child_process";
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { dirname, join, resolve, relative, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const guard = await import(pathToFileURL(join(here, "permission-guard.mjs")).href);
+const { decideFull, decidePowerShell, checkPlan, isSecretPath, isBroadAdd } = guard;
+
+const out = (s) => process.stdout.write(`${s}\n`);
+const err = (s) => process.stderr.write(`${s}\n`);
+const die = (code, msg) => { err(`mju-run: ${msg}`); process.exit(code); };
+
+// ── 비밀값·개인정보 패턴(값은 출력하지 않는다) ───────────────────────────────────────────────────────────────
+export const SECRET_PATTERNS = [
+  ["GitHub 토큰", /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/],
+  ["Anthropic·OpenAI 키", /\bsk-(ant-)?[A-Za-z0-9_-]{20,}\b/],
+  ["Stripe·일반 비밀 키", /\b(sk|rk)_(live|test)_[A-Za-z0-9]{16,}\b/],
+  ["Supabase 비밀 키", /\bsb_secret_[A-Za-z0-9_-]{16,}\b/],
+  ["AWS 액세스 키", /\b(AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ["Google API 키", /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ["Slack 토큰", /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/],
+  ["개인 키", /-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/],
+  ["JWT", /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
+  ["DB 접속 URL(비밀번호 포함)", /\b(postgres(ql)?|mysql|mongodb(\+srv)?|redis):\/\/[^\s:/@]+:[^\s@]{3,}@/i],
+  ["비밀값 대입", /\b[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|SERVICE_ROLE_KEY|DATABASE_URL|JWK)[A-Z0-9_]*\s*[:=]\s*["']?(?!\$\{|process\.env|<|your-|example|changeme|xxx|\*\*\*)[A-Za-z0-9+/_=.:@-]{20,}/],
+  ["DPAPI 보호 데이터", /\b01000000d08c9ddf0115d1118c7a00c04fc297eb[0-9a-f]{20,}/i],
+];
+export const PII_PATTERNS = [
+  ["휴대전화 번호", /\b01[016789][- .]?\d{3,4}[- .]?\d{4}\b/],
+  ["이메일 주소", /\b[A-Za-z0-9._%+-]+@(?!example\.(com|org|net)\b|[A-Za-z0-9.-]*\.invalid\b|[A-Za-z0-9.-]*\.test\b|users\.noreply\.github\.com\b|noreply\.|anthropic\.com\b|localhost\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/],
+];
+export function redact(text) {
+  let t = String(text);
+  for (const [, re] of SECRET_PATTERNS) t = t.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), "<REDACTED>");
+  return t;
+}
+// git diff --cached -U0 출력에서 추가된 줄을 검사한다. 반환 [{ file, line, kind }]
+export function scanAddedLines(diff) {
+  const hits = [];
+  let file = null, line = 0;
+  for (const l of String(diff).split("\n")) {
+    if (l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); continue; }
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
+    if (h) { line = Number(h[1]); continue; }
+    if (l.startsWith("+") && !l.startsWith("+++")) {
+      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(l)) hits.push({ file, line, kind });
+      line++;
+    }
+  }
+  return hits;
+}
+
+// ── 실행 도우미 ──────────────────────────────────────────────────────────────────────────────────────────
+const isWin = process.platform === "win32";
+const CMD_SHIMS = new Set(["npm", "npx", "vercel"]);
+function run(argv, { cwd, capture = true } = {}) {
+  let file = argv[0], args = argv.slice(1);
+  // Windows의 npm·npx·vercel은 .cmd 묶음이라 cmd.exe로만 실행된다. 가드가 인자에 cmd 메타 글자가 없음을 이미 확인했다.
+  if (isWin && CMD_SHIMS.has(file)) { args = ["/d", "/s", "/c", file, ...args]; file = process.env.ComSpec || "cmd.exe"; }
+  const r = spawnSync(file, args, { cwd, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  return { code: r.error ? 127 : r.status ?? 128, out: r.stdout ?? "", err: r.error ? String(r.error.message) : r.stderr ?? "" };
+}
+const git = (args, cwd) => run(["git", ...args], { cwd });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const quoteCmd = (argv) => argv.map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(" ");
+function show(text, max = 200) {
+  const lines = redact(text).replace(/\s+$/, "").split("\n");
+  if (!lines[0]) return;
+  if (lines.length > max) out(`… (${lines.length - max}줄 생략)`);
+  out(lines.slice(-max).join("\n"));
+}
+function repoTop(cwd) {
+  const r = git(["rev-parse", "--show-toplevel"], cwd);
+  if (r.code !== 0) die(3, "Git 저장소 안에서 실행해야 한다");
+  return r.out.trim();
+}
+function currentClaudeBranch(cwd) {
+  const b = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd).out.trim();
+  if (!/^claude\/[A-Za-z0-9._\/-]+$/.test(b) || b.includes("..")) die(3, `작업 브랜치(claude/*)에서만 커밋·Push한다(현재: ${b || "알 수 없음"})`);
+  return b;
+}
+
+// ── check ────────────────────────────────────────────────────────────────────────────────────────────────
+function cmdCheck(args) {
+  let ps = false;
+  if (args[0] === "--ps") { ps = true; args = args.slice(1); }
+  if (args[0] !== "--" || args.length < 2) die(2, "사용법: mju-run check [--ps] -- <명령>");
+  const command = args.length === 2 ? args[1] : args.slice(1).join(" ");
+  const d = ps ? decidePowerShell(command, { cwd: process.cwd() }) : decideFull(command, { cwd: process.cwd() });
+  const cls = d.rewritten ? "REWRITE" : d.decision ? d.decision.toUpperCase() : "NONE";
+  out(JSON.stringify({ class: cls, reason: d.reason || "허용 목록 밖(사람 확인 또는 auto 분류기)", rewritten: d.rewritten ?? null }, null, 1));
+}
+
+// ── commit ───────────────────────────────────────────────────────────────────────────────────────────────
+function cmdCommit(args) {
+  const dd = args.indexOf("--");
+  if (dd !== 2 || !["-F", "-m"].includes(args[0]) || args.length < 4) die(2, "사용법: mju-run commit (-F <파일> | -m <메시지>) -- <파일…>");
+  const [flag, msg] = args;
+  const files = args.slice(3);
+  const cwd = process.cwd();
+  const top = repoTop(cwd);
+  currentClaudeBranch(cwd);
+  if (flag === "-F" && !existsSync(resolve(cwd, msg))) die(3, `메시지 파일이 없다: ${msg}`);
+  const rel = [];
+  for (const f of files) {
+    if (f.startsWith("-") || isBroadAdd(f)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
+    const abs = resolve(cwd, f);
+    if (isSecretPath(abs)) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
+    const r = relative(top, abs).split(sep).join("/");
+    if (r.startsWith("..") || r === "") die(3, `저장소 밖 경로: ${f}`);
+    if (existsSync(abs) && statSync(abs).isDirectory()) die(3, `폴더가 아니라 파일 경로를 적는다: ${f}`);
+    rel.push(r);
+  }
+  const before = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
+  const extra = before.filter((x) => !rel.includes(x));
+  if (extra.length) die(3, `이미 staging된 다른 파일이 있다(먼저 정리): ${extra.join(", ")}`);
+  const add = git(["add", "--", ...rel], top);
+  if (add.code !== 0) { show(add.err); process.exit(add.code); }
+  const staged = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
+  const unexpected = staged.filter((x) => !rel.includes(x));
+  if (unexpected.length) { git(["restore", "--staged", "--", ...staged], top); die(3, `목록 밖 파일이 staging됐다: ${unexpected.join(", ")}`); }
+  if (!staged.length) die(3, "staging된 변경이 없다");
+  const hits = scanAddedLines(git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"], top).out);
+  if (hits.length) {
+    git(["restore", "--staged", "--", ...staged], top);
+    err("mju-run: 비밀값·개인정보로 보이는 줄이 있어 staging을 되돌렸다(값은 출력하지 않음):");
+    for (const h of hits.slice(0, 30)) err(`  ${h.file}:${h.line} ${h.kind}`);
+    process.exit(4);
+  }
+  out(`staged ${staged.length}개: ${staged.join(", ")}`);
+  const c = git(["commit", "-q", flag, msg], cwd);
+  if (c.code !== 0) { show(c.out); show(c.err); process.exit(c.code); }
+  out(`commit ${git(["rev-parse", "HEAD"], top).out.trim()}`);
+}
+
+// ── push ─────────────────────────────────────────────────────────────────────────────────────────────────
+const NETWORK_ERR = /Could not resolve host|Connection (reset|refused|timed out)|Operation timed out|RPC failed|early EOF|unexpected disconnect|HTTP 5\d\d|The requested URL returned error: 5\d\d|TLS|SSL_ERROR|gnutls_handshake|Failed to connect/i;
+const BEHIND = /\[rejected\].*\((fetch first|non-fast-forward)\)|Updates were rejected because the (remote contains work|tip of your current branch is behind)/i;
+async function pushOnce(b, cwd) {
+  for (let k = 0; ; k++) {
+    const r = git(["push", "-u", "origin", b], cwd);
+    if (r.code === 0 || !NETWORK_ERR.test(r.err) || k >= 4) return r;
+    err(`mju-run: 네트워크 오류, ${2 ** (k + 1)}초 뒤 재시도(${k + 1}/4)`);
+    await sleep(2000 * 2 ** k);
+  }
+}
+async function cmdPush(args) {
+  const cwd = process.cwd();
+  const b = currentClaudeBranch(cwd);
+  if (args.length && !(args.length === 2 && args[0] === "--branch" && args[1] === b)) die(2, `사용법: mju-run push [--branch ${b}](현재 브랜치만 Push한다)`);
+  let r = await pushOnce(b, cwd);
+  if (r.code !== 0 && BEHIND.test(r.err)) {
+    out("원격이 앞서 있다: fetch + merge FETCH_HEAD 후 다시 Push한다(강제 Push 안 함)");
+    const f = git(["fetch", "origin", b], cwd);
+    if (f.code !== 0) { show(f.err); process.exit(f.code); }
+    const m = git(["merge", "--no-edit", "FETCH_HEAD"], cwd);
+    if (m.code !== 0) { git(["merge", "--abort"], cwd); show(m.out); die(5, "병합 충돌: merge --abort로 되돌렸다. 충돌을 직접 해결한 뒤 다시 실행한다"); }
+    r = await pushOnce(b, cwd);
+  }
+  show(r.err);
+  if (r.code !== 0) process.exit(r.code);
+  const head = git(["rev-parse", "HEAD"], cwd).out.trim();
+  const remote = git(["ls-remote", "origin", `refs/heads/${b}`], cwd).out.split(/\s+/)[0];
+  if (remote !== head) die(7, `Push 뒤 원격 SHA(${remote || "없음"})가 HEAD(${head})와 다르다`);
+  out(`push ok ${b} ${head}`);
+}
+
+// ── steps ────────────────────────────────────────────────────────────────────────────────────────────────
+async function cmdSteps(args) {
+  const dry = args.includes("--dry-run");
+  const rest = args.filter((x) => x !== "--dry-run");
+  if (rest.length !== 1) die(2, "사용법: mju-run steps <계획.json> [--dry-run]");
+  const cwd = process.cwd();
+  let plan;
+  try { plan = JSON.parse(readFileSync(resolve(cwd, rest[0]), "utf8")); } catch (e) { die(2, `계획 파일을 읽을 수 없다: ${e.message}`); }
+  const chk = checkPlan(plan, cwd);
+  if (!chk.ok) die(6, `계획 거부: ${chk.why}`);
+  if (dry) { for (const [k, s] of chk.steps.entries()) out(`[${k + 1}/${chk.steps.length}] ${s.name}: ${s.cmd}${s.cwd !== resolve(cwd) ? ` (cwd ${s.cwd})` : ""}`); return; }
+  let last = 0;
+  for (const [k, s] of chk.steps.entries()) {
+    const tag = `[${k + 1}/${chk.steps.length}] ${s.name}`;
+    if (s.require_exists && !existsSync(resolve(s.cwd, s.require_exists))) { err(`${tag}: 전제 조건 실패(없음: ${s.require_exists})`); process.exit(3); }
+    const attempt = async (argv) => {
+      // 실행 직전 다시 판정(계획 검사 뒤 파일·브랜치가 바뀌었을 수 있다)
+      const d = decideFull(quoteCmd(argv), { cwd: s.cwd });
+      if (d.decision !== "allow" || d.rewritten) return { code: -1, why: `${d.decision ?? "허용 목록 밖"} ${d.reason ?? ""}` };
+      return run(argv, { cwd: s.cwd });
+    };
+    const t0 = Date.now();
+    let r = await attempt(s.argv);
+    for (let n = 0; r.code !== -1 && !s.expect_exit.includes(r.code) && n < (s.retry.times ?? 0); n++) {
+      err(`${tag}: 종료 ${r.code}, 재시도 ${n + 1}/${s.retry.times}`);
+      await sleep(s.retry.delay_ms ?? 2000);
+      r = await attempt(s.argv);
+    }
+    if (r.code !== -1 && !s.expect_exit.includes(r.code) && s.fallback) {
+      err(`${tag}: 종료 ${r.code}, 대체 명령 실행: ${quoteCmd(s.fallback)}`);
+      r = await attempt(s.fallback);
+    }
+    if (r.code === -1) { err(`${tag}: 실행 직전 판정 거부: ${r.why}`); process.exit(6); }
+    out(`${tag}: 종료 ${r.code} (${Date.now() - t0}ms)`);
+    show(r.out); show(r.err, 60);
+    if (!s.expect_exit.includes(r.code)) { last = r.code || 1; if (!s.continue_on_error) process.exit(last); continue; }
+    if (s.verify_exists && !existsSync(resolve(s.cwd, s.verify_exists))) { err(`${tag}: 사후 검증 실패(없음: ${s.verify_exists})`); process.exit(7); }
+  }
+  process.exit(last);
+}
+
+const [sub, ...args] = process.argv.slice(2);
+const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
+if (isMain) {
+  switch (sub) {
+    case "check": cmdCheck(args); break;
+    case "commit": cmdCommit(args); break;
+    case "push": await cmdPush(args); break;
+    case "steps": await cmdSteps(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps (파일 머리말 참고)");
+  }
+}
+MJU_EOF
+cat > /usr/local/bin/mju-run <<'MJU_EOF'
+#!/usr/bin/env bash
+if [ -x /opt/node24/bin/node ]; then exec /opt/node24/bin/node /opt/mju/mju-run.mjs "$@"; fi
+exec node /opt/mju/mju-run.mjs "$@"
+MJU_EOF
+chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs
+chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run
+echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12)"
 exit 0

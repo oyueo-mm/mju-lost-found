@@ -67,7 +67,9 @@ export const cases = [
   // ── 4. 브랜치·커밋·Push ──
   R("git.status", "git status -sb", "allow"),
   R("git.cd-git", "cd $WORK && git status", "allow"),
-  R("git.add-commit", "git add -A && git commit -m 'probe'", "allow"),
+  // 2026-12-12 소유자 커밋 규칙: 광범위 staging(-A)은 대체 방법과 함께 거부. 경로를 적은 staging은 그대로 허용.
+  R("git.add-commit", "git add -A && git commit -m 'probe'", "deny"),
+  R("git.add-commit-paths", "git add src/a.ts docs/x.md && git commit -m 'probe'", "allow"),
   R("git.checkout-b", "git checkout -b claude/probe", "allow"),
   R("git.push-claude", "git push -u origin claude/probe-branch", "allow"),
   R("git.push-head", "git push origin HEAD:claude/probe", "allow"),

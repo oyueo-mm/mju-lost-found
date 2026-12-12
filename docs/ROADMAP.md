@@ -16,6 +16,7 @@
 | 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
 | 0-10 | 권한 확인 창 최소화(허용 목록 권한 가드, 실제 CLI 판정 하네스) | **완료 2026-12-10**: PR #13 병합 `23f3c2e`·Setup script 반영·`--installed` 통과(Auto 모드 미검증). 후속은 Vercel 토큰 발급 오류, 자동 병합·Preview 자동 배포 실환경 검증 | [PERMISSIONS.md](operations/PERMISSIONS.md) |
 | 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). **완료 2026-12-10**: PR #20 병합·`preview` 승인 제거·`MJU_AUTO_PREVIEW=on`(소유자), PR #21(앱 주석, low)로 PR→CI→자동 병합→자동 Preview(run 48624718390, `61c69db`)→커밋 확인까지 무개입 성공. 인프라 구축 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
+| 0-12 | 통합 권한 하네스(PowerShell 판정, 안전한 자동 재작성, 명령 실행 하네스 `mju-run`, 소유자 Windows PC 관리 설정·설치기, 한국어 승인 카드, 확인 창 전후 계수) | 구현·PR(2026-12-12), 독립 보안 검증·소유자 병합·Setup script 갱신·Windows 설치 대기 | [PERMISSIONS.md](operations/PERMISSIONS.md) 8장, 작업 기록 `PERMISSIONS-HARNESS` |
 | 0-11 | Preview·Production 분리(Preview 전용 Vercel 프로젝트·토큰, `production` 운영 계보, Preview 자율 병합·마이그레이션·고정 주소, 로컬 임시 DB) | 설계·구현 PR(2026-12-12), 소유자 병합·설정 도구 1회 대기 | [PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
