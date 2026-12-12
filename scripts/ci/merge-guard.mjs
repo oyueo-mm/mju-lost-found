@@ -238,7 +238,7 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   return line;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const { loadPr, ghGetAsync, repoFromArgs } = await import("./github-read.mjs");
   const write = await import("./github-write.mjs");
   const args = process.argv.slice(2);

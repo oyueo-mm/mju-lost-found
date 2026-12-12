@@ -118,7 +118,7 @@ export function classifyRisk(files) {
   return { risk, reasons, files: list.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   let files = [];
   if (args.includes("--pr")) {
