@@ -60,6 +60,8 @@ export function shapeProblems(key, value) {
 
 /** The deploy-preview.yml step that only the isolated token can complete (kept equal by a test). */
 export const ALIAS_STEP = "Move the fixed Preview address (isolated project)";
+/** The deploy-preview.yml step that deploys with the token (a run counts only if it actually ran; kept equal by a test). */
+export const DEPLOY_STEP = "Deploy (scripts/deployments/deploy.mjs preview)";
 
 /** Old GitHub Preview tokens (docs/CI_CD.md: gha-preview-<date>); the isolated ones are gha-preview-isolated-<date>. */
 export const OLD_TOKEN_NAME = /^gha-preview-\d{4}-\d{2}-\d{2}$/;
@@ -82,10 +84,10 @@ export function tokensToRevoke(tokens, keepName, storedAt) {
   if (same !== 1) return { revoke: [], problem: `${same} tokens are named ${keepName}: the stored token cannot be identified` };
   const guard = Date.parse(storedAt ?? "") - 3_600_000;
   if (!Number.isFinite(guard)) return { revoke: [], problem: "the time the token was stored is unknown" };
-  const revoke = list
-    .filter((t) => typeof t?.id === "string" && t.name !== keepName && (OLD_TOKEN_NAME.test(t.name ?? "") || ISOLATED_TOKEN_NAME.test(t.name ?? "")))
-    .filter((t) => Number.isFinite(t.createdAt) && Number(t.createdAt) < guard)
-    .map((t) => ({ id: t.id, name: t.name }));
+  const named = list.filter((t) => typeof t?.id === "string" && t.name !== keepName && (OLD_TOKEN_NAME.test(t.name ?? "") || ISOLATED_TOKEN_NAME.test(t.name ?? "")));
+  const undated = named.filter((t) => typeof t.createdAt !== "number" || !Number.isFinite(t.createdAt));
+  if (undated.length) return { revoke: [], problem: `the creation time of ${undated.map((t) => t.name).join(", ")} is unknown` };
+  const revoke = named.filter((t) => t.createdAt < guard).map((t) => ({ id: t.id, name: t.name }));
   return { revoke, problem: null };
 }
 

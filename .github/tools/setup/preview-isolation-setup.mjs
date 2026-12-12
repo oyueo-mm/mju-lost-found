@@ -60,7 +60,7 @@ import { checkPreviewEnv, readHidden, tokenFormatProblem } from "../secrets/core
 import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../../src/lib/devstats/vercelDeployment.mjs";
 import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
-  boundaryProblems, checkProductionRuleset, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
+  boundaryProblems, checkProductionRuleset, DEPLOY_STEP, envPlan, existingBranchProblem, googlePairProblem, isolatedTokenName,
   newTokenProvenProblem, OPTIONAL_KEYS, PLAIN_KEYS, tokensToRevoke, OWNERSHIP_KEYS, ownershipProblems, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH,
   PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem, shapeProblems, valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
@@ -480,7 +480,8 @@ async function acquireToken(name) {
     const now = clipboardRead();
     if (now && now !== before && !tokenFormatProblem(now)) {
       clipboardClear();
-      const cleared = clipboardRead() !== now;
+      const after = clipboardRead();
+      const cleared = after !== null && after !== now;
       console.log(cleared ? "  ✓ 토큰을 읽고 클립보드를 비웠습니다(Windows 클립보드 기록 Win+V를 쓰면 그 기록에서도 지우세요)" : "  주의: 클립보드를 비우지 못했습니다. 다른 텍스트를 복사해 덮어쓰세요");
       return now;
     }
@@ -508,7 +509,6 @@ function dispatchPreview() {
   send("POST", `repos/${REPO}/actions/workflows/deploy-preview.yml/dispatches`, { ref: "vercel", inputs: { alias: "false", csp_mode: "report-only" } });
   console.log("  Deploy Preview 실행 요청(vercel, 새 토큰으로 배포 → 고정 주소 이동 → 정리)");
 }
-const DEPLOY_STEP = "Deploy (scripts/deployments/deploy.mjs preview)";
 function runsWithSteps(sinceIso) {
   const runs = get(`repos/${REPO}/actions/workflows/deploy-preview.yml/runs?branch=vercel&per_page=20`)?.workflow_runs ?? [];
   return runs.filter((r) => Date.parse(r.created_at) > Date.parse(sinceIso)).map((r) => ({

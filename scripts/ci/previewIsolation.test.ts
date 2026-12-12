@@ -8,7 +8,7 @@ import { classifyRisk } from "./pr-risk.mjs";
 import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
-import { ALIAS_STEP, boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
+import { ALIAS_STEP, DEPLOY_STEP, boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
 const SHA = "a".repeat(40);
 const file = (filename: string, patch = "+x") => ({ filename, patch, status: "modified" });
@@ -216,9 +216,13 @@ describe("owner setup tool (pure parts)", () => {
       expect(r.problem).not.toBeNull();
     }
     // the new token created under the old naming habit (gha-preview-<date>) or a stray one made during the setup is kept
-    const sloppy = [...base, { id: "t2", name, createdAt: fresh }, { id: "t6", name: "gha-preview-2026-12-12", createdAt: fresh }, { id: "t7", name: "gha-preview-isolated-20261212-2032", createdAt: fresh }, { id: "t8", name: "gha-preview-2026-10-01" }];
+    const sloppy = [...base, { id: "t2", name, createdAt: fresh }, { id: "t6", name: "gha-preview-2026-12-12", createdAt: fresh }, { id: "t7", name: "gha-preview-isolated-20261212-2032", createdAt: fresh }, { id: "t8", name: "gha-preview-2026-10-01", createdAt: fresh }];
     expect(tokensToRevoke(sloppy, name, stored).revoke.map((t) => t.id)).toEqual(["t1"]);
     expect(tokensToRevoke(sloppy, name, "?").revoke).toEqual([]);
+    // an old-looking token whose creation time cannot be read stops the whole revoke (reported, nothing deleted)
+    const undated = tokensToRevoke([...base, { id: "t2", name, createdAt: fresh }, { id: "t5", name: "gha-preview-2026-10-01" }], name, stored);
+    expect(undated.revoke).toEqual([]);
+    expect(undated.problem).toMatch(/creation time/);
   });
   it("a Supabase key of the wrong kind is refused (a secret key must never be NEXT_PUBLIC_)", () => {
     const jwt = (payload: object) => `e30.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.s`;
@@ -238,7 +242,9 @@ describe("owner setup tool (pure parts)", () => {
     expect(newTokenProvenProblem({ storedAt: at, runs: [run({ steps: [{ name: ALIAS_STEP, conclusion: "skipped" }] })] })).not.toBeNull();
     expect(newTokenProvenProblem({ storedAt: at, runs: [run({ head_branch: "other" })] })).not.toBeNull();
     expect(newTokenProvenProblem({ storedAt: "?", runs: [run({})] })).not.toBeNull();
-    expect(readFileSync(".github/workflows/deploy-preview.yml", "utf8")).toContain(`- name: ${ALIAS_STEP}\n`);
+    const wf = readFileSync(".github/workflows/deploy-preview.yml", "utf8");
+    expect(wf).toContain(`- name: ${ALIAS_STEP}\n`);
+    expect(wf).toContain(`- name: ${DEPLOY_STEP}\n`);
   });
   it("an existing production branch is adopted only when it holds nothing unreviewed", () => {
     const live = "a".repeat(40), tip = "b".repeat(40);
