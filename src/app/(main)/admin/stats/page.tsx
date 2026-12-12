@@ -1,5 +1,6 @@
 import { PathAnalysisStats } from "@/components/admin/PathAnalysisStats";
 import { PostFunnelStats } from "@/components/admin/PostFunnelStats";
+import { SearchDemandStats } from "@/components/admin/SearchDemandStats";
 import { StatsSectionNavigation } from "@/components/admin/StatsSectionNavigation";
 import { AdminRoleFilters } from "@/components/admin/AdminRoleFilters";
 import { prisma } from "@/lib/db/prisma";
@@ -64,7 +65,7 @@ import { isTimelineKind, loadAdminActivity } from "@/lib/metrics/adminActivity";
 import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
 import { AlertIcon, ChevronRightIcon, InfoIcon } from "@/components/icons";
 
-// 운영 통계 (admin only). Read-only aggregates: no search text, no member
+// 운영 통계 (admin only). Read-only aggregates: no search text stored (only fixed vocabulary words are counted), no member
 // names -- 활성 회원 are counted from HMAC'd daily marks. Every number on
 // this page comes from one loadReport() call, the same one the Excel/CSV
 // export uses, so the screen and the files always agree.
@@ -238,7 +239,7 @@ export default async function AdminStatsPage({
             ? `${period.label} · 한국 시간 기준 · 조회 권한에 따라 관리자 활동을 표시합니다.`
             : tab === "dev"
               ? "서비스 개발·배포 이력: GitHub 커밋과 Vercel 배포(Production·Preview) · 한국 시간 기준 · 이용자 통계와는 별개입니다."
-              : `${period.label} · ${UNIT_TEXT[unit]} 집계 · 한국 시간 기준(진행 중인 기간은 오늘 현재까지) · 개인정보와 검색어 원문은 수집하지 않습니다.`}
+              : `${period.label} · ${UNIT_TEXT[unit]} 집계 · 한국 시간 기준(진행 중인 기간은 오늘 현재까지) · 개인정보와 검색 글은 수집하지 않고 정한 낱말만 집계합니다.`}
         </p>
       </div>
       <p role="note" className="text-xs text-muted-foreground">{AUDIENCE_NOTICE}</p>
@@ -446,6 +447,7 @@ export default async function AdminStatsPage({
       {/* 핵심 지표 */}
       <PostFunnelStats from={period.range.from} until={period.range.until} />
       <PathAnalysisStats from={period.range.from} until={period.range.until} />
+      <SearchDemandStats from={period.range.from} until={period.range.until} today={today} />
 
       <section id="stats-overview" data-stats-section="핵심 지표" tabIndex={-1} className="flex flex-col gap-2" aria-labelledby="stats-core">
         <h2 id="stats-core" className="text-base font-semibold text-foreground">
@@ -501,7 +503,7 @@ export default async function AdminStatsPage({
                   &lsquo;내 방문 통계에서 제외&rsquo;가 켜져, 로그아웃한 뒤의 방문도 세지 않습니다.
                 </li>
                 <li>
-                  IP·검색어·전체 URL·회원 정보는 저장하지 않고, 유입 경로는 정해진 분류로만, UTM은 영문·숫자 값만 셉니다. {sinceLabel("visit")}
+                  IP·전체 URL·회원 정보와 검색 글은 저장하지 않고(정한 낱말만 집계), 유입 경로는 정해진 분류로만, UTM은 영문·숫자 값만 셉니다. {sinceLabel("visit")}
                   부터 집계됩니다.
                 </li>
               </ul>
