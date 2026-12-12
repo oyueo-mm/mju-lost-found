@@ -8,6 +8,8 @@ const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const repoSettings = read(".claude/settings.json");
 const repo = repoSettings.permissions;
 const managed = read("scripts/cloud/managed/managed-settings.json");
+// 소유자 Windows PC용 관리 설정(scripts/cloud/windows/install-managed.ps1 이 설치). 클라우드 규칙 + PowerShell·Windows 인증 저장소.
+const win = read("scripts/cloud/windows/managed-settings.windows.json");
 // 정책 파일 자체를 지키는 규칙. 클라우드에만 있고, 경로 문자열로 막는 유일한 예외다(읽기는 Read 도구로 가능).
 const EXTRA_DENY = ["Edit(//etc/claude-code/**)", "Edit(//opt/mju/**)", "Bash(*/etc/claude-code*)", "Bash(*/opt/mju*)"];
 const hookCommands = (s: { hooks: Record<string, { hooks: { command: string }[] }[]> }, event: string) =>
@@ -51,7 +53,21 @@ describe("managed settings", () => {
   it("hooks only run the pinned scripts, never repo files", () => {
     expect(hookCommands(managed, "SessionStart")).toEqual(["bash /opt/mju/session-init.sh"]);
     expect(hookCommands(managed, "PreToolUse")).toEqual(["node /opt/mju/permission-guard.mjs"]);
-    expect(managed.hooks.PreToolUse[0].matcher).toBe("Bash");
+    expect(managed.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell");
+  });
+  it("the Windows managed settings pin the same rules and the guard outside the repo", () => {
+    expect(win.permissions.allow).toEqual(managed.permissions.allow.filter((r: string) => !r.startsWith("Edit(//")));
+    expect(win.permissions.ask.slice(0, managed.permissions.ask.length)).toEqual(managed.permissions.ask);
+    expect(win.permissions.ask.slice(managed.permissions.ask.length).every((r: string) => r.startsWith("PowerShell("))).toBe(true);
+    for (const r of repo.deny) expect(win.permissions.deny, r).toContain(r);
+    expect(win.permissions.deny).toEqual(expect.arrayContaining(["Edit(//c/Program Files/ClaudeCode/**)", "PowerShell(*ClaudeCode*)"]));
+    expect(win.permissions.allow.some((r: string) => /^(Bash|PowerShell)\(/.test(r))).toBe(false);
+    expect(win.permissions.disableBypassPermissionsMode).toBe("disable");
+    expect(win.allowManagedHooksOnly).toBe(true);
+    expect(win.allowManagedPermissionRulesOnly).toBe(true);
+    expect(win.hooks.PreToolUse).toHaveLength(1);
+    expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell");
+    expect(hookCommands(win, "PreToolUse")).toEqual(['node "C:/Program Files/ClaudeCode/mju/permission-guard.mjs"']);
   });
   it("the repo settings run the same guard from the checkout (local sessions)", () => {
     expect(hookCommands(repoSettings, "PreToolUse")).toEqual(['node "$CLAUDE_PROJECT_DIR/scripts/cloud/managed/permission-guard.mjs"']);

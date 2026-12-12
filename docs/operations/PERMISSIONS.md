@@ -11,7 +11,9 @@
 |---|---|---|
 | 관리 설정 | `/etc/claude-code/managed-settings.json` (Setup script가 고정 설치) | Edit·Read 규칙, 위험 명령 ask·deny 백스톱, 추가 작업 디렉터리(`/home/user`, `/tmp`, `/mnt/project-files`), auto 모드 맥락, 훅 등록. **셸(Bash) allow 규칙은 하나도 없다** |
 | 권한 가드 | `/opt/mju/permission-guard.mjs` (PreToolUse·Bash 훅, 고정 설치) | ① 위험 탐지: 묶인 명령·치환·`bash -c`·래퍼 안까지 보고 소유자 전용 동작은 deny, 확인이 필요한 동작은 ask. ② 엄격 허용 목록: 셸 명령 전체가 허용 목록 안일 때만 allow |
-| 저장소 설정 | `.claude/settings.json` | 로컬(Windows) 세션용. 같은 규칙과 같은 가드를 저장소 경로에서 실행한다 |
+| 저장소 설정 | `.claude/settings.json` | 로컬 세션용. 같은 규칙과 같은 가드를 저장소 경로에서 실행한다. 소유자 Windows PC는 8장의 관리 설정이 이것을 대신한다 |
+| 명령 실행 하네스 | `/opt/mju/mju-run.mjs`(클라우드, `mju-run`), `C:\Program Files\ClaudeCode\mju\`(Windows) | 명시 staging 커밋·비밀값 검사·강제 없는 Push·검증된 단계 실행. 8장 |
+| Windows 관리 설정 | `C:\Program Files\ClaudeCode\managed-settings.json` (`scripts/cloud/windows/install-managed.ps1`이 병합된 커밋에서 설치) | Bash·**PowerShell** 훅, bypass 모드 금지, 관리 훅만 실행. 8장 |
 
 Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 allow 뒤에도 deny·ask 규칙과 자체 검사(작업 폴더 밖 경로 등)를 다시 본다. 가드가 판정하지 않은 명령(허용 목록 밖)은 manual 모드에서는 사람 확인, auto 모드에서는 분류기가 정한다. 가드가 실패하면 셸 명령은 자동 허용되지 않는다(닫힌 쪽으로 실패).
 
@@ -86,7 +88,7 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 - 보안 경계가 아니다(맨 위). 저장소 코드 실행(테스트·빌드·저장소 도구 스크립트)이 허용되므로 코드를 고친 뒤 실행하면 가드를 거치지 않는 동작이 가능하다. GitHub Ruleset·Environments 승인·시크릿 분리가 최종 경계다.
 - 허용 목록이 좁아져 전보다 확인이 늘 수 있는 명령: 변수·명령 치환을 쓰는 셸, `node -e`·`python -c`, 허용 목록에 없는 옵션. 자주 쓰는 형태가 확인에 걸리면 위 5장 절차로 옵션을 더한다.
 - 인자 없는 `git push`는 대상이 upstream 설정에 달려 허용하지 않는다. 작업 브랜치는 `git push -u origin claude/<이름>`으로 Push한다.
-- 로컬 Windows 세션은 경로 형식이 달라 허용 목록의 경로 검사가 보수적으로 동작한다(작업 루트 밖으로 보이면 확인).
+- 로컬 Windows 세션은 경로 형식이 달라 허용 목록의 경로 검사가 보수적으로 동작한다(작업 루트 밖으로 보이면 확인). 2026-12-12부터 PowerShell 도구도 가드가 본다(8장).
 
 ## 7. 대체 가능한 명령은 확인 대신 거부 (2026-12-11)
 
@@ -119,3 +121,98 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 ### 7-4. 이미 멈춘 스레드 (실측)
 
 다른 세션에서 프로젝트 스레드를 멈추거나 확인 창에 답할 수 없다. `interrupt_session`은 "a non-user event from another session is not accepted", `send_message` priority `now`는 "an interrupting priority from another session is not accepted"로 거부됐다. priority `next`는 전달되지만 대기 중인 확인 창을 풀지 않는다(해당 사례는 사용자가 거부해 풀렸다). 따라서 멈춘 스레드는 화면에서 사람이 거부·승인해야 하고, 해결책은 처음부터 확인 창이 뜨지 않게 하는 것(7-2, 선택적으로 7-3)이다. 확인 창이 풀린 뒤에는 스레드 맥락이 그대로 이어진다.
+
+## 8. 통합 권한 하네스 (2026-12-12)
+
+목표: Preview 개발·테스트·수정·검증·Push·PR이 사람 확인 없이 돌고, 사람은 제품 방향·실사용 확인·Production 배포·중요 권한 변경에만 개입한다. 추가 AI 판단(유료 API) 없이 **결정론적 가드 + Claude Code 기본 기능(훅·관리 설정)**만 쓴다. bypassPermissions·전체 허용은 쓰지 않고, Windows 관리 설정은 bypass 모드를 끈다.
+
+### 8-1. 판정 네 가지
+
+| 판정 | 뜻 | 화면 |
+|---|---|---|
+| ALLOW | 허용 목록(2장) 안의 동작 | 확인 없이 실행 |
+| REWRITE | 그대로는 허용 목록 밖이지만 **의미가 같은 안전한 형태로 펼치면** 허용되는 명령. 훅이 `updatedInput`으로 바꾼 명령을 돌려주고, CLI가 바뀐 명령을 deny·ask 규칙으로 다시 검사한다 | 확인 없이 바뀐 명령 실행(사유에 원래·바뀐 명령) |
+| DENY | 소유자 전용 동작, 비밀값 노출, 그리고 대체 방법이 있는 명령(7장) | 확인 없이 거부, 사유에 대체 방법 |
+| ASK | 사람이 정해야 하는 동작(강제·삭제 Push, Production 배포·롤백, DB, 보호 파일, 워크플로 실행, 인증·설정 변경, Preview 분리 설정 적용) | 한국어 승인 카드(8-4) |
+
+판정은 문자열이 아니라 인자·실제 경로(심볼릭 링크 해석)·작업 폴더·현재 브랜치·대상 원격·묶인 명령 구조로 한다. REWRITE는 다음 네 가지만 한다. 펼친 결과가 ALLOW가 아니면 아무것도 바꾸지 않고, 펼친 결과가 DENY·ASK이면 그 판정을 낸다.
+
+1. `export PATH=/opt/node24/bin:$PATH && …` 접두어 제거(세션 훅이 이미 PATH를 맞춤).
+2. 앞쪽 `이름=리터럴` 대입을 리터럴로 펼침(특수 변수·`export`·치환·중복 대입은 펼치지 않음).
+3. `for V in 리터럴…; do 본문; done` 하나를 최대 50회 펼침(`break` 등 제어 키워드가 있으면 펼치지 않음).
+4. 인자 없는 `git push`, `git push -u origin`, `git push -u origin HEAD`를 현재 `claude/*` 브랜치 이름으로 명시.
+
+새로 거부(대체 안내)하는 것: `git add -A`·`--all`·`-u`·`.`·`:/`와 그 축약·묶음(→ 파일을 이름으로 staging, 또는 `mju-run commit`), `git commit -a`(옵션 묶음 포함), `node -e`·`-p`·`--eval`·표준 입력 실행(→ Write 도구로 파일을 만든 뒤 `node <파일>`), `gh auth status -t`(토큰 출력). 따옴표 안의 `>|`(커밋 메시지 등)는 더 이상 잘못 걸리지 않는다.
+
+### 8-2. PowerShell (소유자 Windows PC)
+
+Windows에서는 claude.ai 계정에 PowerShell 도구가 기본으로 켜지고 Bash 훅(`matcher: "Bash"`)은 PowerShell 호출을 보지 않는다(공식 문서). 실측(pwsh 7.7, 변경 전 정책): `Get-Content .env.preview.local`, `cat .env`, `git commit -m "$(Get-Content .env)"`가 **확인 없이 실행**됐다. 이제 훅 matcher는 `Bash|PowerShell`이고 가드가 PowerShell 명령을 판정한다.
+
+- 엄격한 부분 집합만 bash로 번역해 같은 허용 목록으로 판정한다: `Get-Content`(→ `cat`/`head`/`tail`), `Get-ChildItem`, `Select-String`, `Test-Path`, `Get-Item`, `Get-Location`, `Write-Output`, `Set-Location`, `Get-Command`, `Resolve-Path`, `Get-FileHash`, 파이프 필터(`Select-Object -First/-Last`, `Sort-Object`, `Measure-Object`, `Out-Null` 등), 네이티브 `git gh node npm npx vercel jq rg mju-run`. 구분자 `; && || |`와 리다이렉션 `> >> 2> 2>> 2>&1`만 허용.
+- `$`·백틱·괄호·중괄호·와일드카드·스플래팅·`--%`·PSDrive(`env:`, `HKLM:`)·축약된 매개변수·같은 스트림 중복 리다이렉션은 번역하지 않는다(→ 기본 확인). `npm`·`npx`·`vercel`·`mju-run`은 Windows에서 `.cmd`라 cmd.exe가 다시 해석하는 `% ^ & | < > !`가 든 인자도 번역하지 않는다.
+- 번역하지 못한 명령도 위험 검사는 한다: 인증 저장소(`GitHub CLI`, `com.vercel.cli`, `Microsoft\Credentials|Protect|Vault`, `*.dpapi`)·`$env:*TOKEN|SECRET|KEY…`·`env:` 목록·`GetEnvironmentVariable`·`-EncodedCommand`·다운로드+`iex`·비밀 파일 경로 단어는 deny, `cmd /c`·`powershell -c` 안쪽 명령과 각 구간은 bash와 같은 위험 판정(Production·DB·강제 Push 등).
+- 검증: 번역 결과를 실제 pwsh가 실행하는 인자와 대조하는 속성 테스트(`PWSH=<pwsh 경로>`일 때), 허용·거부·확인·절대 허용 금지 표, 무작위 퍼징(`scripts/cloud/permissionHarness.test.ts`).
+
+### 8-3. 명령 실행 하네스 `mju-run`
+
+복합 명령·변수·반복문 때문에 생기던 확인 창과 실수(넓은 staging, 비밀값 커밋, 강제 Push, 종료 코드 유실)를 줄이는 전용 실행기다([`mju-run.mjs`](../../scripts/cloud/managed/mju-run.mjs)). 클라우드는 Setup script가 `/opt/mju/mju-run.mjs`와 `/usr/local/bin/mju-run`을 고정 설치한다. 가드를 우회하지 않는다: 모든 단계는 실행 전에 같은 가드로 판정하고, allow가 아닌 단계가 하나라도 있으면 아무것도 실행하지 않는다.
+
+| 하위 명령 | 하는 일 | 종료 코드 |
+|---|---|---|
+| `check [--ps] -- <명령>` | 판정만 JSON으로(`class`·`reason`·`rewritten`) | 0 |
+| `commit (-F 파일 \| -m 메시지) -- <파일…>` | `claude/*` 브랜치에서만. 넓은 인자·폴더·비밀 경로·저장소 밖 경로 거부, 이미 다른 파일이 staging돼 있으면 거부. 정확히 그 파일만 `git add --` 후 staging 집합이 목록과 같은지 확인. 추가된 줄에서 비밀값 패턴·개인정보(전화번호, 예시가 아닌 이메일)를 찾으면 staging을 되돌리고 위치·종류만 출력. 커밋 SHA 출력 | 4 비밀값, 6 거부 |
+| `push [--branch claude/x]` | `git push -u origin <claude/*>`(강제 없음). 네트워크 오류는 2·4·8·16초 재시도, 원격이 앞서 있으면 fetch 후 `merge --no-edit`(충돌 시 `merge --abort`). 끝나면 `ls-remote`가 HEAD와 같은지 확인 | 5 충돌, 7 사후 확인 실패 |
+| `steps <계획.json> [--dry-run]` | 단계(`run` 인자 배열, `cwd`, `foreach`, `expect_exit`, `retry`, `fallback`, `require_exists`, `verify_exists`, `continue_on_error`)를 모두 미리 판정한 뒤 실행. 출력의 비밀값은 가림. 실패한 단계의 종료 코드를 그대로 돌려줌 | 3 사전 조건, 6 거부, 7 사후 확인 |
+
+가드도 `mju-run steps <계획>`을 볼 때 계획 파일을 읽어 단계 전부를 판정한다(거부 단계가 있으면 그 판정을 낸다). 계획 안에서 `mju-run`을 다시 부를 수 없고, 단계는 200개까지다.
+
+### 8-4. 승인 카드
+
+ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: `[승인 필요] 제목` / 목적 / 실제 변경 대상(원격·브랜치·파일) / 위험 / 되돌리기 가능 여부 / 권장 선택 / (판정 근거). 카드는 강제 Push, 원격 브랜치 삭제, 여러 참조·태그 Push, Production 배포, 롤백, DB, 보호 파일 쓰기, Actions 실행, 인증 변경, Vercel 설정, GitHub 설정 변경, Preview 분리 설정 적용에 있다. 승인은 여러 건을 모아 소유자에게 한 번에 보고한다(AGENTS.md).
+
+### 8-5. 소유자 Windows PC
+
+| 항목 | 내용 |
+|---|---|
+| 설치 | 관리자 PowerShell에서 `.\scripts\cloud\windows\install-managed.ps1 -Commit <vercel에 병합된 커밋 40자리>`(계획·해시만) → 같은 명령에 `-Apply`. 작업 트리가 아니라 **병합된 커밋**에서 파일을 꺼내고(`git archive` + blob 해시 대조), `origin/vercel`에 병합되지 않은 커밋은 거부한다. 기존 관리 설정은 `.bak-<시각>`으로 남기고, 설치 후 대표 명령 6개로 자체 점검한다 |
+| 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
+| 설정 | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json): 클라우드와 같은 규칙 + PowerShell 규칙 + Windows 인증 저장소 읽기 deny, `disableBypassPermissionsMode: "disable"`, `allowManagedHooksOnly: true`(저장소·사용자 훅은 실행 안 됨 → 작업 트리의 가드를 고쳐도 적용되지 않음), `allowManagedPermissionRulesOnly: true`(저장소·사용자·로컬 설정의 권한 규칙 무시 → 에이전트가 `.claude/settings.local.json`에 allow 규칙을 써도 적용되지 않음. 확인 창에서 "항상 허용"을 골라도 저장되지 않는다) |
+| 영향 범위 | 관리 설정은 **PC 전체 Claude Code**에 적용된다. 다른 프로젝트에서도 같은 가드가 돈다(`git add -A`는 대체 안내와 거부 등). 되돌리기: 관리자 권한으로 `managed-settings.json` 삭제 또는 `.bak` 복원 |
+| 모드 | Desktop·Remote Control은 로컬 설정과 훅을 그대로 쓴다. 폴더별 권한 모드 선택은 사용자가 화면에서 auto로 고른다(Desktop은 폴더별로 기억, Remote Control은 `claude remote-control --permission-mode auto`) |
+| 자격증명 분리 | Preview 자동화의 주체는 GitHub Actions(프로젝트 한정 토큰, [PREVIEW-ISOLATION](PREVIEW-ISOLATION.md))이고 PC의 Production 자격증명은 쓰지 않는다. PC의 gh·Vercel 인증 파일 읽기는 deny, Production 배포·DB 명령은 ask. 더 강한 분리가 필요하면 Production 작업 전용 Windows 사용자 계정을 따로 두고 Claude Code는 일반 계정에서만 실행한다(권장, 선택) |
+
+### 8-6. 확인 창 전후 비교
+
+도구: [`prompt-count.mjs`](../../scripts/cloud/permissions/prompt-count.mjs). 실제 CLI를 SDK(stream-json) 모드로 가짜 Messages API에 붙여, 작업 흐름 코퍼스([`workflow-corpus.mjs`](../../scripts/cloud/permissions/workflow-corpus.mjs): 일상 흐름·실제로 확인이 떴던 명령·소유자 커밋 규칙·적대적 사례·PowerShell)의 각 호출이 확인 창 요청(`can_use_tool`)을 일으켰는지 센다. 외부 명령은 가짜 실행 파일이라 실제로 실행되지 않는다. 변경 전은 `--ref <커밋>`으로 그 커밋의 정책 파일을 꺼내 잰다.
+
+2026-12-12 실측(실제 CLI 2.1.346, default 모드, 변경 전 = `--ref HEAD`(PR 직전 `vercel`), PowerShell은 Linux pwsh 7.7로 대신):
+
+| 프로필 | 사례 | 확인 창 | 안전한 명령(allow·rewrite)의 확인 창 | 위험 명령이 확인 없이 실행 | 기대 불일치 |
+|---|---|---|---|---|---|
+| 로컬(Windows), 변경 전: 저장소 설정·Bash 훅만 | 90(셸 53, PowerShell 37) | 50 | 20 / 43 | 5(셸 2, PowerShell 3: `.env` 읽기 등) | 31 |
+| 로컬(Windows), 변경 후: Windows 관리 설정 | 90 | **18** | **0** / 43 | **0** | 1 |
+| 클라우드, 변경 전 | 53(셸) | 23 | 8 / 24 | 2 | 13 |
+| 클라우드, 변경 후 | 53 | **9** | **0** / 24 | **0** | 1 |
+
+변경 후 남은 확인 창은 모두 사람이 정해야 하는 동작(강제 Push·워크플로 파일 쓰기 등 ask 7건, 판정할 수 없는 PowerShell·셸 구문 10건, 프로세스 치환 1건)이다. 불일치 1건(`seen.commit-msg-gt-pipe`, 커밋 메시지 따옴표 안의 `>|`)은 측정 환경에 이미 설치된 **옛 가드**가 함께 돌며 거부한 것이다(CLI는 설치된 관리 설정을 항상 함께 읽는다, 4장 MASKED와 같은 현상). 새 가드는 allow이고(단위 테스트), Setup script 갱신 뒤 사라진다. 같은 이유로 셸 사례의 변경 후 수치는 옛 가드가 더 엄격한 경우를 포함한 상한값이다.
+
+재현: `node scripts/cloud/permissions/prompt-count.mjs --profile windows --pwsh <pwsh>`(변경 전은 `--profile local --ref <커밋>`), `--profile cloud [--ref <커밋>]`.
+
+### 8-7. 독립 보안 검증 반영 (PR #40, 1차 fail blockers=5)
+
+| 발견 | 수정 |
+|---|---|
+| `node …/mju-run.mjs commit -F .env`가 allow(가드가 읽기 검사 문맥을 넘기지 않음), 실행기도 `-F` 미검사 | 가드는 문맥 없이 mju-run을 허용하지 않음. 실행기는 메시지 파일의 실제 경로가 비밀 파일·작업 루트 밖이면 거부하고, 메시지 내용도 비밀값·개인정보 검사 |
+| PowerShell 따옴표 친 `'--%'`가 실제 pwsh에서 중지 구문으로 동작(`%VAR%` 펼침) | 명령 어디든 `--%`가 있으면 번역하지 않음 |
+| Windows `mju-run steps`가 npm·npx·vercel 인자를 cmd.exe로 넘김 | 계획 판정에서 이 명령의 인자는 cmd 메타 글자 금지(`.cmd` 직접 지정도 금지), 실행기도 실행 직전 다시 확인 |
+| 대소문자 무시 파일 시스템(`.CLAUDE/`, `.NPMRC`, `agents.md`) | 보호·비밀 경로 비교를 모든 플랫폼에서 대소문자 무시로 |
+| Windows 이름 정규화(`.env.`, `'.env '`, `.env::$DATA`, `ENV~1`) | 구성 요소의 끝 점·공백·NTFS 스트림을 지운 이름으로 비교, 8.3 짧은 이름은 자동 허용하지 않음, Windows는 native realpath |
+| (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내) |
+| (권고) `git fetch origin a:refs/remotes/origin/vercel`로 로컬 참조 위조 → 설치기 병합 확인 우회 | fetch는 참조 이름만 허용(`src:dst`·`+` 불가). 설치기는 `ls-remote`로 원격의 실제 끝을 확인 |
+| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | Windows 관리 설정에 `allowManagedPermissionRulesOnly: true` |
+
+### 8-8. 남은 한계
+
+- 실제 Windows·Remote Control 세션 실측은 소유자 PC 설치 뒤에 한다(이 환경은 Linux + pwsh로 대신 측정). Windows 경로·`.cmd` 해석 차이는 보수적으로(확인) 처리한다.
+- auto 모드에서 가드가 판정하지 않은 명령은 분류기가 정한다. 가드의 ALLOW·REWRITE·DENY·ASK는 모드와 무관하게 같다(훅 판정이 먼저).
+- 가드는 여전히 보안 경계가 아니다(맨 위). 최종 경계는 GitHub Ruleset·Environments 승인·자격증명 분리다.

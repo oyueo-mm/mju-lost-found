@@ -133,7 +133,6 @@ describe("permission guard: no decision (rules and mode decide)", () => {
     "python3 scripts/x.py",
     "python3 -m json.tool a.json",
     "perl script.pl",
-    "node -e 'console.log(1)'",
     "git push origin feature/x",
     "git push", // 대상이 upstream 설정에 달림
     "git push -u origin", // 위와 같음
@@ -243,6 +242,18 @@ describe("permission guard: replaceable commands are denied with an alternative,
     "perl -ne 'print' src/a.ts",
     "echo x >| src/a.ts",
     "git grep --untracked SECRET",
+    // 2026-12-12: 인라인 node(확인 창에 걸리던 명령)와 광범위 staging(소유자 커밋 규칙)도 대체 방법과 함께 거부
+    "node -e 'console.log(1)'",
+    "node -p 1",
+    "node --eval=1",
+    "node - <<'E'\nconsole.log(1)\nE",
+    "git add -A",
+    "git add .",
+    "git add -u",
+    "git add --al",
+    "git add :/",
+    "git commit -am 'x'",
+    "git commit --all -m x",
   ])("%s", (cmd) => {
     const r = decide(cmd, ctx);
     expect(r.decision).toBe("deny");

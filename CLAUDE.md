@@ -11,6 +11,7 @@
   - 확인 창을 줄이는 습관: 파일 수정은 Edit·Write 도구, 읽기·검색은 Read·Grep·Glob 또는 단일 명령. `sed -i`·heredoc 쓰기·긴 복합 명령으로 편집하지 않는다. 저장소로는 `cd /home/user/mju-lost-found`를 따로 한 번 실행한다(`cd 다른폴더 && git ...`은 확인 대상). Push는 `git push -u origin claude/<이름>`처럼 대상을 적는다.
   - 계속 확인·거부되는 것: 강제 Push·원격 브랜치 삭제(확인), `vercel`·`main` 직접 Push·PR 병합·리뷰 승인 API·배포 승인·GitHub 보안 설정·시크릿(거부), Production 배포·롤백·운영 DB·마이그레이션 적용(확인). 확인 창이 뜨면 우회하지 말고 사용자 조작 목록에 모은다.
   - 권한 판정을 실제 CLI로 확인: `node scripts/cloud/permissions/harness.mjs`(Setup script 적용 뒤 `--installed`).
+  - 명령 실행 하네스(`docs/operations/PERMISSIONS.md` 8장): 커밋은 `mju-run commit -F <메시지파일> -- <파일…>`(명시 staging·비밀값/개인정보 검사), Push는 `mju-run push`(현재 `claude/*` 브랜치, 강제 없음, 뒤처지면 병합, 원격 일치 확인), 여러 단계는 `mju-run steps <계획.json>`(모든 단계를 가드가 미리 판정). 판정만 보려면 `mju-run check -- <명령>`. Setup script 적용 전이거나 로컬이면 `node scripts/cloud/managed/mju-run.mjs …`. `git add -A`·`git commit -a`·`node -e`는 대체 안내와 함께 거부된다.
 - 프로젝트 스레드는 저장소 밖(`/home/user`)에서 시작하지만, Setup script가 적용된 환경에서는 관리 설정의 SessionStart 훅이 저장소를 찾아 Node 24·의존성·생성물을 준비한다(`MJU-INIT … managed=… guard=…`). `export PATH`는 필요 없다. 훅 출력이 없을 때만 `CLAUDE_PROJECT_DIR=$PWD bash scripts/cloud/session-start.sh`를 저장소에서 한 번 실행한다.
 - 실제 모델·Effort·5시간 한도 상태는 `get_session`(`session_context.model`, `effort_level`, `last_served_model`, `rate_limit_info`)으로 확인한다. PR을 만들면 `subscribe_pr_activity`로 구독하고 턴을 끝낸다(폴링 금지).
 - 로컬 Windows 세션: Vitest는 PowerShell에서 실행한다. Git Bash에서 `vercel curl /경로`, `vercel api /경로`는 `MSYS_NO_PATHCONV=1`이 필요하다.
