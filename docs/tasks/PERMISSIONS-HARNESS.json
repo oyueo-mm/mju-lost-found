@@ -7,8 +7,10 @@
   "risk": "high",
   "thread": "통합 권한 하네스 구축",
   "branch": "claude/project-thread-nq57d0",
-  "prs": [],
-  "head": null,
+  "prs": [
+    40
+  ],
+  "head": "2c5e3b1",
   "scope": {
     "files": [
       "scripts/cloud/managed/permission-guard.mjs",
