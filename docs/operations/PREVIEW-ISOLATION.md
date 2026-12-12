@@ -39,7 +39,7 @@
 | Vercel 프로젝트 | **`mju-find-preview`(신규)**, Git 미연동, Standard Protection | `mju-lost-found-vercel`(기존). 이후 Preview 배포를 만들지 않는다 |
 | 고정 주소 | `mju-lost-found-preview.vercel.app`(기존 별칭을 새 프로젝트로 옮김: Google OAuth 리디렉트 재등록 불필요) | `mju-find.vercel.app` |
 | Supabase | 기존 Preview 프로젝트(`swqv…`) | 기존 Production 프로젝트(`tmif…`) |
-| Google OAuth | 기존 Preview 클라이언트 | 기존 Production 클라이언트 |
+| Google OAuth | 지금 Preview 환경 변수의 클라이언트 그대로(옛 프로젝트 Preview 값 복사) | 지금 Production 클라이언트 그대로 |
 | 배포 자격증명 | GitHub `preview` 환경의 **새 프로젝트 한정 토큰**(`mju-find-preview`만) | **소유자 PC의 Vercel 로그인만.** GitHub·클라우드 세션에는 두지 않는다 |
 | DB 자격증명 | GitHub `preview` 환경 `PREVIEW_DATABASE_URL`·`PREVIEW_DIRECT_URL`(기존), Vercel `mju-find-preview` 환경 변수 | 소유자 PC와 Vercel Production 환경 변수만 |
 | 병합 | 에이전트 자동 병합(아래 4장 조건) | 소유자 |
@@ -53,7 +53,7 @@
 | Preview 워크플로·에이전트 코드가 Production에 배포 | Preview 토큰은 `mju-find-preview` 한정. 설정 도구가 등록 전에 **Production 프로젝트 조회·배포 목록·별칭 이동이 거부됨을 실측**하고 하나라도 허용되면 저장하지 않는다(8장 V4) | 기술(Vercel 서버) |
 | GitHub에서 Production 배포·롤백 워크플로 실행 | GitHub `production` 환경에 시크릿을 **등록하지 않는다**. 워크플로는 남지만 토큰이 없어 아무것도 못 한다. 실행 ref도 `production`만 | 기술(자격증명 부재) |
 | 에이전트가 소유자 권한으로 승인·우회 병합 | `production`에 들어가도 배포는 소유자 PC에서만 일어난다. `deploy.mjs production`은 체크아웃이 `origin/production` 끝과 같고 작업 트리가 깨끗해야 배포한다 | 기술(배포 위치) + 가드(병합) |
-| Preview 코드가 운영 비밀값을 읽음 | `mju-find-preview`의 환경 변수는 Preview 값만, `VERCEL_API_TOKEN`·`GITHUB_TOKEN`은 넣지 않고 서명·암호 키(`AUTH_SECRET`, `CRON_SECRET`, `WITHDRAWN_IDENTITY_SECRET`, VAPID)는 새로 만든다. Production 데이터에 닿는 값은 **값 자체로 Preview 소유를 증명해야 쓴다**(Production 값과 비교하지 않는다. Sensitive라 읽을 수 없고 읽지도 않는다): DB URL·Supabase URL은 호스트, Supabase JWT 키는 안의 `ref`, `sb_*` 키는 Preview 프로젝트가 받아들이는지(공개 `/auth/v1/settings`), Realtime 서명 키는 Preview 공개 JWKS에 있고 Production 공개 JWKS에 없는지. 확인할 수 없으면 거부(dry-run에도 표시). Google OAuth 클라이언트는 두 환경이 하나를 공유한다(재등록 없음, Production 데이터 접근 아님) | 기술(값 분리) |
+| Preview 코드가 운영 비밀값을 읽음 | `mju-find-preview`의 환경 변수는 Preview 값만, `VERCEL_API_TOKEN`·`GITHUB_TOKEN`은 넣지 않고 서명·암호 키(`AUTH_SECRET`, `CRON_SECRET`, `WITHDRAWN_IDENTITY_SECRET`, VAPID)는 새로 만든다. Production 데이터에 닿는 값은 **값 자체로 Preview 소유를 증명해야 쓴다**(Production 값과 비교하지 않는다. Sensitive라 읽을 수 없고 읽지도 않는다): DB URL·Supabase URL은 호스트, Supabase JWT 키는 안의 `ref`, `sb_*` 키는 Preview 프로젝트가 받아들이고 같은 호출의 가짜 키는 거부하는지(공개 `/auth/v1/settings`), Realtime 서명 키는 Preview 공개 JWKS에 있고 Production 공개 JWKS에 없는지. 확인할 수 없으면 거부(dry-run에도 표시). Google OAuth 값은 지금 Preview 환경의 값을 그대로 쓰며, 두 환경이 같은 클라이언트를 쓰더라도 그 값으로 Production 데이터에 접근할 수는 없어 같은 값을 허용한다 | 기술(값 분리) |
 | Preview 앱이 Production DB에 접속 | `accessPolicy.mjs`: Preview 런타임은 Preview DB만(기존). Preview 프로젝트에는 Production URL이 없다 | 기술(기존) |
 | 로컬 테스트가 원격 DB에 접속 | `local-test-db.mjs`는 상속받은 DB 변수를 지우고 127.0.0.1 URL만 넘긴다(6장). 실수 방지 장치이지 보안 경계는 아니다(`node`·`npm`·`npx`는 임의 코드를 돌릴 수 있다) | 실수 방지 |
 | Preview 토큰 유출 | 피해 범위 = Preview 프로젝트·Preview DB(테스트 데이터). 90일 만료, 갱신 시 같은 증명. 매 Preview 실행의 `preview-alias.mjs check`도 그 토큰으로 Production 프로젝트 조회가 거부되는지 다시 확인한다 | 범위 제한 |

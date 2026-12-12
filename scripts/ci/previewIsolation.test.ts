@@ -163,9 +163,11 @@ describe("owner setup tool (pure parts)", () => {
     expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", jwt({ ref: "someoneelse00000000x" }), {})).not.toEqual([]);
     expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", jwt({ ref: PREV, role: "service_role" }), {})).toEqual([]);
   });
-  it("an sb_* key (no ref inside) must be accepted by the Preview project; no answer is a refusal", () => {
-    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", { apikeyStatus: 200 })).toEqual([]);
-    for (const s of [401, 403, 500, null]) expect(ownershipProblems("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x", { apikeyStatus: s })).not.toEqual([]);
+  it("an sb_* key (no ref inside) must be accepted by the Preview project while a fake key is not; no answer is a refusal", () => {
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", { apikeyStatus: 200, fakeApikeyStatus: 401 })).toEqual([]);
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", { apikeyStatus: 200, fakeApikeyStatus: 403 })).toEqual([]);
+    for (const f of [200, 500, null, undefined]) expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", { apikeyStatus: 200, fakeApikeyStatus: f }).join()).toMatch(/fake key/);
+    for (const s of [401, 403, 500, null]) expect(ownershipProblems("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x", { apikeyStatus: s, fakeApikeyStatus: 401 })).not.toEqual([]);
     expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", {})).not.toEqual([]);
   });
   it("the realtime signing key must be a Preview signing key and not a Production one", () => {

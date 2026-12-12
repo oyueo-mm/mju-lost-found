@@ -14,9 +14,8 @@ export const VARIABLES = [["MJU_AUTO_PREVIEW_DAILY_MAX", "6"], ["MJU_PREVIEW_KEE
  * How each Vercel environment variable of the Preview project is obtained.
  *   copy        the Preview value (old project's Preview env, else .env.preview.local, else hidden input);
  *               refused unless it is shown to be Preview's (valueProblems, ownershipProblems). Configuration that
- *               both environments legitimately share (GOOGLE_CLIENT_ID/SECRET: one OAuth client with both redirect
- *               URIs; ADMIN_ACTIVITY_VIEWER_IDS; VAPID_SUBJECT) may be equal to Production's: none of it reaches
- *               Production data
+ *               may legitimately equal Production's (GOOGLE_CLIENT_ID/SECRET if one OAuth client serves both;
+ *               ADMIN_ACTIVITY_VIEWER_IDS; VAPID_SUBJECT) is allowed: none of it reaches Production data
  *   regenerate  a fresh random value: a signing/encryption key shared with Production would let Preview
  *               code forge Production cookies or hashes
  *   never       not given to Preview code at all (account/API tokens: Preview runs agent-merged code)
@@ -97,16 +96,20 @@ export function jwtRef(value) {
  * Production project). Fail-closed: an unreadable answer is a problem, not a pass.
  *   Supabase key   a JWT must name the Preview ref; an sb_* key must be ACCEPTED by the Preview project
  *                  (live.apikeyStatus: HTTP status of GET https://<preview>.supabase.co/auth/v1/settings with it)
+ *                  while a random fake key is REJECTED by the same call (live.fakeApikeyStatus 401/403), so an
+ *                  endpoint that answers 200 to anything proves nothing
  *   realtime JWK   its kid/x/y must be among the Preview project's signing keys and NOT among Production's
  *                  (live.previewJwks / live.productionJwks: /auth/v1/.well-known/jwks.json, null when unreadable)
  * @param {string} key @param {string} value
- * @param {{apikeyStatus?: number | null, previewJwks?: {keys?: any[]} | null, productionJwks?: {keys?: any[]} | null}} live
+ * @param {{apikeyStatus?: number | null, fakeApikeyStatus?: number | null, previewJwks?: {keys?: any[]} | null, productionJwks?: {keys?: any[]} | null}} live
  */
 export function ownershipProblems(key, value, live = {}) {
   if (SUPABASE_KEYS.has(key)) {
     const ref = jwtRef(value);
     if (ref) return ref === PREVIEW_DB_PROJECT ? [] : [`${key}: issued for ${ref === PRODUCTION_DB_PROJECT ? "the Production" : "another"} Supabase project`];
-    return live.apikeyStatus === 200 ? [] : [`${key}: not accepted by the Preview Supabase project (HTTP ${live.apikeyStatus ?? "error"}): not a Preview key, or it could not be checked`];
+    if (live.apikeyStatus !== 200) return [`${key}: not accepted by the Preview Supabase project (HTTP ${live.apikeyStatus ?? "error"}): not a Preview key, or it could not be checked`];
+    if (live.fakeApikeyStatus !== 401 && live.fakeApikeyStatus !== 403) return [`${key}: could not be checked: the Preview project did not reject a fake key (HTTP ${live.fakeApikeyStatus ?? "error"})`];
+    return [];
   }
   if (key === "MJU_REALTIME_PRIVATE_JWK") {
     let jwk = null;

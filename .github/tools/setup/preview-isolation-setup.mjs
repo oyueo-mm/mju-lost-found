@@ -29,6 +29,8 @@
 // it never deploys Production and never authenticates against the Production Supabase project (it reads that
 // project's PUBLIC signing keys, to refuse a Production realtime key). Preview secrets are proven to be Preview's
 // (previewIsolation.mjs valueProblems/ownershipProblems) before anything is written; the dry run shows the verdict.
+// "Dry run (GET only)" means nothing is changed anywhere; to prove ownership it does send each Preview Supabase key
+// to the Preview project's own public endpoint (and a fake one for comparison), never to Production.
 // An existing `production` branch is adopted only if it holds nothing unreviewed (existingBranchProblem).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -258,7 +260,8 @@ async function ownership(key, value) {
     previewJwks: await publicJson(`https://${PREVIEW_DB_PROJECT}.supabase.co/auth/v1/.well-known/jwks.json`),
     productionJwks: await publicJson(`https://${PRODUCTION_DB_PROJECT}.supabase.co/auth/v1/.well-known/jwks.json`),
   };
-  const live = { ...signingKeys, ...(key === "MJU_REALTIME_PRIVATE_JWK" ? {} : { apikeyStatus: await previewApikeyStatus(value) }) };
+  const live = key === "MJU_REALTIME_PRIVATE_JWK" ? { ...signingKeys }
+    : { ...signingKeys, apikeyStatus: await previewApikeyStatus(value), fakeApikeyStatus: await previewApikeyStatus(`sb_publishable_${randomBytes(16).toString("hex")}`) };
   return ownershipProblems(key, value, live);
 }
 
