@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { PREVIEW_ALIAS } from "../../src/lib/devstats/vercelDeployment.mjs";
 import { cspModeFromHeaders, parseHeaderBlock, resolveCspMode } from "./cspMode.mjs";
 import { vercelScopeArgs } from "./vercelScope.mjs";
+import { productionReleaseCheck } from "./releaseCheck.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The CLI's remembered default scope can differ from the linked project.
@@ -99,7 +100,16 @@ if (dryRun) {
 }
 
 const status = spawnSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
-if (status) console.warn("주의: 커밋하지 않은 변경이 있습니다. 배포는 gitDirty로 기록되고 커밋과 정확히 일치하지 않을 수 있습니다.");
+// Preview isolation (docs/operations/PREVIEW-ISOLATION.md 5장): Production is released only from the
+// owner-merged `production` branch. Once that branch exists, deploy exactly its tip from a clean tree.
+if (target === "production") {
+  const remote = spawnSync("git", ["ls-remote", "origin", "refs/heads/production"], { cwd: ROOT, encoding: "utf8" });
+  const tip = /^([0-9a-f]{40})\s/.exec(remote.stdout ?? "")?.[1];
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+  const decision = productionReleaseCheck({ lsRemoteStatus: remote.status, tip, head, dirty: Boolean(status) });
+  if (!decision.ok) { console.error(decision.message); process.exit(1); }
+  console.log(decision.message);
+} else if (status) console.warn("주의: 커밋하지 않은 변경이 있습니다. 배포는 gitDirty로 기록되고 커밋과 정확히 일치하지 않을 수 있습니다.");
 
 // The generated Prisma client (src/generated/prisma) is gitignored but IS
 // uploaded, and `next build` does not regenerate it. A client generated on

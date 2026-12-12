@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+# local throw-away test database (scripts/db/local-test-db.mjs)
+/.local-db/
 
 # next.js
 /.next/

@@ -1,5 +1,7 @@
 # CI/CD와 배포 체계
 
+> **Preview·Production 분리(2026-12-12 설계, 소유자 설정 전까지 휴면)**: Preview는 별도 Vercel 프로젝트 `mju-find-preview`와 그 프로젝트 한정 토큰, 운영 계보는 `production` 브랜치(소유자 병합), Production 자격증명은 GitHub에 두지 않는다. 적용되면(`MJU_PREVIEW_ISOLATION=on`) 아래 3·4장의 "Preview 토큰도 Production 권한을 가진다" 전제와 Production 워크플로 브랜치(`vercel` → `production`)가 바뀐다. 설계·절차: [operations/PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md).
+
 2026-12-07 작성, 2026-12-08 보안 보완. 로컬 Vercel CLI 배포를 GitHub Actions로 옮기는 설계와 현재 상태다. **새 체계가 실제 배포로 검증될 때까지 기존 CLI 절차([operations/deployment.md](operations/deployment.md))가 비상 복구 수단으로 그대로 유효하다.**
 
 ## 1. 목표 흐름
