@@ -62,7 +62,14 @@ export const INFRA_PATHS = [
   /^certs\//,
   /^src\/lib\/devstats\/vercelDeployment\.mjs$/,
   /^src\/lib\/db\/accessPolicy\.mjs$/,
+  // imported by prisma7.config.ts: runs in the Preview migrate step and in the owner's Production migrations
+  /^src\/lib\/db\/tls\.ts$/,
+  // helpers the agent's permission guard runs without asking, with the owner's GitHub token
+  /^scripts\/(dev|context)\//,
 ];
+
+/** The production branch counts as protected only with these rules in force (the setup's ruleset). */
+export const PRODUCTION_RULES = ["deletion", "non_fast_forward", "pull_request"];
 
 /** Pure: the switch as the workflow (env) or a caller sees it. Anything but exactly "on" is off. */
 export const isolationOn = (value) => value === "on";
@@ -198,8 +205,15 @@ export async function automationArmed(repo, ghGetAsync) {
  * @param {string} repo @param {(path: string) => Promise<any>} ghGetAsync @param {Record<string, string | undefined>} [env]
  */
 export async function readIsolation(repo, ghGetAsync, env = process.env) {
-  if (env.GITHUB_ACTIONS === "true") return isolationOn(env.MJU_PREVIEW_ISOLATION);
-  try { return isolationOn((await ghGetAsync(`repos/${repo}/actions/variables/MJU_PREVIEW_ISOLATION`))?.value); } catch { return false; }
+  try {
+    const on = env.GITHUB_ACTIONS === "true" ? isolationOn(env.MJU_PREVIEW_ISOLATION) : isolationOn((await ghGetAsync(`repos/${repo}/actions/variables/MJU_PREVIEW_ISOLATION`))?.value);
+    if (!on) return false;
+    // the variable alone is not enough: without the protected production branch the owner would still deploy
+    // vercel, so agent-merged high changes would reach Production the old way (PREVIEW-ISOLATION.md 3장)
+    const rules = await ghGetAsync(`repos/${repo}/rules/branches/production`);
+    const types = new Set((Array.isArray(rules) ? rules : []).map((r) => r?.type));
+    return PRODUCTION_RULES.every((t) => types.has(t));
+  } catch { return false; }
 }
 
 export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {

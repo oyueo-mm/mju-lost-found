@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
 import { guardDecision, INFRA_PATHS, isolationOn, ownerMergeReasons, readIsolation } from "./merge-guard.mjs";
 import { classifyRisk } from "./pr-risk.mjs";
-import { deploymentHost, deploymentProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
+import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
-import { boundaryProblems, checkProductionRuleset, envPlan, envRule, productionRuleset, productionStartProblem, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
+import { boundaryProblems, checkProductionRuleset, envPlan, envRule, existingBranchProblem, jwtRef, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
 const SHA = "a".repeat(40);
 const file = (filename: string, patch = "+x") => ({ filename, patch, status: "modified" });
@@ -34,7 +34,7 @@ describe("merge-guard with Preview isolation", () => {
     ".github/workflows/deploy-preview.yml", ".claude/settings.json", "scripts/ci/merge-guard.mjs", "scripts/deployments/preview-alias.mjs",
     "scripts/cloud/env-setup.sh", "scripts/db/local-test-db.mjs", "scripts/backup/x.mjs", "package.json", "package-lock.json", "tools/package.json",
     "vercel.json", "next.config.ts", "prisma7.config.ts", ".env.preview.local", "certs/x.crt", "src/lib/devstats/vercelDeployment.mjs",
-    "src/lib/db/accessPolicy.mjs", ".npmrc", ".vercelignore",
+    "src/lib/db/accessPolicy.mjs", ".npmrc", ".vercelignore", "src/lib/db/tls.ts", "scripts/dev/gh-get.mjs", "scripts/context/task-state.mjs",
   ])("infrastructure %s stays the owner's merge even with the switch", (path) => {
     const files = [...app, file(path)];
     expect(INFRA_PATHS.some((re) => re.test(path))).toBe(true);
@@ -57,10 +57,19 @@ describe("merge-guard with Preview isolation", () => {
   it("the switch is exactly 'on'; in Actions it comes from the environment, elsewhere from the API, errors mean off", async () => {
     for (const v of ["ON", "true", "1", " on", undefined, ""]) expect(isolationOn(v)).toBe(false);
     expect(isolationOn("on")).toBe(true);
-    expect(await readIsolation("o/r", async () => ({ value: "on" }), { GITHUB_ACTIONS: "true", MJU_PREVIEW_ISOLATION: "off" })).toBe(false);
-    expect(await readIsolation("o/r", async () => ({ value: "off" }), { GITHUB_ACTIONS: "true", MJU_PREVIEW_ISOLATION: "on" })).toBe(true);
-    expect(await readIsolation("o/r", async () => ({ value: "on" }), {})).toBe(true);
+    const rules = [{ type: "deletion" }, { type: "non_fast_forward" }, { type: "pull_request" }, { type: "required_status_checks" }];
+    const api = (variable: string, branchRules: unknown = rules) => async (path: string) => (path.endsWith("/rules/branches/production") ? branchRules : { value: variable });
+    expect(await readIsolation("o/r", api("on"), { GITHUB_ACTIONS: "true", MJU_PREVIEW_ISOLATION: "off" })).toBe(false);
+    expect(await readIsolation("o/r", api("off"), { GITHUB_ACTIONS: "true", MJU_PREVIEW_ISOLATION: "on" })).toBe(true);
+    expect(await readIsolation("o/r", api("on"), {})).toBe(true);
     expect(await readIsolation("o/r", async () => { throw new Error("HTTP 403"); }, {})).toBe(false);
+  });
+  it("the switch alone is not enough: the protected production branch must exist", async () => {
+    const env = { GITHUB_ACTIONS: "true", MJU_PREVIEW_ISOLATION: "on" };
+    expect(await readIsolation("o/r", async () => [], env)).toBe(false);
+    expect(await readIsolation("o/r", async () => [{ type: "deletion" }, { type: "non_fast_forward" }], env)).toBe(false);
+    expect(await readIsolation("o/r", async () => ({ message: "x" }), env)).toBe(false);
+    expect(await readIsolation("o/r", async () => { throw new Error("HTTP 404"); }, env)).toBe(false);
   });
 });
 
@@ -86,7 +95,7 @@ describe("preview-alias: never the Production project", () => {
     for (const bad of ["https://mju-find.vercel.app", "https://mju-lost-found-preview.vercel.app", "http://x-abc123def-oyueo.vercel.app", "https://x-abc123def-oyueo.vercel.app.evil.com", ""]) expect(deploymentHost(bad)).toBeNull();
   });
   it("prune keeps the newest READY ones, the aliased one and every production target", () => {
-    const d = (uid: string, created: number, readyState = "READY", target: string | null = null) => ({ uid, created, readyState, target });
+    const d = (uid: string, created: number, readyState = "READY", target: string | null = null, name = PREVIEW_PROJECT_NAME) => ({ uid, name, created, readyState, target });
     const list = [d("dpl_1", 1), d("dpl_2", 2), d("dpl_3", 3), d("dpl_4", 4), d("dpl_5", 5), d("dpl_e", 6, "ERROR"), d("dpl_b", 7, "BUILDING"), d("dpl_p", 0, "READY", "production")];
     expect(pruneCandidates(list, { keep: 3, protect: ["dpl_1"] }).sort()).toEqual(["dpl_2", "dpl_e"]);
     expect(pruneCandidates(list, { keep: 3 })).not.toContain("dpl_p");
@@ -94,6 +103,11 @@ describe("preview-alias: never the Production project", () => {
     expect(() => pruneCandidates(list, { keep: 0 })).toThrow();
     const many = Array.from({ length: 30 }, (_, i) => d(`dpl_${i}`, i));
     expect(pruneCandidates(many, { keep: 3 }).length).toBe(MAX_DELETES_PER_RUN);
+    expect(pruneCandidates([...list, d("dpl_x", 0, "READY", null, "mju-lost-found-vercel")], { keep: 3 })).not.toContain("dpl_x");
+  });
+  it("every token run re-proves that the Production project is denied", () => {
+    for (const s of [401, 403, 404]) expect(productionDeniedProblems(s)).toEqual([]);
+    for (const s of [200, 400, 500, null]) expect(productionDeniedProblems(s)).not.toEqual([]);
   });
 });
 
@@ -120,7 +134,6 @@ describe("owner setup tool (pure parts)", () => {
     const plan = envPlan({
       previewEntries: [{ key: "DATABASE_URL" }, { key: "DIRECT_URL" }, { key: "NEXT_PUBLIC_SUPABASE_URL", value: `https://${PREV}.supabase.co` }, { key: "GOOGLE_CLIENT_ID", value: "prev-client" },
         { key: "GOOGLE_CLIENT_SECRET" }, { key: "VERCEL_API_TOKEN", value: "x" }, { key: "GITHUB_TOKEN" }, { key: "SOMETHING_NEW", value: "1" }, { key: "AUTH_SECRET" }],
-      productionEntries: [{ key: "GOOGLE_CLIENT_ID", value: "prod-client" }],
       local,
     }, () => "R");
     const keys = plan.set.map((e) => e.key);
@@ -130,14 +143,52 @@ describe("owner setup tool (pure parts)", () => {
     expect(plan.skipped.map((s) => s.key).sort()).toEqual(["GITHUB_TOKEN", "SOMETHING_NEW", "VERCEL_API_TOKEN"]);
     expect(plan.problems).toEqual([]);
   });
-  it("refuses Production values and Production database targets", () => {
-    const same = envPlan({ previewEntries: [{ key: "GOOGLE_CLIENT_ID", value: "c" }], productionEntries: [{ key: "GOOGLE_CLIENT_ID", value: "c" }], local });
-    expect(same.problems.join()).toMatch(/same value as Production/);
-    const prodDb = envPlan({ previewEntries: [{ key: "DATABASE_URL", value: db(PROD, 6543) }], productionEntries: [], local });
+  it("refuses Production database targets; shared configuration (one Google OAuth client) is not a problem", () => {
+    const prodDb = envPlan({ previewEntries: [{ key: "DATABASE_URL", value: db(PROD, 6543) }], local });
     expect(prodDb.problems.join()).toMatch(/DATABASE_URL/);
-    expect(valueProblems("NEXT_PUBLIC_SUPABASE_URL", `https://${PROD}.supabase.co`, null)).not.toEqual([]);
-    expect(valueProblems("DIRECT_URL", "postgresql://u@127.0.0.1/x", null)).not.toEqual([]);
+    expect(valueProblems("NEXT_PUBLIC_SUPABASE_URL", `https://${PROD}.supabase.co`)).not.toEqual([]);
+    expect(valueProblems("DIRECT_URL", "postgresql://u@127.0.0.1/x")).not.toEqual([]);
     expect(envRule("PRODUCTION_DB_GATE_URL")).toBe("never");
+    expect(envPlan({ previewEntries: [{ key: "GOOGLE_ORG_SCOPE_ENABLED", value: "true" }, { key: "GOOGLE_CLIENT_ID", value: "c" }], local }).problems).toEqual([]);
+  });
+  const jwt = (payload: object) => `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
+  it("a Supabase JWT key must name the Preview project (the ref sits inside base64, so a text search misses it)", () => {
+    const prodKey = jwt({ iss: "supabase", ref: PROD, role: "service_role" });
+    expect(prodKey.includes(PROD)).toBe(false);
+    expect(jwtRef(prodKey)).toBe(PROD);
+    expect(jwtRef("sb_secret_abc")).toBeNull();
+    expect(valueProblems("SUPABASE_SERVICE_ROLE_KEY", prodKey).join()).toMatch(/Production/);
+    expect(envPlan({ previewEntries: [{ key: "NEXT_PUBLIC_SUPABASE_ANON_KEY", value: jwt({ ref: PROD, role: "anon" }) }], local }).problems.join()).toMatch(/Production/);
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", prodKey, {}).join()).toMatch(/Production/);
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", jwt({ ref: "someoneelse00000000x" }), {})).not.toEqual([]);
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", jwt({ ref: PREV, role: "service_role" }), {})).toEqual([]);
+  });
+  it("an sb_* key (no ref inside) must be accepted by the Preview project; no answer is a refusal", () => {
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", { apikeyStatus: 200 })).toEqual([]);
+    for (const s of [401, 403, 500, null]) expect(ownershipProblems("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_x", { apikeyStatus: s })).not.toEqual([]);
+    expect(ownershipProblems("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x", {})).not.toEqual([]);
+  });
+  it("the realtime signing key must be a Preview signing key and not a Production one", () => {
+    const key = { kty: "EC", crv: "P-256", kid: "k-preview", x: "X1", y: "Y1", d: "D" };
+    const v = JSON.stringify(key);
+    const pub = (kid: string, x: string, y: string) => ({ keys: [{ kid, x, y }] });
+    expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-preview", "X1", "Y1"), productionJwks: pub("k-prod", "X2", "Y2") })).toEqual([]);
+    expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-preview", "X1", "Y1"), productionJwks: pub("other", "X1", "Y1") }).join()).toMatch(/Production signing key/);
+    expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-x", "X9", "Y9"), productionJwks: pub("k-prod", "X2", "Y2") }).join()).toMatch(/not among the Preview/);
+    expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", v, { previewJwks: pub("k-preview", "X1", "Y1"), productionJwks: null })).not.toEqual([]);
+    expect(ownershipProblems("MJU_REALTIME_PRIVATE_JWK", "{}", { previewJwks: pub("a", "b", "c"), productionJwks: pub("d", "e", "f") })).not.toEqual([]);
+    expect(ownershipProblems("GOOGLE_CLIENT_SECRET", "anything", {})).toEqual([]);
+  });
+  it("an existing production branch is adopted only when it holds nothing unreviewed", () => {
+    const live = "a".repeat(40), tip = "b".repeat(40);
+    expect(existingBranchProblem({ tip: live, liveSha: live })).toBeNull();
+    expect(existingBranchProblem({ tip, liveSha: live, liveToTip: "ahead", tipToVercel: "ahead" })).toBeNull();
+    expect(existingBranchProblem({ tip, liveSha: live, liveToTip: "ahead", tipToVercel: "identical" })).toBeNull();
+    expect(existingBranchProblem({ tip, liveSha: live, liveToTip: "ahead", tipToVercel: "diverged" })).toMatch(/vercel does not/);
+    expect(existingBranchProblem({ tip, liveSha: live, liveToTip: "diverged", tipToVercel: "ahead" })).toMatch(/does not descend/);
+    expect(existingBranchProblem({ tip, liveSha: live, liveToTip: "behind", tipToVercel: "ahead" })).not.toBeNull();
+    expect(existingBranchProblem({ tip, liveSha: null })).not.toBeNull();
+    expect(existingBranchProblem({ tip: undefined, liveSha: live })).not.toBeNull();
   });
   it("makes a web-push shaped VAPID pair", () => {
     const p = vapidPair();
@@ -148,11 +199,12 @@ describe("owner setup tool (pure parts)", () => {
   const probes = (over: Record<string, unknown> = {}) => ({
     ownProject: { status: 200, body: { id: "prj_P", name: "mju-find-preview" } }, ownDeployments: allowed, ownAlias: allowed,
     account: { status: 404 }, projectList: { status: 200, body: { projects: [{ id: "prj_P" }] } },
-    prodProject: deniedS, prodDeployments: deniedS, prodPatch: deniedS, prodAliasNew: deniedS, prodAliasMove: deniedS, cli: true, ...over,
+    prodProject: deniedS, prodDeployments: deniedS, prodEnv: deniedS, prodPatch: deniedS, prodAliasNew: deniedS, prodAliasMove: deniedS, cli: true, ...over,
   });
   it("stores the token only when every Production probe is denied", () => {
     expect(boundaryProblems(probes() as never, { previewId: "prj_P" })).toEqual([]);
-    for (const k of ["account", "prodProject", "prodDeployments", "prodPatch", "prodAliasNew", "prodAliasMove"]) {
+    expect(PRODUCTION_PROBES).toEqual(expect.arrayContaining(["account", "prodProject", "prodDeployments", "prodEnv", "prodPatch", "prodAliasNew", "prodAliasMove"]));
+    for (const k of PRODUCTION_PROBES) {
       expect(boundaryProblems(probes({ [k]: allowed }) as never, { previewId: "prj_P" }).join()).toMatch(k);
       expect(boundaryProblems(probes({ [k]: { status: 500 } }) as never, { previewId: "prj_P" }).join()).toMatch(k);
       expect(boundaryProblems(probes({ [k]: { status: null } }) as never, { previewId: "prj_P" }).join()).toMatch(k);

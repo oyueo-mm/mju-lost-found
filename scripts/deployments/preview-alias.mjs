@@ -36,6 +36,11 @@ export function projectProblems({ projectId, project }) {
   return out;
 }
 
+/** Pure. The token's answer for the Production project must be a denial (401/403/404). @param {number | null} status */
+export function productionDeniedProblems(status) {
+  return [401, 403, 404].includes(status ?? 0) ? [] : [`the token can read the Production project (HTTP ${status ?? "error"}): not a Preview-only token`];
+}
+
 /** Pure. @param {any} d deployment (v13) @param {string} projectId @returns {string[]} */
 export function deploymentProblems(d, projectId) {
   const out = [];
@@ -58,7 +63,8 @@ export function deploymentHost(url) {
  */
 export function pruneCandidates(list, { keep = DEFAULT_KEEP, protect = [] } = {}) {
   if (!Number.isInteger(keep) || keep < 1) throw new Error("keep must be a positive integer");
-  const sorted = [...(list ?? [])].filter((d) => /^dpl_/.test(d?.uid ?? "")).sort((a, b) => Number(b.created ?? 0) - Number(a.created ?? 0));
+  // the list is already the Preview project's (projectId query, project-scoped token); the name is checked again
+  const sorted = [...(list ?? [])].filter((d) => /^dpl_/.test(d?.uid ?? "") && d.name === PREVIEW_PROJECT_NAME).sort((a, b) => Number(b.created ?? 0) - Number(a.created ?? 0));
   const state = (d) => d.readyState ?? d.state;
   const keepIds = new Set([...protect, ...sorted.filter((d) => state(d) === "READY").slice(0, keep).map((d) => d.uid)]);
   return sorted
@@ -87,6 +93,9 @@ async function checkedProject() {
   if (!process.env.VERCEL_TOKEN || !process.env.VERCEL_ORG_ID) throw new Error("VERCEL_TOKEN and VERCEL_ORG_ID are required");
   const r = await api("GET", `/v9/projects/${encodeURIComponent(projectId ?? "")}`);
   const problems = projectProblems({ projectId, project: r.status === 200 ? r.json : null });
+  // every run re-proves the boundary the setup measured once: this token must not see the Production project
+  const prod = await api("GET", `/v9/projects/${PRODUCTION_PROJECT_ID}`);
+  problems.push(...productionDeniedProblems(prod.status));
   if (problems.length) throw new Error(`refusing: ${problems.join("; ")}`);
   return projectId;
 }

@@ -53,10 +53,12 @@
 | Preview 워크플로·에이전트 코드가 Production에 배포 | Preview 토큰은 `mju-find-preview` 한정. 설정 도구가 등록 전에 **Production 프로젝트 조회·배포 목록·별칭 이동이 거부됨을 실측**하고 하나라도 허용되면 저장하지 않는다(8장 V4) | 기술(Vercel 서버) |
 | GitHub에서 Production 배포·롤백 워크플로 실행 | GitHub `production` 환경에 시크릿을 **등록하지 않는다**. 워크플로는 남지만 토큰이 없어 아무것도 못 한다. 실행 ref도 `production`만 | 기술(자격증명 부재) |
 | 에이전트가 소유자 권한으로 승인·우회 병합 | `production`에 들어가도 배포는 소유자 PC에서만 일어난다. `deploy.mjs production`은 체크아웃이 `origin/production` 끝과 같고 작업 트리가 깨끗해야 배포한다 | 기술(배포 위치) + 가드(병합) |
-| Preview 코드가 운영 비밀값을 읽음 | `mju-find-preview`의 환경 변수는 Preview 값만, `VERCEL_API_TOKEN`·`GITHUB_TOKEN`은 넣지 않고 서명·암호 키(`AUTH_SECRET`, `CRON_SECRET`, `WITHDRAWN_IDENTITY_SECRET`, VAPID)는 새로 만든다. 설정 도구가 Production 값과 같은 값을 거부한다 | 기술(값 분리) |
+| Preview 코드가 운영 비밀값을 읽음 | `mju-find-preview`의 환경 변수는 Preview 값만, `VERCEL_API_TOKEN`·`GITHUB_TOKEN`은 넣지 않고 서명·암호 키(`AUTH_SECRET`, `CRON_SECRET`, `WITHDRAWN_IDENTITY_SECRET`, VAPID)는 새로 만든다. Production 데이터에 닿는 값은 **값 자체로 Preview 소유를 증명해야 쓴다**(Production 값과 비교하지 않는다. Sensitive라 읽을 수 없고 읽지도 않는다): DB URL·Supabase URL은 호스트, Supabase JWT 키는 안의 `ref`, `sb_*` 키는 Preview 프로젝트가 받아들이는지(공개 `/auth/v1/settings`), Realtime 서명 키는 Preview 공개 JWKS에 있고 Production 공개 JWKS에 없는지. 확인할 수 없으면 거부(dry-run에도 표시). Google OAuth 클라이언트는 두 환경이 하나를 공유한다(재등록 없음, Production 데이터 접근 아님) | 기술(값 분리) |
 | Preview 앱이 Production DB에 접속 | `accessPolicy.mjs`: Preview 런타임은 Preview DB만(기존). Preview 프로젝트에는 Production URL이 없다 | 기술(기존) |
-| 로컬 테스트가 원격 DB에 접속 | `local-test-db.mjs`는 상속받은 DB 변수를 지우고 127.0.0.1 URL만 넘긴다(6장) | 기술 |
-| Preview 토큰 유출 | 피해 범위 = Preview 프로젝트·Preview DB(테스트 데이터). 90일 만료, 갱신 시 같은 증명 | 범위 제한 |
+| 로컬 테스트가 원격 DB에 접속 | `local-test-db.mjs`는 상속받은 DB 변수를 지우고 127.0.0.1 URL만 넘긴다(6장). 실수 방지 장치이지 보안 경계는 아니다(`node`·`npm`·`npx`는 임의 코드를 돌릴 수 있다) | 실수 방지 |
+| Preview 토큰 유출 | 피해 범위 = Preview 프로젝트·Preview DB(테스트 데이터). 90일 만료, 갱신 시 같은 증명. 매 Preview 실행의 `preview-alias.mjs check`도 그 토큰으로 Production 프로젝트 조회가 거부되는지 다시 확인한다 | 범위 제한 |
+| 저장소 변수만 켜짐(설정 없이) | merge-guard는 `MJU_PREVIEW_ISOLATION=on`**과** `production` 브랜치 규칙(삭제·강제 Push 금지·PR 필수)이 실제로 걸려 있을 때만 high 앱 변경을 자동 병합한다(`GET rules/branches/production`). 아니면 이전 규칙 | 기술(조건 2개) |
+| 설정 전에 누가 `production` 브랜치를 만들어 둠 | 설정 도구는 이미 있는 브랜치를 끝 커밋이 현재 Production이거나, 그 후손이면서 `vercel`에 이미 들어 있을 때만 채택한다. 아니면 중단 | 기술(설정 도구) |
 
 남은 위험(받아들이고 기록):
 - `production` 브랜치 병합은 에이전트도 기술적으로 할 수 있다(소유자 계정 권한). 막는 것은 권한 가드와 Ruleset 소유자 우회 전용 설정뿐이다. 다만 그렇게 병합돼도 소유자가 PC에서 배포하지 않으면 Production은 바뀌지 않는다. 배포 전 소유자는 릴리스 PR과 `production` 끝 커밋이 같은지 본다(`deploy.mjs`가 출력).
@@ -68,7 +70,7 @@
 1. 작업 → PR(대상 `vercel`) → CI `verify`.
 2. 위험도별 검증은 그대로: low=CI, medium=CI+독립 검증, high=CI+심층 독립 검증(`MJU-FIND-VERIFY`, 현재 HEAD).
 3. **`MJU_PREVIEW_ISOLATION=on`이면 high 앱 변경도 자동 병합 대상**이다(merge-guard). 인증·관리자·DB 스키마·마이그레이션 코드가 여기에 든다. 여전히 소유자 병합인 것:
-   - 인프라·정책 파일: `.github/**`, `.claude/**`, `scripts/{ci,deployments,cloud,backup,db}/**`, `package.json`·잠금 파일·`node_modules`·`.npmrc`·`.vercelignore`·`vercel.*`·`next.config.ts`·`.env*`·`certs/**`, `src/lib/devstats/vercelDeployment.mjs`, `AGENTS.md`·`CLAUDE.md`·전달 정책 문서(`OWNER_MERGE_PATHS`). 배포 경계 자체를 바꾸는 파일이라 Preview 안에서도 에이전트가 스스로 넓힐 수 없게 한다.
+   - 인프라·정책 파일: `.github/**`, `.claude/**`, `scripts/{ci,deployments,cloud,backup,db,dev,context}/**`, `package.json`·잠금 파일·`node_modules`·`.npmrc`·`.vercelignore`·`vercel.*`·`next.config.ts`·`prisma*.config.ts`·`.env*`·`certs/**`, `src/lib/devstats/vercelDeployment.mjs`, `src/lib/db/{accessPolicy.mjs,tls.ts}`, `AGENTS.md`·`CLAUDE.md`·전달 정책 문서(`OWNER_MERGE_PATHS`). 배포 경계 자체를 바꾸는 파일이라 Preview 안에서도 에이전트가 스스로 넓힐 수 없게 한다.
    - 작성자가 `oyueo-mm`이 아닌 PR, 작업 기록의 승인 변경.
 4. 병합 → `vercel` push CI 성공 → Deploy Preview(앱 변경이 있고 24시간 상한 이내):
    - **Preview DB 마이그레이션 적용**(`prisma migrate deploy`, Preview 직접 연결 5432). 원격 DB에 `migrate dev/reset`·`db push`는 계속 금지.
@@ -83,7 +85,7 @@ Preview DB 마이그레이션이 실패해 일부만 적용되면 에이전트�
 2. **소유자가 검토하고 "Create a merge commit"으로 병합한다**(squash 금지: `vercel`과 이력이 갈라져 다음 릴리스 PR이 충돌한다). 병합이 승인이다.
 3. 소유자 PC:
    - 마이그레이션이 있으면 백업·복원 검증 → `scripts/db/approved-operation.mjs`로 적용(기존 절차, [deployment.md](deployment.md)).
-   - `git switch production && git pull --ff-only` → `node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference <REF>`. `deploy.mjs`는 HEAD가 `origin/production` 끝이 아니거나 작업 트리가 깨끗하지 않으면 거부한다.
+   - `git switch production && git pull --ff-only` → `node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference <REF>`. `deploy.mjs`는 HEAD가 `origin/production` 끝이 아니거나 작업 트리가 깨끗하지 않으면(추적하지 않는 파일 포함) 거부한다. 이 확인은 설정 전에도 적용된다: `production` 배포는 이 PR 병합 뒤부터 작업 트리가 깨끗해야 하고 `git ls-remote origin`이 성공해야 한다(브랜치가 아직 없으면 경고만 하고 이전처럼 현재 체크아웃을 배포).
 4. 배포 뒤 확인은 에이전트가 공개 주소로 한다(`/api/version` 커밋 대조, 공개 페이지).
 5. 긴급 수정: `vercel`에 먼저 병합하고 같은 방식으로 릴리스 PR. `production`에 직접 PR한 경우 바로 `production → vercel` 역병합 PR을 연다.
 
@@ -132,16 +134,16 @@ node .github/tools/setup/preview-isolation-setup.mjs --confirm=ISOLATE-PREVIEW
 | 단계 | 내용 | 사람 손 |
 | --- | --- | --- |
 | V1 | Vercel 프로젝트 `mju-find-preview` 생성(없을 때만), 빌드 설정을 Production 프로젝트에서 복사, Standard Protection | 없음 |
-| V2 | 환경 변수(Preview 대상)를 분류표(`.github/tools/setup/previewIsolation.mjs` `ENV_RULES`)대로 설정: Preview 값 복사(옛 프로젝트 Preview 환경 → `.env.preview.local` 순), `AUTH_SECRET`·`CRON_SECRET`·`WITHDRAWN_IDENTITY_SECRET`·VAPID 키쌍은 새로 생성, `VERCEL_API_TOKEN`·`GITHUB_TOKEN` 등 토큰류는 제외, 목록에 없는 이름은 건너뛰고 출력. Production 값과 같거나 Production Supabase를 가리키면 거부. 값은 화면에 출력하지 않는다 | Sensitive라 읽을 수 없는 값(예: `GOOGLE_CLIENT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `MJU_REALTIME_PRIVATE_JWK`)만 숨김 입력 |
-| V4 | 새 토큰: 대시보드에서 `mju-find-preview` 하나로 발급(90일) → 숨김 입력 → **경계 증명**. 도구가 소유자 로그인으로 Preview 프로젝트에 정적 시험 배포 1개와 Production 배포에 시험 별칭(`mju-boundary-…`)을 만든 뒤 새 토큰으로: 자기 프로젝트·배포 목록 읽기와 **자기 배포에 별칭 지정은 성공**해야 하고, 계정(`/v2/user`)·Production 프로젝트 조회·Production 배포 목록·Production 프로젝트 PATCH·Production 배포에 새 별칭·**시험 별칭을 Production 배포에서 빼앗아 오기**는 모두 거부돼야 하며, 고정 CLI가 토큰을 받아야 한다. 시험 객체는 끝나면 지운다. 하나라도 아니면 아무것도 저장하지 않는다 | 대시보드 토큰 발급 1회 |
+| V2 | 환경 변수(Preview 대상)를 분류표(`.github/tools/setup/previewIsolation.mjs` `ENV_RULES`)대로 설정: Preview 값 복사(옛 프로젝트 Preview 환경 → `.env.preview.local` 순), `AUTH_SECRET`·`CRON_SECRET`·`WITHDRAWN_IDENTITY_SECRET`·VAPID 키쌍은 새로 생성(그래서 Preview DB의 기존 탈퇴 해시·푸시 구독은 새 값과 맞지 않는다. Preview에만 영향), `VERCEL_API_TOKEN`·`GITHUB_TOKEN` 등 토큰류는 제외, 목록에 없는 이름은 건너뛰고 출력. 옛 프로젝트에서는 Preview 대상 변수만 하나씩 읽는다(Production 전용 값은 읽지 않음). Supabase 키·Realtime 서명 키·DB URL은 3장 방식으로 Preview 소유를 증명하지 못하면 거부(숨김 입력 값은 입력 즉시). dry-run이 복사·생성·입력·제외 목록과 소유 확인 결과를 보여 준다. 값은 화면에 출력하지 않는다 | Sensitive라 읽을 수 없는 값(예: `GOOGLE_CLIENT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `MJU_REALTIME_PRIVATE_JWK`)만 숨김 입력 |
+| V4 | 새 토큰: 대시보드에서 `mju-find-preview` 하나로 발급(90일) → 숨김 입력 → **경계 증명**. 도구가 소유자 로그인으로 Preview 프로젝트에 정적 시험 배포 1개와 Production 배포에 시험 별칭(`mju-boundary-…`)을 만든 뒤 새 토큰으로: 자기 프로젝트·배포 목록 읽기와 **자기 배포에 별칭 지정은 성공**해야 하고, 계정(`/v2/user`)·Production 프로젝트 조회·Production 배포 목록·Production 환경 변수 목록·Production 프로젝트 PATCH·Production 배포에 새 별칭·**시험 별칭을 Production 배포에서 빼앗아 오기**는 모두 거부돼야 하며, 고정 CLI가 토큰을 받아야 한다. 시험 객체는 끝나면 지운다. 하나라도 아니면 아무것도 저장하지 않는다 | 대시보드 토큰 발급 1회 |
 | V3 | (V4 통과 뒤) 고정 주소 `mju-lost-found-preview.vercel.app`를 옛 프로젝트 배포에서 해제. 다음 Preview 배포가 새 프로젝트로 지정한다 | 없음 |
 | G1 | GitHub `preview` 환경: `VERCEL_TOKEN` 교체, `VERCEL_PROJECT_ID` 변경(DB 시크릿 유지) | 없음 |
-| G2 | `production` 브랜치 생성(현재 Production `/api/version` 커밋, `vercel` 조상인지 확인) + Ruleset `production: 소유자 병합만`(PR·`verify` 필수, 코드 소유자 승인 필수, 삭제·강제 Push 금지, 우회=관리자 PR 병합만) | 없음 |
+| G2 | `production` 브랜치 생성(현재 Production `/api/version` 커밋, `vercel` 조상인지 확인. 이미 있으면 3장 조건을 만족할 때만 채택) + Ruleset `production: 소유자 병합만`(PR·`verify` 필수, 코드 소유자 승인 필수, 삭제·강제 Push 금지, 우회=관리자 PR 병합만) | 없음 |
 | G3 | `production` 환경 배포 브랜치 `vercel` → `production`. 시크릿은 비운 채 유지 | 없음 |
 | G4 | 저장소 변수 `MJU_AUTO_PREVIEW_DAILY_MAX=6`, 마지막에 `MJU_PREVIEW_ISOLATION=on` | 없음 |
 | 끝 | 옛 Preview 토큰(옛 프로젝트 한정) 대시보드에서 Revoke | 대시보드 1회 |
 
-되돌리기: `MJU_PREVIEW_ISOLATION`을 지우면 merge-guard·워크플로가 이전 규칙(high 소유자 병합, 별칭 이동·마이그레이션·정리 없음)으로 돌아간다. 도구는 GitHub 쪽 변경(변수·Ruleset·브랜치·환경 배포 브랜치)의 되돌리기 기록을 소유자 PC `~/.mju-find/preview-isolation/<시각>/undo.json`에 남기고 `restore <폴더>`를 제공한다. Vercel 프로젝트·환경 변수와 새 `VERCEL_TOKEN`은 되돌리지 않는다(남겨도 Production에 영향 없음, 옛 방식으로 돌아가려면 `register-preview-secrets.mjs`로 옛 프로젝트 토큰을 다시 등록). 단계 중간에 실패하면 그 실행의 GitHub 변경을 즉시 되돌리고, 다시 실행하면 끝난 단계는 건너뛴다.
+되돌리기: `MJU_PREVIEW_ISOLATION`을 지우면 merge-guard·워크플로가 이전 규칙(high 소유자 병합, 별칭 이동·마이그레이션·정리 없음)으로 돌아간다. 도구는 GitHub 쪽 변경(변수·Ruleset·브랜치·환경 배포 브랜치)의 되돌리기 기록을 소유자 PC `~/.mju-find/preview-isolation/<시각>/undo.json`에 남기고 `restore <폴더>`를 제공한다. Vercel 프로젝트·환경 변수와 새 `VERCEL_TOKEN`은 되돌리지 않는다(남겨도 Production에 영향 없음, 옛 방식으로 돌아가려면 `register-preview-secrets.mjs`로 옛 프로젝트 토큰을 다시 등록). `production` 브랜치는 설정 때 만든 커밋 그대로일 때만 지운다(릴리스가 병합된 뒤면 남긴다). 단계 중간에 실패하면 그 실행의 GitHub 변경을 즉시 되돌리고, 다시 실행하면 끝난 단계는 건너뛴다. 단 이미 `preview` 환경이 새 프로젝트를 가리키면 V4 경계 증명도 건너뛴다(토큰 값은 GitHub에서 다시 읽을 수 없다). 90일 토큰 갱신 때 같은 증명을 거치는 절차는 첫 만료 전에 별도 PR로 도구에 넣는다(그 전까지는 매 실행의 `check`가 Production 조회 거부를 확인한다). 되돌린 뒤 이미 success를 받고 auto-merge가 켜진 high PR은 다음 이벤트까지 남으므로 `merge-watch.mjs plan`으로 확인한다.
 
 적용 후 에이전트 첫 확인(사용자 호출 없음): 앱 변경 low PR 1건으로 PR → CI → 자동 병합 → Deploy Preview(마이그레이션 no-op → 배포 → 커밋 확인 → 별칭 이동 → 정리) 성공, 고정 주소 `/api/version` 커밋 일치, `production` 환경·Ruleset 상태 읽기.
 
@@ -162,3 +164,6 @@ node .github/tools/setup/preview-isolation-setup.mjs --confirm=ISOLATE-PREVIEW
 - 고정 주소(사용자 지정 별칭)는 Standard Protection으로 보호된다(현재 Preview 별칭과 같은 상태). Google 로그인 시험은 지금처럼 소유자의 Vercel 로그인 또는 보호 우회 토큰으로 한다.
 - 배포 작업은 `npm ci --ignore-scripts`라 Prisma 스키마 엔진이 설치 단계에서 받아지지 않는다. `prisma migrate deploy`는 없으면 실행 시 받는다(이 컨테이너에서 node_modules의 엔진을 치운 뒤 캐시로 통과 확인, 새 러너에서의 다운로드는 첫 실행에서 확정). 실패하면 Preview 배포 전에 멈추고(DB 변경 없음) 엔진 고정 방식을 별도 PR로 정한다.
 - GitHub `production` Ruleset의 코드 소유자 승인 + 관리자 PR 우회 조합은 기존 `vercel` Ruleset(2026-12-07)과 같은 형식이다.
+- 옛 프로젝트 변수 하나의 복호화 조회(`GET /v1/projects/{id}/env/{envId}`)가 값을 돌려준다. 돌려주지 않으면 그 값은 `.env.preview.local` 또는 숨김 입력으로 받는다(안전 쪽).
+- Supabase `GET /auth/v1/settings`가 그 프로젝트의 유효한 API 키(`sb_publishable_*`·`sb_secret_*`)에 200, 다른 키에 401을 준다. 아니면 그 키는 거부되고 dry-run에 보인다. 그때는 키를 JWT 형식(legacy)으로 넣거나 이 확인을 별도 PR로 고친다.
+- 경계 증명은 Production 프로젝트로의 배포 생성·환경 변수 쓰기·프로젝트 도메인 이동을 직접 시험하지 않는다(시험 자체가 Production을 바꿀 위험). 프로젝트 조회·PATCH·환경 변수 목록·배포 목록·별칭 탈취가 모두 거부되는 토큰이 그 쓰기만 허용받는 경우는 없다고 보고, 실제 거부는 매 실행의 `check`가 조회 거부로 다시 확인한다.

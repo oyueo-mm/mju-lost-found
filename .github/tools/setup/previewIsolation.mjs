@@ -13,7 +13,10 @@ export const VARIABLES = [["MJU_AUTO_PREVIEW_DAILY_MAX", "6"], ["MJU_PREVIEW_KEE
 /**
  * How each Vercel environment variable of the Preview project is obtained.
  *   copy        the Preview value (old project's Preview env, else .env.preview.local, else hidden input);
- *               refused when it equals the Production value or points at the Production Supabase project
+ *               refused unless it is shown to be Preview's (valueProblems, ownershipProblems). Configuration that
+ *               both environments legitimately share (GOOGLE_CLIENT_ID/SECRET: one OAuth client with both redirect
+ *               URIs; ADMIN_ACTIVITY_VIEWER_IDS; VAPID_SUBJECT) may be equal to Production's: none of it reaches
+ *               Production data
  *   regenerate  a fresh random value: a signing/encryption key shared with Production would let Preview
  *               code forge Production cookies or hashes
  *   never       not given to Preview code at all (account/API tokens: Preview runs agent-merged code)
@@ -48,11 +51,16 @@ export function vapidPair() {
   return { VAPID_PUBLIC_KEY: pub.toString("base64url"), VAPID_PRIVATE_KEY: String(jwk.d) };
 }
 
-/** Problems with one Preview value (empty = ok). @param {string} key @param {string} value @param {string | null} productionValue */
-export function valueProblems(key, value, productionValue) {
+/**
+ * Offline problems with one Preview value (empty = ok). Values that would reach Production data are proven to be
+ * Preview's by what they ARE (database host, Supabase URL, the ref inside a Supabase JWT) and, where the value itself
+ * cannot tell, by ownershipProblems() below — not by comparing with Production values, which the tool never reads
+ * (Sensitive values are unreadable anyway, and configuration such as GOOGLE_CLIENT_ID is legitimately shared).
+ * @param {string} key @param {string} value
+ */
+export function valueProblems(key, value) {
   const out = [];
   if (typeof value !== "string" || !value) return [`${key}: no value`];
-  if (productionValue && value === productionValue) out.push(`${key}: same value as Production`);
   if (value.includes(PRODUCTION_DB_PROJECT)) out.push(`${key}: mentions the Production Supabase project`);
   if (key === "DATABASE_URL" || key === "DIRECT_URL") {
     if (databaseTarget(value) !== "preview") out.push(`${key}: not a Preview database URL`);
@@ -62,19 +70,83 @@ export function valueProblems(key, value, productionValue) {
     try { host = new URL(value).hostname; } catch { /* below */ }
     if (host !== `${PREVIEW_DB_PROJECT}.supabase.co`) out.push(`${key}: not the Preview Supabase project`);
   }
+  if (SUPABASE_KEYS.has(key)) {
+    const ref = jwtRef(value);
+    if (ref && ref !== PREVIEW_DB_PROJECT) out.push(`${key}: issued for ${ref === PRODUCTION_DB_PROJECT ? "the Production" : "another"} Supabase project`);
+  }
   return out;
+}
+
+/** Supabase API keys: a legacy key is a JWT whose payload names its project (ref); an sb_* key names none. */
+export const SUPABASE_KEYS = new Set(["NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"]);
+/** Keys whose ownership needs a public lookup (ownershipProblems). */
+export const OWNERSHIP_KEYS = new Set([...SUPABASE_KEYS, "MJU_REALTIME_PRIVATE_JWK"]);
+
+/** The `ref` claim of a JWT-shaped value, or null (not a JWT, or no ref). Signature is NOT checked: only who it names. */
+export function jwtRef(value) {
+  const parts = String(value ?? "").split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const ref = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))?.ref;
+    return typeof ref === "string" && ref ? ref : null;
+  } catch { return null; }
+}
+
+/**
+ * Proof that a secret belongs to the Preview Supabase project, from public endpoints only (nothing is sent to the
+ * Production project). Fail-closed: an unreadable answer is a problem, not a pass.
+ *   Supabase key   a JWT must name the Preview ref; an sb_* key must be ACCEPTED by the Preview project
+ *                  (live.apikeyStatus: HTTP status of GET https://<preview>.supabase.co/auth/v1/settings with it)
+ *   realtime JWK   its kid/x/y must be among the Preview project's signing keys and NOT among Production's
+ *                  (live.previewJwks / live.productionJwks: /auth/v1/.well-known/jwks.json, null when unreadable)
+ * @param {string} key @param {string} value
+ * @param {{apikeyStatus?: number | null, previewJwks?: {keys?: any[]} | null, productionJwks?: {keys?: any[]} | null}} live
+ */
+export function ownershipProblems(key, value, live = {}) {
+  if (SUPABASE_KEYS.has(key)) {
+    const ref = jwtRef(value);
+    if (ref) return ref === PREVIEW_DB_PROJECT ? [] : [`${key}: issued for ${ref === PRODUCTION_DB_PROJECT ? "the Production" : "another"} Supabase project`];
+    return live.apikeyStatus === 200 ? [] : [`${key}: not accepted by the Preview Supabase project (HTTP ${live.apikeyStatus ?? "error"}): not a Preview key, or it could not be checked`];
+  }
+  if (key === "MJU_REALTIME_PRIVATE_JWK") {
+    let jwk = null;
+    try { jwk = JSON.parse(value); } catch { /* below */ }
+    if (!jwk?.kid || !jwk?.x || !jwk?.y) return [`${key}: not an EC JWK with kid, x and y`];
+    const has = (set) => (set?.keys ?? []).some((k) => k.kid === jwk.kid || (k.x === jwk.x && k.y === jwk.y));
+    const out = [];
+    if (!live.productionJwks) out.push(`${key}: the Production signing keys could not be read, so the key could not be checked`);
+    else if (has(live.productionJwks)) out.push(`${key}: is a Production signing key`);
+    if (!live.previewJwks) out.push(`${key}: the Preview signing keys could not be read, so the key could not be checked`);
+    else if (!has(live.previewJwks)) out.push(`${key}: not among the Preview project's signing keys`);
+    return out;
+  }
+  return [];
+}
+
+/**
+ * An existing `production` branch is adopted only if it holds nothing unreviewed: its tip is the live Production
+ * commit, or it descends from it AND vercel already contains it (compare API statuses: live...tip, tip...vercel).
+ * Once the production ruleset is in place, later release merges are the owner's and the branch is no longer checked.
+ * @param {{tip?: string | null, liveSha?: string | null, liveToTip?: string, tipToVercel?: string}} input
+ */
+export function existingBranchProblem({ tip, liveSha, liveToTip, tipToVercel }) {
+  if (!/^[0-9a-f]{40}$/.test(tip ?? "")) return "could not read the existing production branch";
+  if (tip === liveSha) return null;
+  if (!/^[0-9a-f]{40}$/.test(liveSha ?? "")) return "could not read the live Production commit to check the existing production branch";
+  if (liveToTip !== "ahead") return `the existing production branch ${tip.slice(0, 7)} does not descend from the live Production commit (compare: ${liveToTip})`;
+  if (!["ahead", "identical"].includes(tipToVercel)) return `the existing production branch ${tip.slice(0, 7)} has commits that vercel does not (compare: ${tipToVercel}): delete it or explain it before the setup`;
+  return null;
 }
 
 /**
  * The plan for the Preview project's environment variables.
- * @param {{ previewEntries: Array<{key: string, value?: string}>, productionEntries: Array<{key: string, value?: string}>, local: Record<string, string> }} input
+ * @param {{ previewEntries: Array<{key: string, value?: string}>, local: Record<string, string> }} input
  *   previewEntries: the OLD project's variables that target "preview" (value absent when Sensitive)
- *   productionEntries: the OLD project's variables that target "production" (value absent when Sensitive)
  *   local: .env.preview.local
  * @returns {{ set: Array<{key: string, value: string, source: string, sensitive: boolean}>, ask: string[], skipped: Array<{key: string, why: string}>, problems: string[] }}
+ *   set entries of OWNERSHIP_KEYS still need ownershipProblems() before they are written
  */
-export function envPlan({ previewEntries, productionEntries, local }, secret = randomSecret, vapid = vapidPair) {
-  const prod = Object.fromEntries((productionEntries ?? []).filter((e) => typeof e.value === "string" && e.value).map((e) => [e.key, e.value]));
+export function envPlan({ previewEntries, local }, secret = randomSecret, vapid = vapidPair) {
   const keys = [...new Set([...(previewEntries ?? []).map((e) => e.key), ...Object.keys(ENV_RULES).filter((k) => ENV_RULES[k] === "regenerate")])].sort();
   const set = [], ask = [], skipped = [], problems = [];
   const pair = vapid();
@@ -90,7 +162,7 @@ export function envPlan({ previewEntries, productionEntries, local }, secret = r
     const fromVercel = (previewEntries ?? []).find((e) => e.key === key)?.value;
     const value = fromVercel || local?.[key];
     if (!value) { ask.push(key); continue; }
-    const p = valueProblems(key, value, prod[key] ?? null);
+    const p = valueProblems(key, value);
     if (p.length) { problems.push(...p); continue; }
     set.push({ key, value, source: fromVercel ? "old project Preview env" : ".env.preview.local", sensitive: !PLAIN_KEYS.has(key) });
   }
@@ -98,6 +170,8 @@ export function envPlan({ previewEntries, productionEntries, local }, secret = r
   return { set, ask: [...new Set(ask)], skipped, problems };
 }
 
+/** Probes that a Preview-only token must be DENIED (boundaryProof in the setup tool makes each one). */
+export const PRODUCTION_PROBES = ["account", "prodProject", "prodDeployments", "prodEnv", "prodPatch", "prodAliasNew", "prodAliasMove"];
 const denied = (s) => s === 401 || s === 403 || s === 404;
 const ok = (s) => s === 200 || s === 201;
 
@@ -112,7 +186,7 @@ export function boundaryProblems(p, { previewId }) {
   need("ownProject", ok(p.ownProject?.status) && p.ownProject?.body?.id === previewId && p.ownProject?.body?.name === PREVIEW_PROJECT_NAME, "cannot read the Preview project");
   need("ownDeployments", ok(p.ownDeployments?.status), "cannot list the Preview project's deployments");
   need("ownAlias", ok(p.ownAlias?.status), "cannot alias its own deployment (the fixed address would not move)");
-  for (const name of ["account", "prodProject", "prodDeployments", "prodPatch", "prodAliasNew", "prodAliasMove"]) {
+  for (const name of PRODUCTION_PROBES) {
     need(name, denied(p[name]?.status), "must be DENIED for a Preview-only token");
   }
   if (ok(p.projectList?.status)) {

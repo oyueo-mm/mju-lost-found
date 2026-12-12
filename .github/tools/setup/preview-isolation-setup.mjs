@@ -24,8 +24,12 @@
 //   G2  branch `production` at the live Production commit + its ruleset (owner merge only)
 //   G3  environment production: deployment branch vercel -> production (its secrets stay EMPTY)
 //   G4  variables MJU_AUTO_PREVIEW_DAILY_MAX=6, MJU_PREVIEW_KEEP=3, and last MJU_PREVIEW_ISOLATION=on
-// It never reads or writes a Production secret value, never deploys Production, never touches the Production
-// Supabase project.
+// It reads only the old project's variables that target Preview (one by one, decrypted), never one that targets only
+// Production;
+// it never deploys Production and never authenticates against the Production Supabase project (it reads that
+// project's PUBLIC signing keys, to refuse a Production realtime key). Preview secrets are proven to be Preview's
+// (previewIsolation.mjs valueProblems/ownershipProblems) before anything is written; the dry run shows the verdict.
+// An existing `production` branch is adopted only if it holds nothing unreviewed (existingBranchProblem).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -37,9 +41,11 @@ import { parseEnv } from "node:util";
 import { randomBytes } from "node:crypto";
 import { checkPreviewEnv, readHidden, tokenFormatProblem } from "../secrets/core.mjs";
 import { PREVIEW_ALIAS, PRODUCTION_HOST, PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../../src/lib/devstats/vercelDeployment.mjs";
+import { PREVIEW_DB_PROJECT, PRODUCTION_DB_PROJECT } from "../../../src/lib/db/accessPolicy.mjs";
 import {
-  boundaryProblems, checkProductionRuleset, envPlan, PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH, PRODUCTION_RULESET_NAME,
-  productionRuleset, productionStartProblem, valueProblems, VARIABLES,
+  boundaryProblems, checkProductionRuleset, envPlan, existingBranchProblem, OWNERSHIP_KEYS, ownershipProblems,
+  PREVIEW_PROJECT_NAME, PRODUCTION_BRANCH, PRODUCTION_RULESET_NAME, productionRuleset, productionStartProblem,
+  valueProblems, VARIABLES,
 } from "./previewIsolation.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -138,6 +144,7 @@ async function boundaryProof(token, { teamId, previewId }) {
       projectList: await tokenCall(token, "GET", `/v9/projects?${t}&limit=20`),
       prodProject: await tokenCall(token, "GET", `/v9/projects/${PRODUCTION_PROJECT_ID}?${t}`),
       prodDeployments: await tokenCall(token, "GET", `/v6/deployments?projectId=${PRODUCTION_PROJECT_ID}&${t}&limit=1`),
+      prodEnv: await tokenCall(token, "GET", `/v10/projects/${PRODUCTION_PROJECT_ID}/env?${t}`),
       prodPatch: await tokenCall(token, "PATCH", `/v9/projects/${PRODUCTION_PROJECT_ID}?${t}`, {}),
       prodAliasNew: await tokenCall(token, "POST", `/v2/deployments/${prodDpl.id}/aliases?${t}`, { alias: `${base}-n.vercel.app` }),
       prodAliasMove: await tokenCall(token, "POST", `/v2/deployments/${probeDpl.id}/aliases?${t}`, { alias: canary }),
@@ -186,13 +193,25 @@ async function readState() {
   const rulesets = (get(`repos/${REPO}/rulesets?includes_parents=false&per_page=100`) ?? []);
   const prodRuleset = rulesets.find((r) => r.name === PRODUCTION_RULESET_NAME);
   const prodRulesetFull = prodRuleset ? get(`repos/${REPO}/rulesets/${prodRuleset.id}`) : null;
+  // a branch made before the setup (by anyone holding the owner's token) must hold nothing unreviewed
+  let branchNote = null;
+  if (branch && checkProductionRuleset(prodRulesetFull).length) {
+    const tip = branch.object?.sha;
+    const liveToTip = liveSha && tip && liveSha !== tip ? getOr(`repos/${REPO}/compare/${liveSha}...${tip}`)?.status : undefined;
+    const tipToVercel = tip ? getOr(`repos/${REPO}/compare/${tip}...vercel`)?.status : undefined;
+    branchNote = existingBranchProblem({ tip, liveSha, liveToTip, tipToVercel });
+    if (branchNote) problems.push(branchNote);
+    else branchNote = `existing ${tip.slice(0, 7)} checked (${tip === liveSha ? "= live Production" : "descends from live Production, contained in vercel"})`;
+  }
   const policies = getOr(`repos/${REPO}/environments/production/deployment-branch-policies?per_page=100`)?.branch_policies ?? [];
   const prodSecrets = getOr(`repos/${REPO}/environments/production/secrets?per_page=100`)?.secrets ?? [];
   if (prodSecrets.length) problems.push(`environment production holds secrets (${prodSecrets.map((s) => s.name).join(", ")}): the design keeps it empty (PREVIEW-ISOLATION.md 3장); remove them first or decide otherwise`);
   const previewVars = Object.fromEntries((getOr(`repos/${REPO}/environments/preview/variables?per_page=30`)?.variables ?? []).map((v) => [v.name, v.value]));
   const variables = Object.fromEntries(VARIABLES.map(([n]) => [n, getOr(`repos/${REPO}/actions/variables/${n}`)?.value ?? null]));
   const alias = vapiOr("GET", `/v4/aliases/${PREVIEW_ALIAS}?${t}`);
-  return { teamId, local, problems, tip, prodProject, previewProject, liveSha, branch, prodRulesetFull, policies, previewVars, variables, alias };
+  const env = await planEnv(teamId, local);
+  problems.push(...env.plan.problems.map((p) => `Preview value refused: ${p}`));
+  return { teamId, local, problems, tip, prodProject, previewProject, liveSha, branch, branchNote, prodRulesetFull, policies, previewVars, variables, alias, env };
 }
 
 const done = {
@@ -224,19 +243,57 @@ function ensureProject(s) {
   return check;
 }
 
+// ---------------------------------------------------------------- Preview values: proof of ownership (public endpoints)
+async function publicJson(url) {
+  try { const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+/** HTTP status of the Preview Supabase project for this API key (200 = the Preview project accepts it), null on error. */
+async function previewApikeyStatus(value) {
+  try { return (await fetch(`https://${PREVIEW_DB_PROJECT}.supabase.co/auth/v1/settings`, { headers: { apikey: value }, cache: "no-store", signal: AbortSignal.timeout(20_000) })).status; } catch { return null; }
+}
+let signingKeys = null;
+async function ownership(key, value) {
+  if (!OWNERSHIP_KEYS.has(key)) return [];
+  signingKeys ??= {
+    previewJwks: await publicJson(`https://${PREVIEW_DB_PROJECT}.supabase.co/auth/v1/.well-known/jwks.json`),
+    productionJwks: await publicJson(`https://${PRODUCTION_DB_PROJECT}.supabase.co/auth/v1/.well-known/jwks.json`),
+  };
+  const live = { ...signingKeys, ...(key === "MJU_REALTIME_PRIVATE_JWK" ? {} : { apikeyStatus: await previewApikeyStatus(value) }) };
+  return ownershipProblems(key, value, live);
+}
+
+/**
+ * The old project's variables that target Preview. Values are decrypted one variable at a time, so a variable that
+ * targets only Production is never read; Sensitive ones are unreadable and come from .env.preview.local or the prompt.
+ */
+function oldPreviewEntries(teamId) {
+  const t = `teamId=${teamId}`;
+  const list = vapi("GET", `/v10/projects/${PRODUCTION_PROJECT_ID}/env?${t}`)?.envs ?? [];
+  return list.filter((e) => (e.target ?? []).includes("preview") && !e.gitBranch).map((e) => {
+    if (e.type === "sensitive") return { key: e.key };
+    const full = vapi("GET", `/v1/projects/${PRODUCTION_PROJECT_ID}/env/${e.id}?${t}`);
+    return { key: e.key, value: typeof full?.value === "string" && full.value ? full.value : undefined };
+  });
+}
+
+/** envPlan plus the ownership proof of every value it would copy (dry run included: GET only). */
+async function planEnv(teamId, local) {
+  const plan = envPlan({ previewEntries: oldPreviewEntries(teamId), local });
+  for (const e of plan.set) plan.problems.push(...(await ownership(e.key, e.value)));
+  return { plan };
+}
+
 async function ensureEnv(s, previewId) {
   const t = `teamId=${s.teamId}`;
   const existing = new Set((vapi("GET", `/v10/projects/${previewId}/env?${t}`)?.envs ?? []).map((e) => e.key));
-  const old = vapi("GET", `/v10/projects/${PRODUCTION_PROJECT_ID}/env?${t}&decrypt=true`)?.envs ?? [];
-  const entries = (target) => old.filter((e) => (e.target ?? []).includes(target) && !e.gitBranch).map((e) => ({ key: e.key, value: e.type === "sensitive" ? undefined : e.value }));
-  const plan = envPlan({ previewEntries: entries("preview"), productionEntries: entries("production"), local: s.local });
+  const { plan } = s.env;
   for (const k of plan.skipped) console.log(`    skip ${k.key}: ${k.why}`);
   if (plan.problems.length) throw new Error(`Preview values refused:\n- ${plan.problems.join("\n- ")}`);
   const toSet = plan.set.filter((e) => !existing.has(e.key));
   for (const key of plan.ask.filter((k) => !existing.has(k))) {
     const value = (await readHidden(`    ${key} (Preview 값, 화면에 표시되지 않음): `)).trim();
-    const p = valueProblems(key, value, null);
-    if (p.length) throw new Error(p.join("; "));
+    const p = [...valueProblems(key, value), ...(await ownership(key, value))];
+    if (p.length) throw new Error(`Preview value refused, nothing more written: ${p.join("; ")}`);
     toSet.push({ key, value, source: "typed", sensitive: !key.startsWith("NEXT_PUBLIC_") });
   }
   for (const e of toSet) console.log(`    set ${e.key} (${e.source}${e.sensitive ? ", sensitive" : ""})`);
@@ -271,8 +328,14 @@ function undoAll(undo) {
         if (u.before === null) send("DELETE", `${u.path}/${u.name}`);
         else send("PATCH", `${u.path}/${u.name}`, { name: u.name, value: u.before });
       } else if (u.kind === "delete-ruleset") send("DELETE", `repos/${REPO}/rulesets/${u.id}`);
-      else if (u.kind === "branch-policy") { send("POST", `repos/${REPO}/environments/production/deployment-branch-policies`, { name: u.restore, type: "branch" }); if (u.remove) send("DELETE", `repos/${REPO}/environments/production/deployment-branch-policies/${u.remove}`); }
-      else if (u.kind === "delete-branch") send("DELETE", `repos/${REPO}/git/refs/heads/${PRODUCTION_BRANCH}`);
+      else if (u.kind === "remove-branch-policy") send("DELETE", `repos/${REPO}/environments/production/deployment-branch-policies/${u.id}`);
+      else if (u.kind === "restore-branch-policy") send("POST", `repos/${REPO}/environments/production/deployment-branch-policies`, { name: u.name, type: "branch" });
+      else if (u.kind === "delete-branch") {
+        // only the branch exactly as this run made it: after a release merge it carries history and stays
+        const tip = getOr(`repos/${REPO}/git/ref/heads/${PRODUCTION_BRANCH}`)?.object?.sha;
+        if (tip && tip !== u.sha) throw new Error(`branch ${PRODUCTION_BRANCH} moved to ${tip.slice(0, 7)} since the setup: kept`);
+        if (tip) send("DELETE", `repos/${REPO}/git/refs/heads/${PRODUCTION_BRANCH}`);
+      }
       console.log(`  undone: ${u.kind} ${u.name ?? u.id ?? ""}`);
     } catch (e) { problems.push(`${u.kind}: ${e.message}`); }
   }
@@ -289,7 +352,7 @@ async function main() {
     if (!(await ask("되돌릴까요? [y/N] "))) return;
     const left = undoAll(undo);
     if (left.length) throw new Error(`restore incomplete: ${left.join("; ")}`);
-    console.log("복구 완료 (MJU_PREVIEW_ISOLATION 이전 규칙으로 돌아감)");
+    console.log("복구 완료 (MJU_PREVIEW_ISOLATION 이전 규칙으로 돌아감)\n이미 success를 받고 auto-merge가 켜진 high PR이 있으면 다음 이벤트 전까지 남습니다: node scripts/ci/merge-watch.mjs plan 으로 확인하고 필요하면 GitHub에서 auto-merge를 끄세요.");
     return;
   }
   for (const a of argv) if (a !== `--confirm=${CONFIRM}`) throw new Error(`unknown argument ${a} (dry run: no argument; apply: --confirm=${CONFIRM})`);
@@ -300,9 +363,12 @@ async function main() {
   const line = (ok, text) => console.log(`  ${ok ? "✓ 이미 적용" : "○ 적용 예정"}  ${text}`);
   line(done.project(s), `V1 Vercel 프로젝트 ${PREVIEW_PROJECT_NAME}`);
   line(false, "V2 Preview 환경 변수(이미 있는 이름은 건너뜀)");
+  const { plan } = s.env;
+  console.log(`      복사·생성 ${plan.set.length}개(${plan.set.map((e) => e.key).join(", ")}), 숨김 입력 ${plan.ask.length}개(${plan.ask.join(", ") || "없음"}), 제외 ${plan.skipped.length}개(${plan.skipped.map((e) => e.key).join(", ") || "없음"})`);
+  console.log(`      Preview 소유 확인(${[...OWNERSHIP_KEYS].join(", ")}): ${plan.problems.length ? "거부 있음, 아래 참고" : "복사할 값 모두 통과(숨김 입력 값은 입력 즉시 확인)"}`);
   line(done.token(s), "V4 새 Preview 토큰 경계 증명 → G1 preview 환경 VERCEL_TOKEN·VERCEL_PROJECT_ID");
   line(done.alias(s), `V3 고정 주소 ${PREVIEW_ALIAS}를 옛 프로젝트에서 해제`);
-  line(done.branch(s), `G2 브랜치 ${PRODUCTION_BRANCH} (${s.branch ? "있음" : `live ${s.liveSha?.slice(0, 7)}에서 생성`})`);
+  line(done.branch(s), `G2 브랜치 ${PRODUCTION_BRANCH} (${s.branch ? (s.branchNote ?? "있음, Ruleset 적용됨") : `live ${s.liveSha?.slice(0, 7)}에서 생성`})`);
   line(done.ruleset(s), `G2 Ruleset "${PRODUCTION_RULESET_NAME}"`);
   line(done.policy(s), "G3 production 환경 배포 브랜치 → production (시크릿 비움 유지)");
   line(done.variables(s), `G4 변수 ${VARIABLES.map(([n, v]) => `${n}=${v}`).join(", ")}`);
@@ -348,7 +414,7 @@ async function main() {
     } else console.log("V4·V3·G1 이미 적용(preview 환경이 새 프로젝트를 가리킴)");
 
     console.log(`G2 브랜치 ${PRODUCTION_BRANCH}`);
-    if (!s.branch) { send("POST", `repos/${REPO}/git/refs`, { ref: `refs/heads/${PRODUCTION_BRANCH}`, sha: s.liveSha }); undo.push({ kind: "delete-branch" }); save(); }
+    if (!s.branch) { send("POST", `repos/${REPO}/git/refs`, { ref: `refs/heads/${PRODUCTION_BRANCH}`, sha: s.liveSha }); undo.push({ kind: "delete-branch", sha: s.liveSha }); save(); }
     if (!done.ruleset(s)) {
       if (s.prodRulesetFull) throw new Error(`ruleset "${PRODUCTION_RULESET_NAME}" exists with a different shape: ${checkProductionRuleset(s.prodRulesetFull).join(", ")}`);
       const r = send("POST", `repos/${REPO}/rulesets`, productionRuleset()); undo.push({ kind: "delete-ruleset", id: r.id }); save();
@@ -358,8 +424,12 @@ async function main() {
     console.log("  ✓ 브랜치·Ruleset");
     console.log("G3 production 환경 배포 브랜치");
     if (!done.policy(s)) {
-      const created = send("POST", `repos/${REPO}/environments/production/deployment-branch-policies`, { name: PRODUCTION_BRANCH, type: "branch" });
-      for (const p of s.policies.filter((x) => x.name !== PRODUCTION_BRANCH)) { send("DELETE", `repos/${REPO}/environments/production/deployment-branch-policies/${p.id}`); undo.push({ kind: "branch-policy", restore: p.name, remove: created.id }); save(); }
+      // undo runs in reverse: the old policies come back first, then the new one goes
+      if (!s.policies.some((x) => x.name === PRODUCTION_BRANCH)) {
+        const created = send("POST", `repos/${REPO}/environments/production/deployment-branch-policies`, { name: PRODUCTION_BRANCH, type: "branch" });
+        undo.push({ kind: "remove-branch-policy", id: created.id, name: PRODUCTION_BRANCH }); save();
+      }
+      for (const p of s.policies.filter((x) => x.name !== PRODUCTION_BRANCH)) { send("DELETE", `repos/${REPO}/environments/production/deployment-branch-policies/${p.id}`); undo.push({ kind: "restore-branch-policy", name: p.name }); save(); }
     }
     console.log("  ✓ production 환경 = production 브랜치만, 시크릿 없음");
     console.log("G4 변수 (MJU_PREVIEW_ISOLATION은 마지막)");
