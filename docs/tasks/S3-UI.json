@@ -2,12 +2,12 @@
   "schema": "mju-find-task-v1",
   "id": "S3-UI",
   "goal": "강조색이 라이트·다크·시스템 모드와 고대비에서 항상 글자·버튼으로 읽히도록(WCAG AA 4.5:1, 고대비 7:1) 테마 토큰을 보정한다. 기존 디자인(명지 블루 기본값)은 바꾸지 않는다.",
-  "status": "in_progress",
+  "status": "done",
   "priority": "P2",
   "risk": "medium",
   "thread": "UI/UX와 강조색 개선",
   "branch": "claude/project-thread-jvvmr2",
-  "prs": [],
+  "prs": [31],
   "head": null,
   "scope": {
     "files": [
@@ -43,24 +43,16 @@
     }
   ],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "PR 생성 전"
+    "state": "merged"
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
   "wait": null,
-  "checkpoint": "구현·단위 테스트 완료, verify.sh와 PR 남음",
-  "remaining": [
-    "verify.sh",
-    "PR",
-    "독립 검증",
-    "자동 병합"
-  ],
-  "next_steps": [
-    "ROADMAP 단계 3 표 자기 행 갱신"
-  ],
+  "checkpoint": "PR #31 병합(2026-12-11). 단계 3 통합 점검에서 상태 정정(2026-12-12)",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     {
       "what": "범위를 강조색 대비 보정으로 한정",
