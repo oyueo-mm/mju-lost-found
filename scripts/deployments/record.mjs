@@ -38,6 +38,18 @@ const DBS = {
   production: { file: ".env.operations-production", project: "tmifqt" },
 };
 
+/**
+ * The Vercel project whose deployments are read. Deploy Preview sets VERCEL_PROJECT_ID; with Preview isolation it is
+ * the separate Preview project, and its project-scoped token is denied the Production project (a hard-coded
+ * Production id made the first isolated run fail after a successful deploy). Without the variable (the owner's PC,
+ * or the pre-isolation setup) this stays the Production project, as before.
+ * @param {Record<string, string | undefined>} env @returns {string}
+ */
+export function recordProjectId(env) {
+  const id = env.VERCEL_PROJECT_ID;
+  return typeof id === "string" && /^prj_[A-Za-z0-9]+$/.test(id) ? id : PROJECT_ID;
+}
+
 export function parseArgs(argv) {
   const opts = { db: "preview", dbs: /** @type {string[]} */ ([]), all: false, dryRun: false, confirmProduction: false, targets: /** @type {string[]} */ ([]) };
   for (let i = 0; i < argv.length; i++) {
@@ -106,10 +118,11 @@ export const paramsOf = (row, currentAt = null) => [
 
 function collect(opts) {
   const rows = [];
+  const projectId = recordProjectId(process.env);
   if (opts.all) {
     let until = null;
     for (let page = 0; page < 10; page++) {
-      const body = vercelApi(`/v6/deployments?projectId=${PROJECT_ID}&limit=100${until ? `&until=${until}` : ""}`);
+      const body = vercelApi(`/v6/deployments?projectId=${projectId}&limit=100${until ? `&until=${until}` : ""}`);
       for (const d of body.deployments ?? []) {
         const row = fromVercel(d);
         if (row) rows.push(row);
@@ -125,9 +138,10 @@ function collect(opts) {
   }
   // which deployments are live right now (only the ids are read: the
   // project answer also holds settings and secrets)
-  const project = vercelApi(`/v9/projects/${PROJECT_ID}`);
-  const productionId = project?.targets?.production?.id ?? null;
-  const previewAliasId = vercelApi(`/v4/aliases/${PREVIEW_ALIAS}?projectId=${PROJECT_ID}`)?.deploymentId ?? null;
+  // (in the isolated Preview project "production" is only Vercel's first-deployment slot, never the live service)
+  const project = vercelApi(`/v9/projects/${projectId}`);
+  const productionId = projectId === PROJECT_ID ? project?.targets?.production?.id ?? null : null;
+  const previewAliasId = vercelApi(`/v4/aliases/${PREVIEW_ALIAS}?projectId=${projectId}`)?.deploymentId ?? null;
   return { rows, productionId, previewAliasId };
 }
 

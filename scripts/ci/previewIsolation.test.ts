@@ -7,6 +7,7 @@ import { guardDecision, INFRA_PATHS, isolationOn, ownerMergeReasons, readIsolati
 import { classifyRisk } from "./pr-risk.mjs";
 import { deploymentHost, deploymentProblems, productionDeniedProblems, projectProblems, pruneCandidates, PREVIEW_PROJECT_NAME, MAX_DELETES_PER_RUN } from "../deployments/preview-alias.mjs";
 import { productionReleaseCheck } from "../deployments/releaseCheck.mjs";
+import { recordProjectId } from "../deployments/record.mjs";
 import { PROJECT_ID as PRODUCTION_PROJECT_ID } from "../../src/lib/devstats/vercelDeployment.mjs";
 import { ALIAS_STEP, DEPLOY_STEP, aliasDeletePath, leftoverProbeAliases, boundaryProblems, checkProductionRuleset, cliBodyProblem, envPlan, envRule, existingBranchProblem, googlePairProblem, ISOLATED_TOKEN_NAME, isolatedTokenName, jwtRef, newTokenProvenProblem, OPTIONAL_KEYS, ownershipProblems, PRODUCTION_PROBES, productionRuleset, productionStartProblem, shapeProblems, tokensToRevoke, valueProblems, vapidPair } from "../../.github/tools/setup/previewIsolation.mjs";
 
@@ -188,6 +189,12 @@ describe("owner setup tool (pure parts)", () => {
     const setup = readFileSync(".github/tools/setup/preview-isolation-setup.mjs", "utf8");
     expect(setup).toMatch(/const bodyProblem = cliBodyProblem\(body\);\s*if \(bodyProblem\) throw/);
     expect(setup).not.toMatch(/vapi\("(POST|PUT|PATCH)",[^;\n]*\.map\(/);
+  });
+  it("the deployment recorder reads the project Deploy Preview deploys to, not a hard-coded Production id", () => {
+    expect(recordProjectId({ VERCEL_PROJECT_ID: "prj_PreviewOnly123" })).toBe("prj_PreviewOnly123");
+    for (const v of [undefined, "", "prj_", "x/../prj_a", "prj_a?b=1"]) expect(recordProjectId({ VERCEL_PROJECT_ID: v })).toBe(PRODUCTION_PROJECT_ID);
+    const src = readFileSync("scripts/deployments/record.mjs", "utf8");
+    expect(src).not.toMatch(/projectId=\$\{PROJECT_ID\}|\/v9\/projects\/\$\{PROJECT_ID\}/);
   });
   it("aliases are deleted by id (Vercel answers 404 to a name), and only the boundary probe's leftovers are swept", () => {
     expect(aliasDeletePath({ uid: "abc123XYZ", alias: "mju-lost-found-preview.vercel.app" }, "teamId=team_1")).toBe("/v2/aliases/abc123XYZ?teamId=team_1");
