@@ -27,7 +27,8 @@ concurrency:
 
 jobs:
   rollback:
-    if: github.ref == 'refs/heads/vercel'
+    # Preview isolation: Production runs from the owner-merged `production` branch (PREVIEW-ISOLATION.md 5장)
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production

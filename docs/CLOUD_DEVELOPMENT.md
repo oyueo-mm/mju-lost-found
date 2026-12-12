@@ -91,6 +91,7 @@ npx vitest run <경로>                                    # 부분 테스트
   실행 결과(배포 ID, `/api/version` 커밋)는 run 로그(`gh api repos/oyueo-mm/mju-lost-found/actions/jobs/<job>/logs`)에서 읽는다. 세션에서 Vercel·DB에 직접 붙지 않는다.
 - 테스트는 git 전체 이력이 필요하다(정책 원문 보관 테스트가 과거 커밋을 읽음). SessionStart 훅이 얕은 클론이면 `git fetch --unshallow`를 실행하고, `verify.sh`는 얕은 클론이면 원인을 출력하고 멈춘다.
 - 로그인 화면·DB가 필요한 검증은 Preview 배포 후 사용자 확인 또는 Preview 합성 계정 방식으로 한다. 클라우드 세션에서 Preview DB에 직접 붙지 않는다.
+- DB가 필요한 스크립트·통합 확인은 **로컬 임시 DB 전용 경로 하나만** 쓴다(원격 DB 변수를 지우고 127.0.0.1만 넘김, pgvector 포함. 실수 방지 장치이며 권한 가드가 확인 창을 띄울 수 있다): `node scripts/db/local-test-db.mjs run --reset -- node <스크립트>`(또는 `npm`·`npx`·`psql`), 계속 띄우려면 `up`(백그라운드), 정리 `reset`. `initdb`·`pg_ctl`·`psql -c`·인라인 환경 변수 조합은 쓰지 않는다. 상세 [operations/PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) 6장.
 - 리소스: 약 4 vCPU·16GB RAM·30GB 디스크(문서 기준 근사치). Vitest는 `--maxWorkers=2`로 충분하다.
 
 ## 4. 네트워크 접근 목록

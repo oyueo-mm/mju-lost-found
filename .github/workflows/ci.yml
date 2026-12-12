@@ -6,7 +6,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [vercel]
+    # production: the owner-merged release line (docs/operations/PREVIEW-ISOLATION.md); trusted-commit.sh
+    # needs a successful CI run on its tip
+    branches: [vercel, production]
   workflow_dispatch:
 
 permissions:
