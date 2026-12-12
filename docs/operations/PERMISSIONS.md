@@ -176,7 +176,7 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 |---|---|
 | 설치 | 관리자 PowerShell에서 `.\scripts\cloud\windows\install-managed.ps1 -Commit <vercel에 병합된 커밋 40자리>`(계획·해시만) → 같은 명령에 `-Apply`. 작업 트리가 아니라 **병합된 커밋**에서 파일을 꺼내고(`git archive` + blob 해시 대조), `origin/vercel`에 병합되지 않은 커밋은 거부한다. 기존 관리 설정은 `.bak-<시각>`으로 남기고, 설치 후 대표 명령 6개로 자체 점검한다 |
 | 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
-| 설정 | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json): 클라우드와 같은 규칙 + PowerShell 규칙 + Windows 인증 저장소 읽기 deny, `disableBypassPermissionsMode: "disable"`, `allowManagedHooksOnly: true`(저장소·사용자 훅은 실행 안 됨 → 작업 트리의 가드를 고쳐도 적용되지 않음) |
+| 설정 | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json): 클라우드와 같은 규칙 + PowerShell 규칙 + Windows 인증 저장소 읽기 deny, `disableBypassPermissionsMode: "disable"`, `allowManagedHooksOnly: true`(저장소·사용자 훅은 실행 안 됨 → 작업 트리의 가드를 고쳐도 적용되지 않음), `allowManagedPermissionRulesOnly: true`(저장소·사용자·로컬 설정의 권한 규칙 무시 → 에이전트가 `.claude/settings.local.json`에 allow 규칙을 써도 적용되지 않음. 확인 창에서 "항상 허용"을 골라도 저장되지 않는다) |
 | 영향 범위 | 관리 설정은 **PC 전체 Claude Code**에 적용된다. 다른 프로젝트에서도 같은 가드가 돈다(`git add -A`는 대체 안내와 거부 등). 되돌리기: 관리자 권한으로 `managed-settings.json` 삭제 또는 `.bak` 복원 |
 | 모드 | Desktop·Remote Control은 로컬 설정과 훅을 그대로 쓴다. 폴더별 권한 모드 선택은 사용자가 화면에서 auto로 고른다(Desktop은 폴더별로 기억, Remote Control은 `claude remote-control --permission-mode auto`) |
 | 자격증명 분리 | Preview 자동화의 주체는 GitHub Actions(프로젝트 한정 토큰, [PREVIEW-ISOLATION](PREVIEW-ISOLATION.md))이고 PC의 Production 자격증명은 쓰지 않는다. PC의 gh·Vercel 인증 파일 읽기는 deny, Production 배포·DB 명령은 ask. 더 강한 분리가 필요하면 Production 작업 전용 Windows 사용자 계정을 따로 두고 Claude Code는 일반 계정에서만 실행한다(권장, 선택) |
@@ -198,7 +198,20 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 
 재현: `node scripts/cloud/permissions/prompt-count.mjs --profile windows --pwsh <pwsh>`(변경 전은 `--profile local --ref <커밋>`), `--profile cloud [--ref <커밋>]`.
 
-### 8-7. 남은 한계
+### 8-7. 독립 보안 검증 반영 (PR #40, 1차 fail blockers=5)
+
+| 발견 | 수정 |
+|---|---|
+| `node …/mju-run.mjs commit -F .env`가 allow(가드가 읽기 검사 문맥을 넘기지 않음), 실행기도 `-F` 미검사 | 가드는 문맥 없이 mju-run을 허용하지 않음. 실행기는 메시지 파일의 실제 경로가 비밀 파일·작업 루트 밖이면 거부하고, 메시지 내용도 비밀값·개인정보 검사 |
+| PowerShell 따옴표 친 `'--%'`가 실제 pwsh에서 중지 구문으로 동작(`%VAR%` 펼침) | 명령 어디든 `--%`가 있으면 번역하지 않음 |
+| Windows `mju-run steps`가 npm·npx·vercel 인자를 cmd.exe로 넘김 | 계획 판정에서 이 명령의 인자는 cmd 메타 글자 금지(`.cmd` 직접 지정도 금지), 실행기도 실행 직전 다시 확인 |
+| 대소문자 무시 파일 시스템(`.CLAUDE/`, `.NPMRC`, `agents.md`) | 보호·비밀 경로 비교를 모든 플랫폼에서 대소문자 무시로 |
+| Windows 이름 정규화(`.env.`, `'.env '`, `.env::$DATA`, `ENV~1`) | 구성 요소의 끝 점·공백·NTFS 스트림을 지운 이름으로 비교, 8.3 짧은 이름은 자동 허용하지 않음, Windows는 native realpath |
+| (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내) |
+| (권고) `git fetch origin a:refs/remotes/origin/vercel`로 로컬 참조 위조 → 설치기 병합 확인 우회 | fetch는 참조 이름만 허용(`src:dst`·`+` 불가). 설치기는 `ls-remote`로 원격의 실제 끝을 확인 |
+| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | Windows 관리 설정에 `allowManagedPermissionRulesOnly: true` |
+
+### 8-8. 남은 한계
 
 - 실제 Windows·Remote Control 세션 실측은 소유자 PC 설치 뒤에 한다(이 환경은 Linux + pwsh로 대신 측정). Windows 경로·`.cmd` 해석 차이는 보수적으로(확인) 처리한다.
 - auto 모드에서 가드가 판정하지 않은 명령은 분류기가 정한다. 가드의 ALLOW·REWRITE·DENY·ASK는 모드와 무관하게 같다(훅 판정이 먼저).

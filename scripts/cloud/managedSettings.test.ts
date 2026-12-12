@@ -64,6 +64,7 @@ describe("managed settings", () => {
     expect(win.permissions.allow.some((r: string) => /^(Bash|PowerShell)\(/.test(r))).toBe(false);
     expect(win.permissions.disableBypassPermissionsMode).toBe("disable");
     expect(win.allowManagedHooksOnly).toBe(true);
+    expect(win.allowManagedPermissionRulesOnly).toBe(true);
     expect(win.hooks.PreToolUse).toHaveLength(1);
     expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell");
     expect(hookCommands(win, "PreToolUse")).toEqual(['node "C:/Program Files/ClaudeCode/mju/permission-guard.mjs"']);

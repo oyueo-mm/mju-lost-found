@@ -18,7 +18,7 @@
 
 .EXAMPLE
   # 관리자 PowerShell, 저장소 폴더에서
-  git fetch origin vercel
+  git fetch origin vercel   # 원격 끝(ls-remote로 직접 확인)이 로컬에 있어야 한다
   .\scripts\cloud\windows\install-managed.ps1 -Commit <병합 커밋 40자리>          # 계획 확인
   .\scripts\cloud\windows\install-managed.ps1 -Commit <병합 커밋 40자리> -Apply   # 설치 + 자체 점검
 #>
@@ -27,7 +27,8 @@ param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit,
   [string]$RepoDir = (Get-Location).Path,
   [string]$TargetDir = 'C:\Program Files\ClaudeCode',
-  [string]$Branch = 'origin/vercel',
+  [string]$Remote = 'origin',
+  [string]$Branch = 'vercel',
   [switch]$Apply,
   [switch]$AddToPath
 )
@@ -80,8 +81,15 @@ if ($Apply -and $onWindows) {
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail 'git 이 없다' 3 }
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'node 가 없다(가드 실행에 필요)' 3 }
 $null = Invoke-RepoGit @('cat-file', '-e', "$Commit^{commit}")
-& git -C $RepoDir merge-base --is-ancestor $Commit $Branch 2>$null
-if ($LASTEXITCODE -ne 0) { Fail "커밋 $Commit 이 $Branch 에 병합되어 있지 않다(git fetch origin vercel 후 다시)" 3 }
+# 로컬 추적 참조(origin/vercel)는 에이전트가 옮길 수 있으므로 원격의 실제 브랜치 끝을 ls-remote로 직접 확인한다.
+$lsr = & git -C $RepoDir ls-remote $Remote "refs/heads/$Branch" 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $lsr) { Fail "원격 $Remote 의 $Branch 를 확인할 수 없다(네트워크·로그인 확인)" 3 }
+$remoteTip = (([string]($lsr | Select-Object -First 1)) -split '\s+')[0]
+if ($remoteTip -notmatch '^[0-9a-f]{40}$') { Fail "원격 $Branch 의 커밋을 읽지 못했다" 3 }
+& git -C $RepoDir cat-file -e "$remoteTip^{commit}" 2>$null
+if ($LASTEXITCODE -ne 0) { Fail "원격 $Branch 의 최신 커밋이 로컬에 없다. 먼저 git fetch $Remote $Branch" 3 }
+& git -C $RepoDir merge-base --is-ancestor $Commit $remoteTip 2>$null
+if ($LASTEXITCODE -ne 0) { Fail "커밋 $Commit 이 원격 $Remote/$Branch 에 병합되어 있지 않다" 3 }
 
 # 2) 설치할 파일(커밋에서 꺼냄)
 $files = [ordered]@{

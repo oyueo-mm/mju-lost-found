@@ -28,7 +28,11 @@ function repo() {
   writeFileSync(join(work, "README.md"), "# t\n");
   g(work, "add", "--", ...FILES, "README.md");
   g(work, "commit", "-q", "-m", "policy");
-  g(work, "update-ref", "refs/remotes/origin/vercel", "HEAD");
+  // 원격의 실제 vercel 끝으로 확인하므로 로컬 bare 원격을 둔다.
+  const bare = join(root, "origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "vercel", bare]);
+  g(work, "remote", "add", "origin", bare);
+  g(work, "push", "-q", "origin", "vercel");
   return { root, work, commit: g(work, "rev-parse", "HEAD") };
 }
 const install = (work: string, ...a: string[]) => {
@@ -65,6 +69,16 @@ describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", () => {
     g(work, "switch", "-q", "-c", "claude/x");
     writeFileSync(join(work, "README.md"), "# changed\n");
     g(work, "commit", "-q", "-am", "unmerged");
+    const r = install(work, "-Commit", g(work, "rev-parse", "HEAD"), "-TargetDir", join(root, "target"), "-Apply");
+    expect(r.code).toBe(3);
+    expect(existsSync(join(root, "target"))).toBe(false);
+  });
+  it("ignores a locally forged origin/vercel and checks the remote's real tip", () => {
+    const { root, work } = repo();
+    g(work, "switch", "-q", "-c", "claude/x");
+    writeFileSync(join(work, "README.md"), "# forged\n");
+    g(work, "commit", "-q", "-am", "unmerged");
+    g(work, "update-ref", "refs/remotes/origin/vercel", "HEAD");
     const r = install(work, "-Commit", g(work, "rev-parse", "HEAD"), "-TargetDir", join(root, "target"), "-Apply");
     expect(r.code).toBe(3);
     expect(existsSync(join(root, "target"))).toBe(false);

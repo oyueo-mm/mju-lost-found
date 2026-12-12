@@ -17,13 +17,13 @@
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const guard = await import(pathToFileURL(join(here, "permission-guard.mjs")).href);
-const { decideFull, decidePowerShell, checkPlan, isSecretPath, isBroadAdd } = guard;
+const { decideFull, decidePowerShell, checkPlan, isSecretPath, isBroadAdd, isBroadPathspec, workRoots } = guard;
 
 const out = (s) => process.stdout.write(`${s}\n`);
 const err = (s) => process.stderr.write(`${s}\n`);
@@ -74,8 +74,12 @@ const isWin = process.platform === "win32";
 const CMD_SHIMS = new Set(["npm", "npx", "vercel"]);
 function run(argv, { cwd, capture = true } = {}) {
   let file = argv[0], args = argv.slice(1);
-  // Windows의 npm·npx·vercel은 .cmd 묶음이라 cmd.exe로만 실행된다. 가드가 인자에 cmd 메타 글자가 없음을 이미 확인했다.
-  if (isWin && CMD_SHIMS.has(file)) { args = ["/d", "/s", "/c", file, ...args]; file = process.env.ComSpec || "cmd.exe"; }
+  // Windows의 npm·npx·vercel은 .cmd 묶음이라 cmd.exe로만 실행된다. 계획 판정(checkPlan)이 인자에 cmd 메타 글자가 없음을 확인했고,
+  // 여기서도 한 번 더 막는다(cmd가 다시 해석하는 | & < > ^ % ! 등).
+  if (isWin && CMD_SHIMS.has(file)) {
+    if (args.some((x) => !/^[A-Za-z0-9._\/:=@,+\\~-]+$/.test(x))) return { code: 126, out: "", err: `${file} 인자에 cmd.exe가 해석하는 글자가 있어 실행하지 않는다` };
+    args = ["/d", "/s", "/c", file, ...args]; file = process.env.ComSpec || "cmd.exe";
+  }
   const r = spawnSync(file, args, { cwd, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return { code: r.error ? 127 : r.status ?? 128, out: r.stdout ?? "", err: r.error ? String(r.error.message) : r.stderr ?? "" };
 }
@@ -119,12 +123,24 @@ function cmdCommit(args) {
   const cwd = process.cwd();
   const top = repoTop(cwd);
   currentClaudeBranch(cwd);
-  if (flag === "-F" && !existsSync(resolve(cwd, msg))) die(3, `메시지 파일이 없다: ${msg}`);
+  if (flag === "-F") {
+    // 메시지 파일도 읽기 대상이다(2026-12-12 독립 검증): 비밀 파일·작업 루트 밖 파일은 메시지로 쓰지 않는다. 링크는 실제 대상으로 본다.
+    const mf = resolve(cwd, msg);
+    if (!existsSync(mf)) die(3, `메시지 파일이 없다: ${msg}`);
+    const real = realpathSync(mf);
+    if (isSecretPath(mf) || isSecretPath(real)) die(4, `비밀 파일은 커밋 메시지로 쓰지 않는다: ${msg}`);
+    const roots = workRoots();
+    if (!roots.some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))) die(3, `작업 루트 밖 메시지 파일: ${msg}`);
+    if (!statSync(real).isFile() || statSync(real).size > 64 * 1024) die(3, `메시지 파일은 64KB 이하 일반 파일이어야 한다: ${msg}`);
+  }
+  const msgText = flag === "-F" ? readFileSync(resolve(cwd, msg), "utf8") : msg;
+  const msgHits = scanAddedLines(`+++ b/COMMIT_MSG\n@@ -0,0 +1 @@\n${msgText.split("\n").map((l) => `+${l}`).join("\n")}\n`);
+  if (msgHits.length) { err("mju-run: 커밋 메시지에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of msgHits.slice(0, 10)) err(`  메시지 ${h.line}행 ${h.kind}`); process.exit(4); }
   const rel = [];
   for (const f of files) {
-    if (f.startsWith("-") || isBroadAdd(f)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
+    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
     const abs = resolve(cwd, f);
-    if (isSecretPath(abs)) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
+    if (isSecretPath(abs) || (existsSync(abs) && isSecretPath(realpathSync(abs)))) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
     const r = relative(top, abs).split(sep).join("/");
     if (r.startsWith("..") || r === "") die(3, `저장소 밖 경로: ${f}`);
     if (existsSync(abs) && statSync(abs).isDirectory()) die(3, `폴더가 아니라 파일 경로를 적는다: ${f}`);

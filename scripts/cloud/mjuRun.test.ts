@@ -50,6 +50,20 @@ describe("mju-run commit", () => {
     expect(mju(w.work, "commit", "-m", "x", "--", ".").code).toBe(3);
     expect(mju(w.work, "commit", "-m", "x", "--", "-A").code).toBe(3);
     expect(mju(w.work, "commit", "-m", "x", "--", "tmp").code).toBe(3);
+    expect(mju(w.work, "commit", "-m", "x", "--", ":!a.txt").code).toBe(3);
+    expect(mju(w.work, "commit", "-m", "x", "--", "tmp/..").code).toBe(3);
+  });
+  it("never uses a secret or out-of-root file as the commit message (PR #40 검증 차단 1)", () => {
+    writeFileSync(join(w.work, "a.txt"), "a3\n");
+    writeFileSync(join(w.work, ".env"), "SECRET_VALUE=probe\n");
+    writeFileSync(join(w.work, "tmp/.ENV."), "SECRET_VALUE=probe\n");
+    for (const f of [".env", "tmp/.ENV.", "/etc/hostname", "/etc/passwd"]) {
+      const r = mju(w.work, "commit", "-F", f, "--", "a.txt");
+      expect([3, 4], `${f}: ${r.err}`).toContain(r.code);
+      expect(r.out + r.err).not.toContain("SECRET_VALUE");
+    }
+    expect(g(w.work, "log", "--format=%B", "-1")).not.toContain("SECRET_VALUE");
+    expect(g(w.work, "diff", "--cached", "--name-only")).toBe("");
   });
   it("refuses when other files are already staged", () => {
     writeFileSync(join(w.work, "b.txt"), "b\n");

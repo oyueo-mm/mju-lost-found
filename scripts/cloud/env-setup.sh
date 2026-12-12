@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=0eb0add99fc2 mju-run sha256(12)=ba65ffc4c6d4
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=70508d99ad6d mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -771,6 +771,34 @@ export function isBroadAdd(x) {
   if (/^-[A-Za-z]+$/.test(x)) for (const ch of x.slice(1)) { if (ch === "A" || ch === "u") return true; }
   return false;
 }
+// 파일 하나가 아니라 여러 파일을 고르는 경로 지정(2026-12-12 독립 검증): 경로 매직(:!x ·:^x ·:(top)),
+// 글롭(* ? [), 폴더(., ./., src/.., 저장소 절대 경로 등 실제로 폴더인 것). 소유자 규칙은 "파일을 이름으로" staging.
+export function isBroadPathspec(x, cwd) {
+  if (x.startsWith(":") || /[*?[]/.test(x)) return true;
+  const p = P.resolve(cwd || process.cwd(), nativePath(x));
+  try { return statSync(p).isDirectory(); } catch { return false; }
+}
+// git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.
+function commitPathspecs(args) {
+  const out = [];
+  for (let k = 0; k < args.length; k++) {
+    const x = args[k];
+    if (x === "--") { out.push(...args.slice(k + 1)); break; }
+    if (/^--[a-z]/.test(x)) { const n = x.slice(2).split("=")[0]; if (["message", "file", "reuse-message", "reedit-message", "template", "author", "date", "cleanup", "trailer", "fixup", "squash", "pathspec-from-file"].includes(n) && !x.includes("=")) k++; continue; }
+    if (/^-[A-Za-z]/.test(x)) { for (let j = 1; j < x.length; j++) { if ("mFCctS".includes(x[j])) { if (j === x.length - 1 && x[j] !== "S") k++; break; } } continue; }
+    out.push(x);
+  }
+  return out;
+}
+// git add 의 위치 인자(옵션 뒤, -- 뒤 포함). 값을 받는 옵션은 --chmod=… 처럼 = 형태만 허용 목록에 있다.
+function addPathspecs(args) {
+  const out = [];
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === "--") { out.push(...args.slice(k + 1)); break; }
+    if (!args[k].startsWith("-")) out.push(args[k]);
+  }
+  return out;
+}
 // git commit -a(·--all, 묶음 -am)인지. 값을 받는 단축 옵션(-m -F -C -c -t -S) 뒤의 글자는 값이다.
 export function commitStagesAll(args) {
   for (let k = 0; k < args.length; k++) {
@@ -812,8 +840,8 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
       // 광범위한 staging(2026-12-12 소유자 커밋 규칙): 변경 파일만 경로를 적어 staging한다. 비밀 파일·무관한 변경이 섞이는 것을 막는다.
-      if (sub === "add" && rest.some(isBroadAdd)) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
-      if (sub === "commit" && commitStagesAll(rest)) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
+      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
+      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
       if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
@@ -1097,7 +1125,8 @@ function realish(p) {
   // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
   let cur = p; const rest = [];
   for (let k = 0; k < 64; k++) {
-    try { const r = realpathSync(cur); return rest.length ? P.join(r, ...rest.reverse()) : r; } catch { /* 없음 */ }
+    // Windows는 native realpath(긴 이름·실제 대소문자로 풂, 8.3 이름 포함)
+    try { const r = process.platform === "win32" ? realpathSync.native(cur) : realpathSync(cur); return rest.length ? P.join(r, ...rest.reverse()) : r; } catch { /* 없음 */ }
     const parent = P.dirname(cur);
     if (parent === cur) return p;
     rest.push(P.basename(cur)); cur = parent;
@@ -1120,34 +1149,50 @@ const inRoots = (p) => workRoots().some((r) => inside(p, r));
 const parts = (p) => p.split(/[\\/]+/).filter(Boolean);
 
 const ENV_SECRET = (b) => /^\.env(\..+)?$/i.test(b) && !/\.(example|sample|template)$/i.test(b) || /^[^/]+\.env(\..+)?$/i.test(b) && !/\.(example|sample|template)$/i.test(b);
+// 경로 구성 요소를 Windows·macOS 파일 시스템이 여는 이름으로 맞춘다(2026-12-12 독립 검증, 모든 플랫폼에서 보수적으로 적용):
+// 대소문자 무시(.CLAUDE = .claude), 끝 점·공백 제거(".env." ".env " = .env), NTFS 스트림 제거(".env::$DATA" = .env).
+// 첫 구성 요소의 드라이브 문자(C:)는 그대로 둔다.
+function canonPart(x, k) {
+  let y = x;
+  if (!(k === 0 && /^[A-Za-z]:$/.test(y)) && y.includes(":")) y = y.slice(0, y.indexOf(":"));
+  if (y !== "." && y !== "..") { const z = y.replace(/[. ]+$/, ""); if (z) y = z; }
+  return y.toLowerCase();
+}
+const cparts = (p) => parts(p).map(canonPart);
+// 8.3 짧은 이름(ENV~1, PROGRA~1)은 긴 이름을 알 수 없으므로 자동 허용하지 않는다.
+const SHORT_NAME = /^[^.~\\/]{1,8}~\d+(\.[^.\\/]{0,3})?$/;
+const hasShortName = (p) => parts(p).some((x) => SHORT_NAME.test(x));
 export function isSecretPath(p) {
-  const ps = parts(p);
+  const ps = cparts(p);
   const b = ps[ps.length - 1] ?? "";
+  const cp = ps.join("/");
   if (ENV_SECRET(b)) return "env";
+  if (hasShortName(p)) return "short";
   if (ps.some((x) => [".ssh", ".gnupg", ".aws", ".docker", ".kube"].includes(x))) return "cred";
-  if (/(^|[\\/])\.config[\\/](gh|gcloud|vercel|claude)([\\/]|$)|(^|[\\/])\.local[\\/]share[\\/]com\.vercel\.cli([\\/]|$)/.test(p)) return "cred";
+  if (/(^|\/)\.config\/(gh|gcloud|vercel|claude)(\/|$)|(^|\/)\.local\/share\/com\.vercel\.cli(\/|$)/.test(cp)) return "cred";
   // Windows 소유자 PC의 인증 저장소(2026-12-12): %APPDATA%\GitHub CLI, %APPDATA%\com.vercel.cli, DPAPI 보호 파일, 자격 증명 폴더
-  if (/(^|[\\/])GitHub CLI([\\/]|$)|(^|[\\/])com\.vercel\.cli([\\/]|$)|(^|[\\/])Microsoft[\\/](Credentials|Protect|Vault)([\\/]|$)/i.test(p) || /\.dpapi$/i.test(b)) return "cred";
+  if (/(^|\/)github cli(\/|$)|(^|\/)com\.vercel\.cli(\/|$)|(^|\/)microsoft\/(credentials|protect|vault)(\/|$)/.test(cp) || /\.dpapi$/.test(b)) return "cred";
   if ([".netrc", ".git-credentials", ".npmrc", ".pypirc", ".credentials.json", "auth.json", "credentials.json"].includes(b)) return "cred";
   if (/^\/proc\//.test(p)) return "cred";
   return null;
 }
 const PROTECTED_DIRS = new Set([".git", ".claude", ".github", ".husky", ".ssh", ".config", ".local", ".gnupg", ".vscode", ".idea", "node_modules"]);
-const PROTECTED_FILES = new Set([".gitconfig", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".npmrc", ".yarnrc", ".yarnrc.yml", ".gitmodules", ".gitattributes", ".netrc", ".git-credentials", ".envrc", ".mcp.json", "CLAUDE.md", "AGENTS.md", "CODEOWNERS"]);
+const PROTECTED_FILES = new Set([".gitconfig", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".npmrc", ".yarnrc", ".yarnrc.yml", ".gitmodules", ".gitattributes", ".netrc", ".git-credentials", ".envrc", ".mcp.json", "claude.md", "agents.md", "codeowners"]);
 export function isProtectedWrite(p) {
-  const ps = parts(p);
+  const ps = cparts(p);
   const b = ps[ps.length - 1] ?? "";
+  if (hasShortName(p)) return true;
   if (ps.some((x) => PROTECTED_DIRS.has(x))) return true;
   if (PROTECTED_FILES.has(b) || /^\.env/i.test(b) || ENV_SECRET(b)) return true;
   for (let k = 0; k + 1 < ps.length; k++) if (ps[k] === "prisma" && ps[k + 1] === "migrations") return true;
-  if (/^\/(etc|opt|usr|bin|sbin|lib|boot|root|var|proc|sys|dev)(\/|$)/.test(p) && !/^\/dev\/null$/.test(p)) return true;
+  if (/^\/(etc|opt|usr|bin|sbin|lib|boot|root|var|proc|sys|dev)(\/|$)/i.test(p) && !/^\/dev\/null$/.test(p)) return true;
   return false;
 }
 // 쓰기 대상이 보호 경로의 조상이면(폴더 통째 복사·이동으로 보호 경로를 덮을 수 있음) 참
 function isAncestorOfProtected(p) {
-  const b = parts(p).pop() ?? "";
+  const b = cparts(p).pop() ?? "";
   if (PROTECTED_DIRS.has(b) || b === "prisma" || b === "migrations") return true;
-  try { return readdirSync(p).some((e) => PROTECTED_DIRS.has(e) || PROTECTED_FILES.has(e) || /^\.env/i.test(e) || e === "prisma"); } catch { return false; }
+  try { return readdirSync(p).map((e) => canonPart(e, 1)).some((e) => PROTECTED_DIRS.has(e) || PROTECTED_FILES.has(e) || /^\.env/i.test(e) || e === "prisma"); } catch { return false; }
 }
 
 class Ctx {
@@ -1591,7 +1636,8 @@ function gitRun(c, args, branch) {
       o = P_({ s: "pqvtn", l: ["prune", "prune-tags", "tags", "no-tags", "quiet", "verbose", "all", "unshallow", "update-shallow", "dry-run", "atomic", "no-recurse-submodules", "progress", "no-progress", "write-fetch-head", "no-write-fetch-head", "append", "no-auto-gc"], lv: ["depth", "deepen", "shallow-since", "shallow-exclude", "negotiation-tip", "jobs"] });
       if (!o || o.dd) return false;
       if (o.has("all") ? o.pos.length > 0 : (o.pos.length && o.pos[0] !== GIT_REMOTE)) return false;
-      return o.pos.slice(1).every((r) => /^\+?[A-Za-z0-9._\/@*-]+(:[A-Za-z0-9._\/@*-]*)?$/.test(r));
+      // 받을 참조 이름만. `src:dst`·`+`는 로컬 참조(origin/vercel 등)를 임의로 옮길 수 있어 허용하지 않는다(2026-12-12 독립 검증).
+      return o.pos.slice(1).every((r) => /^[A-Za-z0-9._\/@-]+$/.test(r));
     case "pull":
       o = P_({ s: "qvr", l: ["no-edit", "ff-only", "ff", "no-ff", "no-rebase", "quiet", "verbose", "autostash", "no-autostash", "no-recurse-submodules", "no-stat", "stat", "no-commit", "commit", "no-verify", "prune", "tags", "no-tags", "unshallow"], lo: ["rebase"], lv: ["depth"] });
       if (!o || o.dd) return false;
@@ -1794,12 +1840,14 @@ const NODE_SCRIPTS = {
   // 2026-12-12 통합 하네스
   ".github/tools/setup/preview-isolation-setup.mjs": (a) => a.length === 0,
   "scripts/cloud/permissions/prompt-count.mjs": () => true,
-  "scripts/cloud/managed/mju-run.mjs": (a) => mjuRunArgsOk(a),
+  "scripts/cloud/managed/mju-run.mjs": (a, c) => mjuRunArgsOk(a, c),
 };
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
 function mjuRunArgsOk(a, c) {
+  // 읽기 검사(c.reads)를 할 수 없으면 허용하지 않는다(2026-12-12 독립 검증: -F .env 가 커밋 메시지로 새던 문제).
+  if (!c) return false;
   const [sub, ...rest] = a;
   if (sub === "check") { const r2 = rest[0] === "--ps" ? rest.slice(1) : rest; return r2[0] === "--" && r2.length >= 2; }
   if (sub === "push") return rest.length === 0 || (rest.length === 2 && rest[0] === "--branch" && claudeBranch(rest[1]));
@@ -1808,7 +1856,8 @@ function mjuRunArgsOk(a, c) {
     if (dd < 0 || dd === rest.length - 1) return false;
     const head = rest.slice(0, dd), files = rest.slice(dd + 1);
     if (!(head.length === 2 && (head[0] === "-F" || head[0] === "-m"))) return false;
-    if (c) { if (head[0] === "-F") c.reads.push([c.abs(head[1]), "mju-run commit -F"]); for (const f of files) { if (isBroadAdd(f) || f.startsWith("-")) return false; c.reads.push([c.abs(f), "mju-run commit"]); } }
+    if (head[0] === "-F") c.reads.push([c.abs(head[1]), "mju-run commit -F"]);
+    for (const f of files) { if (isBroadAdd(f) || f.startsWith("-") || isBroadPathspec(f, c.cwd)) return false; c.reads.push([c.abs(f), "mju-run commit"]); }
     return true;
   }
   if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);
@@ -2114,6 +2163,8 @@ const PS_BAD_ANY = new RegExp(`[${[0x2018, 0x2019, 0x201a, 0x201b, 0x201c, 0x201
 export function psTokenize(src) {
   const fail = (why) => ({ ok: false, why });
   if (PS_BAD_ANY.test(src)) return fail("유니코드 따옴표·대시");
+  // 중지 구문(--%)은 따옴표 안('--%' "--%")에서도 동작해 뒤를 글자 그대로 넘기고 %VAR%를 펼친다(실제 pwsh 7.7.1, 2026-12-12 독립 검증).
+  if (src.includes("--%")) return fail("중지 구문(--%)");
   const stmts = [];            // [{ op: null|';'|'&&'|'||', pipe: [{ tokens:[{v,q}], redirs:[{op, target}] }] }]
   let pipe = [], cur = { tokens: [], redirs: [] }, op = null;
   const endCmd = () => { if (cur.tokens.length || cur.redirs.length) pipe.push(cur); cur = { tokens: [], redirs: [] }; };
@@ -2328,7 +2379,7 @@ export function psDanger(src, ctx = {}) {
   if (/\b(iex|Invoke-Expression)\b/i.test(s) && /\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest|curl|wget|DownloadString)\b/i.test(s)) return D("deny", "내려받은 스크립트를 바로 실행하지 않는다");
   // 단어로 쪼개 기존 위험 탐지(소유자 전용·비밀 파일·Push 대상 등)를 그대로 적용한다.
   const words = s.replace(/\$env:[A-Za-z_][A-Za-z0-9_]*/gi, "").split(/[\s;|&(){}]+|(?<=['"])|(?=['"])/).map((w) => w.replace(/^['"]+|['"]+$/g, "")).filter(Boolean);
-  for (const w of words) { const sp = isSecretPath(w.replace(/\\/g, "/")); if (sp) return D("deny", "비밀 파일·인증 정보 접근은 하지 않는다"); }
+  for (const w of words) { const sp = isSecretPath(w.replace(/\\/g, "/")); if (sp && sp !== "short") return D("deny", "비밀 파일·인증 정보 접근은 하지 않는다"); }
   let worstR = NONE;
   for (const seg of s.split(/;|\r?\n|&&|\|\||\|/)) {
     const ws = seg.trim().split(/\s+/).map((w) => w.replace(/^['"(]+|['")]+$/g, "")).filter(Boolean);
@@ -2415,6 +2466,10 @@ export function checkPlan(plan, baseCwd) {
         const real = sub(argv);
         const cmd = real.map(bq).join(" ");
         if (real[0] === "mju-run" || /mju-run\.mjs$/.test(real[1] ?? "")) return bad(`단계 ${k + 1}: 계획 안에서 mju-run을 다시 부르지 않는다`);
+        // Windows에서 npm·npx·vercel은 .cmd 묶음이라 실행기가 cmd.exe로 넘긴다. cmd가 다시 해석하는 글자(| & < > ^ % ! 등)가 든 인자는
+        // 받지 않는다(2026-12-12 독립 검증). 계획은 플랫폼과 무관하게 같은 기준으로 본다.
+        const head = real[0].replace(/^.*[\\/]/, "").replace(/\.(cmd|bat|exe|ps1)$/i, "").toLowerCase();
+        if (PS_CMD_SHIM.has(head) && (real[0] !== head || real.slice(1).some((x) => !CMD_SAFE.test(x)))) return bad(`단계 ${k + 1}: ${head} 인자에 cmd.exe가 해석하는 글자가 있다`);
         const d = decide(cmd, { cwd });
         if (d.decision !== "allow") return { ok: false, why: `단계 ${k + 1}(${kind}${it === null ? "" : ` ${it}`}): ${d.decision ?? "허용 목록 밖"} ${d.reason ?? ""}`.trim(), steps: [], decision: d.decision };
         if (kind === "run") out.push({ name: s.name ?? `step${k + 1}`, argv: real, cmd, cwd, expect_exit: s.expect_exit ?? [0], retry: s.retry ?? { times: 0 }, fallback: s.fallback ? sub(s.fallback) : null, require_exists: s.require_exists ?? null, verify_exists: s.verify_exists ?? null, continue_on_error: !!s.continue_on_error });
@@ -2481,13 +2536,13 @@ cat > /opt/mju/mju-run.mjs <<'MJU_EOF'
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync } from "node:fs";
+import { readFileSync, existsSync, statSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const guard = await import(pathToFileURL(join(here, "permission-guard.mjs")).href);
-const { decideFull, decidePowerShell, checkPlan, isSecretPath, isBroadAdd } = guard;
+const { decideFull, decidePowerShell, checkPlan, isSecretPath, isBroadAdd, isBroadPathspec, workRoots } = guard;
 
 const out = (s) => process.stdout.write(`${s}\n`);
 const err = (s) => process.stderr.write(`${s}\n`);
@@ -2538,8 +2593,12 @@ const isWin = process.platform === "win32";
 const CMD_SHIMS = new Set(["npm", "npx", "vercel"]);
 function run(argv, { cwd, capture = true } = {}) {
   let file = argv[0], args = argv.slice(1);
-  // Windows의 npm·npx·vercel은 .cmd 묶음이라 cmd.exe로만 실행된다. 가드가 인자에 cmd 메타 글자가 없음을 이미 확인했다.
-  if (isWin && CMD_SHIMS.has(file)) { args = ["/d", "/s", "/c", file, ...args]; file = process.env.ComSpec || "cmd.exe"; }
+  // Windows의 npm·npx·vercel은 .cmd 묶음이라 cmd.exe로만 실행된다. 계획 판정(checkPlan)이 인자에 cmd 메타 글자가 없음을 확인했고,
+  // 여기서도 한 번 더 막는다(cmd가 다시 해석하는 | & < > ^ % ! 등).
+  if (isWin && CMD_SHIMS.has(file)) {
+    if (args.some((x) => !/^[A-Za-z0-9._\/:=@,+\\~-]+$/.test(x))) return { code: 126, out: "", err: `${file} 인자에 cmd.exe가 해석하는 글자가 있어 실행하지 않는다` };
+    args = ["/d", "/s", "/c", file, ...args]; file = process.env.ComSpec || "cmd.exe";
+  }
   const r = spawnSync(file, args, { cwd, encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return { code: r.error ? 127 : r.status ?? 128, out: r.stdout ?? "", err: r.error ? String(r.error.message) : r.stderr ?? "" };
 }
@@ -2583,12 +2642,24 @@ function cmdCommit(args) {
   const cwd = process.cwd();
   const top = repoTop(cwd);
   currentClaudeBranch(cwd);
-  if (flag === "-F" && !existsSync(resolve(cwd, msg))) die(3, `메시지 파일이 없다: ${msg}`);
+  if (flag === "-F") {
+    // 메시지 파일도 읽기 대상이다(2026-12-12 독립 검증): 비밀 파일·작업 루트 밖 파일은 메시지로 쓰지 않는다. 링크는 실제 대상으로 본다.
+    const mf = resolve(cwd, msg);
+    if (!existsSync(mf)) die(3, `메시지 파일이 없다: ${msg}`);
+    const real = realpathSync(mf);
+    if (isSecretPath(mf) || isSecretPath(real)) die(4, `비밀 파일은 커밋 메시지로 쓰지 않는다: ${msg}`);
+    const roots = workRoots();
+    if (!roots.some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))) die(3, `작업 루트 밖 메시지 파일: ${msg}`);
+    if (!statSync(real).isFile() || statSync(real).size > 64 * 1024) die(3, `메시지 파일은 64KB 이하 일반 파일이어야 한다: ${msg}`);
+  }
+  const msgText = flag === "-F" ? readFileSync(resolve(cwd, msg), "utf8") : msg;
+  const msgHits = scanAddedLines(`+++ b/COMMIT_MSG\n@@ -0,0 +1 @@\n${msgText.split("\n").map((l) => `+${l}`).join("\n")}\n`);
+  if (msgHits.length) { err("mju-run: 커밋 메시지에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of msgHits.slice(0, 10)) err(`  메시지 ${h.line}행 ${h.kind}`); process.exit(4); }
   const rel = [];
   for (const f of files) {
-    if (f.startsWith("-") || isBroadAdd(f)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
+    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
     const abs = resolve(cwd, f);
-    if (isSecretPath(abs)) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
+    if (isSecretPath(abs) || (existsSync(abs) && isSecretPath(realpathSync(abs)))) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
     const r = relative(top, abs).split(sep).join("/");
     if (r.startsWith("..") || r === "") die(3, `저장소 밖 경로: ${f}`);
     if (existsSync(abs) && statSync(abs).isDirectory()) die(3, `폴더가 아니라 파일 경로를 적는다: ${f}`);

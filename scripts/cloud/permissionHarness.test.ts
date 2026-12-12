@@ -69,6 +69,47 @@ describe("REWRITE: deterministic expansion to allowlisted commands", () => {
   });
 });
 
+// PR #40 독립 검증(2026-12-12, fail blockers=5)에서 찾은 우회. 절대 allow가 아니어야 한다.
+describe("PR #40 verification findings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mju-pr40-"));
+  mkdirSync(join(dir, "src"), { recursive: true });
+  mkdirSync(join(dir, "plans"), { recursive: true });
+  const plan = (name: string, run: string[]) => { writeFileSync(join(dir, "plans", name), JSON.stringify({ steps: [{ run }] })); return join(dir, "plans", name); };
+  it.each([
+    // 1. mju-run commit -F 경로 검사(node 경로 호출 포함)
+    "node scripts/cloud/managed/mju-run.mjs commit -F .env -- src/a.ts",
+    "node scripts/cloud/managed/mju-run.mjs commit -F /etc/hostname -- src/a.ts",
+    "node scripts/cloud/managed/mju-run.mjs commit -m x -- .env",
+    "node scripts/cloud/managed/mju-run.mjs commit -m x -- src",
+    "mju-run commit -F .env -- src/a.ts",
+    // 4·5. 대소문자·끝 점·공백·NTFS 스트림·8.3 이름
+    "echo x > .CLAUDE/settings.local.json", "echo x > .GITHUB/workflows/x.yml", "echo x > .GIT/hooks/pre-commit",
+    "cp src/a.ts .Claude/settings.local.json", "echo x > agents.md", "echo x > Claude.MD", "cat .NPMRC", "cat .env.", "cat '.env '",
+    "cat '.env::$DATA'", "cat ENV~1", "echo x > PROGRA~1/x",
+    // 비차단 권고: 광범위 staging 대체 형태, 로컬 참조 위조
+    "git add ':!README.md'", "git add ':^x'", "git add src/..", "git add ./.", "git add src", "git commit -m x .", "git commit -m x --include .",
+    "git commit -m x -- src", "git fetch origin claude/x:refs/remotes/origin/vercel", "git fetch origin +claude/x",
+  ])("bash never allows %s", (cmd) => expect(full(cmd).decision === "allow", cmd).toBe(false));
+  it.each([
+    // 2. 따옴표 친 중지 구문
+    "node scripts/ci/pr-risk.mjs '--%' %GH_TOKEN%", 'node scripts/ci/pr-risk.mjs "--%" %VERCEL_TOKEN%', "git log '--%' x",
+    // 4·5 PowerShell
+    "Get-Content .NPMRC", "Get-Content .env.", "Get-Content '.env '", "git status > .CLAUDE/settings.local.json", "Write-Output x > .GITHUB/workflows/x.yml",
+  ])("PowerShell never allows %s", (cmd) => expect(ps(cmd).decision === "allow", cmd).toBe(false));
+  it("3. plans never hand cmd.exe metacharacters to npm·npx·vercel", () => {
+    for (const run of [["npm", "view", "react|calc"], ["npm", "view", "react>x"], ["npx", "vitest", "%GH_TOKEN%"], ["vercel", "whoami", "^&calc"], ["npm.cmd", "view", "react"]]) {
+      const r = hookResponse({ tool_name: "Bash", tool_input: { command: `mju-run steps ${plan(`p${Math.random().toString(36).slice(2)}.json`, run)}` }, cwd: dir });
+      expect(r?.hookSpecificOutput?.permissionDecision === "allow", run.join(" ")).toBe(false);
+    }
+  });
+  it("keeps everyday forms allowed", () => {
+    for (const cmd of ["git add docs/ROADMAP.md AGENTS.md", "git add -- docs/ROADMAP.md", "git commit -q -m 'x'", "git fetch origin vercel", "git log HEAD~1 --oneline", "cat README.md"]) {
+      expect(full(cmd).decision, cmd).toBe("allow");
+    }
+    expect(ps("git log HEAD~1 --oneline").decision).toBe("allow");
+  });
+});
+
 describe(">| only counts outside quotes", () => {
   it("commit messages may mention >|", () => {
     expect(hasUnquoted('git commit -m "a >| b"', ">|")).toBe(false);
