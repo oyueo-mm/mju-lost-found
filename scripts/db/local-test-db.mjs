@@ -75,6 +75,18 @@ export function localPort(env = process.env) {
   return Number(raw);
 }
 
+/** Socket clients allowed at once (default 1). A running `next start` keeps a pg pool of
+ * several connections, so the release E2E check (scripts/e2e/release-check.mjs) asks for
+ * more. PGlite still has ONE backend session: statements from different connections are
+ * queued one at a time, but two clients' transactions can interleave -- fine for a
+ * low-concurrency browser test, not a concurrency test.
+ * @param {Record<string, string | undefined>} env */
+export function localMaxConnections(env = process.env) {
+  const raw = env.MJU_LOCAL_DB_MAX_CONNECTIONS ?? "1";
+  if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 32) throw new Error("MJU_LOCAL_DB_MAX_CONNECTIONS must be 1-32");
+  return Number(raw);
+}
+
 /** @param {number} port */
 export function localUrl(port) {
   return `postgresql://postgres:postgres@${HOST}:${port}/postgres?sslmode=disable`;
@@ -125,7 +137,7 @@ async function start(port) {
   mkdirSync(dirname(DATA_DIR), { recursive: true });
   const db = await PGlite.create({ dataDir: DATA_DIR, extensions: { vector } });
   await db.exec(SUPABASE_SHIM_SQL);
-  const server = new PGLiteSocketServer({ db, host: HOST, port });
+  const server = new PGLiteSocketServer({ db, host: HOST, port, maxConnections: localMaxConnections() });
   await server.start();
   return { db, server };
 }
