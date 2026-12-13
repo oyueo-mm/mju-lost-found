@@ -36,7 +36,7 @@ export function decide({ files, recentRuns, maxPerDay = 3 }) {
   return app.length ? { deploy: true, reason: `app files changed: ${app.slice(0, 3).join(", ")}${app.length > 3 ? ` +${app.length - 3}` : ""}` } : { deploy: false, reason: "only docs/tests/CI tooling changed since the last Preview" };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const { ghGetAsync, repoFromArgs } = await import("./github-read.mjs");
   const args = process.argv.slice(2);
   const repo = repoFromArgs(args);

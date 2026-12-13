@@ -234,7 +234,7 @@ function table(rows) {
     ...rows.map((t) => `| ${esc(t.id)} | ${esc(t.status)} | ${esc(t.branch ?? "—")} | ${(t.prs ?? []).map((n) => "#" + n).join(" ") || "—"} | ${esc(String(t.head ?? "—").slice(0, 7))} | ${esc(t.updated_at)} | ${esc(t.next)} |`)].join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const [cmd = "check", ...rest] = process.argv.slice(2);
   const json = rest.includes("--json");
   const dir = cmd === "resume" ? TASK_DIR : rest.find((a) => !a.startsWith("--")) ?? TASK_DIR;

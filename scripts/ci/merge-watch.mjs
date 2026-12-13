@@ -79,7 +79,7 @@ async function enable(repo, numbers, apply) {
   return { lines: out, ok: arm.armed || !apply };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   const cmd = args[0];
   const repo = repoFromArgs(args);

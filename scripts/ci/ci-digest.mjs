@@ -43,7 +43,7 @@ export function summarizeChecks(runs, logsById = {}) {
   return [head, ...failed.map((r) => `- ${r.name} (${r.conclusion})${(logsById[r.id] ?? []).map((l) => `\n    ${l}`).join("")}`)].join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   const repo = repoFromArgs(args);
   const lines = args.includes("--lines") ? Number(args[args.indexOf("--lines") + 1]) : 12;
