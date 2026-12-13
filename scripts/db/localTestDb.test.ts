@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { childEnv, localPort, localUrl, parseArgs, DATA_DIR } from "./local-test-db.mjs";
+import { childEnv, localMaxConnections, localPort, localUrl, parseArgs, DATA_DIR } from "./local-test-db.mjs";
 import { databaseTarget } from "../../src/lib/db/accessPolicy.mjs";
 
 describe("local-test-db boundaries", () => {
@@ -38,6 +38,12 @@ describe("local-test-db boundaries", () => {
     expect(() => parseArgs(["reset", "--", "x"])).toThrow();
     expect(() => parseArgs(["run", "--", "git", "push"])).toThrow();
     expect(() => parseArgs(["run", "--", "bash", "-c", "x"])).toThrow();
+  });
+
+  it("allows one socket client unless a bounded number is asked for", () => {
+    expect(localMaxConnections({})).toBe(1);
+    expect(localMaxConnections({ MJU_LOCAL_DB_MAX_CONNECTIONS: "4" })).toBe(4);
+    for (const bad of ["0", "33", "-1", "x", "4 "]) expect(() => localMaxConnections({ MJU_LOCAL_DB_MAX_CONNECTIONS: bad })).toThrow();
   });
 
   it("keeps its data under the gitignored .local-db folder", () => {

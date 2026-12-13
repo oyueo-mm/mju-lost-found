@@ -24,7 +24,7 @@ export async function PathAnalysisStats({ from, until }: { from: string; until: 
             {report.since}부터 측정(그 이전 날짜는 미측정) · 이동 {fmt(report.steps)}회
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full whitespace-nowrap text-sm">
               <thead>
                 <tr>
                   <th className="p-2 text-left">화면</th>

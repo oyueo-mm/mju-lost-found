@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+// Release E2E check (단계 3 출시 전 검증에서 만듦, 이후 출시에 재사용).
+//
+//   npm run build
+//   node scripts/e2e/release-check.mjs [--only <id,...>]
+//   (it re-runs itself inside `scripts/db/local-test-db.mjs run --reset`)
+// Procedure, hosted-Preview and real-device steps: docs/operations/release-verification.md
+//
+// What it is: a full-stack check of a production build (`next start`) against the
+// throw-away local database (PGlite + pgvector, scripts/db/local-test-db.mjs), driven
+// by Playwright Chromium in desktop / mobile / dark-mode EMULATION. It never touches
+// Preview or Production: it refuses any DATABASE_URL that accessPolicy does not
+// classify as "local", and the sign-in cookies are minted with a random AUTH_SECRET
+// that exists only in this process tree.
+//
+// What it is NOT: real Google OAuth, Supabase Storage (photo upload to the bucket),
+// Realtime, or a real phone. Those are checked on the hosted Preview with a real
+// browser and listed as such in docs/operations/release-verification.md.
+//
+// Output: .e2e-artifacts/release-check/<timestamp>/report.json + report.md + screenshots.
+// Every check records pass / fail / skip with its evidence; the exit code is 1 when
+// any check fails.
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createWriteStream, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { createJiti } from "jiti";
+
+import "../db/install-guard.mjs";
+import { pgConfig } from "../db/pgConfig.mjs";
+import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
+
+const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+// Entry point: re-run itself inside a fresh local test database (enough socket
+// connections for the app's pg pool), so one command does everything.
+if (process.env.MJU_LOCAL_TEST_DB !== "1") {
+  const child = spawn(process.execPath, [join(ROOT, "scripts/db/local-test-db.mjs"), "run", "--reset", "--", "node", fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+    cwd: ROOT, stdio: "inherit", env: { ...process.env, MJU_LOCAL_DB_MAX_CONNECTIONS: "4" },
+  });
+  child.on("exit", (code) => process.exit(code ?? 1));
+  await new Promise(() => {}); // the child owns the run
+}
+if (assertDatabaseEnvironment(process.env) !== "local") {
+  throw new Error("release-check runs only against the local test database (scripts/db/local-test-db.mjs run -- ...).");
+}
+if (!existsSync(join(ROOT, ".next", "BUILD_ID"))) throw new Error("No production build: run `npm run build` first.");
+
+const only = (() => {
+  const i = process.argv.indexOf("--only");
+  return i >= 0 ? new Set(process.argv[i + 1].split(",")) : null;
+})();
+const PORT = Number(process.env.E2E_PORT ?? 3120);
+const BASE = `http://127.0.0.1:${PORT}`;
+const RUN = new Date().toISOString().replace(/[:.]/g, "-");
+const OUT = join(ROOT, ".e2e-artifacts", "release-check", RUN);
+mkdirSync(OUT, { recursive: true });
+process.env.AUTH_SECRET = randomUUID() + randomUUID(); // this process tree only, never written anywhere
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const { encode } = await import(pathToFileURL(require.resolve("@auth/core/jwt")).href);
+const jiti = createJiti(import.meta.url, { alias: { "@": join(ROOT, "src") } });
+const terms = await jiti.import("../../src/lib/auth/terms.ts");
+// Plain pg (behind install-guard's local-only check): Prisma's error formatter
+// breaks under jiti and would hide the real error.
+const { default: pg } = await import("pg");
+const db = new pg.Client(pgConfig(process.env.DATABASE_URL));
+await db.connect();
+const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+
+const marker = `e2e-${RUN.slice(0, 19)}`;
+const PHOTO = join(ROOT, "docs/ai-eval-seed/query-images/DEMO-1.jpg");
+const results = [];
+const env = "local build + PGlite, Playwright Chromium (emulation)";
+
+function record(id, item, result, evidence) {
+  results.push({ id, item, result, env, evidence });
+  console.log(`${result.toUpperCase().padEnd(4)} ${id} ${item}${result === "pass" ? "" : ` -- ${evidence}`}`);
+}
+async function check(id, item, fn) {
+  if (only && !only.has(id)) return;
+  try {
+    const evidence = await fn();
+    record(id, item, "pass", evidence);
+  } catch (error) {
+    record(id, item, "fail", String(error?.message ?? error).slice(0, 600));
+  }
+}
+const expect = (cond, message) => { if (!cond) throw new Error(message); };
+
+// ---------- fixtures (local database only) ----------
+async function makeUser(tag, extra = {}) {
+  const user = await one(
+    `INSERT INTO "User" (email, name, nickname, is_admin, privacy_consent_at, privacy_consent_version, terms_accepted_at, terms_version, identity_consent_version, updated_at)
+     VALUES ($1, 'E2E fixture', $2, $3, now(), $4, now(), $5, $6, now()) RETURNING id, nickname, email`,
+    [`${marker}-${tag}@e2e.example.invalid`, `${tag}-${marker.slice(-6)}`, Boolean(extra.isAdmin), terms.CURRENT_PRIVACY_VERSION, terms.CURRENT_TERMS_VERSION, terms.CURRENT_IDENTITY_CONSENT_VERSION],
+  );
+  await db.query(`INSERT INTO "UserIdentityInfo" (user_id, real_name, department, consent_version, consented_at, updated_at) VALUES ($1, 'E2E fixture', 'E2E department', $2, now(), now())`, [user.id, terms.CURRENT_IDENTITY_CONSENT_VERSION]);
+  const token = await encode({ token: { sub: String(user.id), userId: user.id, nickname: user.nickname, realtimeSessionId: randomUUID() }, secret: process.env.AUTH_SECRET, salt: "authjs.session-token" });
+  return { user, token };
+}
+const cookie = (token) => [{ name: "authjs.session-token", value: token, url: BASE, httpOnly: true, sameSite: "Lax" }];
+
+const member = await makeUser("member");
+const admin = await makeUser("admin", { isAdmin: true });
+const post = (table, title, description, campus, column) => one(
+  `INSERT INTO "${table}" (user_id, title, description, category, campus, updated_at${column ? `, ${column}` : ""}) VALUES ($1, $2, $3, 'wallet', $4, now()${column ? ", now()" : ""}) RETURNING id, title`,
+  [member.user.id, title, description, campus],
+);
+const publicPost = await post("LostPost", `${marker} 공개 검정 지갑`, `${marker} 비공개여야 할 본문`, "인문캠퍼스");
+const hiddenPost = await post("FoundPost", `${marker} 숨긴 습득물`, "hidden", "자연캠퍼스", "temp_hidden_at");
+const removedPost = await post("LostPost", `${marker} 탈퇴 정리된 글`, "removed", "인문캠퍼스", "removed_at");
+
+// ---------- server ----------
+const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
+  cwd: ROOT, env: { ...process.env, AUTH_TRUST_HOST: "true", AUTH_URL: BASE, NEXT_TELEMETRY_DISABLED: "1" }, stdio: ["ignore", "pipe", "pipe"],
+});
+let serverErrors = "";
+const serverLog = createWriteStream(join(OUT, "server.log"));
+server.stdout.pipe(serverLog);
+server.stderr.on("data", (chunk) => { serverLog.write(chunk); serverErrors = (serverErrors + chunk).slice(-4000); });
+for (let i = 0; ; i++) {
+  try { if ((await fetch(`${BASE}/api/version`)).ok) break; } catch { /* starting */ }
+  if (i === 60) throw new Error(`server did not start: ${serverErrors}`);
+  await new Promise((r) => setTimeout(r, 1000));
+}
+
+const PROFILES = {
+  "desktop-1440": { viewport: { width: 1440, height: 900 } },
+  "mobile-390": { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
+  "mobile-320": { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
+  "dark-390": { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" },
+  "dark-1440": { viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+};
+const browser = await chromium.launch();
+// Made-up student-number-shaped search text: an identifier that must never be stored or shown.
+const STUDENT_NO = "60239999";
+const DESKTOP_UA ="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+async function context(profile, token, extra = {}) {
+  const ctx = await browser.newContext({ locale: "ko-KR", ...PROFILES[profile], ...extra });
+  // Keep synthetic traffic out of visitor statistics, like the existing regression scripts.
+  await ctx.addInitScript(() => localStorage.setItem("mju-find:stats-opt-out", "1"));
+  if (token) await ctx.addCookies(cookie(token));
+  return ctx;
+}
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+const shot = (page, name) => page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
+
+try {
+  await check("regression-pages", "기존 화면 회귀(공개·로그인·관리자, 5개 뷰포트/모드)", async () => {
+    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["privacy", "/policy/privacy"], ["login", "/login"], ["lost-new", "/lost/new"]];
+    const seen = [];
+    for (const profile of Object.keys(PROFILES)) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      for (const [name, path] of pages) {
+        const res = await page.goto(BASE + path, { waitUntil: "networkidle" });
+        expect(res && res.status() < 400, `${profile} ${path} status ${res?.status()}`);
+        const over = await overflow(page);
+        expect(over <= 1, `${profile} ${path} horizontal overflow ${over}px`);
+        if (profile.startsWith("dark")) {
+          const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+          const [r, g, b] = bg.match(/\d+/g).map(Number);
+          expect(r + g + b < 200, `${profile} ${path} not dark: ${bg}`);
+        }
+        await shot(page, `${profile}-${name}`);
+      }
+      expect(errors.length === 0, `${profile} page errors: ${errors.slice(0, 3).join(" | ")}`);
+      seen.push(profile);
+      await ctx.close();
+    }
+    for (const [name, path, token] of [["me", "/me", member.token], ["admin", "/admin", admin.token]]) {
+      const ctx = await context("desktop-1440", token);
+      const page = await ctx.newPage();
+      const res = await page.goto(BASE + path, { waitUntil: "networkidle" });
+      expect(res && res.status() < 400 && !page.url().includes("/login"), `${name} not reachable signed in: ${res?.status()} ${page.url()}`);
+      await shot(page, `desktop-1440-${name}`);
+      await ctx.close();
+    }
+    return `${pages.length} pages × ${seen.length} profiles + /me, /admin: status < 400, no horizontal overflow, no page errors, dark background in dark profiles`;
+  });
+
+  await check("deferred-auth-draft", "지연 로그인: 비로그인 작성→사진 포함 초안 새로고침 복원→로그인 요구→로그인 후 복원→1회 등록", async () => {
+    const ctx = await context("mobile-390");
+    const page = await ctx.newPage();
+    const creates = [];
+    page.on("request", (r) => { if (r.method() === "POST" && r.url() === `${BASE}/api/posts`) creates.push(r.url()); });
+    await page.goto(`${BASE}/lost/new`);
+    await page.locator('input[name="title"]').waitFor({ state: "visible" });
+    await page.waitForFunction(() => !document.querySelector('input[name="title"]').disabled);
+    const title = `${marker} 지연 로그인 초안`;
+    await page.fill('input[name="title"]', title);
+    await page.fill('textarea[name="description"]', `${marker} 초안 본문`);
+    await page.locator('input[type="file"][multiple]').setInputFiles(PHOTO);
+    await page.locator('img[src^="blob:"]').first().waitFor();
+    await page.waitForTimeout(800);
+    await page.reload();
+    await page.waitForFunction((t) => document.querySelector('input[name="title"]')?.value === t, title, { timeout: 20000 });
+    expect((await page.locator('img[src^="blob:"]').count()) === 1, "photo not restored after reload");
+    const plain = await page.evaluate((m) => JSON.stringify(sessionStorage).includes(`${m} 초안 본문`), marker);
+    expect(!plain, "draft body stored as plain text in sessionStorage");
+    await page.getByRole("button", { name: "등록하기", exact: true }).click();
+    await page.waitForURL(/\/login\?/, { timeout: 20000 });
+    expect(creates.length === 0, "a post was created before sign-in");
+    await ctx.addCookies(cookie(member.token));
+    await page.goto(`${BASE}/lost/new`);
+    await page.waitForFunction((t) => document.querySelector('input[name="title"]')?.value === t, title, { timeout: 20000 });
+    expect((await page.locator('img[src^="blob:"]').count()) === 1, "photo not restored after sign-in");
+    expect(creates.length === 0, "auto-published on sign-in");
+    // No Supabase Storage locally: remove the photo, then submit the restored text.
+    await page.getByRole("button", { name: "이미지 삭제" }).first().click();
+    await page.getByRole("button", { name: "등록하기", exact: true }).click();
+    await page.waitForURL(/\/post\/\d+\?type=lost/, { timeout: 60000 });
+    expect(creates.length === 1, `expected 1 create request, saw ${creates.length}`);
+    await shot(page, "deferred-created");
+    const id = Number(new URL(page.url()).pathname.split("/").pop());
+    // delete through the same API the 삭제 menu uses
+    const status = await page.evaluate(async (postId) => (await fetch(`/api/posts/${postId}?type=lost`, { method: "DELETE" })).status, id);
+    expect(status === 200, `delete status ${status}`);
+    const after = await page.goto(`${BASE}/post/${id}?type=lost`);
+    expect(after.status() === 404, `deleted post still served: ${after.status()}`);
+    await ctx.close();
+    return `post ${id}: photo + text restored after reload and after sign-in, no request before submit, exactly 1 create, deleted (DELETE 200, then 404). Photo upload itself not exercised (no Storage locally)`;
+  });
+
+  await check("campus-recommend", "학과별 캠퍼스 추천과 수동 변경, 학과 미전송", async () => {
+    const ctx = await context("desktop-1440");
+    const page = await ctx.newPage();
+    const leaks = [];
+    page.on("request", (r) => { const s = r.url() + (r.postData() ?? ""); if (s.includes("컴퓨터공학과") || s.includes(encodeURIComponent("컴퓨터공학과"))) leaks.push(r.url()); });
+    await page.goto(`${BASE}/found/new`);
+    await page.waitForFunction(() => !document.querySelector('input[name="title"]').disabled);
+    const pressed = () => page.$$eval('[aria-label="캠퍼스 선택"] [aria-pressed="true"]', (els) => els.map((e) => e.textContent.trim()));
+    await page.getByLabel("학과로 캠퍼스 추천").selectOption("컴퓨터공학과");
+    expect((await pressed()).join() === "자연캠퍼스", `recommendation not applied: ${await pressed()}`);
+    await page.getByRole("button", { name: "인문캠퍼스", exact: true }).click();
+    expect((await pressed()).join() === "인문캠퍼스", "manual choice not applied");
+    await page.fill('input[name="title"]', `${marker} 캠퍼스 확인`);
+    expect((await pressed()).join() === "인문캠퍼스", "manual choice lost while editing");
+    // Picking a department again is an explicit choice: it applies that department's campus.
+    await page.getByLabel("학과로 캠퍼스 추천").selectOption("경영학과");
+    expect((await pressed()).join() === "인문캠퍼스", "경영학과 should recommend 인문캠퍼스");
+    await page.getByLabel("학과로 캠퍼스 추천").selectOption("컴퓨터공학과");
+    const stored = await page.evaluate(() => localStorage.getItem("mju.departmentPref"));
+    await page.goto(`${BASE}/lost/new`);
+    await page.waitForFunction(() => !document.querySelector('input[name="title"]').disabled);
+    expect((await pressed()).join() === "자연캠퍼스", "stored department not used on a new form");
+    expect(leaks.length === 0, `department sent to the server: ${leaks[0]}`);
+    await ctx.close();
+    return `recommend → 자연캠퍼스, manual 인문캠퍼스 kept while editing, re-picking a department applies its campus, stored on device only (${stored}), next form recommends again, no request carried the department`;
+  });
+
+  await check("search-text-private", "검색 원문 비노출: 이름·학번은 저장되지 않고 허용 낱말만 집계", async () => {
+    const queries = ["검정 지갑", "홍길동 지갑", `학번 ${STUDENT_NO} 에어팟`, "검정 지갑", "검정 지갑", "홍길동 지갑", "홍길동 지갑"];
+    // Through the real board UI: short queries run as one browser request to the
+    // unified search API, which is where the counting happens.
+    // Earlier checks spend the anonymous AI-search ceiling (rateLimit/aiSearch.ts);
+    // a search refused there runs no search and is not counted. Local DB only.
+    await db.query(`DELETE FROM "RateLimitCounter" WHERE key LIKE 'aiSearch%'`);
+    // Counting skips bots (a HeadlessChrome user agent) and repeats from the same
+    // client within 30 minutes, so each search comes from its own emulated client.
+    for (const [i, q] of queries.entries()) {
+      const ctx = await context("desktop-1440", null, { userAgent: DESKTOP_UA, extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${10 + i}` } });
+      const page = await ctx.newPage();
+      const res = await page.goto(`${BASE}/lost?q=${encodeURIComponent(q)}`, { waitUntil: "networkidle" });
+      expect(res.ok(), `search ${q} status ${res.status()}`);
+      await ctx.close();
+    }
+    // The same client repeating a search is counted once.
+    const again = await context("desktop-1440", null, { userAgent: DESKTOP_UA, extraHTTPHeaders: { "x-forwarded-for": "198.51.100.10" } });
+    await (await again.newPage()).goto(`${BASE}/lost?q=${encodeURIComponent(queries[0])}`, { waitUntil: "networkidle" });
+    await again.close();
+    // Daily counts are buffered and written in batches (record.ts: at most every 20 s).
+    let rows = [];
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      ({ rows } = await db.query(`SELECT metric, value FROM "MetricDaily" WHERE metric LIKE '%search.demand.v1.lost.all'`));
+      if ((rows[0]?.value ?? 0) >= queries.length) break;
+    }
+    ({ rows } = await db.query(`SELECT metric, value FROM "MetricDaily" WHERE metric LIKE '%search%'`));
+    const all = rows.map((r) => r.metric).join("\n");
+    expect(rows.length > 0, "no search metrics recorded");
+    for (const bad of ["홍길동", STUDENT_NO]) expect(!all.includes(bad), `stored metric contains "${bad}"`);
+    expect(all.includes("지갑"), `vocabulary word 지갑 not counted; metrics: ${rows.map((r) => `${r.metric}=${r.value}`).join(", ").slice(0, 400)}`);
+    const wallet = rows.filter((r) => /(^|\.)search\.term\.v1\.lost\.[np]\..*지갑/.test(r.metric)).reduce((n, r) => n + r.value, 0);
+    expect(wallet === 6, `지갑 counted ${wallet} times, expected 6 (3 "검정 지갑" + 3 "홍길동 지갑" reduced to the word; the repeat not counted); rows: ${rows.map((r) => `${r.metric}=${r.value}`).join(", ").slice(0, 500)}`);
+    return `${rows.length} search metric rows (${rows.map((r) => `${r.metric}=${r.value}`).join(", ").slice(0, 300)}); none contain the name or phone digits; 지갑 counted 6×, same-client repeat ignored`;
+  });
+
+  await check("admin-stats-sections", "관리자 운영 통계 3개 섹션(화면 이동·등록 전환·검색 낱말), 320/390/1440", async () => {
+    const seen = [];
+    for (const profile of ["mobile-320", "mobile-390", "desktop-1440", "dark-1440"]) {
+      const ctx = await context(profile, admin.token);
+      const page = await ctx.newPage();
+      const res = await page.goto(`${BASE}/admin/stats`, { waitUntil: "networkidle" });
+      expect(res.status() < 400 && !page.url().includes("/login"), `admin stats ${res.status()} ${page.url()}`);
+      for (const heading of ["화면 이동", "게시글 등록 전환", "검색 낱말·미충족 수요"]) {
+        expect(await page.getByRole("heading", { name: heading }).count() > 0, `${profile}: missing section ${heading}`);
+      }
+      const text = await page.locator("main").innerText();
+      expect(!text.includes("홍길동") && !text.includes(STUDENT_NO), `${profile}: raw search text shown`);
+      const section = await page.locator('[data-stats-section="검색 낱말·미충족 수요"]').innerText();
+      if (!only || only.has("search-text-private")) expect(/지갑/.test(section), `${profile}: counted word 지갑 not in the search section`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile}: horizontal overflow ${over}px`);
+      // Narrow screens: a stats table must scroll sideways inside its box, not break
+      // every label into one character per line (seen at 320 px before 2026-12-13).
+      const broken = await page.$$eval("main table th, main table td", (cells) => cells.filter((cell) => {
+        if (!cell.textContent.trim()) return false;
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 2;
+      }).map((cell) => cell.textContent.trim()).slice(0, 5));
+      expect(broken.length === 0, `${profile}: table cells wrapped over 2+ lines: ${broken.join(" | ")}`);
+      await shot(page, `${profile}-admin-stats`);
+      // Section-sized images are what a person actually reviews (the full page is very long).
+      for (const [i, name] of ["화면 이동", "검색 낱말·미충족 수요"].entries()) {
+        await page.locator(`[data-stats-section="${name}"]`).screenshot({ path: join(OUT, `${profile}-admin-section-${i + 1}.png`) });
+      }
+      await page.getByRole("heading", { name: "게시글 등록 전환" }).locator("xpath=ancestor::section[1]").screenshot({ path: join(OUT, `${profile}-admin-section-funnel.png`) });
+      seen.push(profile);
+      await ctx.close();
+    }
+    return `3 sections present in ${seen.join(", ")}; 지갑(3회 이상) shown, 이름·학번 not shown; no page overflow`;
+  });
+
+  await check("share-metadata", "공유 메타데이터와 숨긴·정리된 게시글 정보 보호", async () => {
+    const html = await (await fetch(`${BASE}/post/${publicPost.id}?type=lost`)).text();
+    const og = (p) => html.match(new RegExp(`<meta property="og:${p}" content="([^"]*)"`))?.[1] ?? "";
+    expect(og("title").includes(publicPost.title), `og:title missing title: ${og("title")}`);
+    expect(!og("description").includes("비공개여야 할 본문") && !og("description").includes(member.user.nickname), `og:description leaks: ${og("description")}`);
+    // removed (탈퇴 정리): 404 for everyone but admins. temp-hidden (임시 숨김): a 200
+    // "임시 숨김 처리된 게시글이에요" screen for everyone but the author and admins.
+    for (const [post, type, status] of [[hiddenPost, "found", 200], [removedPost, "lost", 404]]) {
+      const res = await fetch(`${BASE}/post/${post.id}?type=${type}`);
+      const body = await res.text();
+      expect(res.status === status, `${post.title}: status ${res.status}, expected ${status}`);
+      if (status === 200) expect(body.includes("임시 숨김 처리된 게시글이에요"), `${post.title}: hidden notice not shown`);
+      expect(!body.includes(post.title), `${post.title}: title present in the response`);
+      expect(/<meta name="robots" content="noindex/.test(body), `${post.title}: no noindex`);
+    }
+    const ctx = await context("mobile-390");
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/post/${publicPost.id}?type=lost`);
+    for (const name of ["링크 복사", "에브리타임용 링크 복사"]) expect(await page.getByRole("button", { name, exact: true }).count() === 1, `share button ${name} missing`);
+    await ctx.close();
+    return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share buttons shown`;
+  });
+
+  await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
+    const ctx = await context("desktop-1440");
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/policy/privacy`);
+    const text = await page.locator("main").innerText();
+    for (const phrase of ["검색어 통계", "정한 낱말", "90일"]) expect(text.includes(phrase), `policy lacks "${phrase}"`);
+    const effective = text.match(/시행일[^0-9\n]{0,12}\d{4}\D{1,3}\d{1,2}\D{1,3}\d{1,2}/)?.[0] ?? "(시행일 날짜 없음)";
+    await page.goto(`${BASE}/`);
+    const bar = await page.locator("[data-privacy-notice-bar]").count();
+    await ctx.close();
+    return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
+  });
+} finally {
+  await browser.close().catch(() => {});
+  server.kill();
+  // Cleanup: only this run's fixtures (the local database is throw-away anyway).
+  const ids = [member.user.id, admin.user.id];
+  // Rows that reference a fixture user (posts, images, drafts, rate counters...) go
+  // first; the local database is thrown away after the run in any case.
+  try {
+    for (const table of ["LostPost", "FoundPost", "UserIdentityInfo"]) await db.query(`DELETE FROM "${table}" WHERE user_id = ANY($1)`, [ids]);
+    await db.query(`DELETE FROM "User" WHERE id = ANY($1) AND email LIKE $2`, [ids, `${marker}-%`]);
+  } catch (error) {
+    console.error(`fixture cleanup (local DB, discarded by local-test-db reset): ${error.message}`);
+  }
+  await db.end();
+}
+
+const summary = { run: RUN, base: "local", env, passed: results.filter((r) => r.result === "pass").length, failed: results.filter((r) => r.result === "fail").length, results };
+writeFileSync(join(OUT, "report.json"), JSON.stringify(summary, null, 2));
+writeFileSync(join(OUT, "report.md"), [`# release-check ${RUN}`, "", `환경: ${env}`, "", "| ID | 항목 | 결과 | 근거 |", "| --- | --- | --- | --- |", ...results.map((r) => `| ${r.id} | ${r.item} | ${r.result} | ${r.evidence.replace(/\|/g, "\\|")} |`), ""].join("\n"));
+console.log(`report: ${join(OUT, "report.md")}`);
+process.exit(summary.failed ? 1 : 0);

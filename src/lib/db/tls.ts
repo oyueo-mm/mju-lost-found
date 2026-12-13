@@ -43,7 +43,7 @@ o/bKiIz+Fq8=
 const SSL_PARAMS = ["ssl", "sslmode", "sslcert", "sslkey", "sslrootcert", "sslcrl", "sslpassword", "uselibpqcompat"];
 const LOCAL = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-export type PgPoolSettings = { connectionString: string; ssl?: false | ConnectionOptions };
+export type PgPoolSettings = { connectionString: string; ssl?: false | ConnectionOptions; max?: number };
 
 export function isSupabaseHost(host: string): boolean {
   return host.endsWith(".pooler.supabase.com") || host.endsWith(".supabase.co");
@@ -57,7 +57,11 @@ export function pgPoolSettings(connectionString: string): PgPoolSettings {
   } catch {
     return { connectionString };
   }
-  if (LOCAL.has(url.hostname)) return { connectionString, ssl: false };
+  if (LOCAL.has(url.hostname)) {
+    // scripts/db/local-test-db.mjs serves PGlite, which has ONE backend session: two pool
+    // connections would interleave their extended-protocol messages. One connection there.
+    return process.env.MJU_LOCAL_TEST_DB === "1" ? { connectionString, ssl: false, max: 1 } : { connectionString, ssl: false };
+  }
   if (!isSupabaseHost(url.hostname)) return { connectionString };
   for (const p of SSL_PARAMS) url.searchParams.delete(p);
   return { connectionString: url.href, ssl: { ca: SUPABASE_ROOT_CA_2021, rejectUnauthorized: true } };

@@ -1,0 +1,49 @@
+# 출시 전 검증 절차 (E2E 하네스 + 실제 Preview + 실기기)
+
+2026-12-13 단계 3 출시 전 검증에서 만들었다. 다음 출시에도 같은 순서로 쓴다. 각 결과는 **어디서 확인했는지**(로컬 에뮬레이션 / 실제 Preview 브라우저 / 실기기)를 구분해서 적는다.
+
+## 1. 로컬 자동 검증 (클라우드 세션에서 무개입)
+
+```bash
+npm run build
+node scripts/e2e/release-check.mjs            # 전체
+node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sections
+```
+
+- 하는 일: 프로덕션 빌드(`next start`)를 로컬 임시 DB(PGlite+pgvector, `scripts/db/local-test-db.mjs`, 실행마다 초기화)에 붙이고 Playwright Chromium으로 확인한다. 스크립트가 스스로 `local-test-db.mjs run --reset` 안에서 다시 실행된다.
+- 뷰포트·모드: `desktop-1440`, `mobile-390`, `mobile-320`, `dark-390`, `dark-1440` (전부 **에뮬레이션**, 실기기 아님).
+- 로그인: 실행마다 새로 만든 임시 `AUTH_SECRET`으로 테스트 회원·관리자 세션 쿠키를 만든다. 실제 Google OAuth는 거치지 않는다.
+- 테스트 데이터: 로컬 DB에만 만들고 끝나면 지운다(DB 자체도 다음 실행에서 초기화).
+- 결과: `.e2e-artifacts/release-check/<시각>/report.md`·`report.json`, 화면 캡처, `server.log` (gitignore). 실패가 하나라도 있으면 종료 코드 1.
+- 하지 않는 것: Supabase Storage 사진 업로드, Realtime 채팅, 실제 Google 로그인, iOS Safari. 이것들은 2·3장.
+- 제약: PGlite는 백엔드 세션이 하나라서 로컬 테스트 DB일 때만 앱 pg 풀을 1개 연결로 줄인다(`src/lib/db/tls.ts`, `MJU_LOCAL_TEST_DB=1`일 때만). 동시성 시험이 아니다.
+
+| ID | 확인 내용 |
+| --- | --- |
+| regression-pages | 홈·분실·습득·검색·게시글·처리방침·로그인·작성 화면 × 5개 프로필: 상태 < 400, 가로 넘침 없음, 페이지 오류 없음, 다크 모드 배경. `/me`, `/admin` 로그인 접근 |
+| deferred-auth-draft | 비로그인 작성 → 사진 포함 초안 새로고침 복원(평문 미보관) → 등록 시 로그인 요구 → 로그인 뒤 복원, 자동 등록 없음 → 1회 등록 → 삭제(DELETE 200, 이후 404) |
+| campus-recommend | 학과 선택 → 캠퍼스 추천, 수동 변경 유지, 다음 작성 화면에서 기기 저장값으로 추천, 어떤 요청에도 학과가 실리지 않음 |
+| search-text-private | 서로 다른 클라이언트의 검색 7회: 이름·학번 형태 숫자가 저장된 지표 이름에 없음, 허용 낱말(지갑)만 6회 집계, 같은 클라이언트 반복은 미집계 |
+| admin-stats-sections | 관리자 운영 탭의 화면 이동·게시글 등록 전환·검색 낱말 섹션(320/390/1440/다크), 원문 비노출, 표 칸이 글자 단위로 줄바꿈되지 않음 |
+| share-metadata | 공개 글 OG는 제목·종류·캠퍼스만, 임시 숨김 글은 안내 화면(200)·정리된 글은 404, 둘 다 noindex·제목 없음, 공유 버튼 |
+| privacy-notice | 처리방침의 검색어 통계·정한 낱말·90일 고지, 시행일, 홈 변경 안내 |
+
+## 2. 실제 Preview (Claude in Chrome, 소유자 Chrome)
+
+- 주소는 **고정 별칭 `https://mju-lost-found-preview.vercel.app`**만 쓴다. 배포별 주소(`mju-find-preview-<hash>-oyueo.vercel.app`)는 Google OAuth 리디렉션 URI에 없어 `redirect_uri_mismatch`로 막힌다(2026-12-13 실측). 먼저 `/api/version`의 `gitSha`가 검증 대상 커밋인지 확인한다.
+- 에이전트가 하는 것: 새 탭에서 비로그인 작성·사진 첨부·새로고침 복원·학과 추천·등록 클릭 → 로그인 화면까지, 로그인 뒤 복원 확인·실제 등록(사진이 Storage에 올라감)·OG 메타 확인·메뉴로 삭제 → 404 확인·처리방침 확인.
+- 소유자가 하는 것: Google 계정 선택과 로그인(에이전트는 계정 입력을 하지 않는다).
+- 테스트 글 제목은 `[E2E-테스트]`로 시작하고 검증 직후 삭제한다. 삭제 확인 창(`confirm`)은 그 탭에서만 자동 수락으로 바꾼다.
+- 관리자 화면은 로그인한 계정이 Preview 관리자일 때만 확인할 수 있다.
+
+## 3. 소유자 실기기 확인 (자동화 불가)
+
+- iOS Safari 실기기: 비로그인 작성 → 사진(카메라·앨범) → 로그인 → 복원 → 등록, 공유하기(Web Share) 시트, 다크 모드.
+- Android Chrome 실기기(선택): 같은 흐름.
+- Preview 관리자 계정으로 통계 운영 탭(320/390 실제 화면).
+- 카카오톡·에브리타임에 공개 글 링크를 붙였을 때 미리보기(외부 서비스의 실제 크롤러).
+
+## 4. 2026-12-13 단계 3 결과 요약
+
+- 로컬(에뮬레이션): 7개 항목 모두 pass. 처음 실행에서 관리자 통계 표가 320px에서 글자 단위로 줄바꿈되는 문제를 찾아 표를 가로 스크롤로 고쳤다(`PostFunnelStats`·`PathAnalysisStats`·`SearchDemandStats`), 재실행 pass.
+- 실제 Preview(`862edb0`, 소유자 Windows Chrome): 비로그인 초안·사진 복원, 학과 추천·수동 변경, 실제 Google 로그인 뒤 복원, 사진 포함 실제 등록(게시글 397), OG(`[분실물] 제목`, `분실물 · 자연캠퍼스 · 서비스명`), 메뉴 삭제 → 404, 처리방침 고지 확인. 테스트 글 397은 삭제함. 로그인 계정이 Preview 관리자가 아니어서 관리자 화면은 로컬 결과만 있다.
