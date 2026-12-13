@@ -28,6 +28,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 | search-text-private | 서로 다른 클라이언트의 검색 7회: 이름·학번 형태 숫자가 저장된 지표 이름에 없음, 허용 낱말(지갑)만 6회 집계, 같은 클라이언트 반복은 미집계 |
 | admin-stats-sections | 관리자 운영 탭의 화면 이동·게시글 등록 전환·검색 낱말 섹션(320/390/1440/다크), 원문 비노출, 표 칸이 글자 단위로 줄바꿈되지 않음 |
 | share-metadata | 공개 글 OG는 제목·종류·캠퍼스만, 임시 숨김 글은 안내 화면(200)·정리된 글은 404, 둘 다 noindex·제목 없음, 공유 버튼 |
+| link-preview-crawlers | 쿠키·JS 없는 단순 GET(카카오톡 스크랩 UA, 일반 앱 UA): 200, `og:title`이 `<head>` 안에 있음(Next는 봇 목록 밖 UA에 메타를 `<body>`로 스트리밍할 수 있음), 본문이 메타에 없음. 에브리타임 크롤러 UA는 공개돼 있지 않아 일반 UA로 대신 확인 |
 | privacy-notice | 처리방침의 검색어 통계·정한 낱말·90일 고지, 시행일, 홈 변경 안내 |
 
 ## 2. 실제 Preview (Claude in Chrome, 소유자 Chrome)
@@ -37,6 +38,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 - 소유자가 하는 것: Google 계정 선택과 로그인(에이전트는 계정 입력을 하지 않는다).
 - 테스트 글 제목은 `[E2E-테스트]`로 시작하고 검증 직후 삭제한다. 삭제 확인 창(`confirm`)은 그 탭에서만 자동 수락으로 바꾼다.
 - 관리자 화면은 로그인한 계정이 Preview 관리자일 때만 확인할 수 있다.
+- 링크 미리보기: Preview는 Vercel 배포 보호 때문에 쿠키 없는 요청이 로그인으로 리디렉션된다(2026-12-13 실측). 그래서 카카오톡·에브리타임의 실제 크롤러는 Preview를 볼 수 없다. Preview에서는 로그인된 브라우저로 받은 HTML의 OG만 확인하고, 실제 크롤러 미리보기는 Production 반영 뒤 공개 글로만 확인할 수 있다(메시지 발송·공개 게시 없이 하려면 카카오 개발자 공유 디버거처럼 소유자 계정이 필요한 도구가 필요함).
 
 ## 3. 소유자 실기기 확인 (자동화 불가)
 
@@ -48,5 +50,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 ## 4. 2026-12-13 단계 3 결과 요약
 
 - 로컬 WebKit 에뮬레이션(WebKit 26.6, iPhone 13·iPhone SE·Desktop Safari 기기 설명, 레이어 sha256 확인): 7개 항목 모두 pass. 관리자 통계 320px 화면이 32767px 넘게 길어 전체 캡처가 거부돼, 아주 긴 화면은 보이는 영역만 캡처하도록 하네스를 고쳤다(판정은 그대로). **실제 iPhone 실기기는 미확인.**
+- 링크 미리보기(로컬): 카카오톡 스크랩 UA·일반 앱 UA 모두 쿠키 없이 200, `og:title`이 `<head>` 안, 본문 없음 → pass. Preview(`862edb0`, 로그인 브라우저): 게시글 287의 `og:title=[습득물] …`, `og:description=습득물 · 인문캠퍼스 · 서비스명`, `twitter:card=summary`, `og:image` 없음(의도), canonical은 Production 주소. 쿠키 없는 요청은 배포 보호로 리디렉션 → **실제 카카오톡·에브리타임 미리보기는 미확인**(Production 공개 글에서만 가능).
+- Preview 관리자 통계: 소유자 Chrome의 Preview 세션이 관리자 계정이 아니라 `/admin/stats`가 홈으로 리디렉션됨 → **미확인**(로컬 에뮬레이션 결과만 있음).
 - 로컬 Chromium 에뮬레이션: 7개 항목 모두 pass. 처음 실행에서 관리자 통계 표가 320px에서 글자 단위로 줄바꿈되는 문제를 찾아 표를 가로 스크롤로 고쳤다(`PostFunnelStats`·`PathAnalysisStats`·`SearchDemandStats`), 재실행 pass.
 - 실제 Preview(`862edb0`, 소유자 Windows Chrome): 비로그인 초안·사진 복원, 학과 추천·수동 변경, 실제 Google 로그인 뒤 복원, 사진 포함 실제 등록(게시글 397), OG(`[분실물] 제목`, `분실물 · 자연캠퍼스 · 서비스명`), 메뉴 삭제 → 404, 처리방침 고지 확인. 테스트 글 397은 삭제함. 로그인 계정이 Preview 관리자가 아니어서 관리자 화면은 로컬 결과만 있다.

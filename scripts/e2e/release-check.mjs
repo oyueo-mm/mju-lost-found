@@ -371,6 +371,34 @@ try {
     return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share buttons shown`;
   });
 
+  await check("link-preview-crawlers", "링크 미리보기 크롤러가 받는 HTML(쿠키·JS 없음, 메타 위치)", async () => {
+    // What a messenger's link-preview fetcher receives: one plain GET, no cookies, no JS.
+    // Next streams metadata into <body> for user agents outside its HTML_LIMITED_BOT
+    // list; fetchers that read only <head> then show no preview. KakaoTalk's scraper
+    // identifies as facebookexternalhit + kakaotalk-scrap. Everytime's fetcher user
+    // agent is not published, so generic app fetchers are probed and reported.
+    const agents = {
+      kakaotalk: "facebookexternalhit/1.1; kakaotalk-scrap/1.0; +https://devtalk.kakao.com/t/scrap/33984",
+      "kakaotalk-scrap-only": "kakaotalk-scrap/1.0; +https://devtalk.kakao.com/t/scrap/33984",
+      "generic-okhttp": "okhttp/4.12.0",
+      "generic-browser-like": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36",
+    };
+    const placement = {};
+    for (const [name, ua] of Object.entries(agents)) {
+      const res = await fetch(`${BASE}/post/${publicPost.id}?type=lost`, { headers: { "user-agent": ua } });
+      const html = await res.text();
+      expect(res.status === 200, `${name}: status ${res.status}`);
+      const head = html.slice(0, html.indexOf("</head>"));
+      const tag = /<meta property="og:title" content="([^"]*)"/;
+      const where = tag.test(head) ? "head" : tag.test(html) ? "body" : "none";
+      expect(where !== "none", `${name}: no og:title in the HTML`);
+      expect(!/<meta[^>]*비공개여야 할 본문/.test(html), `${name}: post body in a meta tag`);
+      placement[name] = where;
+    }
+    expect(placement.kakaotalk === "head", `KakaoTalk scraper gets og:title in ${placement.kakaotalk}, not <head>`);
+    return `og:title placement by user agent: ${Object.entries(placement).map(([k, v]) => `${k}=${v}`).join(", ")}; all 200 without cookies`;
+  });
+
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();
