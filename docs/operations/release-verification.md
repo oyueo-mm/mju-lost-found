@@ -15,7 +15,9 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 - 로그인: 실행마다 새로 만든 임시 `AUTH_SECRET`으로 테스트 회원·관리자 세션 쿠키를 만든다. 실제 Google OAuth는 거치지 않는다.
 - 테스트 데이터: 로컬 DB에만 만들고 끝나면 지운다(DB 자체도 다음 실행에서 초기화).
 - 결과: `.e2e-artifacts/release-check/<시각>/report.md`·`report.json`, 화면 캡처, `server.log` (gitignore). 실패가 하나라도 있으면 종료 코드 1.
-- 하지 않는 것: Supabase Storage 사진 업로드, Realtime 채팅, 실제 Google 로그인, iOS Safari. 이것들은 2·3장.
+- 하지 않는 것: Supabase Storage 사진 업로드, Realtime 채팅, 실제 Google 로그인, iOS Safari 실기기. 이것들은 2·3장.
+- WebKit(Safari 엔진) 에뮬레이션: `--browser webkit`. 같은 프로필 이름이 Playwright 기기 설명(`iPhone 13`, `iPhone SE`, `Desktop Safari`)으로 바뀐다. 리눅스 WebKit이라 iOS Safari 실기기와 같지 않다(사진 선택 시트·Web Share·키보드·주소창은 3장).
+  - 준비(1회): 클라우드 세션은 Playwright 다운로드 주소(`cdn.playwright.dev`)가 막혀 있다. 공식 이미지 `mcr.microsoft.com/playwright:v<설치된 playwright 버전>-noble`의 매니페스트에서 `ms-playwright/webkit-<번호>`가 든 레이어를 받아 **sha256이 매니페스트 다이제스트와 같은지 확인**한 뒤 스크래치 폴더에 풀고, `node <playwright>/cli.js install-deps webkit`(Ubuntu apt)으로 시스템 라이브러리를 깐다. 실행: `PLAYWRIGHT_BROWSERS_PATH=<풀어 둔 폴더> node scripts/e2e/release-check.mjs --browser webkit`. 로컬 PC는 `npx playwright install webkit`.
 - 제약: PGlite는 백엔드 세션이 하나라서 로컬 테스트 DB일 때만 앱 pg 풀을 1개 연결로 줄인다(`src/lib/db/tls.ts`, `MJU_LOCAL_TEST_DB=1`일 때만). 동시성 시험이 아니다.
 
 | ID | 확인 내용 |
@@ -45,5 +47,6 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 
 ## 4. 2026-12-13 단계 3 결과 요약
 
-- 로컬(에뮬레이션): 7개 항목 모두 pass. 처음 실행에서 관리자 통계 표가 320px에서 글자 단위로 줄바꿈되는 문제를 찾아 표를 가로 스크롤로 고쳤다(`PostFunnelStats`·`PathAnalysisStats`·`SearchDemandStats`), 재실행 pass.
+- 로컬 WebKit 에뮬레이션(WebKit 26.6, iPhone 13·iPhone SE·Desktop Safari 기기 설명, 레이어 sha256 확인): 7개 항목 모두 pass. 관리자 통계 320px 화면이 32767px 넘게 길어 전체 캡처가 거부돼, 아주 긴 화면은 보이는 영역만 캡처하도록 하네스를 고쳤다(판정은 그대로). **실제 iPhone 실기기는 미확인.**
+- 로컬 Chromium 에뮬레이션: 7개 항목 모두 pass. 처음 실행에서 관리자 통계 표가 320px에서 글자 단위로 줄바꿈되는 문제를 찾아 표를 가로 스크롤로 고쳤다(`PostFunnelStats`·`PathAnalysisStats`·`SearchDemandStats`), 재실행 pass.
 - 실제 Preview(`862edb0`, 소유자 Windows Chrome): 비로그인 초안·사진 복원, 학과 추천·수동 변경, 실제 Google 로그인 뒤 복원, 사진 포함 실제 등록(게시글 397), OG(`[분실물] 제목`, `분실물 · 자연캠퍼스 · 서비스명`), 메뉴 삭제 → 404, 처리방침 고지 확인. 테스트 글 397은 삭제함. 로그인 계정이 Preview 관리자가 아니어서 관리자 화면은 로컬 결과만 있다.

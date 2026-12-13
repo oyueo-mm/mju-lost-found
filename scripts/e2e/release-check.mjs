@@ -2,7 +2,8 @@
 // Release E2E check (단계 3 출시 전 검증에서 만듦, 이후 출시에 재사용).
 //
 //   npm run build
-//   node scripts/e2e/release-check.mjs [--only <id,...>]
+//   node scripts/e2e/release-check.mjs [--only <id,...>] [--browser chromium|webkit]
+//   (WebKit needs its browser build and system libraries: see the procedure doc)
 //   (it re-runs itself inside `scripts/db/local-test-db.mjs run --reset`)
 // Procedure, hosted-Preview and real-device steps: docs/operations/release-verification.md
 //
@@ -51,15 +52,21 @@ const only = (() => {
   const i = process.argv.indexOf("--only");
   return i >= 0 ? new Set(process.argv[i + 1].split(",")) : null;
 })();
+const BROWSER = (() => {
+  const i = process.argv.indexOf("--browser");
+  const name = i >= 0 ? process.argv[i + 1] : "chromium";
+  if (name !== "chromium" && name !== "webkit") throw new Error("--browser must be chromium or webkit");
+  return name;
+})();
 const PORT = Number(process.env.E2E_PORT ?? 3120);
 const BASE = `http://127.0.0.1:${PORT}`;
-const RUN = new Date().toISOString().replace(/[:.]/g, "-");
+const RUN = `${new Date().toISOString().replace(/[:.]/g, "-")}${BROWSER === "webkit" ? "-webkit" : ""}`;
 const OUT = join(ROOT, ".e2e-artifacts", "release-check", RUN);
 mkdirSync(OUT, { recursive: true });
 process.env.AUTH_SECRET = randomUUID() + randomUUID(); // this process tree only, never written anywhere
 
 const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
+const { chromium, webkit, devices } = require("playwright");
 const { encode } = await import(pathToFileURL(require.resolve("@auth/core/jwt")).href);
 const jiti = createJiti(import.meta.url, { alias: { "@": join(ROOT, "src") } });
 const terms = await jiti.import("../../src/lib/auth/terms.ts");
@@ -73,7 +80,7 @@ const one = async (sql, params) => (await db.query(sql, params)).rows[0];
 const marker = `e2e-${RUN.slice(0, 19)}`;
 const PHOTO = join(ROOT, "docs/ai-eval-seed/query-images/DEMO-1.jpg");
 const results = [];
-const env = "local build + PGlite, Playwright Chromium (emulation)";
+const env = `local build + PGlite, Playwright ${BROWSER === "webkit" ? "WebKit, Safari device descriptors" : "Chromium"} (emulation)`;
 
 function record(id, item, result, evidence) {
   results.push({ id, item, result, env, evidence });
@@ -127,14 +134,23 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 1000));
 }
 
-const PROFILES = {
+// The checks name profiles by size; under --browser webkit the same names map to
+// Playwright's Safari device descriptors (iPhone 13, iPhone SE, Desktop Safari).
+// This is WebKit EMULATION on Linux, not iOS Safari on a real iPhone.
+const PROFILES = BROWSER === "webkit" ? {
+  "desktop-1440": { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } },
+  "mobile-390": devices["iPhone 13"],
+  "mobile-320": devices["iPhone SE"],
+  "dark-390": { ...devices["iPhone 13"], colorScheme: "dark" },
+  "dark-1440": { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+} : {
   "desktop-1440": { viewport: { width: 1440, height: 900 } },
   "mobile-390": { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
   "mobile-320": { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 },
   "dark-390": { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" },
   "dark-1440": { viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
 };
-const browser = await chromium.launch();
+const browser = await (BROWSER === "webkit" ? webkit : chromium).launch();
 // Made-up student-number-shaped search text: an identifier that must never be stored or shown.
 const STUDENT_NO = "60239999";
 const DESKTOP_UA ="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -146,7 +162,11 @@ async function context(profile, token, extra = {}) {
   return ctx;
 }
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-const shot = (page, name) => page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
+// WebKit refuses images over 32767 px; very tall pages (admin stats at 320 px, 2x) keep the viewport only.
+const shot = async (page, name) => {
+  const tall = await page.evaluate(() => document.documentElement.scrollHeight * window.devicePixelRatio > 30000);
+  return page.screenshot({ path: join(OUT, `${name}.png`), fullPage: !tall });
+};
 
 try {
   await check("regression-pages", "기존 화면 회귀(공개·로그인·관리자, 5개 뷰포트/모드)", async () => {
@@ -372,6 +392,8 @@ try {
   // first; the local database is thrown away after the run in any case.
   try {
     for (const table of ["LostPost", "FoundPost", "UserIdentityInfo"]) await db.query(`DELETE FROM "${table}" WHERE user_id = ANY($1)`, [ids]);
+    // Opening /admin records an AdminVisit (ON DELETE RESTRICT on the admin user).
+    await db.query(`DELETE FROM "AdminVisit" WHERE admin_user_id = ANY($1)`, [ids]);
     await db.query(`DELETE FROM "User" WHERE id = ANY($1) AND email LIKE $2`, [ids, `${marker}-%`]);
   } catch (error) {
     console.error(`fixture cleanup (local DB, discarded by local-test-db reset): ${error.message}`);
