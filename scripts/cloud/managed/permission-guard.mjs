@@ -944,6 +944,13 @@ function nativePath(p) {
   if (process.platform === "win32") { const m = /^\/([a-zA-Z])(\/|$)(.*)$/.exec(p); if (m) return `${m[1].toUpperCase()}:\\${m[3].replace(/\//g, "\\")}`; }
   return p;
 }
+// 파일·검색 도구의 경로: Claude Code는 `~`·`~/`·`~\`를 홈으로 펼친다(2026-12-13 PR #42 8차 재검증 차단: Grep path "~/저장소")
+function toolPath(p) {
+  if (typeof p !== "string") return p;
+  if (p === "~") return homedir();
+  if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
+  return nativePath(p);
+}
 function realish(p) {
   // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
   let cur = p; const rest = [];
@@ -2349,7 +2356,7 @@ export function inProjectScope(req, cfgPath = GUARD_DIR && nodePath.join(GUARD_D
 const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "Read"]);
 export function decideFileTool(tool, filePath, cwd) {
   if (typeof filePath !== "string" || !filePath) return NONE;
-  const abs = P.resolve(nativePath(cwd || process.cwd()), nativePath(filePath));
+  const abs = P.resolve(nativePath(cwd || process.cwd()), toolPath(filePath));
   const real = realish(abs);
   const cs = [abs, real].map((p) => cparts(p));
   if (tool === "Read") {
@@ -2393,7 +2400,13 @@ function searchGlobMayHitSecret(g) {
 // 계속 뚫렸다(2026-12-13 PR #42 재검증 차단 3~5). rg는 PATH가 아니라 Claude Code 설치 위치·시스템 폴더에서만 찾는다
 // (PATH 앞쪽에 둔 가짜 rg 방지). 찾지 못하면 무시 규칙 없이 전부 훑어 비밀 파일이 하나라도 있으면 막는다(보수적).
 const secretName = (b) => ENV_SECRET(b) || SECRET_NAMES.includes(b);
+let rgOverride = null;
+/** 테스트 전용: rg 후보 목록을 바꾼다(null이면 원래대로). [] 이면 rg 없음 경로(전체 순회)를 시험한다. */
+export function _setRgCandidatesForTest(list) { rgOverride = list; }
+/** 판정에 쓸 ripgrep을 찾을 수 있는지(테스트가 rg 없는 CI에서 rg 경로 시험을 건너뛰는 데 쓴다). */
+export function rgAvailable() { return rgCandidates().some(({ cmd, args, argv0 }) => existsSync(cmd) && /^ripgrep \d/.test(spawnSync(cmd, [...args, "--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...(argv0 ? { argv0 } : {}) }).stdout || "")); }
 function rgCandidates() {
+  if (rgOverride) return rgOverride;
   const out = [], arch = process.arch, win = process.platform === "win32";
   const vendor = (nm) => out.push({ cmd: P.join(nm, "@anthropic-ai", "claude-code", "vendor", "ripgrep", `${arch}-${win ? "win32" : process.platform}`, win ? "rg.exe" : "rg"), args: [] });
   // 단일 실행 파일판 Claude Code는 argv0가 rg면 내장 ripgrep으로 동작한다(실측 2.1.346, --ripgrep 옵션은 버전에 따라 다름)
@@ -2483,7 +2496,7 @@ function walkRisk(dir, budget) {
 }
 export function decideSearchTool(tool, input, cwd) {
   const base = P.resolve(nativePath(cwd || process.cwd()));
-  const target = typeof input?.path === "string" && input.path ? P.resolve(base, nativePath(input.path)) : base;
+  const target = typeof input?.path === "string" && input.path ? P.resolve(base, toolPath(input.path)) : base;
   for (const q of [target, realish(target)]) { const s = isSecretPath(q); if (s === "env" || s === "cred") return D("deny", "비밀 파일·인증 정보는 검색하지 않는다"); }
   const g = tool === "Glob" ? input?.pattern : input?.glob;
   if (typeof g === "string" && g && searchGlobMayHitSecret(g)) return D("deny", "비밀 파일을 잡는 검색 글롭은 쓰지 않는다");
