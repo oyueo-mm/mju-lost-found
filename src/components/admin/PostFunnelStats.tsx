@@ -37,7 +37,7 @@ export async function PostFunnelStats({ from, until }: { from: string; until: st
         </ul>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full whitespace-nowrap text-sm">
           <thead>
             <tr>
               <th className="text-left">단계</th>

@@ -7,7 +7,7 @@ const BOARD_LABELS: Record<string, string> = { all: "전체", lost: "분실", fo
 function TermTable({ rows, caption }: { rows: TermDemand[]; caption: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full whitespace-nowrap text-sm">
         <caption className="mb-1 text-left text-xs font-medium text-muted-foreground">{caption}</caption>
         <thead>
           <tr>
@@ -50,7 +50,7 @@ export function SearchDemandView({ report }: { report: SearchDemandReport }) {
             {report.since}부터 측정{report.termsFrom ? ` · 낱말 합계는 ${report.termsFrom}부터` : ""} · 3회 미만이라 숨긴 낱말 {fmt(report.hidden)}개
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full whitespace-nowrap text-sm">
               <thead>
                 <tr>
                   <th className="p-2 text-left">게시판</th>

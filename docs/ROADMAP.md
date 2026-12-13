@@ -44,7 +44,9 @@
 | S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치고 A-5 요청 제한 뒤로(단계 3 통합 점검 PR) |
 | S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어는 허용 어휘 낱말만 집계(`searchDemandReport.ts`, PR #34 병합, 처리방침 시행일은 Production 반영일로) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
 | S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 병합(PR #23·#27 prefetch 끔, 게시글 OG·본문 조회 1회로). 남은 것: 모델 콜드 스타트 실측(Production 지표) | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
-| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 2026-12-13 병합 `11c3434`, Preview 반영) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 2026-12-13 병합 `11c3434`, Preview 반영). 320px 통계 표 글자 단위 줄바꿈 수정(PR #44) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+
+출시 전 검증(2026-12-13): 재사용 E2E 하네스 `scripts/e2e/release-check.mjs`(Chromium, `--browser webkit`으로 Safari 기기 에뮬레이션)와 절차 [release-verification.md](operations/release-verification.md). 로컬 에뮬레이션 7개 검사 통과(두 엔진), 실제 Preview(Chrome) 확인 완료. 남은 것: 실제 iPhone 실기기(미확인), Preview 관리자 계정 통계 확인, Production 승인.
 
 ## 백로그 (작은 개선·기술 부채)
 
