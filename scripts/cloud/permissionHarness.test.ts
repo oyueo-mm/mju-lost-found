@@ -195,6 +195,55 @@ describe("project scope and file tools", () => {
     writeFileSync(join(plain, ".gitignore"), ".env*\n");
     expect(decideSearchTool("Grep", { pattern: "." }, plain).decision ?? null).toBe("deny");
     expect(decideSearchTool("Grep", { pattern: ".", path: "a" }, plain).decision ?? null).toBe("deny");
+    // 4차 재검증: git이 무시하는 .rgignore도 ripgrep은 읽는다(.gitignore·info/exclude로 숨김, 상위 폴더 Grep)
+    const outer = mkdtempSync(join(tmpdir(), "mju-outer-"));
+    const w = join(outer, "repo");
+    mkdirSync(join(w, "src"), { recursive: true });
+    execFileSync("git", ["init", "-q", w]);
+    writeFileSync(join(w, ".gitignore"), ".env*\n");
+    writeFileSync(join(w, ".env"), "X=1\n");
+    writeFileSync(join(w, "src", "a.ts"), "x\n");
+    const dw = (input: Record<string, string>) => decideSearchTool("Grep", input, w).decision ?? null;
+    expect(dw({ pattern: "." })).toBe(null);
+    expect(dw({ pattern: ".", path: ".." })).toBe(null);
+    writeFileSync(join(w, ".rgignore"), "!.env\n");
+    writeFileSync(join(w, ".gitignore"), ".env*\n.rgignore\n");
+    expect(dw({ pattern: ".", path: ".." })).toBe("deny");
+    expect(dw({ pattern: "." })).toBe("deny");
+    writeFileSync(join(w, ".gitignore"), ".env*\n");
+    writeFileSync(join(w, ".git", "info", "exclude"), ".rgignore\n");
+    expect(dw({ pattern: ".", path: ".." })).toBe("deny");
+    rmSync(join(w, ".rgignore"));
+    writeFileSync(join(w, "src", ".ignore"), "!.env\n");
+    writeFileSync(join(w, ".git", "info", "exclude"), "src/.ignore\n");
+    expect(dw({ pattern: ".", path: ".." })).toBe("deny");
+    rmSync(join(w, "src", ".ignore"));
+    expect(dw({ pattern: ".", path: ".." })).toBe(null);
+    // info/exclude·core.excludesFile(ripgrep이 안 읽을 수 있음)로만 숨긴 비밀 파일
+    writeFileSync(join(w, ".gitignore"), "\n");
+    writeFileSync(join(w, ".git", "info", "exclude"), ".env\n");
+    expect(dw({ pattern: "." })).toBe("deny");
+    writeFileSync(join(w, ".git", "info", "exclude"), "\n");
+    writeFileSync(join(w, ".myignore"), ".env\n");
+    execFileSync("git", ["-C", w, "config", "core.excludesFile", join(w, ".myignore")]);
+    expect(dw({ pattern: "." })).toBe("deny");
+    writeFileSync(join(w, ".gitignore"), ".env*\n");
+    expect(dw({ pattern: "." })).toBe(null);
+    // gitlink(160000) 폴더: git은 내려가지 않지만 ripgrep은 내려간다
+    mkdirSync(join(w, "mod"));
+    writeFileSync(join(w, "mod", "app.env"), "Z=1\n");
+    execFileSync("git", ["-C", w, "update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,mod"]);
+    expect(dw({ pattern: "." })).toBe("deny");
+    execFileSync("git", ["-C", w, "update-index", "--force-remove", "mod"]);
+    rmSync(join(w, "mod"), { recursive: true });
+    // 무시된 폴더를 직접 검색하면 ripgrep은 그 안을 출력한다
+    writeFileSync(join(w, ".gitignore"), ".env*\nsec/\n");
+    mkdirSync(join(w, "sec"));
+    writeFileSync(join(w, "sec", "keep.txt"), "x\n");
+    expect(dw({ pattern: ".", path: "sec" })).toBe(null);
+    writeFileSync(join(w, "sec", "prod.env"), "Z=1\n");
+    expect(dw({ pattern: ".", path: "sec" })).toBe("deny");
+    expect(dw({ pattern: "." })).toBe(null);
     // 이 저장소 자체의 폴더 검색은 막히지 않는다(.env 계열은 .gitignore 대상)
     expect(decideSearchTool("Grep", { pattern: "." }, process.cwd()).decision ?? null).toBe(null);
   });

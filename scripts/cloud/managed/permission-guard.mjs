@@ -2388,11 +2388,15 @@ function searchGlobMayHitSecret(g) {
     try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
   });
 }
-// ripgrep이 볼 파일 ≈ git 추적 파일 + 무시되지 않은 추적 안 된 파일. 단 .ignore·.rgignore(어느 깊이든, 상위 폴더 포함)는
-// .gitignore보다 우선해 무시된 파일을 되살릴 수 있다(2026-12-13 재검증 차단: `!.env`). 그런 파일이 있으면 판단하지 않고 막는다.
+// ripgrep이 볼 파일 ≈ git 추적 파일 + .gitignore에 걸리지 않은 추적 안 된 파일. 판정은 .gitignore만 믿는다: .git/info/exclude와
+// core.excludesFile은 git만 쓰고 ripgrep은 안 쓸 수 있으므로 빼고 계산한다(빼면 더 많이 보이므로 보수적).
+// .ignore·.rgignore는 .gitignore보다 우선하고 git이 무시해도 ripgrep은 읽는다(2026-12-13 재검증 차단 3·4: `!.env`).
+// 그래서 상위 폴더·추적·미추적·무시된 항목 어디든 그 파일이 있으면 판단하지 않고 막는다.
 const RG_IGNORE = (b) => b === ".ignore" || b === ".rgignore";
+const GI_ONLY = "--exclude-per-directory=.gitignore";
 function gitList(dir, extra) {
-  try { return execFileSync(GIT_BIN, ["ls-files", "-z", ...extra], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 64 << 20 }).split("\0").filter(Boolean); } catch { return null; }
+  // ripgrep의 .gitignore 비교는 대소문자를 가린다(Windows git의 core.ignorecase=true와 다름) → git도 가리게 한다
+  try { return execFileSync(GIT_BIN, ["-c", "core.ignorecase=false", "ls-files", "-z", ...extra], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 64 << 20 }).split("\0").filter(Boolean); } catch { return null; }
 }
 function dirSearchRisk(dir) {
   for (let d = dir; ; d = P.dirname(d)) {
@@ -2402,15 +2406,20 @@ function dirSearchRisk(dir) {
   return repoRisk(dir, { left: 20000 });
 }
 const secretName = (b) => ENV_SECRET(b) || SECRET_NAMES.includes(b);
+// 중첩 저장소·gitlink(160000) 폴더: git은 내려가지 않지만 ripgrep은 내려간다
+const nestedRisk = (full, budget) => (existsSync(P.join(full, ".git")) ? repoRisk(full, budget) : walkRisk(full, budget));
 function repoRisk(dir, budget) {
-  const tracked = gitList(dir, []), visible = gitList(dir, ["-o", "--exclude-standard"]);
-  if (!tracked || !visible) return walkRisk(dir, budget);
-  for (const f of [...tracked, ...visible]) {
+  const staged = gitList(dir, ["-s"]), visible = gitList(dir, ["-o", GI_ONLY]), ignored = gitList(dir, ["-o", "-i", GI_ONLY, "--directory"]);
+  // 검색 폴더 자체가 무시된 폴더면 ripgrep은 그 안을 그대로 출력한다(실측: `sec/` 무시 + Grep path sec) → 전부 훑는다
+  if (!staged || !visible || !ignored || ignored.includes("./")) return walkRisk(dir, budget);
+  for (const f of ignored) {
     if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
-    if (f.endsWith("/")) {
-      // git이 내려가지 않는 중첩 저장소: ripgrep은 그 안의 파일을 출력하므로 그 저장소 기준으로 다시 본다
-      const why = repoRisk(P.join(dir, f), budget); if (why) return why; continue;
-    }
+    if (RG_IGNORE(canonPart(f.replace(/\/$/, "").replace(/^.*\//, ""), 1))) return `${f}가 있어 무시 규칙을 판단할 수 없다`;
+  }
+  const tracked = staged.map((l) => ({ mode: l.slice(0, 6), f: l.slice(l.indexOf("\t") + 1) }));
+  for (const { mode, f } of [...tracked, ...visible.map((x) => ({ mode: "", f: x }))]) {
+    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
+    if (mode === "160000" || f.endsWith("/")) { const why = nestedRisk(P.join(dir, f), budget); if (why) return why; continue; }
     const b = canonPart(f.replace(/^.*\//, ""), 1);
     if (RG_IGNORE(b)) return `${f}가 있어 무시 규칙을 판단할 수 없다`;
     if (secretName(b)) return `비밀 파일(${f})이 .gitignore에 걸리지 않는다`;
@@ -2426,9 +2435,7 @@ function walkRisk(dir, budget) {
     const full = P.join(dir, e.name), b = canonPart(e.name, 1);
     if (RG_IGNORE(b)) return `${full}가 있어 무시 규칙을 판단할 수 없다`;
     const s = isSecretPath(full); if (s === "env" || s === "cred") return `비밀 파일(${full})`;
-    if (e.isDirectory()) {
-      const why = existsSync(P.join(full, ".git")) ? repoRisk(full, budget) : walkRisk(full, budget); if (why) return why;
-    } else if (secretName(b)) return `비밀 파일(${full})`;
+    if (e.isDirectory()) { const why = nestedRisk(full, budget); if (why) return why; } else if (secretName(b)) return `비밀 파일(${full})`;
   }
   return null;
 }
