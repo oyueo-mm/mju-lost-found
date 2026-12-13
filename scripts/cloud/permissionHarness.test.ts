@@ -267,7 +267,9 @@ describe("project scope and file tools", () => {
     expect(dw({ pattern: ".", glob: "*.ts" })).toBe(null);
     expect(dw({ pattern: ".", glob: "*.{ts,tsx}" })).toBe(null);
     expect(dw({ pattern: ".", path: "src", glob: "*review*" })).toBe(null);
-    expect(grepFilterArgs({ glob: "*.ts *.{a,b} x,y", type: "js" }).slice(8)).toEqual(["--glob", "*.ts", "--glob", "*.{a,b}", "--glob", "x", "--glob", "y", "--type", "js"]);
+    // 7차 재검증: 중괄호 밖 쉼표 분할도 합친다(긍정 glob 합집합, 짝 안 맞는 조각·! 제외)
+    for (const gl of ["*.ts,{a,*review*}", "{a,b},*review*", "*.ts,{*review*}"]) expect(dw({ pattern: ".", glob: gl })).toBe("deny");
+    expect(grepFilterArgs({ glob: "*.ts *.{a,b} x,y !src/** {a,b},c", type: "js" }).slice(8)).toEqual(["--glob", "*.ts", "--glob", "*.{a,b}", "--glob", "b}", "--glob", "x,y", "--glob", "x", "--glob", "y", "--glob", "{a,b},c", "--glob", "c", "--glob", "{a,b}", "--type", "js"]);
     // 이 저장소 자체의 폴더 검색은 막히지 않는다(.env 계열은 .gitignore 대상)
     expect(decideSearchTool("Grep", { pattern: "." }, process.cwd()).decision ?? null).toBe(null);
   });

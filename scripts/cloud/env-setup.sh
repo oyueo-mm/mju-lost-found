@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7c596da4fc53 mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=dd019bc066f5 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2608,13 +2608,18 @@ function rgCandidates() {
 // 중괄호가 없으면 쉼표로 다시 나눔 → --type). rg의 -g는 무시 규칙을 덮어써 gitignore된 파일도 고르므로
 // 판정용 목록에도 똑같이 넘겨야 한다(2026-12-13 PR #42 6차 재검증 차단: glob "*review*" → .env.preview.local 출력).
 // 권한 deny 규칙에서 오는 제외 glob은 넘기지 않는다(빼면 목록이 커질 뿐이라 보수적).
+// 분할 규칙을 하나로 맞히지 않는다(7차 재검증 차단: CC는 중괄호 밖 쉼표에서도 나눔). 원문 조각·모든 쉼표 분할·중괄호 밖
+// 쉼표 분할을 모두 넣되 긍정 glob만 넘긴다: rg의 긍정 glob은 합집합이라 판정 목록은 실제 Grep 목록 이상이 되고, CLI 버전이
+// 바뀌어도 닫힌 쪽으로 남는다. `!` 제외 glob은 빼고(목록이 커질 뿐), 닫히지 않은 `{`·`[` 조각(rg가 거부, CC가 만들었다면 Grep도 실패)은 넣지 않는다.
+const splitOutsideBraces = (u) => { const out = []; let depth = 0, cur = ""; for (const ch of u) { if (ch === "{") depth++; else if (ch === "}") depth = Math.max(0, depth - 1); if (ch === "," && depth === 0) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+const balanced = (g) => { let b = 0, k = false, esc = false; for (const ch of g) { if (esc) { esc = false; continue; } if (ch === "\\") esc = true; else if (ch === "{") b++; else if (ch === "}") b = Math.max(0, b - 1); /* 남는 }는 rg가 거부하면 판단 불가로 deny */ else if (ch === "[") { if (k) return false; k = true; } else if (ch === "]") k = false; } return b === 0 && !k; };
 export function grepFilterArgs(input) {
   const a = [];
   for (const v of [".git", ".svn", ".hg", ".bzr"]) a.push("--glob", `!${v}`);
   if (typeof input?.glob === "string" && input.glob) {
-    const parts = [];
-    for (const u of input.glob.split(/\s+/)) if (u.includes("{") && u.includes("}")) parts.push(u); else parts.push(...u.split(",").filter(Boolean));
-    for (const u of parts.filter(Boolean)) a.push("--glob", u);
+    const parts = new Set();
+    for (const u of input.glob.split(/\s+/)) for (const p of [u, ...u.split(","), ...splitOutsideBraces(u)]) if (p && !p.startsWith("!") && balanced(p)) parts.add(p);
+    for (const u of parts) a.push("--glob", u);
   }
   if (typeof input?.type === "string" && input.type) a.push("--type", input.type);
   return a;
@@ -2628,6 +2633,8 @@ function rgFiles(dir, filt = []) {
     const r = spawnSync(cmd, [...args, "--files", "--hidden", ...filt, "--no-messages", "--null", "--", dir], opt(argv0, 8000));
     // 0 찾음, 1 없음, 2 일부 오류(읽지 못한 폴더는 Grep도 못 읽는다). 시간·출력 초과나 실행 실패는 판단 불가
     if (r.error || r.signal || ![0, 1, 2].includes(r.status ?? -1)) return { err: "검색 범위가 너무 넓거나 ripgrep 실행에 실패해 판단할 수 없다" };
+    // 2인데 출력이 없으면 인자 오류(잘못된 glob 등)일 수 있다: 판단 불가
+    if (r.status === 2 && !r.stdout) return { err: "ripgrep이 검색 조건을 거부해 판단할 수 없다(glob 확인)" };
     return { files: r.stdout.split("\0").filter(Boolean) };
   }
   return null;
@@ -2662,7 +2669,10 @@ export function decideSearchTool(tool, input, cwd) {
   if (tool === "Grep") {
     // 폴더든 파일이든 Grep과 같은 거르기(glob·type)로 rg가 고를 파일 목록을 받아 본다
     try { statSync(target); } catch { return NONE; }
-    const why = dirSearchRisk(realish(target), grepFilterArgs(input));
+    // Grep은 받은 경로 그대로 검색한다(링크 폴더면 상위 .gitignore 판단이 실제 경로와 다를 수 있음) → 둘 다 본다
+    const filt = grepFilterArgs(input);
+    let why = dirSearchRisk(target, filt);
+    if (!why && realish(target) !== target) why = dirSearchRisk(realish(target), filt);
     if (why) return D("deny", `검색이 비밀 파일 내용을 출력할 수 있다: ${why}. 비밀 파일을 고르지 않는 glob이나 하위 폴더를 지정해 검색`);
   }
   return NONE;
