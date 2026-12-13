@@ -41,5 +41,10 @@ jobs:
           path: models
           key: models-${{ hashFiles('scripts/downloadModel.mjs') }}
 
+      # The permission guard judges Grep with ripgrep (the engine Claude Code ships). Installing it here
+      # runs those tests on the real rg path; without it they test the stricter full-walk fallback.
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep && rg --version
+
       - name: Quality gate (install, prisma generate, QR registry, route types, typecheck, lint, unit tests, build)
         run: bash scripts/ci/verify.sh

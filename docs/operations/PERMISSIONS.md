@@ -174,10 +174,13 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 
 | 항목 | 내용 |
 |---|---|
-| 설치 | 관리자 PowerShell에서 `.\scripts\cloud\windows\install-managed.ps1 -Commit <vercel에 병합된 커밋 40자리>`(계획·해시만) → 같은 명령에 `-Apply`. 작업 트리가 아니라 **병합된 커밋**에서 파일을 꺼내고(`git archive` + blob 해시 대조), `origin/vercel`에 병합되지 않은 커밋은 거부한다. 기존 관리 설정은 `.bak-<시각>`으로 남기고, 설치 후 대표 명령 6개로 자체 점검한다 |
-| 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
-| 설정 | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json): 클라우드와 같은 규칙 + PowerShell 규칙 + Windows 인증 저장소 읽기 deny, `disableBypassPermissionsMode: "disable"`, `allowManagedHooksOnly: true`(저장소·사용자 훅은 실행 안 됨 → 작업 트리의 가드를 고쳐도 적용되지 않음), `allowManagedPermissionRulesOnly: true`(저장소·사용자·로컬 설정의 권한 규칙 무시 → 에이전트가 `.claude/settings.local.json`에 allow 규칙을 써도 적용되지 않음. 확인 창에서 "항상 허용"을 골라도 저장되지 않는다) |
-| 영향 범위 | 관리 설정은 **PC 전체 Claude Code**에 적용된다. 다른 프로젝트에서도 같은 가드가 돈다(`git add -A`는 대체 안내와 거부 등). 되돌리기: 관리자 권한으로 `managed-settings.json` 삭제 또는 `.bak` 복원 |
+| 설치 | 8-9장 Bootstrap 설치기 `install-managed.ps1`. 커밋을 주지 않으면 원격 `vercel`의 실제 끝을 쓰고, 한 번의 UAC 승인으로 스스로 관리자 권한을 얻는다. 사람이 커밋 해시·SHA256을 입력하지 않는다 |
+| 위치 | `C:\Program Files\ClaudeCode\managed-settings.json`, `…\mju\permission-guard.mjs`·`mju-run.mjs`·`mju-run.cmd`·`projects.json`, 설치 기록 `…\mju\installed.json`, 백업 `…\mju-backup\<시각>\`. 관리자만 쓸 수 있는 폴더라 에이전트가 정책을 바꿀 수 없다. 추가로 이 폴더 편집·이 경로가 든 명령은 deny |
+| 설정(2026-12-12 프로젝트 분리) | [`managed-settings.windows.json`](../../scripts/cloud/windows/managed-settings.windows.json)은 **가드 훅 등록만** 한다(`Bash\|PowerShell\|Edit\|Write\|MultiEdit\|NotebookEdit\|Read`). 권한 규칙·`allowManaged*`·`disableBypassPermissionsMode`처럼 PC 전체에 걸리는 설정은 두지 않는다. MJU의 allow/ask/deny 규칙은 저장소 `.claude/settings.json`(프로젝트 범위)에 그대로 있다 |
+| 영향 범위 | 가드는 관리자 폴더의 `projects.json`에 등록된 폴더(설치기가 저장소 폴더를 등록) 안의 세션에서만 판정한다. YachtLab·RL_Playground 같은 다른 프로젝트에서는 아무 판정도 하지 않는다(훅이 빈 응답). `projects.json`이 없으면(클라우드) 항상 판정한다 |
+| 자기 보호 | 관리 설정이 권한 규칙을 독점하지 않는 대신, 가드가 파일 도구도 판정한다: `.claude/settings.local.json`·`~/.claude/settings*.json`·`~/.claude/hooks`·관리 폴더 쓰기 deny, 저장소 `.claude/settings.json`·`.mcp.json` 쓰기는 한국어 카드로 ask, `.env`·인증 파일 Read deny. 셸 명령의 같은 경로 쓰기는 원래 deny. 에이전트·스킬·명령 정의(`.claude/agents|skills|commands`)와 `~/.claude.json`은 ask. 훅의 deny는 어떤 allow 규칙보다 먼저다 |
+| 작업 폴더 변조 감지 | 저장소 `.claude/settings.json`(권한 규칙, 작업 트리 가드를 부르는 훅)은 Windows에서도 적용된다. 설치기가 병합된 커밋의 `.claude/settings.json`·`permission-guard.mjs` 해시(줄바꿈 LF 기준)를 `mju\trusted.json`에 두고, 작업 폴더의 같은 파일이 다르면(직접 수정·브랜치 전환) 설치된 가드가 **엄격 모드**로 판정한다: deny는 그대로, 나머지는 모두 한국어 카드로 ask. 실측(실제 CLI 2.1.346): 훅의 ask는 다른 훅의 allow와 allow 규칙보다 우선한다. 파일이 없으면 그 규칙·훅도 없으므로 변조로 보지 않는다 |
+| 되돌리기 | `install-managed.ps1 -Restore`(가장 최근 백업 복원) |
 | 모드 | Desktop·Remote Control은 로컬 설정과 훅을 그대로 쓴다. 폴더별 권한 모드 선택은 사용자가 화면에서 auto로 고른다(Desktop은 폴더별로 기억, Remote Control은 `claude remote-control --permission-mode auto`) |
 | 자격증명 분리 | Preview 자동화의 주체는 GitHub Actions(프로젝트 한정 토큰, [PREVIEW-ISOLATION](PREVIEW-ISOLATION.md))이고 PC의 Production 자격증명은 쓰지 않는다. PC의 gh·Vercel 인증 파일 읽기는 deny, Production 배포·DB 명령은 ask. 더 강한 분리가 필요하면 Production 작업 전용 Windows 사용자 계정을 따로 두고 Claude Code는 일반 계정에서만 실행한다(권장, 선택) |
 
@@ -209,7 +212,34 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 | Windows 이름 정규화(`.env.`, `'.env '`, `.env::$DATA`, `ENV~1`) | 구성 요소의 끝 점·공백·NTFS 스트림을 지운 이름으로 비교, 8.3 짧은 이름은 자동 허용하지 않음, Windows는 native realpath |
 | (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내) |
 | (권고) `git fetch origin a:refs/remotes/origin/vercel`로 로컬 참조 위조 → 설치기 병합 확인 우회 | fetch는 참조 이름만 허용(`src:dst`·`+` 불가). 설치기는 `ls-remote`로 원격의 실제 끝을 확인 |
-| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | Windows 관리 설정에 `allowManagedPermissionRulesOnly: true` |
+| (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | 742ca14에서 `allowManagedPermissionRulesOnly: true`로 막았으나 PC 전체 프로젝트에 걸려, 후속(8-9)에서 가드의 파일 도구 판정(`settings.local.json` 쓰기 deny)으로 바꿨다 |
+
+### 8-9. Bootstrap·Self-update 하네스 (2026-12-12)
+
+자동화 인프라(관리 설정·가드·mju-run) 자체의 설치·갱신을 사람이 해시를 옮겨 적지 않고 하게 한다. 원칙: 에이전트는 정책을 스스로 바꾸거나 승인하지 않는다. 정책 변경은 PR 병합(소유자 승인)으로만 들어오고, 설치기는 **원격 `vercel`에 병합된 커밋**만 설치한다.
+
+| 항목 | 클라우드 ([`bootstrap.mjs`](../../scripts/cloud/bootstrap.mjs)) | Windows ([`install-managed.ps1`](../../scripts/cloud/windows/install-managed.ps1)) |
+|---|---|---|
+| 기준 커밋 | `git ls-remote <고정 주소> refs/heads/vercel`의 실제 끝(로컬 `origin/vercel`은 믿지 않음). `--commit`을 주면 그 끝의 조상이어야 함 | 같음(`-Commit` 생략 시 원격 끝) |
+| 무결성 | `loader`: 그 커밋의 `env-setup.sh` SHA256과 커밋을 로더 틀([`setup-loader.sh`](../../scripts/cloud/setup-loader.sh))에 채워 출력. 로더는 실행 전 SHA256, 설치 후 파일별 해시를 다시 확인 | `git archive`로 꺼낸 파일을 blob 해시로 대조, 설치 후 `installed.json`에 파일별 SHA256 기록 |
+| 버전 불일치 감지 | `status`: 설치된 `/etc/claude-code`·`/opt/mju` 파일과 원격 최신 `env-setup.sh` 머리말 해시 비교(0 최신, 10 갱신 필요) | `-Status`: 0 최신, 10 갱신 필요·미설치, 11 설치본 변조 |
+| 사전 점검·백업 | 로더가 실패하면 세션이 정책 없이 시작되지 않음(0이 아닌 종료) | 기존 관리 설정이 이 설치기의 것이 아니면(`installed.json` 없음) 덮어쓰지 않음. 바꾸기 전 `mju-backup\<시각>\`에 백업 |
+| 자체 테스트·복구 | 로더의 설치 후 해시 확인 | 설치 후 10건(셸 allow/deny, 파일 도구 deny, 다른 프로젝트 무판정 등). 실패하면 백업으로 자동 복구(종료 7). `-Restore`로 수동 복구 |
+| 중복 설치 방지 | 같은 커밋이면 로더 내용이 같음 | 모든 파일이 같으면 쓰지 않고 끝냄 |
+| 실행 권한 | 클라우드 환경 Setup script 갱신은 환경 설정 변경(소유자 승인 창) | 관리자 권한이 필요할 때만 한 번 UAC 요청(`-NoElevate`로 끔). 관리자로 실행하는 것은 검증한 커밋에서 꺼낸 설치기 사본이고, 설치 뒤에는 관리 폴더의 `mju\install-managed.ps1`로 갱신한다 |
+| git 격리 | — | git은 매번 새로 만든 임시 bare 저장소에서 고정 주소의 `vercel`만 받아 쓴다. 작업 저장소의 객체·`git replace`·설정(`core.fsmonitor`, `url.*.insteadOf`)과 시스템·전역 git 설정은 쓰지 않는다(`GIT_NO_REPLACE_OBJECTS`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL=NUL`). 자체 점검에서 가드가 작업 폴더에 `git rev-parse`만 실행한다(설정의 명령을 부르지 않는 읽기) |
+
+가드 판정: `node scripts/cloud/bootstrap.mjs status|loader`는 allow(원격은 기본 주소만, `--commit`은 40자리, `--out`은 쓰기 검사). Windows 설치기 실행(`-Apply`)은 관리자 폴더 쓰기라 사람이 UAC로 승인한다.
+
+함께 고친 결함: 가드의 직접 실행 판정(`isMain`)이 `URL.pathname`을 써서 **Windows에서 가드가 아무 판정도 하지 않았다**(경로가 `/C:/…`). `fileURLToPath`+`realpath`로 고쳤다.
+
+PR #42 독립 검증(1차 fail blockers=2) 반영: ① `allowManagedHooksOnly`를 빼자 작업 트리 가드(저장소 훅)의 allow가 설치된 가드가 판정하지 않은 명령(`wget`·`curl|sh`)을 통과시킴(실제 CLI 재현) → 위 "작업 폴더 변조 감지" 엄격 모드. ② 설치기가 작업 저장소의 git 상태를 믿어 `git replace`로 조작한 가드가 설치됨 → 위 "git 격리"와 검증한 사본으로 관리자 실행. 권고 반영: 에이전트·스킬·명령 정의 쓰기 ask. 남긴 것: 클라우드도 저장소 훅·규칙이 적용되는 같은 구조이나(이전부터), 프로젝트 스레드는 저장소 밖에서 시작해 저장소 설정을 읽지 않고, `allowManagedHooksOnly`는 플랫폼 훅까지 끌 수 있어 넣지 않았다. PC의 `disableBypassPermissionsMode`는 PC 전체 설정이라 소유자 결정으로 남긴다. Setup script 로더의 병합 확인은 `bootstrap.mjs loader`가 만들 때 한다.
+
+PR #42 재검증(2차 fail blockers=3, 2026-12-13) 반영: ① 같은 이벤트의 훅은 동시에 돌아, 작업 트리 가드를 실행하는 저장소 PreToolUse 훅이 실행 중 자기 파일을 되돌려 엄격 모드를 피함(실제 CLI 재현) → **저장소 `.claude/settings.json`에서 PreToolUse 훅을 뺐다.** 가드는 관리 설정(클라우드 `/opt/mju`, PC 관리 폴더)에서만 실행한다. PC에 설치하기 전의 로컬 세션은 저장소 규칙(allow·ask·deny)만 적용된다. ② 관리자 실행 사본이 사용자 TEMP에 있어 UAC 대기 중 바꿔치기 가능 → 관리자 쪽은 `-EncodedCommand`로 사본을 한 번 메모리로 읽어 SHA-256을 확인하고 그 바이트를 ScriptBlock으로 실행(다르면 종료 9, 실행 안 함). ③ Grep·Glob이 가드 밖이라 저장소 deny 규칙이 사라지면(예: `.claude`가 없는 main 체크아웃) `.env`를 검색할 수 있음 → Windows 훅 matcher에 `Grep|Glob`, 가드가 대상 경로·글롭이 비밀 파일이면 deny, 폴더 검색은 바로 아래 비밀 파일이 `.gitignore`에 걸리지 않으면 deny, 엄격 모드도 적용. 권고: `ls-remote`도 격리 저장소에서. 남은 한계: 변조한 `.claude/settings.json`에 훅을 넣고 **세션을 다시 시작하면** 그 훅이 로드된다(훅은 시작 시 고정). 그 변조는 엄격 모드로 드러나고 저장소 설정 쓰기는 ask·deny이지만, 완전히 막으려면 PC 전체 `allowManagedHooksOnly`가 필요하다(다른 프로젝트 훅도 꺼짐, 소유자 결정). 최초 설치는 작업 트리 설치기를 실행하므로 vercel 최신(병합본)을 받은 깨끗한 폴더에서 한다.
+
+PR #42 3차 재검증(fail blockers=1, 2026-12-13) 반영: ripgrep(Grep 도구)은 `.ignore`·`.rgignore`의 부정 규칙(`!.env`)을 `.gitignore`보다 우선하므로, 가드가 허용하는 셸 쓰기로 그 파일을 만든 뒤 폴더 Grep을 하면 `git check-ignore` 기준 판정을 지나 `.env`가 출력됐다. 폴더 검색 판정을 바꿨다: ① 검색 폴더와 그 상위 어디든 `.ignore`·`.rgignore`가 있거나, 추적·미추적(무시 안 됨) 파일 목록(`git ls-files`, `-o --exclude-standard`)에 그 파일이 있으면 deny ② 같은 목록에 비밀 파일이 있으면 deny(하위 폴더, `.gitignore` 부정 규칙 포함) ③ git이 내려가지 않는 중첩 저장소는 그 저장소 기준으로 다시 본다 ④ 저장소 밖 폴더는 ripgrep이 `.gitignore`를 쓰지 않으므로 숨김 파일까지 전부 훑고(링크는 따라가지 않음), 2만 항목을 넘으면 범위를 좁히라고 deny. 파일이나 좁은 하위 폴더를 지정한 검색은 그대로 된다. 4차 재검증(fail blockers=1)에서 git이 무시하는 `.rgignore`(`.gitignore`·`.git/info/exclude`로 숨김)도 ripgrep은 읽고, `info/exclude`·저장소 `core.excludesFile`은 git만 쓰며, gitlink(160000) 폴더는 `ls-files`가 내려가지 않는다는 우회가 나왔다. 5차 재검증(fail blockers=1)에서도 POSIX 문자 클래스(`.e[[:lower:]]v*`)·첫 줄 BOM·skip-worktree로 지운 `.gitignore`처럼 git과 ripgrep이 같은 파일을 다르게 읽는 경우가 남았다. 그래서 **git으로 흉내 내는 방식을 버리고, Claude Code의 Grep과 같은 엔진(ripgrep)에 `rg --files --hidden <폴더>`로 검색 대상 목록을 받아** 비밀 이름·인증 정보 경로가 하나라도 있으면 deny한다. rg는 PATH가 아니라 훅을 띄운 Claude Code 프로세스(Linux `/proc`)·Claude Code 설치 위치(npm `vendor/ripgrep`, 단일 실행 파일판은 argv0 `rg`)·시스템 폴더에서만 찾고 `--version`이 ripgrep인지 확인한다. 시간(8초)·출력 초과나 실행 실패는 deny, rg를 찾지 못하면 무시 규칙 없이 폴더 전체를 훑어(2만 항목 한도) 비밀 파일이 있으면 deny한다(이 경우 저장소 루트 검색은 막히고 하위 폴더 검색은 된다). 6차 재검증(fail blockers=1)에서 Grep의 `glob`(rg `-g`는 무시 규칙을 덮어씀, 예: `*review*` → `.env.preview.local`)이 판정용 목록에 빠져 있었다 → Grep이 rg에 넘기는 거르기(VCS 폴더 제외, glob을 공백·쉼표로 나누는 방식, `--type`)를 그대로 만들어(`grepFilterArgs`) 판정에도 넘기고, 대상이 파일이어도 같은 방식으로 본다. 7차 재검증(fail blockers=1)에서 CC가 중괄호 밖 쉼표에서도 나눈다는 차이가 나와(`*.ts,{a,*review*}`), 분할 규칙을 하나로 맞히지 않고 원문 조각·모든 쉼표 분할·중괄호 밖 쉼표 분할의 **긍정 glob 합집합**을 넘긴다(`!` 제외 glob은 빼고, 닫히지 않은 `{`·`[` 조각은 넣지 않음). rg가 조건을 거부하면(종료 2, 출력 없음) deny. 받은 경로와 링크를 푼 실제 경로를 둘 다 판정한다. 8차 재검증(fail blockers=1): Claude Code는 도구 경로의 `~`·`~/`·`~\`를 홈으로 펼치는데 가드는 그대로 풀어 없는 경로로 봤다(`path: "~/저장소", glob: "*review*"`) → 파일·검색 도구 경로를 같은 규칙으로 먼저 펼친다(`Write ~/.claude/hooks/…`도 같이 닫힘). 테스트: rg가 없는 CI 러너에서는 판정이 전체 순회로 바뀌므로, gitignore된 비밀이 범위 안에 있는 폴더 검색의 기대값만 환경에 따라 `deny`가 되고(`hidden`), 순회 경로 자체도 별도 테스트로 시험한다. CI(`ci.yml`)는 ripgrep을 설치해 실제 rg 경로를 시험한다(배포 워크플로의 검사는 순회 경로). 9차 재검증(fail blockers=1): Claude Code는 도구 경로의 앞뒤 공백·줄바꿈을 잘라 쓴다(`Read ".env.preview.local\n"`이 읽힘) → 경로를 먼저 `trim`한 뒤 `~` 펼침과 판정을 한다. Windows rg 탐색에 Desktop 앱의 Claude Code 폴더(`%APPDATA%`·`%LOCALAPPDATA%\Claude\claude-code\<버전>`)를 더했다(실기 미확인, 못 찾으면 전체 순회라 저장소 루트 검색만 막힘). 남은 한계: 판정과 실제 Grep 사이에 파일을 바꾸는 경쟁, Claude Code 설치본의 rg 자체 변조, Grep이 링크를 따라가게 바뀌는 경우(현재 2.1.346은 따라가지 않음). 남은 비차단 항목: 추적 중인 `.claude/**`를 바꾸는 `git checkout` 계열은 ask다(작업 트리 변조는 엄격 모드로 드러남). 최초 설치는 `git show`로 꺼낸 병합본 설치기로 한다(9장).
+
+다른 프로젝트 재사용: 가드·설치기는 저장소 주소·브랜치·대상 폴더를 인자로 받고(`-RemoteUrl`·`-Branch`·`-RepoDir`), 프로젝트 등록은 `projects.json` 목록이라 다른 저장소도 같은 구조로 등록할 수 있다. 규칙 자체는 각 저장소의 `.claude/settings.json`에 둔다.
 
 ### 8-8. 남은 한계
 

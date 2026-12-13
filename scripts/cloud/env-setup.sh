@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=70508d99ad6d mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -195,10 +195,12 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 // 훅은 deny·ask 규칙을 무를 수 없다(Claude Code는 훅의 allow 뒤에도 deny·ask 규칙을 평가한다).
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
 import nodePath, { posix } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const REPO = "oyueo-mm/mju-lost-found";
 const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
@@ -1121,6 +1123,15 @@ function nativePath(p) {
   if (process.platform === "win32") { const m = /^\/([a-zA-Z])(\/|$)(.*)$/.exec(p); if (m) return `${m[1].toUpperCase()}:\\${m[3].replace(/\//g, "\\")}`; }
   return p;
 }
+// 파일·검색 도구의 경로: Claude Code는 `~`·`~/`·`~\`를 홈으로 펼친다(2026-12-13 PR #42 8차 재검증 차단: Grep path "~/저장소")
+// 앞뒤 공백·줄바꿈도 잘라 쓴다(9차 재검증 차단: Read ".env.preview.local\n"이 그대로 읽힘)
+function toolPath(p) {
+  if (typeof p !== "string") return p;
+  p = p.trim();
+  if (p === "~") return homedir();
+  if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
+  return nativePath(p);
+}
 function realish(p) {
   // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
   let cur = p; const rest = [];
@@ -1841,7 +1852,23 @@ const NODE_SCRIPTS = {
   ".github/tools/setup/preview-isolation-setup.mjs": (a) => a.length === 0,
   "scripts/cloud/permissions/prompt-count.mjs": () => true,
   "scripts/cloud/managed/mju-run.mjs": (a, c) => mjuRunArgsOk(a, c),
+  // Bootstrap·Self-update: 조회(status)와 로더 생성(loader)만. --out 은 쓰기 검사, 원격은 기본 저장소만.
+  "scripts/cloud/bootstrap.mjs": (a, c) => bootstrapArgsOk(a, c),
 };
+function bootstrapArgsOk(a, c) {
+  if (!c) return false;
+  const [sub, ...rest] = a;
+  if (sub !== "status" && sub !== "loader") return false;
+  for (let i = 0; i < rest.length; i += 2) {
+    const [k, v] = [rest[i], rest[i + 1]];
+    if (v === undefined) return false;
+    if (k === "--remote") { if (v !== "https://github.com/oyueo-mm/mju-lost-found.git") return false; }
+    else if (sub === "loader" && k === "--commit") { if (!/^[0-9a-f]{40}$/.test(v)) return false; }
+    else if (sub === "loader" && k === "--out") c.writes.push([c.abs(v), "bootstrap loader --out"]);
+    else return false;
+  }
+  return true;
+}
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
@@ -2489,8 +2516,229 @@ mjuRunPlanCheck = (planPath, cwd) => {
 };
 
 // ── 훅 진입점 ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── 프로젝트 범위(2026-12-12, 소유자 PC의 다른 프로젝트 분리) ───────────────────────────────────────────────
+// 가드 옆에 projects.json({"projects":["C:/proj_claude/mju-lost-found-vercel"]})이 있으면(Windows 설치본) 그 폴더 안의
+// 세션에만 판정한다. 다른 프로젝트(YachtLab 등)에는 아무 판정도 내지 않는다. 파일이 없으면(클라우드·저장소 훅) 항상 판정한다.
+// 파일을 읽지 못하면 닫힌 쪽(판정함)으로 간다. 이 파일은 관리자 폴더에 있어 에이전트가 바꿀 수 없다.
+const GUARD_DIR = (() => { try { return nodePath.dirname(fileURLToPath(import.meta.url)); } catch { return null; } })();
+const fold = (p) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
+export function inProjectScope(req, cfgPath = GUARD_DIR && nodePath.join(GUARD_DIR, "projects.json")) {
+  if (!cfgPath || !existsSync(cfgPath)) return true;
+  let list;
+  try { list = JSON.parse(readFileSync(cfgPath, "utf8")).projects; } catch { return true; }
+  if (!Array.isArray(list) || !list.length) return true;
+  const dir = process.env.CLAUDE_PROJECT_DIR || req?.cwd;
+  if (!dir) return true;
+  let real; try { real = fold(realish(P.resolve(nativePath(dir)))); } catch { return true; }
+  return list.some((r) => { if (typeof r !== "string") return false; let rr; try { rr = fold(realish(P.resolve(nativePath(r)))); } catch { return false; } return inside(real, rr); });
+}
+
+// 파일 도구(Edit·Write·MultiEdit·NotebookEdit·Read). 권한 설정 파일과 정책 설치 폴더, 비밀 파일만 본다(나머지는 규칙·모드).
+const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "Read"]);
+export function decideFileTool(tool, filePath, cwd) {
+  if (typeof filePath !== "string" || !filePath) return NONE;
+  const abs = P.resolve(nativePath(cwd || process.cwd()), toolPath(filePath));
+  const real = realish(abs);
+  const cs = [abs, real].map((p) => cparts(p));
+  if (tool === "Read") {
+    for (const q of [abs, real]) { const s = isSecretPath(q); if (s === "env" || s === "cred") return D("deny", "비밀 파일·인증 정보는 읽지 않는다"); }
+    return NONE;
+  }
+  const home = cparts(homedir());
+  for (const ps of cs) {
+    const j = ps.join("/");
+    if (/(^|\/)(program files\/claudecode|etc\/claude-code|opt\/mju)(\/|$)/.test(j)) return D("deny", "관리 정책 설치 폴더는 에이전트가 바꾸지 않는다");
+    const b = ps[ps.length - 1] ?? "";
+    const parent = ps[ps.length - 2] ?? "";
+    const underHomeClaude = ps.length > home.length && home.every((x, k) => ps[k] === x) && ps[home.length] === ".claude";
+    if (underHomeClaude && (/^settings(\.local)?\.json$/.test(b) || ps.includes("hooks"))) return D("deny", "사용자 수준 Claude 설정·훅은 에이전트가 바꾸지 않는다(권한 자기 확대 방지)");
+    if (parent === ".claude" && b === "settings.local.json") return D("deny", "로컬 Claude 설정(settings.local.json)은 에이전트가 바꾸지 않는다(권한 자기 확대 방지)");
+    if (parent === ".claude" && b === "settings.json") return D("ask", "Claude 설정: 프로젝트 권한 정책 변경");
+    if (b === ".mcp.json") return D("ask", "Claude 설정: MCP 서버 등록 변경");
+    // 에이전트·스킬·명령 정의(permissionMode·allowed-tools)와 사용자 전역 설정(~/.claude.json)도 권한을 바꿀 수 있다(PR #42 검증 권고)
+    const ci = ps.lastIndexOf(".claude");
+    if (ci >= 0 && ci < ps.length - 1 && ["agents", "skills", "commands"].includes(ps[ci + 1])) return D("ask", "Claude 설정: 에이전트·스킬·명령 정의 변경");
+    if (ps.length === home.length + 1 && home.every((x, k) => ps[k] === x) && b === ".claude.json") return D("ask", "Claude 설정: 사용자 전역 설정 변경");
+  }
+  return NONE;
+}
+
+// ── 검색 도구(Grep·Glob, 2026-12-13 PR #42 재검증 차단 3) ────────────────────────────────────────────────────
+// Windows 관리 설정에는 PC 전체에 걸리는 Read deny 규칙이 없다. 저장소 설정의 deny는 브랜치 전환(예: .claude가 없는 main)으로
+// 사라질 수 있으므로, 가드가 검색 도구의 대상·글롭을 직접 본다. Grep은 .gitignore에 걸린 파일을 건너뛰므로, 검색 폴더 바로 아래의
+// 비밀 파일이 보일 수 있을 때만 막는다(git ls-files, 설정의 명령을 부르지 않는 읽기).
+const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
+function searchGlobMayHitSecret(g) {
+  // ripgrep 글롭의 *는 점 파일도 잡는다(셸과 다름)
+  return braceExpand(g).some((w) => {
+    const base = w.replace(/\/+$/, "").replace(/^.*\//, "");
+    if (!GLOB.test(base)) return ENV_SECRET(base) || SECRET_NAMES.includes(base);
+    try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
+  });
+}
+// 폴더 Grep은 Claude Code와 같은 엔진(ripgrep)에 "검색할 파일 목록"(`rg --files --hidden`)을 받아 판정한다. git으로 ripgrep의
+// 무시 규칙을 흉내 내면 해석 차이(.ignore·.rgignore, info/exclude, gitlink, POSIX 문자 클래스, BOM, skip-worktree)로
+// 계속 뚫렸다(2026-12-13 PR #42 재검증 차단 3~5). rg는 PATH가 아니라 Claude Code 설치 위치·시스템 폴더에서만 찾는다
+// (PATH 앞쪽에 둔 가짜 rg 방지). 찾지 못하면 무시 규칙 없이 전부 훑어 비밀 파일이 하나라도 있으면 막는다(보수적).
+const secretName = (b) => ENV_SECRET(b) || SECRET_NAMES.includes(b);
+let rgOverride = null;
+/** 테스트 전용: rg 후보 목록을 바꾼다(null이면 원래대로). [] 이면 rg 없음 경로(전체 순회)를 시험한다. */
+export function _setRgCandidatesForTest(list) { rgOverride = list; }
+/** 판정에 쓸 ripgrep을 찾을 수 있는지(테스트가 rg 없는 CI에서 rg 경로 시험을 건너뛰는 데 쓴다). */
+export function rgAvailable() { return rgCandidates().some(({ cmd, args, argv0 }) => existsSync(cmd) && /^ripgrep \d/.test(spawnSync(cmd, [...args, "--version"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...(argv0 ? { argv0 } : {}) }).stdout || "")); }
+function rgCandidates() {
+  if (rgOverride) return rgOverride;
+  const out = [], arch = process.arch, win = process.platform === "win32";
+  const vendor = (nm) => out.push({ cmd: P.join(nm, "@anthropic-ai", "claude-code", "vendor", "ripgrep", `${arch}-${win ? "win32" : process.platform}`, win ? "rg.exe" : "rg"), args: [] });
+  // 단일 실행 파일판 Claude Code는 argv0가 rg면 내장 ripgrep으로 동작한다(실측 2.1.346, --ripgrep 옵션은 버전에 따라 다름)
+  const native = (exe) => out.push({ cmd: exe, args: [], argv0: "rg" }, { cmd: exe, args: ["--ripgrep"] });
+  // Linux: 훅을 띄운 Claude Code 프로세스를 /proc에서 찾아 그 설치본의 rg를 먼저 쓴다
+  try {
+    for (let pid = process.ppid, i = 0; pid > 1 && i < 6; i++) {
+      const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      const cli = argv.find((x) => /[\\/]@anthropic-ai[\\/]claude-code[\\/]cli\.m?js$/.test(x));
+      if (cli) vendor(P.dirname(P.dirname(P.dirname(cli))));
+      else { let exe = ""; try { exe = realpathSync(`/proc/${pid}/exe`); } catch { /* 없음 */ } if (/[\\/]claude$/.test(exe)) native(exe); }
+      pid = Number(readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\)\s+\S+\s+/, "").split(/\s+/)[0]);
+    }
+  } catch { /* /proc 없음(Windows 등) */ }
+  if (win) {
+    for (const nm of [process.env.APPDATA && P.join(process.env.APPDATA, "npm", "node_modules"), process.env.ProgramFiles && P.join(process.env.ProgramFiles, "nodejs", "node_modules")]) if (nm) vendor(nm);
+    if (process.env.USERPROFILE) native(P.join(process.env.USERPROFILE, ".local", "bin", "claude.exe"));
+    // Desktop 앱이 받아 두는 Claude Code(버전별 폴더, 최신 이름 순). 위치가 다르면 --version 확인에서 걸러진다
+    for (const root of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
+      if (!root) continue;
+      const dir = P.join(root, "Claude", "claude-code");
+      let vers = []; try { vers = readdirSync(dir).sort().reverse(); } catch { /* 없음 */ }
+      for (const v of vers.slice(0, 3)) native(P.join(dir, v, "claude.exe"));
+    }
+  } else {
+    for (const nm of ["/opt/npm-tools/node_modules", "/usr/local/lib/node_modules", "/usr/lib/node_modules"]) vendor(nm);
+    native(P.join(homedir(), ".local", "bin", "claude"));
+    out.push({ cmd: "/usr/bin/rg", args: [] }, { cmd: "/usr/local/bin/rg", args: [] });
+  }
+  return out;
+}
+// Grep 도구가 rg에 넘기는 거르기 인자를 그대로 만든다(Claude Code 2.1.346 Grep: VCS 폴더 제외 → glob을 공백으로 나누고
+// 중괄호가 없으면 쉼표로 다시 나눔 → --type). rg의 -g는 무시 규칙을 덮어써 gitignore된 파일도 고르므로
+// 판정용 목록에도 똑같이 넘겨야 한다(2026-12-13 PR #42 6차 재검증 차단: glob "*review*" → .env.preview.local 출력).
+// 권한 deny 규칙에서 오는 제외 glob은 넘기지 않는다(빼면 목록이 커질 뿐이라 보수적).
+// 분할 규칙을 하나로 맞히지 않는다(7차 재검증 차단: CC는 중괄호 밖 쉼표에서도 나눔). 원문 조각·모든 쉼표 분할·중괄호 밖
+// 쉼표 분할을 모두 넣되 긍정 glob만 넘긴다: rg의 긍정 glob은 합집합이라 판정 목록은 실제 Grep 목록 이상이 되고, CLI 버전이
+// 바뀌어도 닫힌 쪽으로 남는다. `!` 제외 glob은 빼고(목록이 커질 뿐), 닫히지 않은 `{`·`[` 조각(rg가 거부, CC가 만들었다면 Grep도 실패)은 넣지 않는다.
+const splitOutsideBraces = (u) => { const out = []; let depth = 0, cur = ""; for (const ch of u) { if (ch === "{") depth++; else if (ch === "}") depth = Math.max(0, depth - 1); if (ch === "," && depth === 0) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+const balanced = (g) => { let b = 0, k = false, esc = false; for (const ch of g) { if (esc) { esc = false; continue; } if (ch === "\\") esc = true; else if (ch === "{") b++; else if (ch === "}") b = Math.max(0, b - 1); /* 남는 }는 rg가 거부하면 판단 불가로 deny */ else if (ch === "[") { if (k) return false; k = true; } else if (ch === "]") k = false; } return b === 0 && !k; };
+export function grepFilterArgs(input) {
+  const a = [];
+  for (const v of [".git", ".svn", ".hg", ".bzr"]) a.push("--glob", `!${v}`);
+  if (typeof input?.glob === "string" && input.glob) {
+    const parts = new Set();
+    for (const u of input.glob.split(/\s+/)) for (const p of [u, ...u.split(","), ...splitOutsideBraces(u)]) if (p && !p.startsWith("!") && balanced(p)) parts.add(p);
+    for (const u of parts) a.push("--glob", u);
+  }
+  if (typeof input?.type === "string" && input.type) a.push("--type", input.type);
+  return a;
+}
+function rgFiles(dir, filt = []) {
+  const opt = (argv0, timeout) => ({ encoding: "utf8", timeout, maxBuffer: 64 << 20, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], ...(argv0 ? { argv0 } : {}) });
+  for (const { cmd, args, argv0 } of rgCandidates()) {
+    if (!existsSync(cmd)) continue;
+    const v = spawnSync(cmd, [...args, "--version"], opt(argv0, 5000));
+    if (v.status !== 0 || !/^ripgrep \d/.test(v.stdout || "")) continue;
+    const r = spawnSync(cmd, [...args, "--files", "--hidden", ...filt, "--no-messages", "--null", "--", dir], opt(argv0, 8000));
+    // 0 찾음, 1 없음, 2 일부 오류(읽지 못한 폴더는 Grep도 못 읽는다). 시간·출력 초과나 실행 실패는 판단 불가
+    if (r.error || r.signal || ![0, 1, 2].includes(r.status ?? -1)) return { err: "검색 범위가 너무 넓거나 ripgrep 실행에 실패해 판단할 수 없다" };
+    // 2인데 출력이 없으면 인자 오류(잘못된 glob 등)일 수 있다: 판단 불가
+    if (r.status === 2 && !r.stdout) return { err: "ripgrep이 검색 조건을 거부해 판단할 수 없다(glob 확인)" };
+    return { files: r.stdout.split("\0").filter(Boolean) };
+  }
+  return null;
+}
+function fileRisk(full) {
+  if (secretName(canonPart(P.basename(full), 1))) return `비밀 파일(${full})`;
+  const s = isSecretPath(full); return s === "env" || s === "cred" ? `비밀 파일(${full})` : null;
+}
+function dirSearchRisk(dir, filt = []) {
+  const rg = rgFiles(dir, filt);
+  if (rg?.err) return rg.err;
+  if (rg) { for (const f of rg.files) { const why = fileRisk(P.resolve(dir, f)); if (why) return `${why}이 검색 대상에 들어간다`; } return null; }
+  return statSync(dir).isDirectory() ? walkRisk(dir, { left: 20000 }) : fileRisk(dir);
+}
+// rg를 찾지 못했을 때: 무시 규칙을 쓰지 않고 숨김 파일까지 전부 본다(링크는 따라가지 않음, 크면 판단 불가)
+function walkRisk(dir, budget) {
+  let ents = []; try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  for (const e of ents) {
+    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다(ripgrep 없음)";
+    const full = P.join(dir, e.name);
+    if (e.isDirectory()) { const s = isSecretPath(full); if (s === "env" || s === "cred") return `비밀 폴더(${full})`; const why = walkRisk(full, budget); if (why) return why; }
+    else { const why = fileRisk(full); if (why) return why; }
+  }
+  return null;
+}
+export function decideSearchTool(tool, input, cwd) {
+  const base = P.resolve(nativePath(cwd || process.cwd()));
+  const target = typeof input?.path === "string" && input.path ? P.resolve(base, toolPath(input.path)) : base;
+  for (const q of [target, realish(target)]) { const s = isSecretPath(q); if (s === "env" || s === "cred") return D("deny", "비밀 파일·인증 정보는 검색하지 않는다"); }
+  const g = tool === "Glob" ? input?.pattern : input?.glob;
+  if (typeof g === "string" && g && searchGlobMayHitSecret(g)) return D("deny", "비밀 파일을 잡는 검색 글롭은 쓰지 않는다");
+  if (tool === "Grep") {
+    // 폴더든 파일이든 Grep과 같은 거르기(glob·type)로 rg가 고를 파일 목록을 받아 본다
+    try { statSync(target); } catch { return NONE; }
+    // Grep은 받은 경로 그대로 검색한다(링크 폴더면 상위 .gitignore 판단이 실제 경로와 다를 수 있음) → 둘 다 본다
+    const filt = grepFilterArgs(input);
+    let why = dirSearchRisk(target, filt);
+    if (!why && realish(target) !== target) why = dirSearchRisk(realish(target), filt);
+    if (why) return D("deny", `검색이 비밀 파일 내용을 출력할 수 있다: ${why}. 비밀 파일을 고르지 않는 glob이나 하위 폴더를 지정해 검색`);
+  }
+  return NONE;
+}
+
+// ── 작업 폴더 정책 파일 변조 감지(2026-12-12, PR #42 독립 검증 차단 1) ─────────────────────────────────────────
+// Windows 관리 설정은 PC 전체에 걸리지 않게 훅만 등록하므로 저장소 .claude/settings.json(권한 규칙·작업 트리 가드 훅)도 적용된다.
+// 에이전트가 그 파일이나 작업 트리 가드를 바꾸면(직접 수정·브랜치 전환) 그쪽 allow가 이 가드가 판정하지 않은 명령을 통과시킬 수 있다.
+// 그래서 설치기가 병합된 커밋의 해시를 가드 옆 trusted.json({"files":{"상대 경로":"sha256(LF 기준)"}})에 두고, 작업 폴더의 같은 파일이
+// 다르면 엄격 모드로 판정한다: deny는 그대로, 나머지는 모두 ask(실측: 훅의 ask는 다른 훅의 allow와 allow 규칙보다 우선한다).
+// 파일이 없으면 그 파일이 정한 규칙·훅도 없으므로 변조로 보지 않는다. trusted.json이 없으면(클라우드·저장소 훅) 이 검사를 하지 않는다.
+const lfSha = (buf) => createHash("sha256").update(Buffer.from(buf.toString("binary").replace(/\r\n/g, "\n"), "binary")).digest("hex");
+export function policyDrift(req, trustPath = GUARD_DIR && nodePath.join(GUARD_DIR, "trusted.json")) {
+  if (!trustPath || !existsSync(trustPath)) return null;
+  let files;
+  try { files = JSON.parse(readFileSync(trustPath, "utf8")).files; } catch { return "trusted.json"; }
+  if (!files || typeof files !== "object") return "trusted.json";
+  const dir = process.env.CLAUDE_PROJECT_DIR || req?.cwd;
+  if (!dir) return null;
+  for (const [rel, want] of Object.entries(files)) {
+    if (typeof rel !== "string" || rel.includes("..")) return "trusted.json";
+    const p = P.join(P.resolve(nativePath(dir)), ...rel.split("/"));
+    let buf;
+    try { buf = readFileSync(p); } catch (e) { if (e?.code === "ENOENT") continue; return rel; }
+    if (lfSha(buf) !== want) return rel;
+  }
+  return null;
+}
+const strictAsk = (drift, target) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MJU-GUARD ask: [승인 필요] 작업 폴더의 권한 정책 파일이 설치본과 다름\n• 다른 파일: ${drift}\n• 실제 변경 대상: ${String(target).slice(0, 300)}\n• 위험: 바뀐 정책 파일(규칙·작업 트리 가드)이 검사 없이 명령을 허용할 수 있다\n• 되돌리기: 작업 폴더를 vercel 최신으로 되돌리거나, 병합된 정책을 설치(install-managed.ps1 -Apply)하면 이 확인이 사라진다\n• 권장: 무엇을 하는 호출인지 분명하지 않으면 거부` } });
+
 export function hookResponse(req) {
-  if (!req || (req.tool_name !== "Bash" && req.tool_name !== "PowerShell")) return null;
+  if (!req || !inProjectScope(req)) return null;
+  const tool = req.tool_name;
+  if (!FILE_TOOLS.has(tool) && !SEARCH_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;
+  const res = judge(req);
+  const drift = policyDrift(req);
+  if (drift && res?.hookSpecificOutput?.permissionDecision !== "deny") return strictAsk(drift, req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? req.tool_input?.path ?? req.tool_input?.pattern ?? "");
+  return res;
+}
+function judge(req) {
+  if (SEARCH_TOOLS.has(req.tool_name)) {
+    const r = decideSearchTool(req.tool_name, req.tool_input, req.cwd);
+    return r.decision === "deny" ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `MJU-GUARD deny: ${r.reason}` } } : null;
+  }
+  if (FILE_TOOLS.has(req.tool_name)) {
+    const r = decideFileTool(req.tool_name, req.tool_input?.file_path ?? req.tool_input?.notebook_path, req.cwd);
+    if (r.decision !== "deny" && r.decision !== "ask") return null;
+    const out = { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.decision === "ask" ? `MJU-GUARD ask: ${askCard(r.reason, String(req.tool_input?.file_path ?? ""))}` : `MJU-GUARD deny: ${r.reason}` };
+    return { hookSpecificOutput: out };
+  }
+  if (req.tool_name !== "Bash" && req.tool_name !== "PowerShell") return null;
   const command = req.tool_input?.command;
   if (typeof command !== "string" || !command.trim()) return null;
   const ctx = { cwd: req.cwd };
@@ -2511,7 +2759,8 @@ async function main() {
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
 }
 
-const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url).pathname); } catch { return false; } })();
+// fileURLToPath: Windows에서 URL.pathname("/C:/Program%20Files/…")은 실제 경로가 아니어서 가드가 아무 판정도 하지 않았다.
+const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (isMain) {
   main().catch(() => { /* 판정 없음: 규칙과 모드가 결정 */ }).finally(() => process.exit(0));
 }

@@ -1,0 +1,105 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "BOOTSTRAP-HARNESS",
+  "goal": "자동화 인프라(관리 설정·권한 가드·mju-run)의 설치·갱신을 사람이 커밋 해시·SHA256을 옮겨 적지 않고 하게 한다. 원격 vercel에 병합된 커밋만 설치하고, 무결성 검증·버전 불일치 감지·백업·자체 테스트·자동 복구·중복 설치 방지를 갖추며, 소유자 PC의 다른 프로젝트에는 정책이 걸리지 않게 프로젝트별로 분리한다",
+  "status": "in_progress",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "통합 권한 하네스 구축",
+  "branch": "claude/project-thread-nq57d0",
+  "prs": [],
+  "head": "275502d",
+  "scope": {
+    "files": [
+      "scripts/cloud/bootstrap.mjs",
+      "scripts/cloud/bootstrap.test.ts",
+      "scripts/cloud/setup-loader.sh",
+      "scripts/cloud/managed/permission-guard.mjs",
+      "scripts/cloud/env-setup.sh",
+      "scripts/cloud/windows/managed-settings.windows.json",
+      "scripts/cloud/windows/install-managed.ps1",
+      "scripts/cloud/windowsInstall.test.ts",
+      "scripts/cloud/managedSettings.test.ts",
+      "scripts/cloud/permissionHarness.test.ts",
+      "docs/operations/PERMISSIONS.md"
+    ]
+  },
+  "depends_on": [
+    "PERMISSIONS-HARNESS"
+  ],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "opus (세션 설정, 실제 모델은 get_session 기준)",
+    "effort": "high",
+    "rationale": "권한 인프라 설치·갱신(고위험, 코디네이터 지정)",
+    "verified": "unverifiable",
+    "usage_state": "unknown",
+    "escalations": []
+  },
+  "tests": [
+    {
+      "name": "PWSH=pwsh 7.7 vitest scripts/cloud 712건(Bootstrap 로더·상태, Windows 설치기 8건: 자동 커밋·등록·멱등·상태 0/10/11·복원·자동 복구·외부 설정 보존·위조 원격 거부, 프로젝트 범위·파일 도구 판정)",
+      "result": "pass"
+    }
+  ],
+  "verification": {
+    "scope": "프로젝트 범위 판정(projects.json), 파일 도구 판정, Windows isMain 수정, Bootstrap 로더·상태, Windows 설치기(백업·자체 테스트·복구·멱등), bootstrap.mjs 가드 판정",
+    "status": "pending"
+  },
+  "approvals": [
+    {
+      "item": "Bootstrap·Self-update 하네스 설계·구축",
+      "state": "approved",
+      "basis": "소유자(호호), 코디네이터 전달 메시지, 2026-12-12"
+    },
+    {
+      "item": "권한 인프라 설치 묶음(PR #39·#40 병합, 클라우드 Setup script 갱신, PC 설치)",
+      "state": "approved",
+      "basis": "소유자 승인 카드 '전부 승인' 2026-12-12. #39·#40 병합, Setup script 갱신 완료"
+    },
+    {
+      "item": "이 후속 PR 병합(high·정책 파일, 소유자)",
+      "state": "pending"
+    }
+  ],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "Opus High 독립 검증, 소유자 병합"
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "wait": {
+    "kind": "external_reply",
+    "detail": "독립 검증 결과"
+  },
+  "checkpoint": "PR #40 병합 뒤 최신 vercel 위에 후속 커밋, PR·독립 검증 요청",
+  "remaining": [
+    "독립 검증 → 소유자 병합",
+    "병합 뒤 bootstrap.mjs loader로 Setup script 갱신, Remote Control로 PC 설치(UAC 1회), 재시작 뒤 -Status·확인 창 실측"
+  ],
+  "next_steps": [
+    "승인 카드 응답 대기 중 독립 작업 계속"
+  ],
+  "decisions": [
+    {
+      "what": "Windows 관리 설정은 가드 훅 등록만, 권한 규칙·allowManaged*·disableBypassPermissionsMode 제거",
+      "why": "관리 설정은 PC 전체 Claude Code에 걸린다. 소유자 PC에 다른 프로젝트(YachtLab 등)가 있어 프로젝트별 분리를 요청받음. MJU 규칙은 저장소 .claude/settings.json에 남는다"
+    },
+    {
+      "what": "가드는 관리자 폴더 projects.json에 등록된 폴더 안에서만 판정, 파일 도구로 권한 설정 쓰기 deny",
+      "why": "allowManagedPermissionRulesOnly 없이도 에이전트가 settings.local.json·사용자 설정으로 권한을 넓히지 못하게(정책 자기 보호)"
+    },
+    {
+      "what": "설치·로더 기준은 git ls-remote로 확인한 원격 vercel의 실제 끝",
+      "why": "로컬 origin/vercel은 에이전트가 위조할 수 있다(PR #40 검증 권고)"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 1,
+    "manual_interventions": 0,
+    "usage": "미확인"
+  },
+  "updated_at": "2026-12-12T23:20:00Z"
+}
