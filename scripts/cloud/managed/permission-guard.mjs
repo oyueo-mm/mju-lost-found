@@ -945,8 +945,10 @@ function nativePath(p) {
   return p;
 }
 // 파일·검색 도구의 경로: Claude Code는 `~`·`~/`·`~\`를 홈으로 펼친다(2026-12-13 PR #42 8차 재검증 차단: Grep path "~/저장소")
+// 앞뒤 공백·줄바꿈도 잘라 쓴다(9차 재검증 차단: Read ".env.preview.local\n"이 그대로 읽힘)
 function toolPath(p) {
   if (typeof p !== "string") return p;
+  p = p.trim();
   if (p === "~") return homedir();
   if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
   return nativePath(p);

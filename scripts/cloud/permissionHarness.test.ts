@@ -314,6 +314,13 @@ describe("project scope and file tools", () => {
       expect(decideFileTool("Write", "~/.claude/settings.json", tmpdir()).decision).toBe(decideFileTool("Write", join(homedir(), ".claude/settings.json"), tmpdir()).decision);
       expect(decideFileTool("Write", "~/.claude/hooks/x.sh", tmpdir()).decision).toBe(decideFileTool("Write", join(homedir(), ".claude/hooks/x.sh"), tmpdir()).decision);
       expect(decideFileTool("Write", "~/.claude/hooks/x.sh", tmpdir()).decision).toBeTruthy();
+      // 9차 재검증: 앞뒤 공백·줄바꿈은 잘라서 판정한다(Claude Code가 잘라 쓴다)
+      expect(decideFileTool("Read", join(h, ".env.preview") + "\n", tmpdir()).decision).toBe("deny");
+      expect(decideSearchTool("Grep", { pattern: ".", path: ` ~/${name} `, glob: "*review*" }, tmpdir()).decision).toBe("deny");
+      expect(decideSearchTool("Grep", { pattern: ".", path: ". ", glob: "*review*" }, h).decision).toBe("deny");
+      expect(decideSearchTool("Grep", { pattern: ".", path: ".env.preview\n" }, h).decision).toBe("deny");
+      expect(decideFileTool("Write", " .claude/settings.local.json", h).decision).toBe("deny");
+      expect(decideFileTool("Write", "\n.claude/settings.json", h).decision).toBe(decideFileTool("Write", ".claude/settings.json", h).decision);
     } finally { rmSync(h, { recursive: true, force: true }); }
   });
   it("hook output for file tools", () => {

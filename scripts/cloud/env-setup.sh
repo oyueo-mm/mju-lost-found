@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7fd1e030f7dc mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -1124,8 +1124,10 @@ function nativePath(p) {
   return p;
 }
 // 파일·검색 도구의 경로: Claude Code는 `~`·`~/`·`~\`를 홈으로 펼친다(2026-12-13 PR #42 8차 재검증 차단: Grep path "~/저장소")
+// 앞뒤 공백·줄바꿈도 잘라 쓴다(9차 재검증 차단: Read ".env.preview.local\n"이 그대로 읽힘)
 function toolPath(p) {
   if (typeof p !== "string") return p;
+  p = p.trim();
   if (p === "~") return homedir();
   if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
   return nativePath(p);
