@@ -61,11 +61,13 @@ describe("managed settings", () => {
     expect(Object.keys(win)).toEqual(["hooks"]);
     expect(Object.keys(win.hooks)).toEqual(["PreToolUse"]);
     expect(win.hooks.PreToolUse).toHaveLength(1);
-    expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read");
+    expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob");
     expect(hookCommands(win, "PreToolUse")).toEqual(['node "C:/Program Files/ClaudeCode/mju/permission-guard.mjs"']);
   });
-  it("the repo settings run the same guard from the checkout (local sessions)", () => {
-    expect(hookCommands(repoSettings, "PreToolUse")).toEqual(['node "$CLAUDE_PROJECT_DIR/scripts/cloud/managed/permission-guard.mjs"']);
+  // PR #42 재검증 차단 1(2026-12-13): 같은 이벤트의 훅은 동시에 돌아, 작업 트리 가드를 실행하는 저장소 훅은 실행 중에
+  // 자기 파일을 되돌려 설치된 가드의 변조 감지를 피할 수 있었다. 가드는 관리 설정(클라우드 /opt/mju, PC 관리 폴더)에서만 실행한다.
+  it("the repo settings do not run working-tree code as a PreToolUse hook", () => {
+    expect(hookCommands(repoSettings, "PreToolUse")).toEqual([]);
   });
   it("auto mode context keeps the defaults and names the owner-only actions", () => {
     expect(managed.autoMode.environment[0]).toBe("$defaults");

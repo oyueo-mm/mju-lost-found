@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodS
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askCard, decideFileTool, decideFull, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
+import { askCard, decideFileTool, decideSearchTool, decideFull, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
 
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
 const ctx = { branch: "claude/work" };
@@ -140,6 +140,29 @@ describe("project scope and file tools", () => {
     ["Write", ".claude/agents/x.md", "ask"], ["Write", ".claude/skills/x/SKILL.md", "ask"], ["Edit", ".claude/commands/x.md", "ask"],
     ["Write", join(homedir(), ".claude/agents/x.md"), "ask"], ["Write", join(homedir(), ".claude.json"), "ask"], ["Write", "docs/agents/x.md", null],
   ])("%s %s → %s", (tool, file, want) => expect(decideFileTool(tool, file, process.cwd()).decision ?? null).toBe(want));
+  // PR #42 재검증 차단 3: 검색 도구도 비밀 파일을 읽지 못한다(저장소 deny 규칙이 브랜치 전환으로 사라져도)
+  it("search tools (Grep, Glob) never read secret files", () => {
+    const repo = mkdtempSync(join(tmpdir(), "mju-search-"));
+    execFileSync("git", ["init", "-q", repo]);
+    writeFileSync(join(repo, ".env"), "X=1\n");
+    writeFileSync(join(repo, "a.ts"), "x\n");
+    mkdirSync(join(repo, "src"));
+    const d = (tool: string, input: Record<string, string>) => decideSearchTool(tool, input, repo).decision ?? null;
+    // .gitignore 가 없으면 폴더 검색이 .env 를 읽을 수 있다
+    expect(d("Grep", { pattern: "." })).toBe("deny");
+    expect(d("Grep", { pattern: ".", path: "src" })).toBe(null);
+    writeFileSync(join(repo, ".gitignore"), ".env*\n");
+    expect(d("Grep", { pattern: "." })).toBe(null);
+    expect(d("Grep", { pattern: ".", path: ".env" })).toBe("deny");
+    expect(d("Grep", { pattern: ".", path: ".ENV." })).toBe("deny");
+    expect(d("Grep", { pattern: ".", glob: ".env*" })).toBe("deny");
+    expect(d("Grep", { pattern: ".", glob: "*" })).toBe("deny");
+    expect(d("Grep", { pattern: ".", glob: "*.ts" })).toBe(null);
+    expect(d("Glob", { pattern: "**/.env.local" })).toBe("deny");
+    expect(d("Glob", { pattern: "src/**/*.ts" })).toBe(null);
+    expect(d("Grep", { pattern: ".", path: join(homedir(), ".ssh") })).toBe("deny");
+    expect(hookResponse({ tool_name: "Grep", tool_input: { pattern: ".", path: ".env" }, cwd: repo })?.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
   it("hook output for file tools", () => {
     expect(hookResponse({ tool_name: "Write", tool_input: { file_path: ".claude/settings.local.json" }, cwd: process.cwd() })?.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(hookResponse({ tool_name: "Edit", tool_input: { file_path: "src/a.ts" }, cwd: process.cwd() })).toBeNull();

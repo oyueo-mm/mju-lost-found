@@ -37,6 +37,7 @@ param(
   [switch]$Status,
   [switch]$Restore,
   [switch]$NoElevate,
+  [switch]$ElevationPreview,   # 시험용: 관리자 실행 명령을 만들어 출력만 한다(실행하지 않음)
   [string]$LogFile = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -139,14 +140,14 @@ if ($Restore) {
 }
 
 # ── 1) 원격 vercel 의 실제 끝(고정 주소) ───────────────────────────────────────────────────────────
-$lsr = & git ls-remote $RemoteUrl "refs/heads/$Branch" 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $lsr) { Fail "원격 $RemoteUrl 의 $Branch 를 확인할 수 없다(네트워크 확인)" 3 }
-$remoteTip = (([string]($lsr | Select-Object -First 1)) -split '\s+')[0]
-if ($remoteTip -notmatch '^[0-9a-f]{40}$') { Fail "원격 $Branch 의 커밋을 읽지 못했다" 3 }
-# 격리 저장소: 새로 만들고 고정 주소에서 vercel 만 받는다
+# 격리 저장소: 새로 만들고 고정 주소에서 vercel 만 받는다. ls-remote 도 그 안에서 돌린다(작업 폴더의 git 설정을 읽지 않게).
 $script:IsoRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("mju-iso-" + [guid]::NewGuid().ToString('N'))
 & git init -q --bare $script:IsoRepo 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail '격리 저장소를 만들지 못했다' 3 }
+$lsr = & git -C $script:IsoRepo ls-remote $RemoteUrl "refs/heads/$Branch" 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $lsr) { Fail "원격 $RemoteUrl 의 $Branch 를 확인할 수 없다(네트워크 확인)" 3 }
+$remoteTip = (([string]($lsr | Select-Object -First 1)) -split '\s+')[0]
+if ($remoteTip -notmatch '^[0-9a-f]{40}$') { Fail "원격 $Branch 의 커밋을 읽지 못했다" 3 }
 $null = Invoke-RepoGit @('fetch', '-q', '--no-tags', $RemoteUrl, "+refs/heads/${Branch}:refs/heads/tip")
 $fetched = ([string](Invoke-RepoGit @('rev-parse', 'refs/heads/tip') | Select-Object -First 1)).Trim()
 if ($fetched -ne $remoteTip) { Fail "원격 $Branch 가 확인 중에 바뀌었다($($remoteTip.Substring(0,12)) → $($fetched.Substring(0,12))). 다시 실행한다" 3 }
@@ -207,17 +208,34 @@ if (-not $Apply) { Say ($(if ($unchanged) { 'dry-run: 이미 같은 버전이 �
 # ── 3) 관리자 권한(Windows): 없으면 관리자 실행(UAC 1회) ───────────────────────────────────────────────
 # 관리자로 실행하는 것은 작업 트리의 이 파일이 아니라, 방금 검증한 커밋에서 꺼낸 설치기 사본이다(작업 트리 파일은 에이전트가 바꿀 수 있다).
 # 이후 갱신은 관리자 폴더에 설치된 사본(mju\install-managed.ps1)을 실행하면 처음부터 보호된 파일로 돈다.
-if ($onWindows -and -not $NoElevate) {
-  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+#   사본 파일은 사용자 TEMP 에 있어 UAC 대기 중 바뀔 수 있으므로(2026-12-13 재검증 차단 2), 관리자 쪽은 파일을 한 번만 메모리로 읽어
+#   SHA-256 을 확인한 뒤 그 바이트를 ScriptBlock 으로 실행한다(확인과 실행 사이에 파일을 다시 읽지 않음). 명령은 -EncodedCommand 로 넘긴다.
+function New-ElevationCommand([string]$self, [string]$hash, [string]$log) {
+  $q = { param($s) "'" + ($s -replace "'", "''") + "'" }
+  $call = "-Commit $(& $q $Commit) -RepoDir $(& $q $RepoDir) -TargetDir $(& $q $TargetDir) -RemoteUrl $(& $q $RemoteUrl) -Branch $(& $q $Branch) -Apply -LogFile $(& $q $log)"
+  $text = @"
+`$ErrorActionPreference = 'Stop'
+`$b = [System.IO.File]::ReadAllBytes($(& $q $self))
+`$h = [System.Security.Cryptography.SHA256]::Create()
+if ((([System.BitConverter]::ToString(`$h.ComputeHash(`$b))) -replace '-', '').ToLowerInvariant() -ne '$hash') { Write-Host 'MJU-SETUP: 설치기 사본이 검증한 내용과 다르다. 실행하지 않는다'; exit 9 }
+`$t = [System.Text.UTF8Encoding]::new(`$false).GetString(`$b).TrimStart([char]0xFEFF)
+& ([ScriptBlock]::Create(`$t)) $call
+exit `$LASTEXITCODE
+"@
+  return [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($text))
+}
+if (($onWindows -and -not $NoElevate) -or $ElevationPreview) {
+  $isAdmin = $onWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   if (-not $isAdmin) {
     $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("mju-install-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $stage | Out-Null
     $log = Join-Path $stage 'install.log'
     $self = Join-Path $stage 'install-managed.ps1'
     [System.IO.File]::WriteAllBytes($self, $blobs['mju\install-managed.ps1'])
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $self, '-Commit', $Commit, '-RepoDir', $RepoDir, '-TargetDir', $TargetDir, '-RemoteUrl', $RemoteUrl, '-Branch', $Branch, '-Apply', '-LogFile', $log) | ForEach-Object { Quote $_ }
+    $enc = New-ElevationCommand $self (Sha $blobs['mju\install-managed.ps1']) $log
+    if ($ElevationPreview) { Say "elevation-stage=$stage"; Say "elevation-command=$enc"; exit 0 }
     Say '관리자 권한이 필요하다. UAC 창에서 "예"를 누르면 설치를 이어 간다.'
-    try { $p = Start-Process -FilePath (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ($argList -join ' ') }
+    try { $p = Start-Process -FilePath (Get-Process -Id $PID).Path -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) }
     catch { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue; Fail 'UAC 승인이 거절되었거나 관리자 실행에 실패했다. 아무것도 바뀌지 않았다' 3 }
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 | ForEach-Object { Write-Host $_ } }
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue

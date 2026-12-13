@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=5c2ef87ddd56 mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=60ebe2c61992 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2554,6 +2554,38 @@ export function decideFileTool(tool, filePath, cwd) {
   return NONE;
 }
 
+// ── 검색 도구(Grep·Glob, 2026-12-13 PR #42 재검증 차단 3) ────────────────────────────────────────────────────
+// Windows 관리 설정에는 PC 전체에 걸리는 Read deny 규칙이 없다. 저장소 설정의 deny는 브랜치 전환(예: .claude가 없는 main)으로
+// 사라질 수 있으므로, 가드가 검색 도구의 대상·글롭을 직접 본다. Grep은 .gitignore에 걸린 파일을 건너뛰므로, 검색 폴더 바로 아래의
+// 비밀 파일이 무시되지 않을 때만 막는다(무시 여부는 git check-ignore, 설정의 명령을 부르지 않는 읽기).
+const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
+function searchGlobMayHitSecret(g) {
+  // ripgrep 글롭의 *는 점 파일도 잡는다(셸과 다름)
+  return braceExpand(g).some((w) => {
+    const base = w.replace(/\/+$/, "").replace(/^.*\//, "");
+    if (!GLOB.test(base)) return ENV_SECRET(base) || SECRET_NAMES.includes(base);
+    try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
+  });
+}
+function gitIgnored(dir, name) {
+  try { execFileSync(GIT_BIN, ["check-ignore", "-q", "--", name], { cwd: dir, stdio: "ignore", timeout: 3000 }); return true; } catch { return false; }
+}
+export function decideSearchTool(tool, input, cwd) {
+  const base = P.resolve(nativePath(cwd || process.cwd()));
+  const target = typeof input?.path === "string" && input.path ? P.resolve(base, nativePath(input.path)) : base;
+  for (const q of [target, realish(target)]) { const s = isSecretPath(q); if (s === "env" || s === "cred") return D("deny", "비밀 파일·인증 정보는 검색하지 않는다"); }
+  const g = tool === "Glob" ? input?.pattern : input?.glob;
+  if (typeof g === "string" && g && searchGlobMayHitSecret(g)) return D("deny", "비밀 파일을 잡는 검색 글롭은 쓰지 않는다");
+  if (tool === "Grep") {
+    let st; try { st = statSync(target); } catch { return NONE; }
+    if (st.isDirectory()) {
+      let names = []; try { names = readdirSync(target); } catch { /* 읽지 못하면 검색도 못 한다 */ }
+      for (const n of names) if ((ENV_SECRET(canonPart(n, 1)) || SECRET_NAMES.includes(canonPart(n, 1))) && !gitIgnored(target, n)) return D("deny", `검색 폴더의 비밀 파일(${n})이 .gitignore에 걸리지 않아 내용이 검색될 수 있다. 파일이나 하위 폴더를 지정해 검색`);
+    }
+  }
+  return NONE;
+}
+
 // ── 작업 폴더 정책 파일 변조 감지(2026-12-12, PR #42 독립 검증 차단 1) ─────────────────────────────────────────
 // Windows 관리 설정은 PC 전체에 걸리지 않게 훅만 등록하므로 저장소 .claude/settings.json(권한 규칙·작업 트리 가드 훅)도 적용된다.
 // 에이전트가 그 파일이나 작업 트리 가드를 바꾸면(직접 수정·브랜치 전환) 그쪽 allow가 이 가드가 판정하지 않은 명령을 통과시킬 수 있다.
@@ -2582,13 +2614,17 @@ const strictAsk = (drift, target) => ({ hookSpecificOutput: { hookEventName: "Pr
 export function hookResponse(req) {
   if (!req || !inProjectScope(req)) return null;
   const tool = req.tool_name;
-  if (!FILE_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;
+  if (!FILE_TOOLS.has(tool) && !SEARCH_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;
   const res = judge(req);
   const drift = policyDrift(req);
-  if (drift && res?.hookSpecificOutput?.permissionDecision !== "deny") return strictAsk(drift, req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? "");
+  if (drift && res?.hookSpecificOutput?.permissionDecision !== "deny") return strictAsk(drift, req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? req.tool_input?.path ?? req.tool_input?.pattern ?? "");
   return res;
 }
 function judge(req) {
+  if (SEARCH_TOOLS.has(req.tool_name)) {
+    const r = decideSearchTool(req.tool_name, req.tool_input, req.cwd);
+    return r.decision === "deny" ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `MJU-GUARD deny: ${r.reason}` } } : null;
+  }
   if (FILE_TOOLS.has(req.tool_name)) {
     const r = decideFileTool(req.tool_name, req.tool_input?.file_path ?? req.tool_input?.notebook_path, req.cwd);
     if (r.decision !== "deny" && r.decision !== "ask") return null;

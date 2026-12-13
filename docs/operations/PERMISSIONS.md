@@ -235,6 +235,8 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 
 PR #42 독립 검증(1차 fail blockers=2) 반영: ① `allowManagedHooksOnly`를 빼자 작업 트리 가드(저장소 훅)의 allow가 설치된 가드가 판정하지 않은 명령(`wget`·`curl|sh`)을 통과시킴(실제 CLI 재현) → 위 "작업 폴더 변조 감지" 엄격 모드. ② 설치기가 작업 저장소의 git 상태를 믿어 `git replace`로 조작한 가드가 설치됨 → 위 "git 격리"와 검증한 사본으로 관리자 실행. 권고 반영: 에이전트·스킬·명령 정의 쓰기 ask. 남긴 것: 클라우드도 저장소 훅·규칙이 적용되는 같은 구조이나(이전부터), 프로젝트 스레드는 저장소 밖에서 시작해 저장소 설정을 읽지 않고, `allowManagedHooksOnly`는 플랫폼 훅까지 끌 수 있어 넣지 않았다. PC의 `disableBypassPermissionsMode`는 PC 전체 설정이라 소유자 결정으로 남긴다. Setup script 로더의 병합 확인은 `bootstrap.mjs loader`가 만들 때 한다.
 
+PR #42 재검증(2차 fail blockers=3, 2026-12-13) 반영: ① 같은 이벤트의 훅은 동시에 돌아, 작업 트리 가드를 실행하는 저장소 PreToolUse 훅이 실행 중 자기 파일을 되돌려 엄격 모드를 피함(실제 CLI 재현) → **저장소 `.claude/settings.json`에서 PreToolUse 훅을 뺐다.** 가드는 관리 설정(클라우드 `/opt/mju`, PC 관리 폴더)에서만 실행한다. PC에 설치하기 전의 로컬 세션은 저장소 규칙(allow·ask·deny)만 적용된다. ② 관리자 실행 사본이 사용자 TEMP에 있어 UAC 대기 중 바꿔치기 가능 → 관리자 쪽은 `-EncodedCommand`로 사본을 한 번 메모리로 읽어 SHA-256을 확인하고 그 바이트를 ScriptBlock으로 실행(다르면 종료 9, 실행 안 함). ③ Grep·Glob이 가드 밖이라 저장소 deny 규칙이 사라지면(예: `.claude`가 없는 main 체크아웃) `.env`를 검색할 수 있음 → Windows 훅 matcher에 `Grep|Glob`, 가드가 대상 경로·글롭이 비밀 파일이면 deny, 폴더 검색은 바로 아래 비밀 파일이 `.gitignore`에 걸리지 않으면 deny, 엄격 모드도 적용. 권고: `ls-remote`도 격리 저장소에서. 남은 한계: 변조한 `.claude/settings.json`에 훅을 넣고 **세션을 다시 시작하면** 그 훅이 로드된다(훅은 시작 시 고정). 그 변조는 엄격 모드로 드러나고 저장소 설정 쓰기는 ask·deny이지만, 완전히 막으려면 PC 전체 `allowManagedHooksOnly`가 필요하다(다른 프로젝트 훅도 꺼짐, 소유자 결정). 최초 설치는 작업 트리 설치기를 실행하므로 vercel 최신(병합본)을 받은 깨끗한 폴더에서 한다.
+
 다른 프로젝트 재사용: 가드·설치기는 저장소 주소·브랜치·대상 폴더를 인자로 받고(`-RemoteUrl`·`-Branch`·`-RepoDir`), 프로젝트 등록은 `projects.json` 목록이라 다른 저장소도 같은 구조로 등록할 수 있다. 규칙 자체는 각 저장소의 `.claude/settings.json`에 둔다.
 
 ### 8-8. 남은 한계

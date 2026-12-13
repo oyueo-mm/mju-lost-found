@@ -7,7 +7,7 @@
 - 모든 설명·질문·진행 보고·최종 보고는 한국어로 한다. 보고 형식은 `AGENTS.md` "보고 정책"(일반 작업은 완료·검증 결과·차단 요소·사용자가 할 일)을 따른다.
 - Claude Code Web(클라우드) 세션: `.claude/settings.json`의 SessionStart 훅이 Node 24·`npm ci`·`prisma generate`·`next typegen`을 준비한다. 세션에는 운영 비밀값과 Vercel 토큰이 없으며 배포는 GitHub Actions가 한다. 절차는 `docs/CLOUD_DEVELOPMENT.md`.
 - 클라우드 세션에서 PR은 Create PR 버튼 또는 `gh api`(REST)로 만든다. `gh pr`은 프록시가 막는다. PR 대상 브랜치는 `vercel`이며 `main`은 쓰지 않는다.
-- 권한: 클라우드는 Setup script가 고정 설치한 관리 설정과 권한 가드(`/opt/mju/permission-guard.mjs`)가, 로컬은 같은 규칙의 `.claude/settings.json`이 적용된다. 조회·검색, 코드 수정, 테스트·빌드·린트, 의존성 설치, `claude/*` 커밋·Push, `gh api` 조회와 이 저장소의 PR 생성·댓글, `merge-watch.mjs`, dry-run은 확인 없이 진행된다. 판정은 단어가 아니라 동작 기준이다(위험 단어가 든 파일을 읽거나 검색해도 막히지 않는다). 판정표·한계: `docs/operations/PERMISSIONS.md`.
+- 권한: 클라우드는 Setup script가 고정 설치한 관리 설정과 권한 가드(`/opt/mju/permission-guard.mjs`)가, 로컬은 같은 규칙의 `.claude/settings.json`과(가드 훅은 없음) 소유자 PC에 설치한 관리 훅(`install-managed.ps1`)이 적용된다. 조회·검색, 코드 수정, 테스트·빌드·린트, 의존성 설치, `claude/*` 커밋·Push, `gh api` 조회와 이 저장소의 PR 생성·댓글, `merge-watch.mjs`, dry-run은 확인 없이 진행된다. 판정은 단어가 아니라 동작 기준이다(위험 단어가 든 파일을 읽거나 검색해도 막히지 않는다). 판정표·한계: `docs/operations/PERMISSIONS.md`.
   - 확인 창을 줄이는 습관: 파일 수정은 Edit·Write 도구, 읽기·검색은 Read·Grep·Glob 또는 단일 명령. `sed -i`·heredoc 쓰기·긴 복합 명령으로 편집하지 않는다. 저장소로는 `cd /home/user/mju-lost-found`를 따로 한 번 실행한다(`cd 다른폴더 && git ...`은 확인 대상). Push는 `git push -u origin claude/<이름>`처럼 대상을 적는다.
   - 계속 확인·거부되는 것: 강제 Push·원격 브랜치 삭제(확인), `vercel`·`main` 직접 Push·PR 병합·리뷰 승인 API·배포 승인·GitHub 보안 설정·시크릿(거부), Production 배포·롤백·운영 DB·마이그레이션 적용(확인). 확인 창이 뜨면 우회하지 말고 사용자 조작 목록에 모은다.
   - 권한 판정을 실제 CLI로 확인: `node scripts/cloud/permissions/harness.mjs`(Setup script 적용 뒤 `--installed`).

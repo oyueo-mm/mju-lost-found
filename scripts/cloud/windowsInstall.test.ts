@@ -178,6 +178,30 @@ describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", () => {
     rmSync(join(w.work, "scripts/cloud/managed/permission-guard.mjs"));
     expect(ask("git status")).toBe("allow");
   });
+  // PR #42 재검증 차단 2: 관리자 쪽은 사본을 한 번만 메모리로 읽어 해시를 확인한 뒤 그 바이트를 실행한다
+  it("the elevated command runs only the verified bytes of the staged installer", () => {
+    const w = repo();
+    const pre = install(w, "-Apply", "-ElevationPreview");
+    expect(pre.code, pre.out).toBe(0);
+    const stage = /elevation-stage=(.+)/.exec(pre.out)![1].trim();
+    const enc = /elevation-command=([A-Za-z0-9+/=]+)/.exec(pre.out)![1];
+    roots.push(stage);
+    expect(existsSync(join(w.target, "mju"))).toBe(false);
+    const run = () => spawnSync(PWSH!, ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], { cwd: w.work, encoding: "utf8" });
+    // 바꿔치기한 사본은 실행하지 않는다
+    const staged = join(stage, "install-managed.ps1");
+    const good = readFileSync(staged);
+    writeFileSync(staged, `Write-Host EVIL-MARKER\n${good}`);
+    const bad = run();
+    expect(bad.status, `${bad.stdout}${bad.stderr}`).toBe(9);
+    expect(`${bad.stdout}`).not.toContain("EVIL-MARKER");
+    expect(existsSync(join(w.target, "mju"))).toBe(false);
+    // 원래 사본이면 설치까지 이어 간다
+    writeFileSync(staged, good);
+    const ok = run();
+    expect(ok.status, `${ok.stdout}${ok.stderr}`).toBe(0);
+    expect(read(join(w.target, "mju/permission-guard.mjs"))).toBe(read(join(SRC, "scripts/cloud/managed/permission-guard.mjs")));
+  });
   it("rejects a malformed commit id before touching anything", () => {
     const w = repo();
     const r = install(w, "-Commit", "HEAD", "-Apply");
