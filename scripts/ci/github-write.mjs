@@ -48,12 +48,37 @@ export function disableAutoMerge(repo, nodeId) {
   return gh(["graphql", "-f", "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}", "-f", `id=${nodeId}`]);
 }
 
-/** Agent session only: the cloud GitHub proxy's REST route for auto-merge (GraphQL is refused there). */
+/** `gh api` with stderr captured (to tell a 404 from other failures); stderr is echoed on failure. */
+function ghQuiet(args, input) {
+  try {
+    return execFileSync("gh", ["api", ...args], { encoding: "utf8", input, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"], maxBuffer: 16 << 20 });
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.stderr) process.stderr.write(String(err.stderr));
+    throw e;
+  }
+}
+
+/** A gh failure that is GitHub's (or the proxy's) "this route does not exist here". Pure. @param {unknown} e */
+export const isRouteMissing = (e) => /HTTP 404|Not Found/.test(String(/** @type {any} */ (e)?.stderr ?? /** @type {any} */ (e)?.message ?? ""));
+
+/**
+ * Agent session only. The cloud GitHub proxy offers a REST route for auto-merge (GraphQL is refused there); on the
+ * owner's PC that route does not exist (404), and plain GitHub turns auto-merge on only through GraphQL, which works
+ * there. Same PR, same merge method either way; the caller (merge-watch enable) has already checked eligibility.
+ */
 export function enableAutoMerge(repo, n) {
   assertRepo(repo);
   if (process.env.GITHUB_ACTIONS === "true") throw new Error("auto-merge is never enabled from Actions: a GITHUB_TOKEN merge starts no vercel workflows");
   if (!Number.isInteger(n) || n <= 0) throw new Error("bad PR number");
-  return rest("PUT", `repos/${repo}/pulls/${n}/ccr/auto_merge`, { merge_method: MERGE_METHOD });
+  try {
+    return ghQuiet(["-X", "PUT", `repos/${repo}/pulls/${n}/ccr/auto_merge`, "--input", "-"], JSON.stringify({ merge_method: MERGE_METHOD }));
+  } catch (e) {
+    if (!isRouteMissing(e)) throw e;
+  }
+  const nodeId = JSON.parse(ghQuiet(["-X", "GET", `repos/${repo}/pulls/${n}`])).node_id;
+  if (!/^[A-Za-z0-9_=-]+$/.test(nodeId ?? "")) throw new Error("bad node id");
+  return ghQuiet(["graphql", "-f", `query=mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:${MERGE_METHOD.toUpperCase()}}){clientMutationId}}`, "-f", `id=${nodeId}`]);
 }
 
 /** Close one Dependabot PR that is already applied on `vercel`. Reversible (reopen). */
