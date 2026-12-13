@@ -2,13 +2,15 @@
   "schema": "mju-find-task-v1",
   "id": "BOOTSTRAP-HARNESS",
   "goal": "자동화 인프라(관리 설정·권한 가드·mju-run)의 설치·갱신을 사람이 커밋 해시·SHA256을 옮겨 적지 않고 하게 한다. 원격 vercel에 병합된 커밋만 설치하고, 무결성 검증·버전 불일치 감지·백업·자체 테스트·자동 복구·중복 설치 방지를 갖추며, 소유자 PC의 다른 프로젝트에는 정책이 걸리지 않게 프로젝트별로 분리한다",
-  "status": "in_progress",
+  "status": "blocked",
   "priority": "P0",
   "risk": "high",
   "thread": "통합 권한 하네스 구축",
   "branch": "claude/project-thread-nq57d0",
-  "prs": [],
-  "head": "275502d",
+  "prs": [
+    42
+  ],
+  "head": "5cd66e1",
   "scope": {
     "files": [
       "scripts/cloud/bootstrap.mjs",
@@ -40,11 +42,21 @@
     {
       "name": "PWSH=pwsh 7.7 vitest scripts/cloud 712건(Bootstrap 로더·상태, Windows 설치기 8건: 자동 커밋·등록·멱등·상태 0/10/11·복원·자동 복구·외부 설정 보존·위조 원격 거부, 프로젝트 범위·파일 도구 판정)",
       "result": "pass"
+    },
+    {
+      "name": "병합 직전 head 1c54d02: CI 통과, vitest scripts/cloud 724/724, verify.sh 4294 통과",
+      "result": "pass"
+    },
+    {
+      "name": "소유자 PC 설치(install-managed.ps1 -Commit 5cd66e1, pwsh 7.7.1): 자체 테스트 10건, -Status 0, 가드 직접 판정 7건(Bash git status allow, PowerShell·Read·Grep 비밀 파일 deny, src·루트·다른 프로젝트 none)",
+      "result": "pass"
     }
   ],
   "verification": {
     "scope": "프로젝트 범위 판정(projects.json), 파일 도구 판정, Windows isMain 수정, Bootstrap 로더·상태, Windows 설치기(백업·자체 테스트·복구·멱등), bootstrap.mjs 가드 판정",
-    "status": "pending"
+    "status": "passed",
+    "sha": "68cf7eb2a66afb50a14df6080ea6f387c4634276",
+    "record": "PR #42 issuecomment-7669266038(10차 pass blockers=0), 병합 head 1c54d02까지 승계(issuecomment-7669359901, 상태 문서 제외 diff 동일)"
   },
   "approvals": [
     {
@@ -59,28 +71,35 @@
     },
     {
       "item": "이 후속 PR 병합(high·정책 파일, 소유자)",
-      "state": "pending"
+      "state": "approved",
+      "basis": "소유자가 ChatGPT로 직접 병합, 2026-12-13 병합 커밋 5cd66e1"
+    },
+    {
+      "item": "병합 뒤 Setup script 갱신·Windows 설치·실제 권한 검증 자동 진행",
+      "state": "approved",
+      "basis": "소유자 지시 2026-12-13 09:51Z, PowerShell 7 설치 선택 카드"
     }
   ],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "Opus High 독립 검증, 소유자 병합"
+    "state": "merged",
+    "commit": "5cd66e107d71acfba6e60de21a6356116a021ba8"
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
   "wait": {
-    "kind": "external_reply",
-    "detail": "독립 검증 결과"
+    "kind": "user_action",
+    "detail": "소유자 PC에서 Claude Code 재시작(훅은 시작 시 로드)·Auto 모드 선택",
+    "action": "PC의 Claude Code(Desktop)를 완전히 종료 후 다시 열고, MJU 폴더 세션에서 Auto 모드 선택"
   },
-  "checkpoint": "PR #40 병합 뒤 최신 vercel 위에 후속 커밋, PR·독립 검증 요청",
+  "checkpoint": "2026-12-13 Setup script 로더 COMMIT 5cd66e1·SHA256 62b19856…667e 적용(update_environment), PC 설치 완료(백업 mju-backup\\20261213210952, -Status 0)",
   "remaining": [
-    "독립 검증 → 소유자 병합",
-    "병합 뒤 bootstrap.mjs loader로 Setup script 갱신, Remote Control로 PC 설치(UAC 1회), 재시작 뒤 -Status·확인 창 실측"
+    "소유자: PC Claude Code 재시작·Auto 모드 선택 → 재시작 뒤 확인 창 실측",
+    "새 클라우드 스레드 시작 로그에서 guard=d6818cb84f6d 확인"
   ],
   "next_steps": [
-    "승인 카드 응답 대기 중 독립 작업 계속"
+    "후속 후보: 설치기를 Windows PowerShell 5.1에서도 읽히게(UTF-8 BOM) 하거나 5.1에서 명확히 안내 후 종료"
   ],
   "decisions": [
     {
@@ -97,9 +116,9 @@
     }
   ],
   "metrics": {
-    "owner_questions": 1,
-    "manual_interventions": 0,
+    "owner_questions": 2,
+    "manual_interventions": 2,
     "usage": "미확인"
   },
-  "updated_at": "2026-12-12T23:20:00Z"
+  "updated_at": "2026-12-13T12:16:00Z"
 }
