@@ -51,6 +51,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 
 - 로컬 WebKit 에뮬레이션(WebKit 26.6, iPhone 13·iPhone SE·Desktop Safari 기기 설명, 레이어 sha256 확인): 7개 항목 모두 pass. 관리자 통계 320px 화면이 32767px 넘게 길어 전체 캡처가 거부돼, 아주 긴 화면은 보이는 영역만 캡처하도록 하네스를 고쳤다(판정은 그대로). **실제 iPhone 실기기는 미확인.**
 - 링크 미리보기(로컬): 카카오톡 스크랩 UA·일반 앱 UA 모두 쿠키 없이 200, `og:title`이 `<head>` 안, 본문 없음 → pass. Preview(`862edb0`, 로그인 브라우저): 게시글 287의 `og:title=[습득물] …`, `og:description=습득물 · 인문캠퍼스 · 서비스명`, `twitter:card=summary`, `og:image` 없음(의도), canonical은 Production 주소. 쿠키 없는 요청은 배포 보호로 리디렉션 → **실제 카카오톡·에브리타임 미리보기는 미확인**(Production 공개 글에서만 가능).
+- 실제 Preview 회귀(`1c5cbc5`, `dpl_7wnJW9WbM92hUVWpmeqxA7XGnpHW`, PR #44 병합 뒤): 자동 Preview는 하루 상한(24시간 6회)으로 gate가 건너뛰어 소유자 권한 수동 실행(`workflow_dispatch`, alias=true)으로 배포. 로그인 브라우저(Preview 테스트 계정)에서 공개·로그인 화면 17개 200(없는 글 404), 등록 화면에서 기기 저장 학과로 자연캠퍼스 추천·분류 제안, 사진 포함 실제 등록(게시글 398, Storage 업로드 표시), 공유 버튼 3개, OG(`[분실물] 제목`·`분실물 · 자연캠퍼스 · 서비스명`, `<head>` 안, 본문 없음), API 삭제 200 → 404·목록/내 글에서 사라짐 → pass. 테스트 글 398 삭제함.
 - Preview 관리자 통계: 소유자 Chrome의 Preview 세션이 관리자 계정이 아니라 `/admin/stats`가 홈으로 리디렉션됨 → **미확인**(로컬 에뮬레이션 결과만 있음).
 - 로컬 Chromium 에뮬레이션: 7개 항목 모두 pass. 처음 실행에서 관리자 통계 표가 320px에서 글자 단위로 줄바꿈되는 문제를 찾아 표를 가로 스크롤로 고쳤다(`PostFunnelStats`·`PathAnalysisStats`·`SearchDemandStats`), 재실행 pass.
 - 실제 Preview(`862edb0`, 소유자 Windows Chrome): 비로그인 초안·사진 복원, 학과 추천·수동 변경, 실제 Google 로그인 뒤 복원, 사진 포함 실제 등록(게시글 397), OG(`[분실물] 제목`, `분실물 · 자연캠퍼스 · 서비스명`), 메뉴 삭제 → 404, 처리방침 고지 확인. 테스트 글 397은 삭제함. 로그인 계정이 Preview 관리자가 아니어서 관리자 화면은 로컬 결과만 있다.
