@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askCard, decideFileTool, decideSearchTool, decideFull, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
+import { askCard, decideFileTool, decideSearchTool, decideFull, grepFilterArgs, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
 
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
 const ctx = { branch: "claude/work" };
@@ -260,6 +260,14 @@ describe("project scope and file tools", () => {
     expect(dw({ pattern: "." })).toBe("deny");
     writeFileSync(join(w, ".gitignore"), ".env*\nsec/\n");
     expect(dw({ pattern: "." })).toBe(null);
+    // 6차 재검증: Grep의 glob(rg -g)은 무시 규칙을 덮어쓴다 → 판정에도 같은 glob을 넘긴다
+    writeFileSync(join(w, ".env.preview.local"), "P=1\n");
+    expect(dw({ pattern: "." })).toBe(null);
+    for (const gl of ["*review*", "*view.local", ".env.pr[e]view.local", "**/*review*", "*.ts *.local", "*.ts,*.local"]) expect(dw({ pattern: ".", glob: gl })).toBe("deny");
+    expect(dw({ pattern: ".", glob: "*.ts" })).toBe(null);
+    expect(dw({ pattern: ".", glob: "*.{ts,tsx}" })).toBe(null);
+    expect(dw({ pattern: ".", path: "src", glob: "*review*" })).toBe(null);
+    expect(grepFilterArgs({ glob: "*.ts *.{a,b} x,y", type: "js" }).slice(8)).toEqual(["--glob", "*.ts", "--glob", "*.{a,b}", "--glob", "x", "--glob", "y", "--type", "js"]);
     // 이 저장소 자체의 폴더 검색은 막히지 않는다(.env 계열은 .gitignore 대상)
     expect(decideSearchTool("Grep", { pattern: "." }, process.cwd()).decision ?? null).toBe(null);
   });

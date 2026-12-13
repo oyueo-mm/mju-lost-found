@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=436da92ca477 mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7c596da4fc53 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2590,6 +2590,13 @@ function rgCandidates() {
   if (win) {
     for (const nm of [process.env.APPDATA && P.join(process.env.APPDATA, "npm", "node_modules"), process.env.ProgramFiles && P.join(process.env.ProgramFiles, "nodejs", "node_modules")]) if (nm) vendor(nm);
     if (process.env.USERPROFILE) native(P.join(process.env.USERPROFILE, ".local", "bin", "claude.exe"));
+    // Desktop 앱이 받아 두는 Claude Code(버전별 폴더, 최신 이름 순). 위치가 다르면 --version 확인에서 걸러진다
+    for (const root of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
+      if (!root) continue;
+      const dir = P.join(root, "Claude", "claude-code");
+      let vers = []; try { vers = readdirSync(dir).sort().reverse(); } catch { /* 없음 */ }
+      for (const v of vers.slice(0, 3)) native(P.join(dir, v, "claude.exe"));
+    }
   } else {
     for (const nm of ["/opt/npm-tools/node_modules", "/usr/local/lib/node_modules", "/usr/lib/node_modules"]) vendor(nm);
     native(P.join(homedir(), ".local", "bin", "claude"));
@@ -2597,13 +2604,28 @@ function rgCandidates() {
   }
   return out;
 }
-function rgFiles(dir) {
+// Grep 도구가 rg에 넘기는 거르기 인자를 그대로 만든다(Claude Code 2.1.346 Grep: VCS 폴더 제외 → glob을 공백으로 나누고
+// 중괄호가 없으면 쉼표로 다시 나눔 → --type). rg의 -g는 무시 규칙을 덮어써 gitignore된 파일도 고르므로
+// 판정용 목록에도 똑같이 넘겨야 한다(2026-12-13 PR #42 6차 재검증 차단: glob "*review*" → .env.preview.local 출력).
+// 권한 deny 규칙에서 오는 제외 glob은 넘기지 않는다(빼면 목록이 커질 뿐이라 보수적).
+export function grepFilterArgs(input) {
+  const a = [];
+  for (const v of [".git", ".svn", ".hg", ".bzr"]) a.push("--glob", `!${v}`);
+  if (typeof input?.glob === "string" && input.glob) {
+    const parts = [];
+    for (const u of input.glob.split(/\s+/)) if (u.includes("{") && u.includes("}")) parts.push(u); else parts.push(...u.split(",").filter(Boolean));
+    for (const u of parts.filter(Boolean)) a.push("--glob", u);
+  }
+  if (typeof input?.type === "string" && input.type) a.push("--type", input.type);
+  return a;
+}
+function rgFiles(dir, filt = []) {
   const opt = (argv0, timeout) => ({ encoding: "utf8", timeout, maxBuffer: 64 << 20, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], ...(argv0 ? { argv0 } : {}) });
   for (const { cmd, args, argv0 } of rgCandidates()) {
     if (!existsSync(cmd)) continue;
     const v = spawnSync(cmd, [...args, "--version"], opt(argv0, 5000));
     if (v.status !== 0 || !/^ripgrep \d/.test(v.stdout || "")) continue;
-    const r = spawnSync(cmd, [...args, "--files", "--hidden", "--no-messages", "--null", "--", dir], opt(argv0, 8000));
+    const r = spawnSync(cmd, [...args, "--files", "--hidden", ...filt, "--no-messages", "--null", "--", dir], opt(argv0, 8000));
     // 0 찾음, 1 없음, 2 일부 오류(읽지 못한 폴더는 Grep도 못 읽는다). 시간·출력 초과나 실행 실패는 판단 불가
     if (r.error || r.signal || ![0, 1, 2].includes(r.status ?? -1)) return { err: "검색 범위가 너무 넓거나 ripgrep 실행에 실패해 판단할 수 없다" };
     return { files: r.stdout.split("\0").filter(Boolean) };
@@ -2614,11 +2636,11 @@ function fileRisk(full) {
   if (secretName(canonPart(P.basename(full), 1))) return `비밀 파일(${full})`;
   const s = isSecretPath(full); return s === "env" || s === "cred" ? `비밀 파일(${full})` : null;
 }
-function dirSearchRisk(dir) {
-  const rg = rgFiles(dir);
+function dirSearchRisk(dir, filt = []) {
+  const rg = rgFiles(dir, filt);
   if (rg?.err) return rg.err;
   if (rg) { for (const f of rg.files) { const why = fileRisk(P.resolve(dir, f)); if (why) return `${why}이 검색 대상에 들어간다`; } return null; }
-  return walkRisk(dir, { left: 20000 });
+  return statSync(dir).isDirectory() ? walkRisk(dir, { left: 20000 }) : fileRisk(dir);
 }
 // rg를 찾지 못했을 때: 무시 규칙을 쓰지 않고 숨김 파일까지 전부 본다(링크는 따라가지 않음, 크면 판단 불가)
 function walkRisk(dir, budget) {
@@ -2638,11 +2660,10 @@ export function decideSearchTool(tool, input, cwd) {
   const g = tool === "Glob" ? input?.pattern : input?.glob;
   if (typeof g === "string" && g && searchGlobMayHitSecret(g)) return D("deny", "비밀 파일을 잡는 검색 글롭은 쓰지 않는다");
   if (tool === "Grep") {
-    let st; try { st = statSync(target); } catch { return NONE; }
-    if (st.isDirectory()) {
-      const why = dirSearchRisk(realish(target));
-      if (why) return D("deny", `폴더 검색이 비밀 파일 내용을 출력할 수 있다: ${why}. 파일이나 하위 폴더를 지정해 검색`);
-    }
+    // 폴더든 파일이든 Grep과 같은 거르기(glob·type)로 rg가 고를 파일 목록을 받아 본다
+    try { statSync(target); } catch { return NONE; }
+    const why = dirSearchRisk(realish(target), grepFilterArgs(input));
+    if (why) return D("deny", `검색이 비밀 파일 내용을 출력할 수 있다: ${why}. 비밀 파일을 고르지 않는 glob이나 하위 폴더를 지정해 검색`);
   }
   return NONE;
 }
