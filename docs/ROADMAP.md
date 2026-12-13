@@ -17,7 +17,7 @@
 | 0-10 | 권한 확인 창 최소화(허용 목록 권한 가드, 실제 CLI 판정 하네스) | **완료 2026-12-10**: PR #13 병합 `23f3c2e`·Setup script 반영·`--installed` 통과(Auto 모드 미검증). 후속은 Vercel 토큰 발급 오류, 자동 병합·Preview 자동 배포 실환경 검증 | [PERMISSIONS.md](operations/PERMISSIONS.md) |
 | 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). **완료 2026-12-10**: PR #20 병합·`preview` 승인 제거·`MJU_AUTO_PREVIEW=on`(소유자), PR #21(앱 주석, low)로 PR→CI→자동 병합→자동 Preview(run 48624718390, `61c69db`)→커밋 확인까지 무개입 성공. 인프라 구축 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
 | 0-12 | 통합 권한 하네스(PowerShell 판정, 안전한 자동 재작성, 명령 실행 하네스 `mju-run`, 소유자 Windows PC 관리 설정·설치기, 한국어 승인 카드, 확인 창 전후 계수) | 구현·PR(2026-12-12), 독립 보안 검증·소유자 병합·Setup script 갱신·Windows 설치 대기 | [PERMISSIONS.md](operations/PERMISSIONS.md) 8장, 작업 기록 `PERMISSIONS-HARNESS` |
-| 0-11 | Preview·Production 분리(Preview 전용 Vercel 프로젝트·토큰, `production` 운영 계보, Preview 자율 병합·마이그레이션·고정 주소, 로컬 임시 DB) | 설계·구현 PR(2026-12-12), 소유자 병합·설정 도구 1회 대기 | [PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) |
+| 0-11 | Preview·Production 분리(Preview 전용 Vercel 프로젝트·토큰, `production` 운영 계보, Preview 자율 병합·마이그레이션·고정 주소, 로컬 임시 DB) | **적용 완료(2026-12-13)**: PR #37~#41 병합, 격리 켜짐, 새 토큰·옛 토큰 폐기, 고정 주소 이전. 남은 것 PR #43(소유자 병합)·선택 후속([handover](operations/handover.md) 6장) | [PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
 
@@ -44,7 +44,7 @@
 | S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치고 A-5 요청 제한 뒤로(단계 3 통합 점검 PR) |
 | S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어는 허용 어휘 낱말만 집계(`searchDemandReport.ts`, PR #34 병합, 처리방침 시행일은 Production 반영일로) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
 | S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 병합(PR #23·#27 prefetch 끔, 게시글 OG·본문 조회 1회로). 남은 것: 모델 콜드 스타트 실측(Production 지표) | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
-| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 독립 검증 pass, 소유자 병합 대기) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 2026-12-13 병합 `11c3434`, Preview 반영) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
 
 ## 백로그 (작은 개선·기술 부채)
 
