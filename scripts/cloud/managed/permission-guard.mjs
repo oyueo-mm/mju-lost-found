@@ -16,7 +16,7 @@
 // 훅은 deny·ask 규칙을 무를 수 없다(Claude Code는 훅의 allow 뒤에도 deny·ask 규칙을 평가한다).
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
@@ -2388,54 +2388,67 @@ function searchGlobMayHitSecret(g) {
     try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
   });
 }
-// ripgrep이 볼 파일 ≈ git 추적 파일 + .gitignore에 걸리지 않은 추적 안 된 파일. 판정은 .gitignore만 믿는다: .git/info/exclude와
-// core.excludesFile은 git만 쓰고 ripgrep은 안 쓸 수 있으므로 빼고 계산한다(빼면 더 많이 보이므로 보수적).
-// .ignore·.rgignore는 .gitignore보다 우선하고 git이 무시해도 ripgrep은 읽는다(2026-12-13 재검증 차단 3·4: `!.env`).
-// 그래서 상위 폴더·추적·미추적·무시된 항목 어디든 그 파일이 있으면 판단하지 않고 막는다.
-const RG_IGNORE = (b) => b === ".ignore" || b === ".rgignore";
-const GI_ONLY = "--exclude-per-directory=.gitignore";
-function gitList(dir, extra) {
-  // ripgrep의 .gitignore 비교는 대소문자를 가린다(Windows git의 core.ignorecase=true와 다름) → git도 가리게 한다
-  try { return execFileSync(GIT_BIN, ["-c", "core.ignorecase=false", "ls-files", "-z", ...extra], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 64 << 20 }).split("\0").filter(Boolean); } catch { return null; }
-}
-function dirSearchRisk(dir) {
-  for (let d = dir; ; d = P.dirname(d)) {
-    try { if (readdirSync(d).some((n) => RG_IGNORE(canonPart(n, 1)))) return `${P.join(d, ".ignore/.rgignore")}가 있어 무시 규칙을 판단할 수 없다`; } catch { /* 읽지 못하는 상위 폴더 */ }
-    if (P.dirname(d) === d) break;
-  }
-  return repoRisk(dir, { left: 20000 });
-}
+// 폴더 Grep은 Claude Code와 같은 엔진(ripgrep)에 "검색할 파일 목록"(`rg --files --hidden`)을 받아 판정한다. git으로 ripgrep의
+// 무시 규칙을 흉내 내면 해석 차이(.ignore·.rgignore, info/exclude, gitlink, POSIX 문자 클래스, BOM, skip-worktree)로
+// 계속 뚫렸다(2026-12-13 PR #42 재검증 차단 3~5). rg는 PATH가 아니라 Claude Code 설치 위치·시스템 폴더에서만 찾는다
+// (PATH 앞쪽에 둔 가짜 rg 방지). 찾지 못하면 무시 규칙 없이 전부 훑어 비밀 파일이 하나라도 있으면 막는다(보수적).
 const secretName = (b) => ENV_SECRET(b) || SECRET_NAMES.includes(b);
-// 중첩 저장소·gitlink(160000) 폴더: git은 내려가지 않지만 ripgrep은 내려간다
-const nestedRisk = (full, budget) => (existsSync(P.join(full, ".git")) ? repoRisk(full, budget) : walkRisk(full, budget));
-function repoRisk(dir, budget) {
-  const staged = gitList(dir, ["-s"]), visible = gitList(dir, ["-o", GI_ONLY]), ignored = gitList(dir, ["-o", "-i", GI_ONLY, "--directory"]);
-  // 검색 폴더 자체가 무시된 폴더면 ripgrep은 그 안을 그대로 출력한다(실측: `sec/` 무시 + Grep path sec) → 전부 훑는다
-  if (!staged || !visible || !ignored || ignored.includes("./")) return walkRisk(dir, budget);
-  for (const f of ignored) {
-    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
-    if (RG_IGNORE(canonPart(f.replace(/\/$/, "").replace(/^.*\//, ""), 1))) return `${f}가 있어 무시 규칙을 판단할 수 없다`;
+function rgCandidates() {
+  const out = [], arch = process.arch, win = process.platform === "win32";
+  const vendor = (nm) => out.push({ cmd: P.join(nm, "@anthropic-ai", "claude-code", "vendor", "ripgrep", `${arch}-${win ? "win32" : process.platform}`, win ? "rg.exe" : "rg"), args: [] });
+  // 단일 실행 파일판 Claude Code는 argv0가 rg면 내장 ripgrep으로 동작한다(실측 2.1.346, --ripgrep 옵션은 버전에 따라 다름)
+  const native = (exe) => out.push({ cmd: exe, args: [], argv0: "rg" }, { cmd: exe, args: ["--ripgrep"] });
+  // Linux: 훅을 띄운 Claude Code 프로세스를 /proc에서 찾아 그 설치본의 rg를 먼저 쓴다
+  try {
+    for (let pid = process.ppid, i = 0; pid > 1 && i < 6; i++) {
+      const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      const cli = argv.find((x) => /[\\/]@anthropic-ai[\\/]claude-code[\\/]cli\.m?js$/.test(x));
+      if (cli) vendor(P.dirname(P.dirname(P.dirname(cli))));
+      else { let exe = ""; try { exe = realpathSync(`/proc/${pid}/exe`); } catch { /* 없음 */ } if (/[\\/]claude$/.test(exe)) native(exe); }
+      pid = Number(readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\)\s+\S+\s+/, "").split(/\s+/)[0]);
+    }
+  } catch { /* /proc 없음(Windows 등) */ }
+  if (win) {
+    for (const nm of [process.env.APPDATA && P.join(process.env.APPDATA, "npm", "node_modules"), process.env.ProgramFiles && P.join(process.env.ProgramFiles, "nodejs", "node_modules")]) if (nm) vendor(nm);
+    if (process.env.USERPROFILE) native(P.join(process.env.USERPROFILE, ".local", "bin", "claude.exe"));
+  } else {
+    for (const nm of ["/opt/npm-tools/node_modules", "/usr/local/lib/node_modules", "/usr/lib/node_modules"]) vendor(nm);
+    native(P.join(homedir(), ".local", "bin", "claude"));
+    out.push({ cmd: "/usr/bin/rg", args: [] }, { cmd: "/usr/local/bin/rg", args: [] });
   }
-  const tracked = staged.map((l) => ({ mode: l.slice(0, 6), f: l.slice(l.indexOf("\t") + 1) }));
-  for (const { mode, f } of [...tracked, ...visible.map((x) => ({ mode: "", f: x }))]) {
-    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
-    if (mode === "160000" || f.endsWith("/")) { const why = nestedRisk(P.join(dir, f), budget); if (why) return why; continue; }
-    const b = canonPart(f.replace(/^.*\//, ""), 1);
-    if (RG_IGNORE(b)) return `${f}가 있어 무시 규칙을 판단할 수 없다`;
-    if (secretName(b)) return `비밀 파일(${f})이 .gitignore에 걸리지 않는다`;
-    const s = isSecretPath(P.join(dir, f)); if (s === "env" || s === "cred") return `비밀 파일(${f})`;
+  return out;
+}
+function rgFiles(dir) {
+  const opt = (argv0, timeout) => ({ encoding: "utf8", timeout, maxBuffer: 64 << 20, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], ...(argv0 ? { argv0 } : {}) });
+  for (const { cmd, args, argv0 } of rgCandidates()) {
+    if (!existsSync(cmd)) continue;
+    const v = spawnSync(cmd, [...args, "--version"], opt(argv0, 5000));
+    if (v.status !== 0 || !/^ripgrep \d/.test(v.stdout || "")) continue;
+    const r = spawnSync(cmd, [...args, "--files", "--hidden", "--no-messages", "--null", "--", dir], opt(argv0, 8000));
+    // 0 찾음, 1 없음, 2 일부 오류(읽지 못한 폴더는 Grep도 못 읽는다). 시간·출력 초과나 실행 실패는 판단 불가
+    if (r.error || r.signal || ![0, 1, 2].includes(r.status ?? -1)) return { err: "검색 범위가 너무 넓거나 ripgrep 실행에 실패해 판단할 수 없다" };
+    return { files: r.stdout.split("\0").filter(Boolean) };
   }
   return null;
 }
-// 저장소 밖: ripgrep은 .gitignore를 쓰지 않으므로 숨김 파일까지 전부 본다(링크는 따라가지 않음, 크면 판단 불가)
+function fileRisk(full) {
+  if (secretName(canonPart(P.basename(full), 1))) return `비밀 파일(${full})`;
+  const s = isSecretPath(full); return s === "env" || s === "cred" ? `비밀 파일(${full})` : null;
+}
+function dirSearchRisk(dir) {
+  const rg = rgFiles(dir);
+  if (rg?.err) return rg.err;
+  if (rg) { for (const f of rg.files) { const why = fileRisk(P.resolve(dir, f)); if (why) return `${why}이 검색 대상에 들어간다`; } return null; }
+  return walkRisk(dir, { left: 20000 });
+}
+// rg를 찾지 못했을 때: 무시 규칙을 쓰지 않고 숨김 파일까지 전부 본다(링크는 따라가지 않음, 크면 판단 불가)
 function walkRisk(dir, budget) {
   let ents = []; try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
   for (const e of ents) {
-    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
-    const full = P.join(dir, e.name), b = canonPart(e.name, 1);
-    if (RG_IGNORE(b)) return `${full}가 있어 무시 규칙을 판단할 수 없다`;
-    const s = isSecretPath(full); if (s === "env" || s === "cred") return `비밀 파일(${full})`;
-    if (e.isDirectory()) { const why = nestedRisk(full, budget); if (why) return why; } else if (secretName(b)) return `비밀 파일(${full})`;
+    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다(ripgrep 없음)";
+    const full = P.join(dir, e.name);
+    if (e.isDirectory()) { const s = isSecretPath(full); if (s === "env" || s === "cred") return `비밀 폴더(${full})`; const why = walkRisk(full, budget); if (why) return why; }
+    else { const why = fileRisk(full); if (why) return why; }
   }
   return null;
 }
