@@ -12,7 +12,7 @@
 // Windows 쪽은 scripts/cloud/windows/install-managed.ps1(-Status·-Apply·-Restore)이 같은 일을 한다.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 
 export const DEFAULT_REMOTE = "https://github.com/oyueo-mm/mju-lost-found.git";
 const BRANCH = "vercel";
@@ -103,4 +103,6 @@ function main(argv) {
   return 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("bootstrap.mjs")) process.exit(main(process.argv.slice(2)));
+// 직접 실행 판정: import.meta.filename 은 process.argv[1] 과 같은 플랫폼 경로 형식이다(Windows·공백·한글 경로 포함).
+const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(import.meta.filename); } catch { return false; } })();
+if (isMain) process.exit(main(process.argv.slice(2)));
