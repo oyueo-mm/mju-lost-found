@@ -1,7 +1,7 @@
 // 통합 하네스(2026-12-12) 회귀: REWRITE(변수·반복문·PATH·대상 없는 Push), PowerShell 해석, 한국어 승인 카드, 훅 출력.
 // 막혀야 하는 사례는 절대 allow·rewrite가 아니어야 한다. PowerShell 해석은 실제 pwsh가 있으면(PWSH 경로) 실제 인자와 대조한다.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -162,6 +162,41 @@ describe("project scope and file tools", () => {
     expect(d("Glob", { pattern: "src/**/*.ts" })).toBe(null);
     expect(d("Grep", { pattern: ".", path: join(homedir(), ".ssh") })).toBe("deny");
     expect(hookResponse({ tool_name: "Grep", tool_input: { pattern: ".", path: ".env" }, cwd: repo })?.hookSpecificOutput.permissionDecision).toBe("deny");
+    // 3차 재검증: .ignore·.rgignore의 부정 규칙은 .gitignore보다 우선(ripgrep) → 있으면 폴더 검색을 막는다(하위·상위 폴더 포함)
+    writeFileSync(join(repo, ".rgignore"), "!.env\n");
+    expect(d("Grep", { pattern: "." })).toBe("deny");
+    rmSync(join(repo, ".rgignore"));
+    writeFileSync(join(repo, "src", ".ignore"), "!.env\n");
+    expect(d("Grep", { pattern: "." })).toBe("deny");
+    expect(d("Grep", { pattern: ".", path: "src" })).toBe("deny");
+    rmSync(join(repo, "src", ".ignore"));
+    // 하위 폴더의 비밀 파일을 .gitignore 부정 규칙으로 되살려도 막는다
+    writeFileSync(join(repo, "src", ".env.local"), "Y=1\n");
+    expect(d("Grep", { pattern: "." })).toBe(null);
+    writeFileSync(join(repo, ".gitignore"), ".env*\n!src/.env.local\n");
+    expect(d("Grep", { pattern: "." })).toBe("deny");
+    expect(d("Grep", { pattern: ".", path: "src" })).toBe("deny");
+    writeFileSync(join(repo, ".gitignore"), ".env*\n");
+    expect(d("Grep", { pattern: "." })).toBe(null);
+    // git이 내려가지 않는 중첩 저장소의 비밀 파일도 본다
+    mkdirSync(join(repo, "sub"));
+    execFileSync("git", ["init", "-q", join(repo, "sub")]);
+    writeFileSync(join(repo, "sub", "b.ts"), "x\n");
+    expect(d("Grep", { pattern: "." })).toBe(null);
+    writeFileSync(join(repo, "sub", "config.env"), "Z=1\n");
+    expect(d("Grep", { pattern: "." })).toBe("deny");
+    rmSync(join(repo, "sub"), { recursive: true });
+    // 저장소 밖: ripgrep은 .gitignore를 쓰지 않으므로 하위 폴더까지 본다
+    const plain = mkdtempSync(join(tmpdir(), "mju-plain-"));
+    mkdirSync(join(plain, "a", "b"), { recursive: true });
+    writeFileSync(join(plain, "a", "note.txt"), "x\n");
+    expect(decideSearchTool("Grep", { pattern: "." }, plain).decision ?? null).toBe(null);
+    writeFileSync(join(plain, "a", "b", ".env.local"), "Y=1\n");
+    writeFileSync(join(plain, ".gitignore"), ".env*\n");
+    expect(decideSearchTool("Grep", { pattern: "." }, plain).decision ?? null).toBe("deny");
+    expect(decideSearchTool("Grep", { pattern: ".", path: "a" }, plain).decision ?? null).toBe("deny");
+    // 이 저장소 자체의 폴더 검색은 막히지 않는다(.env 계열은 .gitignore 대상)
+    expect(decideSearchTool("Grep", { pattern: "." }, process.cwd()).decision ?? null).toBe(null);
   });
   it("hook output for file tools", () => {
     expect(hookResponse({ tool_name: "Write", tool_input: { file_path: ".claude/settings.local.json" }, cwd: process.cwd() })?.hookSpecificOutput.permissionDecision).toBe("deny");

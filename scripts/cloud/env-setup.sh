@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=60ebe2c61992 mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=c1f0aec22330 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2557,7 +2557,7 @@ export function decideFileTool(tool, filePath, cwd) {
 // ── 검색 도구(Grep·Glob, 2026-12-13 PR #42 재검증 차단 3) ────────────────────────────────────────────────────
 // Windows 관리 설정에는 PC 전체에 걸리는 Read deny 규칙이 없다. 저장소 설정의 deny는 브랜치 전환(예: .claude가 없는 main)으로
 // 사라질 수 있으므로, 가드가 검색 도구의 대상·글롭을 직접 본다. Grep은 .gitignore에 걸린 파일을 건너뛰므로, 검색 폴더 바로 아래의
-// 비밀 파일이 무시되지 않을 때만 막는다(무시 여부는 git check-ignore, 설정의 명령을 부르지 않는 읽기).
+// 비밀 파일이 보일 수 있을 때만 막는다(git ls-files, 설정의 명령을 부르지 않는 읽기).
 const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
 function searchGlobMayHitSecret(g) {
   // ripgrep 글롭의 *는 점 파일도 잡는다(셸과 다름)
@@ -2567,8 +2567,49 @@ function searchGlobMayHitSecret(g) {
     try { const re = globToRegex(base); return SECRET_NAMES.some((n) => re.test(n)); } catch { return true; }
   });
 }
-function gitIgnored(dir, name) {
-  try { execFileSync(GIT_BIN, ["check-ignore", "-q", "--", name], { cwd: dir, stdio: "ignore", timeout: 3000 }); return true; } catch { return false; }
+// ripgrep이 볼 파일 ≈ git 추적 파일 + 무시되지 않은 추적 안 된 파일. 단 .ignore·.rgignore(어느 깊이든, 상위 폴더 포함)는
+// .gitignore보다 우선해 무시된 파일을 되살릴 수 있다(2026-12-13 재검증 차단: `!.env`). 그런 파일이 있으면 판단하지 않고 막는다.
+const RG_IGNORE = (b) => b === ".ignore" || b === ".rgignore";
+function gitList(dir, extra) {
+  try { return execFileSync(GIT_BIN, ["ls-files", "-z", ...extra], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 64 << 20 }).split("\0").filter(Boolean); } catch { return null; }
+}
+function dirSearchRisk(dir) {
+  for (let d = dir; ; d = P.dirname(d)) {
+    try { if (readdirSync(d).some((n) => RG_IGNORE(canonPart(n, 1)))) return `${P.join(d, ".ignore/.rgignore")}가 있어 무시 규칙을 판단할 수 없다`; } catch { /* 읽지 못하는 상위 폴더 */ }
+    if (P.dirname(d) === d) break;
+  }
+  return repoRisk(dir, { left: 20000 });
+}
+const secretName = (b) => ENV_SECRET(b) || SECRET_NAMES.includes(b);
+function repoRisk(dir, budget) {
+  const tracked = gitList(dir, []), visible = gitList(dir, ["-o", "--exclude-standard"]);
+  if (!tracked || !visible) return walkRisk(dir, budget);
+  for (const f of [...tracked, ...visible]) {
+    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
+    if (f.endsWith("/")) {
+      // git이 내려가지 않는 중첩 저장소: ripgrep은 그 안의 파일을 출력하므로 그 저장소 기준으로 다시 본다
+      const why = repoRisk(P.join(dir, f), budget); if (why) return why; continue;
+    }
+    const b = canonPart(f.replace(/^.*\//, ""), 1);
+    if (RG_IGNORE(b)) return `${f}가 있어 무시 규칙을 판단할 수 없다`;
+    if (secretName(b)) return `비밀 파일(${f})이 .gitignore에 걸리지 않는다`;
+    const s = isSecretPath(P.join(dir, f)); if (s === "env" || s === "cred") return `비밀 파일(${f})`;
+  }
+  return null;
+}
+// 저장소 밖: ripgrep은 .gitignore를 쓰지 않으므로 숨김 파일까지 전부 본다(링크는 따라가지 않음, 크면 판단 불가)
+function walkRisk(dir, budget) {
+  let ents = []; try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  for (const e of ents) {
+    if (--budget.left < 0) return "검색 범위가 너무 넓어 판단할 수 없다";
+    const full = P.join(dir, e.name), b = canonPart(e.name, 1);
+    if (RG_IGNORE(b)) return `${full}가 있어 무시 규칙을 판단할 수 없다`;
+    const s = isSecretPath(full); if (s === "env" || s === "cred") return `비밀 파일(${full})`;
+    if (e.isDirectory()) {
+      const why = existsSync(P.join(full, ".git")) ? repoRisk(full, budget) : walkRisk(full, budget); if (why) return why;
+    } else if (secretName(b)) return `비밀 파일(${full})`;
+  }
+  return null;
 }
 export function decideSearchTool(tool, input, cwd) {
   const base = P.resolve(nativePath(cwd || process.cwd()));
@@ -2579,8 +2620,8 @@ export function decideSearchTool(tool, input, cwd) {
   if (tool === "Grep") {
     let st; try { st = statSync(target); } catch { return NONE; }
     if (st.isDirectory()) {
-      let names = []; try { names = readdirSync(target); } catch { /* 읽지 못하면 검색도 못 한다 */ }
-      for (const n of names) if ((ENV_SECRET(canonPart(n, 1)) || SECRET_NAMES.includes(canonPart(n, 1))) && !gitIgnored(target, n)) return D("deny", `검색 폴더의 비밀 파일(${n})이 .gitignore에 걸리지 않아 내용이 검색될 수 있다. 파일이나 하위 폴더를 지정해 검색`);
+      const why = dirSearchRisk(realish(target));
+      if (why) return D("deny", `폴더 검색이 비밀 파일 내용을 출력할 수 있다: ${why}. 파일이나 하위 폴더를 지정해 검색`);
     }
   }
   return NONE;
