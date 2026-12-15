@@ -34,6 +34,8 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     expect(privacy).toContain(NEUTRAL);
     expect(terms).not.toMatch(OLD_WORDING);
     expect(privacy).not.toMatch(OLD_WORDING);
+    expect(privacy).toContain("개인정보처리자는 명지대학교 분실물 센터 운영팀이며, 이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다");
+    expect(PRIVACY_POLICY_REVISIONS[0].summary).not.toMatch(/[가-힣]를명지|안내를명지/);
     // the no-endorsement scope is kept, in neutral words
     expect(terms).toContain("이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다");
     // the service-change clause and the privacy contact are untouched
