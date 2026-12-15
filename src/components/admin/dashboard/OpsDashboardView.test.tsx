@@ -1,0 +1,132 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+// Every read answers "nothing recorded": an empty but measured environment.
+vi.mock("@/lib/db/prisma", () => {
+  const rows = async () => [];
+  const model = { findFirst: async () => null, findMany: rows, groupBy: rows, count: async () => 0 };
+  return { prisma: new Proxy({ $queryRaw: rows, $executeRaw: async () => 0 }, { get: (target, key) => (key in target ? target[key as keyof typeof target] : model) }) };
+});
+
+const { funnelReportOf } = await import("@/lib/metrics/postFunnelReport");
+const { searchDemandReportOf } = await import("@/lib/metrics/searchDemandReport");
+const { transitionReportOf } = await import("@/lib/metrics/transitions");
+const { loadOpsDashboard } = await import("@/lib/metrics/opsDashboard");
+const { biggestDropLine, flowSegments, FunnelChart } = await import("./charts");
+const { DASHBOARD_AREAS, OpsDashboardView } = await import("./OpsDashboardView");
+
+const range = { from: "2026-11-16", until: "2026-12-16", unit: "day" as const };
+const slots = { optOut: null, dayVisits: <p>day-visits-slot</p>, hourly: <p>hourly-slot</p>, categories: null, exportPanel: <p>export-slot</p> };
+
+async function render(patch: Record<string, unknown> = {}) {
+  const data = { ...(await loadOpsDashboard(range, "2026-12-15")), ...patch };
+  return renderToStaticMarkup(<OpsDashboardView data={data as never} periodLabel="최근 30일" slots={slots} />);
+}
+
+describe("운영 통계 대시보드", () => {
+  it("has the eight areas in reading order, each a table-of-contents entry", async () => {
+    const html = await render();
+    const areas = [...html.matchAll(/data-stats-section="([^"]+)" data-stats-level="1"/g)].map((m) => m[1]);
+    expect(areas).toEqual(DASHBOARD_AREAS.map((a) => a.title));
+    expect(html).toContain('data-stats-section="날짜별 방문 분석" data-stats-level="2"');
+    expect(html).toContain("day-visits-slot");
+    expect(html).toContain("export-slot");
+  });
+
+  it("names the 통합 검색 as a path of its own, not a total, and keeps the privacy wording", async () => {
+    const search = searchDemandReportOf(
+      [
+        ["audience_v3.search.demand.v1.all.all", 30],
+        ["audience_v3.search.demand.v1.all.zero", 3],
+        ["audience_v3.search.demand.v1.lost.all", 5],
+        ["audience_v3.search.demand.v1.lost.zero", 5],
+      ],
+      { since: "2026-12-01" },
+    );
+    const html = await render({ search });
+    expect(html).toContain("통합 검색");
+    expect(html).toContain("분실물 게시판 검색");
+    expect(html).toContain("세 경로 합계");
+    expect(html).not.toMatch(/>전체<\/th>/);
+    expect(html).toContain("검색 글은 저장하지 않고");
+    expect(html).toContain("기타 검색(내용 미저장)");
+    // 5 of 5 lost-board searches found nothing: too few to read as 100%
+    expect(html).toContain("표본 부족 (5/5)");
+    expect(html).not.toContain("100.0%");
+  });
+
+  it("does not make up a return rate, and keeps completion apart from returns", async () => {
+    const html = await render();
+    expect(html).toContain("실제 반환율은 아직 측정하지 않습니다");
+    expect(html).toContain("작성자 완료 표시");
+    expect(html).toContain("채팅에서 확인된 반환");
+    expect(html).toContain("물건을 찾았다는 뜻은 아닙니다");
+  });
+
+  it("shows a funnel without counters as 미측정, not as 0%", async () => {
+    const html = await render();
+    expect(html).toContain("이 환경에서는 아직 등록 전환을 집계하지 않았습니다.");
+    expect(html).not.toContain("가장 큰 중단");
+  });
+
+  it("lists sign-ins left out of the statistics", async () => {
+    const html = await render({ extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3 } } });
+    expect(html).toContain("테스트 모드 계정 로그인");
+    expect(html).toMatch(/테스트 모드 계정 로그인<\/dt><dd[^>]*>3/);
+  });
+});
+
+describe("등록 전환 퍼널", () => {
+  const small = funnelReportOf([
+    ["post_funnel.v1.lost.guest.enter", 3],
+    ["post_funnel.v1.lost.guest.start", 3],
+    ["post_funnel.v1.lost.guest.submit", 0],
+  ])[0];
+  const large = funnelReportOf([
+    ["post_funnel.v1.lost.guest.enter", 100],
+    ["post_funnel.v1.lost.guest.start", 80],
+    ["post_funnel.v1.lost.guest.submit", 30],
+    ["post_funnel.v1.lost.guest.login_start", 20],
+    ["post_funnel.v1.lost.guest.login_success", 5],
+    ["post_funnel.v1.lost.guest.login_excluded", 10],
+  ])[0];
+
+  it("does not turn a handful of attempts into a 100% drop", () => {
+    const html = renderToStaticMarkup(<FunnelChart column={small} measured />);
+    expect(html).toContain("진입 3건 · 비율 생략");
+    expect(html.replace(/style="[^"]*"/g, "")).not.toContain("%"); // bar widths aside, no share is printed
+    expect(html).not.toContain("가장 큰 중단");
+    expect(biggestDropLine(small)).toBeNull();
+  });
+
+  it("names the biggest stop with enough attempts, and shows sign-ins set aside", () => {
+    expect(biggestDropLine(large)).toBe("분실물 · 비로그인으로 작성 시작: 작성 시작 → 등록 클릭에서 50건 중단(63%)");
+    const html = renderToStaticMarkup(<FunnelChart column={large} measured />);
+    expect(html).toContain("가장 큰 중단");
+    expect(html).toContain("집계 제외 계정으로 로그인 10건");
+  });
+
+  it("says 미측정 before the counters began", () => {
+    expect(renderToStaticMarkup(<FunnelChart column={small} measured={false} />)).toContain("미측정");
+  });
+});
+
+describe("화면 간 이동 흐름", () => {
+  it("splits a screen's next actions into screens, the rest and the end of the visit", () => {
+    const report = transitionReportOf(
+      [
+        ["visit.step.search.post", 30],
+        ["visit.step.search.home", 5],
+        ["visit.flow.exit.search.mobile", 15],
+      ],
+      "2026-12-01",
+    );
+    const segments = flowSegments(report.screens.find((s) => s.kind === "search")!);
+    expect(segments.map((s) => [s.label, s.count])).toEqual([
+      ["게시글 상세", 30],
+      ["홈", 5],
+      ["방문 종료", 15],
+    ]);
+    expect(segments.reduce((a, s) => a + s.share, 0)).toBeCloseTo(1);
+  });
+});

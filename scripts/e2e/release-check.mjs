@@ -311,6 +311,8 @@ try {
     return `${rows.length} search metric rows (${rows.map((r) => `${r.metric}=${r.value}`).join(", ").slice(0, 300)}); none contain the name or phone digits; 지갑 counted 6×, same-client repeat ignored`;
   });
 
+  // 2026-12-15 관리자 분석 대시보드 개편: the three views became parts of the
+  // 8-area dashboard (화면 간 이동 흐름, 등록 전환 퍼널, 검색·미충족 수요 영역).
   await check("admin-stats-sections", "관리자 운영 통계 3개 섹션(화면 이동·등록 전환·검색 낱말), 320/390/1440", async () => {
     const seen = [];
     for (const profile of ["mobile-320", "mobile-390", "desktop-1440", "dark-1440"]) {
@@ -318,12 +320,12 @@ try {
       const page = await ctx.newPage();
       const res = await page.goto(`${BASE}/admin/stats`, { waitUntil: "networkidle" });
       expect(res.status() < 400 && !page.url().includes("/login"), `admin stats ${res.status()} ${page.url()}`);
-      for (const heading of ["화면 이동", "게시글 등록 전환", "검색 낱말·미충족 수요"]) {
+      for (const heading of ["화면 간 이동 흐름", "등록 전환 퍼널", "검색·미충족 수요"]) {
         expect(await page.getByRole("heading", { name: heading }).count() > 0, `${profile}: missing section ${heading}`);
       }
       const text = await page.locator("main").innerText();
       expect(!text.includes("홍길동") && !text.includes(STUDENT_NO), `${profile}: raw search text shown`);
-      const section = await page.locator('[data-stats-section="검색 낱말·미충족 수요"]').innerText();
+      const section = await page.locator('[data-stats-section="검색·미충족 수요"]').innerText();
       if (!only || only.has("search-text-private")) expect(/지갑/.test(section), `${profile}: counted word 지갑 not in the search section`);
       const over = await overflow(page);
       expect(over <= 1, `${profile}: horizontal overflow ${over}px`);
@@ -338,10 +340,10 @@ try {
       expect(broken.length === 0, `${profile}: table cells wrapped over 2+ lines: ${broken.join(" | ")}`);
       await shot(page, `${profile}-admin-stats`);
       // Section-sized images are what a person actually reviews (the full page is very long).
-      for (const [i, name] of ["화면 이동", "검색 낱말·미충족 수요"].entries()) {
+      for (const [i, name] of ["화면 간 이동 흐름", "검색·미충족 수요"].entries()) {
         await page.locator(`[data-stats-section="${name}"]`).screenshot({ path: join(OUT, `${profile}-admin-section-${i + 1}.png`) });
       }
-      await page.getByRole("heading", { name: "게시글 등록 전환" }).locator("xpath=ancestor::section[1]").screenshot({ path: join(OUT, `${profile}-admin-section-funnel.png`) });
+      await page.locator('[data-stats-section="등록 전환 퍼널"]').screenshot({ path: join(OUT, `${profile}-admin-section-funnel.png`) });
       seen.push(profile);
       await ctx.close();
     }

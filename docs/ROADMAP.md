@@ -53,6 +53,12 @@
 
 9개 관점(매칭, 반환율, 검색 성공, 유입·재방문, 담당자 등록, 에브리타임, SEO·GEO, 비용, 모바일)의 후보 40여 개와 권장 1차 묶음: [SERVICE_IMPROVEMENT_CANDIDATES.md](SERVICE_IMPROVEMENT_CANDIDATES.md). 구현은 소유자가 고른 항목만, 단계 3 출시 PR과 분리한다.
 
+소유자 추가 요구(2026-12-16 KST):
+
+| ID | 항목 | 상태 |
+|---|---|---|
+| S4-ADMIN-DASH | 관리자 운영 통계 대시보드 전면 개편(8개 영역·2단계 목차·상태 구분)과 Preview 로그인 성공 0건 원인 조사 | PR 검토 중. 구조·정의·확장 지점: [admin-dashboard.md](operations/admin-dashboard.md), 작업 기록 [S4-ADMIN-DASH](tasks/S4-ADMIN-DASH.json). R-1·S-2·C-1은 해당 영역에 붙인다 |
+
 ## 백로그 (작은 개선·기술 부채)
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).

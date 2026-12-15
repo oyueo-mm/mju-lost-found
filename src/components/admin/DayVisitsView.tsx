@@ -294,6 +294,7 @@ export function DayVisitsView({ report }: { report: DayVisitReport }) {
 export function DayVisitsSection({ controls, children }: { controls: ReactNode; children: ReactNode }) {
   return (
     <Section
+      plain
       title="날짜별 방문 분석"
       description={
         <>
