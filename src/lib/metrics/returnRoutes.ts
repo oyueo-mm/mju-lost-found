@@ -12,6 +12,9 @@ export type ReturnRouteReport = {
   // the same, member answers only: what a viewer outside the admin-activity
   // boundary sees, so the day staff first answered is not shown to them
   memberSince: string | null;
+  // the finished Monday-to-Sunday weeks inside the chosen period that the
+  // counts cover (null: none, so nothing is shown -- see routeWeeks)
+  window: RouteWindow | null;
   member: { lost: RouteCounts; found: RouteCounts };
   internal: { lost: RouteCounts; found: RouteCounts };
 };
@@ -19,8 +22,13 @@ export type ReturnRouteReport = {
 const ROUTE_RE = /^return\.route\.v1\.(lost|found)\.([a-z]+)\.(member|internal)$/;
 const zero = (): RouteCounts => Object.fromEntries(RETURN_ROUTES.map((r) => [r, 0])) as RouteCounts;
 
-export function returnRouteReportOf(totals: Iterable<[string, number]>, since: string | null, memberSince: string | null = since): ReturnRouteReport {
-  const out: ReturnRouteReport = { since, memberSince, member: { lost: zero(), found: zero() }, internal: { lost: zero(), found: zero() } };
+export function returnRouteReportOf(
+  totals: Iterable<[string, number]>,
+  since: string | null,
+  memberSince: string | null = since,
+  window: RouteWindow | null = null,
+): ReturnRouteReport {
+  const out: ReturnRouteReport = { since, memberSince, window, member: { lost: zero(), found: zero() }, internal: { lost: zero(), found: zero() } };
   for (const [metric, raw] of totals) {
     const m = ROUTE_RE.exec(metric);
     if (!m || !(RETURN_ROUTES as readonly string[]).includes(m[2])) continue;
@@ -34,15 +42,29 @@ export const routeTotal = (counts: RouteCounts) => RETURN_ROUTES.reduce((s, r) =
 
 // Small samples (PR #64 검증): at today's volume a day has a few page-side
 // completions, and the completion date is public on the post, so a short
-// period or a row of a few answers would point back at one author's answer.
-// The table appears only for periods of at least RETURN_ROUTE_MIN_DAYS days,
-// and a row with fewer than RETURN_ROUTE_MIN_ROW answers shows no numbers.
-export const RETURN_ROUTE_MIN_DAYS = 7;
+// period, two overlapping periods, or a row of a few answers would point
+// back at one author's answer. So the counts are summed only over whole
+// Monday-to-Sunday weeks that have already ended (routeWeeks): any period
+// gives a sum of whole weeks, the difference of two periods is again whole
+// weeks, and a week still running never shows a count that grows during the
+// day. A row with fewer than RETURN_ROUTE_MIN_ROW answers shows no numbers.
 export const RETURN_ROUTE_MIN_ROW = 5;
+export type RouteWindow = { from: string; until: string; weeks: number }; // KST days, until exclusive
 const DAY_MS = 24 * 60 * 60 * 1000;
-export function periodDays(from: string, until: string): number {
-  const days = (Date.parse(`${until}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
-  return Number.isFinite(days) ? Math.max(0, Math.round(days)) : 0;
+const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+// 0 = Monday ... 6 = Sunday
+const weekdayOf = (ms: number) => (new Date(ms).getUTCDay() + 6) % 7;
+
+// The finished weeks (Monday start, KST days) inside [from, until), up to
+// `today` (KST day; today's week has not ended). null when there is none.
+export function routeWeeks(from: string, until: string, today: string): RouteWindow | null {
+  const start = dayMs(from);
+  const stop = Math.min(dayMs(until), dayMs(today));
+  if (!Number.isFinite(start) || !Number.isFinite(stop)) return null;
+  const first = start + ((7 - weekdayOf(start)) % 7) * DAY_MS; // first Monday on or after from
+  const last = stop - weekdayOf(stop) * DAY_MS; // last Monday on or before the stop day
+  const weeks = Math.round((last - first) / (7 * DAY_MS));
+  return weeks >= 1 ? { from: dayOf(first), until: dayOf(last), weeks } : null;
 }
-export const routePeriodShown = (from: string, until: string) => periodDays(from, until) >= RETURN_ROUTE_MIN_DAYS;
 export const routeRowShown = (counts: RouteCounts) => routeTotal(counts) >= RETURN_ROUTE_MIN_ROW;

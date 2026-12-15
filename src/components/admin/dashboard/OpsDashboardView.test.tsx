@@ -26,6 +26,9 @@ const signIns = (over: Record<string, unknown> = {}) => ({
   extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over } },
 });
 
+// 반환 경로: the finished weeks of the default range (2026-11-16 ~ 2026-12-16, today 2026-12-15)
+const WEEKS = { from: "2026-11-16", until: "2026-12-14", weeks: 4 };
+
 describe("운영 통계 대시보드", () => {
   it("has the eight areas in reading order, each a table-of-contents entry", async () => {
     const html = await render();
@@ -76,6 +79,8 @@ describe("운영 통계 대시보드", () => {
         ["return.route.v1.found.desk.internal", 5],
       ],
       "2026-12-01",
+      "2026-12-01",
+      WEEKS,
     );
     const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes };
     const all = await render({ extras }, { showAdminActivity: true });
@@ -90,39 +95,31 @@ describe("운영 통계 대시보드", () => {
     expect(none).toContain("아직 응답이 없거나 이 기능 배포 전 기간입니다.");
   });
 
-  it("반환 경로: hides the table for periods under 7 days and the numbers of rows under 5 answers", async () => {
+  it("반환 경로: shows only finished weeks, and hides the numbers of rows under 5 answers", async () => {
     const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
-    const returnRoutes = returnRouteReportOf(
-      [
-        ["return.route.v1.lost.desk.member", 4],
-        ["return.route.v1.found.desk.member", 3],
-        ["return.route.v1.found.direct.member", 4],
-      ],
-      "2026-11-01",
-    );
+    const rows: [string, number][] = [
+      ["return.route.v1.lost.desk.member", 4],
+      ["return.route.v1.found.desk.member", 3],
+      ["return.route.v1.found.direct.member", 4],
+    ];
+    const returnRoutes = returnRouteReportOf(rows, "2026-11-01", "2026-11-01", WEEKS);
     const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes };
     const month = await render({ extras }, { showAdminActivity: false });
     // 분실물 row: 4 answers -> no numbers; 습득물 row: 7 answers -> shown
     expect(month).toMatch(/분실물 \(돌려받은 사람\)<\/th>(<td[^>]*>–<\/td>){4}<td data-return-route-small[^>]*>응답 5건 미만<\/td>/);
     expect(month).toMatch(/습득물 \(돌려준 사람\)<\/th>.*?>7<\/td>/);
     expect(month).not.toContain("data-return-route-short");
+    expect(month).toContain("2026-11-16 ~ 2026-12-13 끝난 4주 합계 · 2026-11-01부터 집계");
 
-    for (const short of [
-      { from: "2026-12-15", until: "2026-12-16", unit: "day" as const },
-      { from: "2026-12-10", until: "2026-12-16", unit: "day" as const },
-    ]) {
-      const html = await render({ extras }, { showAdminActivity: true, at: short });
-      expect(html).toContain("data-return-route-short");
-      expect(html).toContain("조회 기간이 7일 이상일 때만 보입니다.");
-      expect(html).not.toContain("분실물 (돌려받은 사람)");
-    }
-    const week = await render({ extras }, { at: { from: "2026-12-09", until: "2026-12-16", unit: "day" as const } });
-    expect(week).not.toContain("data-return-route-short");
+    const noWeek = await render({ extras: { ...extras, returnRoutes: returnRouteReportOf(rows, "2026-11-01", "2026-11-01", null) } });
+    expect(noWeek).toContain("data-return-route-short");
+    expect(noWeek).toContain("조회 기간 안에 끝난 주(월~일)가 없어 보이지 않습니다.");
+    expect(noWeek).not.toContain("분실물 (돌려받은 사람)");
   });
 
   it("반환 경로: outside the admin-activity boundary the first day comes from member answers only", async () => {
     const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
-    const staffOnly = returnRouteReportOf([["return.route.v1.found.desk.internal", 6]], "2026-11-20", null);
+    const staffOnly = returnRouteReportOf([["return.route.v1.found.desk.internal", 6]], "2026-11-20", null, WEEKS);
     const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes: staffOnly };
     const limited = await render({ extras }, { showAdminActivity: false });
     expect(limited).toContain("아직 응답이 없거나 이 기능 배포 전 기간입니다.");

@@ -840,7 +840,7 @@ export function OpsDashboardView({
             {extras.staffedInstitutions === 0 && <p className="text-xs text-muted-foreground">아직 담당자가 지정된 기관이 없습니다. 기관 관리에서 담당자를 지정하면 기관 접수·보관을 운영할 수 있습니다.</p>}
           </Group>
         </div>
-        <ReturnRouteView report={extras.returnRoutes} from={report.range.from} until={report.range.until} showStaff={showAdminActivity} />
+        <ReturnRouteView report={extras.returnRoutes} until={report.range.until} showStaff={showAdminActivity} />
       </Area>
 
       {/* ---------------- 7. 서버 상태·운영 비용 ---------------- */}

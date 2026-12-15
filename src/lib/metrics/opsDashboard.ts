@@ -8,7 +8,7 @@ import { COHORT_MAX_POSTS, returnCohortsOf, type CohortPost, type ReturnCohorts 
 import type { SearchSuccess } from "./searchSuccess";
 import { FUNNEL_PREFIX, type FunnelColumn } from "./postFunnelReport";
 import { loadReport, type Report, type ReportRange } from "./report";
-import { RETURN_ROUTE_METRIC_PREFIX, returnRouteReportOf, type ReturnRouteReport } from "./returnRoutes";
+import { RETURN_ROUTE_METRIC_PREFIX, returnRouteReportOf, routeWeeks, type ReturnRouteReport } from "./returnRoutes";
 import { loadSearchDemand, type SearchDemandReport } from "./searchDemandReport";
 import type { TransitionReport } from "./transitions";
 
@@ -56,7 +56,8 @@ const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
 const dayText = (v: Date | null | undefined) => (v instanceof Date ? v.toISOString().slice(0, 10) : null);
 const orNull = async <T>(task: Promise<T>): Promise<T | null> => task.catch(() => null);
 
-export async function loadOpsExtras(from: string, until: string): Promise<OpsExtras> {
+// today: KST day, for the 반환 경로 table's finished-weeks window
+export async function loadOpsExtras(from: string, until: string, today: string): Promise<OpsExtras> {
   const [returns, custodyFound, staffed, campus, signIns, returnRoutes] = await Promise.all([
     orNull(
       prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "PostReturn" WHERE "revoked_at" IS NULL AND ${kst("created_at")} >= ${from}::date AND ${kst("created_at")} < ${until}::date`.then((r) => num(r[0]?.n)),
@@ -110,12 +111,16 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
           orderBy: { day: "asc" },
           select: { day: true },
         });
-        const rows = await prisma.metricDaily.groupBy({
-          by: ["metric"],
-          where: { day: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) }, metric: { startsWith: RETURN_ROUTE_METRIC_PREFIX } },
-          _sum: { value: true },
-        });
-        return returnRouteReportOf(rows.map((r) => [r.metric, r._sum.value ?? 0] as [string, number]), dayText(first?.day), dayText(firstMember?.day));
+        // only whole finished weeks are read (lib/metrics/returnRoutes.ts routeWeeks)
+        const window = routeWeeks(from, until, today);
+        const rows = window
+          ? await prisma.metricDaily.groupBy({
+              by: ["metric"],
+              where: { day: { gte: new Date(`${window.from}T00:00:00Z`), lt: new Date(`${window.until}T00:00:00Z`) }, metric: { startsWith: RETURN_ROUTE_METRIC_PREFIX } },
+              _sum: { value: true },
+            })
+          : [];
+        return returnRouteReportOf(rows.map((r) => [r.metric, r._sum.value ?? 0] as [string, number]), dayText(first?.day), dayText(firstMember?.day), window);
       })(),
     ),
   ]);
@@ -202,7 +207,7 @@ export async function loadOpsDashboard(range: ReportRange, today: string): Promi
       .catch(() => null),
     loadTransitions(range.from, range.until),
     loadSearchDemand(range.from, range.until, today),
-    loadOpsExtras(range.from, range.until),
+    loadOpsExtras(range.from, range.until, today),
     loadSearchSuccess(range.from, range.until),
     loadReturnCohorts(range.from, range.until),
   ]);
