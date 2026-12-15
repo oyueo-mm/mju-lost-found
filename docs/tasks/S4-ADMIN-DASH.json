@@ -2,12 +2,12 @@
   "schema": "mju-find-task-v1",
   "id": "S4-ADMIN-DASH",
   "goal": "관리자 운영 통계 탭을 8개 영역(개요·방문·행동·검색·등록 전환·반환·서버·상세)으로 재구성하고, 미측정·표본 부족·진행 중을 구분해 보이며, Preview의 Google 로그인 성공 0건 불일치 원인을 조사한다. 수집 범위·개인정보 정책은 약화하지 않는다.",
-  "status": "in_progress",
+  "status": "done",
   "priority": "P1",
   "risk": "high",
   "thread": "관리자 분석 대시보드 전면 개편",
   "branch": "claude/project-thread-f1haiw",
-  "prs": [55],
+  "prs": [55, 59],
   "head": null,
   "scope": {
     "files": [
@@ -52,10 +52,10 @@
   },
   "approvals": [],
   "merge": { "state": "merged" },
-  "deploy": { "target": "preview", "state": "pending" },
+  "deploy": { "target": "preview", "state": "deployed" },
   "wait": null,
-  "checkpoint": "PR #55 소유자 병합(2026-12-16 KST). 후속: 내보내기 파일 관리자 페이지뷰 열 권한 조건(별도 PR)",
-  "remaining": ["내보내기 권한 후속 PR 병합", "자동 Preview 배포 뒤 실제 데이터로 화면 확인(관리자 Preview 계정 필요)"],
+  "checkpoint": "PR #55·#59 소유자 병합, 자동 Preview 배포(a917370 이후). 2026-12-16 KST: Preview 실데이터 화면 확인(소유자 Chrome, 관리자 세션), 권한 5단계 화면·Excel·CSV 일치 53개 검사 통과(admin-stats-permissions.mjs, 로컬 임시 DB)",
+  "remaining": [],
   "next_steps": [],
   "decisions": [
     {
