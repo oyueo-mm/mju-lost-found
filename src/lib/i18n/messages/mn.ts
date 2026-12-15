@@ -57,7 +57,7 @@ export const mn: Dictionary = {
 
   "footer.tagline":
     "Мёнжи их сургуулийн оюутнуудад зориулсан гээгдсэн эд зүйл бүртгэх, хайх, холбоо барих үйлчилгээ.",
-  "footer.disclaimer": "MJU Find багаас ажиллуулдаг.",
+  "footer.disclaimer": "명지대학교 분실물 센터 үйл ажиллагааны баг ажиллуулдаг.",
   "footer.contact": "Ажиллуулах багтай холбогдох",
   "footer.developerContact": "Хөгжүүлэгчтэй холбогдох",
   "footer.copyright":

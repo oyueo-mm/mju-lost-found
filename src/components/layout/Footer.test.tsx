@@ -49,7 +49,7 @@ describe("Footer contact", () => {
     expect(html).toContain('href="mailto:oyueo.mm@mju.ac.kr"');
     expect(html).not.toContain("oyeo.mm@");
     expect(html).toContain(ko["footer.disclaimer"]);
-    expect(ko["footer.disclaimer"]).toContain("MJU Find 운영팀이 운영합니다");
+    expect(ko["footer.disclaimer"]).toContain("명지대학교 분실물 센터 운영팀이 운영합니다");
     // never claims official university operation, nor adds a "비공식" label
     expect(ko["footer.disclaimer"]).not.toMatch(/공식|비공식|학생이 개발/);
   });

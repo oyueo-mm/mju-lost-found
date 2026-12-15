@@ -66,7 +66,7 @@ export const ko = {
 
   // ---------- Footer ----------
   "footer.tagline": "명지대학교 학생을 위한 분실물 등록·검색·연락 서비스입니다.",
-  "footer.disclaimer": "명지대학교 분실물 센터는 MJU Find 운영팀이 운영합니다.",
+  "footer.disclaimer": "명지대학교 분실물 센터 운영팀이 운영합니다.",
   "footer.contact": "운영팀 문의",
   "footer.developerContact": "개발자 문의",
   "footer.copyright":

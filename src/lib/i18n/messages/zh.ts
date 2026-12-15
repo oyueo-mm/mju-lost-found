@@ -56,7 +56,7 @@ export const zh: Dictionary = {
   "brand.description": "为明知人打造的智能失物招领中心",
 
   "footer.tagline": "面向明知大学学生的失物登记、搜索与联系服务。",
-  "footer.disclaimer": "由 MJU Find 运营团队运营。",
+  "footer.disclaimer": "由 명지대학교 분실물 센터 运营团队运营。",
   "footer.contact": "联系运营团队",
   "footer.developerContact": "开发者联系",
   "footer.copyright": "© {year} 명지대학교 분실물 센터。如需反馈特定帖子、消息或用户，请使用该页面的举报功能。",
