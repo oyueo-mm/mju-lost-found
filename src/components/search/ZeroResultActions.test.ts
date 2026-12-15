@@ -7,6 +7,9 @@ describe("0건 화면 알림 링크", () => {
     expect(keywordAlertHref(" 검정  지갑 ", "found")).toBe("/me/keyword-alerts?from=zero&keyword=%EA%B2%80%EC%A0%95+%EC%A7%80%EA%B0%91&type=found");
     expect(keywordAlertHref("a", "admin")).toBe("/me/keyword-alerts?from=zero");
     expect(keywordAlertHref(undefined, undefined)).toBe("/me/keyword-alerts?from=zero");
-    expect(new URL(keywordAlertHref("가".repeat(300), "lost"), "https://x.test").searchParams.get("keyword")?.length).toBeLessThanOrEqual(50);
+    // too long for the form, or a sentence (AI search): nothing filled in
+    expect(keywordAlertHref("가".repeat(300), "lost")).toBe("/me/keyword-alerts?from=zero&type=lost");
+    expect(keywordAlertHref("어제 도서관에서 잃어버린 검정 지갑", "found")).toBe("/me/keyword-alerts?from=zero&type=found");
+    expect(keywordAlertHref("검정 가죽 지갑", "found")).toContain("keyword=");
   });
 });

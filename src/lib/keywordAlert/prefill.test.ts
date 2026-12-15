@@ -12,6 +12,9 @@ describe("키워드 알림 미리 채우기 (0건 화면)", () => {
   it("drops words the form would refuse and an unknown board", () => {
     expect(keywordAlertPrefillOf({ from: "zero", keyword: "a", type: "admin" })).toEqual({ keyword: "", postType: "all", fromZero: true });
     expect(keywordAlertPrefillOf({ from: "zero", keyword: "가".repeat(200) })?.keyword).toBe("");
+    // a sentence is not an alert keyword (matched as one phrase): left empty
+    expect(keywordAlertPrefillOf({ from: "zero", keyword: "어제 도서관에서 잃어버린 검정 지갑" })?.keyword).toBe("");
+    expect(keywordAlertPrefillOf({ from: "zero", keyword: "검정 가죽 지갑" })?.keyword).toBe("검정 가죽 지갑");
     expect(keywordAlertPrefillOf({ keyword: ["지갑", "카드"], type: ["lost"] })).toEqual({ keyword: "지갑", postType: "lost", fromZero: false });
   });
 

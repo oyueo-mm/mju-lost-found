@@ -10,10 +10,22 @@ export type KeywordAlertPrefill = { keyword: string; postType: KeywordAlertPostT
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+// An alert matches its keyword as one phrase inside a post (matcher.ts), so
+// a sentence typed into AI search ("어제 도서관에서 잃어버린 검정 지갑")
+// would almost never match and would keep places and times as the user's
+// own alert words. Only short searches -- up to this many words -- are
+// carried over; anything longer leaves the field empty with a hint.
+export const KEYWORD_PREFILL_MAX_WORDS = 3;
+
+export function prefillableWords(q: string | undefined): string {
+  const words = (q ?? "").trim().replace(/\s+/g, " ");
+  if (words.length < KEYWORD_MIN_LENGTH || words.length > KEYWORD_MAX_LENGTH) return "";
+  return words.split(" ").length <= KEYWORD_PREFILL_MAX_WORDS ? words : "";
+}
+
 export function keywordAlertPrefillOf(params: Record<string, string | string[] | undefined>): KeywordAlertPrefill {
   const fromZero = first(params.from) === "zero";
-  const raw = (first(params.keyword) ?? "").trim().replace(/\s+/g, " ");
-  const keyword = raw.length >= KEYWORD_MIN_LENGTH && raw.length <= KEYWORD_MAX_LENGTH ? raw : "";
+  const keyword = prefillableWords(first(params.keyword));
   const type = first(params.type);
   const postType: KeywordAlertPostTypeValue = type === "lost" || type === "found" ? type : "all";
   if (!fromZero && !keyword) return null;
