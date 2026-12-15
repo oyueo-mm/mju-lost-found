@@ -289,3 +289,34 @@ describe("hook entry point", () => {
     expect(execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: "not json", encoding: "utf8" })).toBe("");
   });
 });
+
+// 2026-12-15: Next.js 동적 라우트 파일(`[id]`)은 이름으로 지정한 파일이므로 staging을 허용한다.
+// 글롭·실존하지 않는 대괄호 경로·폴더·경로 매직은 계속 광범위 staging으로 거부한다.
+describe("bracket paths in git add / commit", () => {
+  const route = "src/app/(main)/post/[id]/page.tsx";
+  it("allows an existing bracket file only as a literal pathspec (git treats [id] as a glob otherwise)", () => {
+    expect(d(`git --literal-pathspecs add -- "${route}"`)).toBe("allow");
+    expect(d(`git add ":(literal)${route}"`)).toBe("allow");
+    expect(d(`git --literal-pathspecs add "${route}" src/lib/a.ts`)).toBe("allow");
+    expect(d(`git --literal-pathspecs commit -m x -- "${route}"`)).toBe("allow");
+  });
+  it("rejects a bracket path without the literal form, even when the file exists", () => {
+    for (const cmd of [`git add "${route}"`, `git add -- "${route}"`, `git commit -m x -- "${route}"`, 'git add "[a-z]"']) expect(d(cmd), cmd).toBe("deny");
+  });
+  it("still rejects globs, directories and other pathspec magic, literal or not", () => {
+    for (const cmd of [
+      'git --literal-pathspecs add "src/app/(main)/post/[id]"',
+      'git --literal-pathspecs add src/app',
+      'git --literal-pathspecs add .',
+      'git --literal-pathspecs add -A',
+      'git add "src/**/*.tsx"',
+      'git add "src/app/(main)/post/?id?/page.tsx"',
+      'git add ":(literal,top)src/app/(main)/post/[id]/page.tsx"',
+      'git add ":(literal)src/app"',
+      'git add ":(glob)src/**"',
+      'git add ":/"',
+      "git add .",
+      "git add src/app",
+    ]) expect(d(cmd), cmd).toBe("deny");
+  });
+});

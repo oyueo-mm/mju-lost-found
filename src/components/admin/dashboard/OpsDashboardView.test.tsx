@@ -60,7 +60,9 @@ describe("운영 통계 대시보드", () => {
 
   it("does not make up a return rate, and keeps completion apart from returns", async () => {
     const html = await render();
-    expect(html).toContain("실제 반환율은 아직 측정하지 않습니다");
+    expect(html).toContain("실제 반환(주인이 물건을 받은 것)은 확인하지 않습니다");
+    expect(html).toContain("완료 표시 기준이므로 실제 반환율과 같지 않습니다");
+    expect(html).not.toContain("반환율</span>");
     expect(html).toContain("작성자 완료 표시");
     expect(html).toContain("채팅에서 확인된 반환");
     expect(html).toContain("물건을 찾았다는 뜻은 아닙니다");
@@ -128,6 +130,30 @@ describe("운영 통계 대시보드", () => {
     const all = await render({ extras }, { showAdminActivity: true });
     expect(all).toContain("2026-11-20부터 집계");
     expect(all).toContain("운영 측 · 습득물");
+  });
+
+  it("반환 코호트: a young cohort is 진행 중, few completion times are 표본 부족, and nothing is 0% by default", async () => {
+    const { returnCohortsOf } = await import("@/lib/metrics/returnCohort");
+    const now = Date.parse("2026-12-15T03:00:00Z");
+    const posts = Array.from({ length: 3 }, (_, i) => ({ type: "found" as const, createdAt: now - (i + 1) * 3_600_000, campus: "인문캠퍼스", custody: false, done: i === 0, doneAt: i === 0 ? now - 1_000 : null }));
+    const html = await render({ cohorts: returnCohortsOf(posts, now) });
+    expect(html).toContain('data-stats-section="반환 코호트 (등록 기준)" data-stats-level="2"');
+    expect(html).toContain("진행 중");
+    expect(html).toContain("표본 부족 (1건)");
+    expect(html).toContain("등록 후 7일이 지난 글 없음");
+    expect(html).not.toMatch(/>0%</);
+
+    expect(await render({ cohorts: null })).toContain("반환 코호트를 읽지 못했습니다");
+    expect(await render()).toContain("이 기간에 등록된 게시글이 없습니다.");
+  });
+
+  it("검색 성공: 미측정 before its first day, 부터 집계 when partly measured, a rate past the sample size", async () => {
+    expect(await render({ searchSuccess: { since: null, searches: 0, detail: 0 } })).toContain("수집 전 기간");
+    expect(await render({ searchSuccess: { since: "2026-12-20", searches: 0, detail: 0 } })).toContain("수집 전 기간");
+    const partly = await render({ searchSuccess: { since: "2026-12-10", searches: 40, detail: 10 } });
+    expect(partly).toContain("2026-12-10부터 집계");
+    expect(partly).toContain("25%");
+    expect(await render({ searchSuccess: { since: "2026-11-01", searches: 4, detail: 2 } })).toContain("표본 부족 (2/4)");
   });
 
   it("shows a funnel without counters as 미측정, not as 0%", async () => {

@@ -5,6 +5,7 @@ import { BarList, GroupedBarChart, Meter, StackedBarChart } from "@/components/a
 import { biggestDropLine, FlowRows, FunnelChart, PairBars, RankList } from "@/components/admin/dashboard/charts";
 import { Area, Count, DeltaNote, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
 import { ReturnRouteView } from "@/components/admin/dashboard/ReturnRouteView";
+import { ReturnCohortView } from "@/components/admin/dashboard/ReturnCohortView";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
 import { deltaOf, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
@@ -187,6 +188,10 @@ export function OpsDashboardView({
   const searchScreen = transitions.screens.find((s) => s.kind === "search");
   const searchToPost = searchScreen?.next.find((n) => n.to === "post")?.count ?? 0;
   const searchNext = searchScreen ? searchScreen.outbound + searchScreen.exits : 0;
+  // 검색 성공 (30분 내 상세): its own start day, like the other step counters
+  const searchSuccess = data.searchSuccess;
+  const searchSuccessMeasured = searchSuccess.since !== null && searchSuccess.since < report.range.until;
+  const searchSuccessPartial = searchSuccessMeasured && searchSuccess.since! > report.range.from ? `${searchSuccess.since}부터 집계` : undefined;
 
   // 게시글 등록 전환
   const funnelMeasured = data.funnelSince !== null && data.funnelSince < report.range.until;
@@ -585,14 +590,25 @@ export function OpsDashboardView({
           </ul>
         }
       >
-        <KpiGrid>
+        <KpiGrid columns="lg:grid-cols-5">
           <Kpi label="검색 이용" value={<Count value={searchTotal} unit="회" />} delta={<DeltaNote delta={compare(searchTotal, sum(pt?.searchKeyword ?? null, pt?.searchSemantic ?? null, pt?.searchImage ?? null), ["searchKeyword", "searchSemantic", "searchImage"])} basis={basis} />} note={notes(partial("searchKeyword", "searchSemantic", "searchImage"), "키워드·AI·이미지 합계")} />
           <Kpi label="결과 없는 검색" value={<RateValue rate={zeroRate} />} note={demandMeasured ? notes(demandPartial, `${fmt(demand.zero)}회 / 낱말 집계 검색 ${fmt(demand.searches)}회`) : "검색 낱말 집계 전"} help={<p>좁힘 필터(캠퍼스·기간 등) 없이 찾았는데 결과가 0건이었던 비율입니다. 통합 검색과 두 게시판 검색을 합친 값입니다.</p>} />
           <Kpi
             label="검색 후 상세 열람"
             value={<RateValue rate={rateOf(transitionsMeasured ? searchToPost : null, transitionsMeasured ? searchNext : null)} />}
             note={notes(transitionsPartial, "검색 화면 → 게시글 상세로 바로 이동")}
-            help={<p>검색 화면에서 다음으로 게시글 상세를 연 비율(화면 이동 집계)입니다. 상세를 열어 본 것이지 <b>물건을 찾았다는 뜻은 아닙니다</b>. 게시판 안의 검색은 포함하지 않습니다. 검색 성공 지표(검색 후 일정 시간 안의 상세 열람)는 별도로 정의할 예정입니다.</p>}
+            help={<p>검색 화면에서 다음으로 게시글 상세를 연 비율(화면 이동 집계)입니다. 상세를 열어 본 것이지 <b>물건을 찾았다는 뜻은 아닙니다</b>. 게시판 안의 검색은 포함하지 않습니다.</p>}
+          />
+          <Kpi
+            label="검색 성공 (30분 내 상세)"
+            value={<RateValue rate={rateOf(searchSuccessMeasured ? searchSuccess.detail : null, searchSuccessMeasured ? searchSuccess.searches : null)} />}
+            note={searchSuccessMeasured ? notes(searchSuccessPartial, `${fmt(searchSuccess.detail)}회 / 검색 화면 ${fmt(searchSuccess.searches)}회`) : "수집 전 기간"}
+            help={
+              <p>
+                검색 화면을 연 뒤 <b>같은 탭에서 30분 안에</b> 게시글 상세를 하나 이상 연 비율입니다(검색 화면 1회에 최대 1번). 바로 다음 화면이 아니어도 셉니다. 게시판 안의 검색과 대부분의 새 탭 상세는 들어가지 않습니다(탭 복제처럼 브라우저가 탭 정보를 복사하면 같은 검색이 두 번 셀 수 있어 드물게 비율이 높게 나옵니다). 상세를 연 것이지 물건을 찾았다는 뜻은 아닙니다.
+                {searchSuccess.since ? ` ${searchSuccess.since}부터 집계합니다.` : " 이 기능 배포일부터 집계합니다."}
+              </p>
+            }
           />
           <Kpi label="정한 낱말이 없는 검색" value={<Count value={demandMeasured ? demand.other : null} unit="회" />} note={notes(demandPartial, "내용은 저장하지 않음")} />
         </KpiGrid>
@@ -794,7 +810,7 @@ export function OpsDashboardView({
           <ul>
             <li><b>작성자 완료 표시</b>: 작성자가 게시글을 &lsquo;찾음/완료&rsquo;로 바꾸고 되돌리지 않은 건수입니다. 실제 물품 반환을 확인한 수치가 아닙니다. 상태 변경 이력은 {sinceLabel("completed")}부터 있습니다.</li>
             <li><b>채팅에서 확인된 반환</b>: 채팅방에서 반환 완료를 기록하고 취소하지 않은 건수입니다. 채팅 밖에서 돌려준 경우는 들어가지 않습니다.</li>
-            <li>실제 반환율(등록 대비 반환 비율과 걸린 시간)은 아직 측정하지 않습니다. 반환 코호트 지표가 생기면 이 영역에 추가됩니다.</li>
+            <li><b>반환 코호트</b>: 이 기간에 등록된 글이 완료 표시까지 간 비율과 걸린 시간입니다. 완료 표시 기준이므로 실제 반환율과 같지 않습니다.</li>
           </ul>
         }
       >
@@ -805,7 +821,8 @@ export function OpsDashboardView({
           <Kpi label="채팅 메시지" value={<Count value={totals.messages} unit="개" />} note={partial("messages")} />
           <Kpi label="AI 추천 노출" value={<Count value={totals.recommend} unit="회" />} note={partial("recommend") ?? "게시글에 비슷한 글 추천을 보여 준 횟수"} />
         </KpiGrid>
-        <Note>실제 반환율은 아직 측정하지 않습니다. 완료 표시는 작성자가 바꾼 상태이고, 채팅에서 확인된 반환은 채팅방에서 끝난 반환만 셉니다.</Note>
+        <Note>실제 반환(주인이 물건을 받은 것)은 확인하지 않습니다. 완료 표시는 작성자가 바꾼 상태이고, 채팅에서 확인된 반환은 채팅방에서 끝난 반환만 셉니다.</Note>
+        <ReturnCohortView cohorts={data.cohorts} historySince={sinceLabel("completed")} />
         <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* An all-zero trend says nothing the 0건 tile above doesn't already say. */}
           {trend && (totals.completed ?? 0) > 0 ? (

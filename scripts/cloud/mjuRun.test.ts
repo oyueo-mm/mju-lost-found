@@ -46,6 +46,24 @@ describe("mju-run commit", () => {
     expect(g(w.work, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual(["a.txt", "b.txt"]);
     expect(g(w.work, "status", "--porcelain")).toContain("?? c.txt");
   });
+  it("stages a bracket-named file by its literal name and never the glob matches (Next dynamic routes)", () => {
+    mkdirSync(join(w.work, "r/[id]"), { recursive: true });
+    mkdirSync(join(w.work, "r/i"), { recursive: true });
+    writeFileSync(join(w.work, "r/[id]/p.txt"), "route\n");
+    writeFileSync(join(w.work, "r/i/p.txt"), "sibling\n");
+    const r = mju(w.work, "commit", "-F", "tmp/msg.txt", "--", "r/[id]/p.txt");
+    expect(r.code, r.err).toBe(0);
+    expect(g(w.work, "show", "--name-only", "--format=", "HEAD")).toBe("r/[id]/p.txt");
+    expect(g(w.work, "status", "--porcelain")).toContain("?? r/i/");
+  });
+  it("does not let a bracket pattern pick other files", () => {
+    writeFileSync(join(w.work, "a.txt"), "a2\n");
+    const head = g(w.work, "rev-parse", "HEAD");
+    const r = mju(w.work, "commit", "-m", "x", "--", "[a-z].txt");
+    expect(r.code).not.toBe(0);
+    expect(g(w.work, "rev-parse", "HEAD")).toBe(head);
+    expect(g(w.work, "diff", "--cached", "--name-only")).toBe("");
+  });
   it("refuses broad staging arguments and folders", () => {
     expect(mju(w.work, "commit", "-m", "x", "--", ".").code).toBe(3);
     expect(mju(w.work, "commit", "-m", "x", "--", "-A").code).toBe(3);
@@ -187,5 +205,42 @@ describe("mju-run check and redaction", () => {
     const diff = `+++ b/f.ts\n@@ -0,0 +1,3 @@\n+const ok = 1;\n+const mail = "${mail}";\n+const phone = "${phone}";\n`;
     expect(scanAddedLines(diff).map((h) => `${h.line}:${h.kind}`)).toEqual(["2:이메일 주소", "3:휴대전화 번호"]);
     expect(scanAddedLines(`+++ b/t.ts\n@@ -0,0 +1 @@\n+const t = "user@example.com";\n`)).toEqual([]);
+  });
+  it("scans added lines that start with `++ ` (shown as `+++ ` inside a hunk) instead of treating them as file headers", () => {
+    const mail = ["someone", "gmail.com"].join("@");
+    const diff = `diff --git a/f.ts b/f.ts\n--- a/f.ts\n+++ b/f.ts\n@@ -0,0 +1,2 @@\n+ok\n+++ x = "${mail}"\ndiff --git a/g.ts b/g.ts\n--- a/g.ts\n+++ b/g.ts\n@@ -1 +1,2 @@\n+const y = 2;\n+++ z = "${mail}"\n`;
+    expect(scanAddedLines(diff).map((h) => `${h.file}:${h.line}:${h.kind}`)).toEqual(["f.ts:2:이메일 주소", "g.ts:2:이메일 주소"]);
+  });
+  it("allows the three published policy addresses only in the exact policy archive file, and nothing else there", () => {
+    const pub = ["mjusmartlostfound", "gmail.com"].join("@");
+    const supabase = ["privacy", "supabase.io"].join("@");
+    const vercel = ["privacy", "vercel.com"].join("@");
+    const mkA = (file: string, body: string) => `+++ b/${file}\n@@ -0,0 +1 @@\n+${body}\n`;
+    const kindsA = (d: string) => scanAddedLines(d).map((h) => h.kind);
+    // the two processor contacts: allowed in that file, flagged anywhere else (and a swapped address is not allowed)
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", `${supabase} ${vercel} ${pub}`))).toEqual([]);
+    expect(kindsA(mkA("src/lib/policy/archives/other.json", supabase))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("docs/x.md", vercel))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", ["support", "vercel.com"].join("@")))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", `${supabase}.evil.kr`))).toEqual(["이메일 주소"]);
+    const other = ["someone", "gmail.com"].join("@");
+    const phone = ["010", "1234", "5678"].join("-");
+    const archive = "src/lib/policy/archives/c8fc5cb.json";
+    const mk = (file: string, body: string) => `+++ b/${file}\n@@ -0,0 +1 @@\n+${body}\n`;
+    const kinds = (d: string) => scanAddedLines(d).map((h) => h.kind);
+    // exact path + exact public address: allowed (also inside href="mailto:...")
+    expect(kinds(mk(archive, `<a href=\\"mailto:${pub}\\">${pub}</a>`))).toEqual([]);
+    // same address anywhere else is still flagged
+    expect(kinds(mk("src/lib/policy/archives/other.json", pub))).toEqual(["이메일 주소"]);
+    expect(kinds(mk("src/lib/policy/archives/c8fc5cb.json.bak", pub))).toEqual(["이메일 주소"]);
+    expect(kinds(mk("README.md", pub))).toEqual(["이메일 주소"]);
+    // another address, a look-alike, or extra characters around it are flagged even in that file
+    expect(kinds(mk(archive, other))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `x${pub}`))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `${pub}.evil.kr`))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `${pub} ${other}`))).toEqual(["이메일 주소"]);
+    // other checks are not relaxed there
+    expect(kinds(mk(archive, `${pub} ${phone}`))).toEqual(["휴대전화 번호"]);
+    expect(kinds(mk(archive, `github_pat_${"x".repeat(50)}`))).toContain("GitHub 토큰");
   });
 });
