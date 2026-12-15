@@ -49,6 +49,10 @@
 
 출시 전 검증(2026-12-13): 재사용 E2E 하네스 `scripts/e2e/release-check.mjs`(Chromium, `--browser webkit`으로 Safari 기기 에뮬레이션)와 절차 [release-verification.md](operations/release-verification.md). 로컬 에뮬레이션 7개 검사 통과(두 엔진), 실제 Preview(Chrome) 확인 완료. 남은 것: 실제 iPhone 실기기(미확인), Preview 관리자 계정 통계 확인, Production 승인.
 
+## 단계 4 — 다음 서비스 개선 후보 (조사 2026-12-15, 소유자 선택 대기)
+
+9개 관점(매칭, 반환율, 검색 성공, 유입·재방문, 담당자 등록, 에브리타임, SEO·GEO, 비용, 모바일)의 후보 40여 개와 권장 1차 묶음: [SERVICE_IMPROVEMENT_CANDIDATES.md](SERVICE_IMPROVEMENT_CANDIDATES.md). 구현은 소유자가 고른 항목만, 단계 3 출시 PR과 분리한다.
+
 ## 백로그 (작은 개선·기술 부채)
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
