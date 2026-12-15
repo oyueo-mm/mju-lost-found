@@ -84,10 +84,16 @@ describe("splitEverytimeLink", () => {
     }
   });
 
-  it("유효한 URL이 여러 개면 첫 번째를 버튼으로, 나머지도 중복 표시하지 않는다", () => {
+  it("유효한 URL이 여러 개면 첫 번째만 버튼으로 옮기고 나머지는 본문에 그대로 남긴다", () => {
     const r = splitEverytimeLink("a https://everytime.kr/1/v/1 b https://everytime.kr/2/v/2 https://evil.com/z");
     expect(r.url).toBe("https://everytime.kr/1/v/1");
-    expect(r.text).toBe("a  b  https://evil.com/z");
+    expect(r.text).toBe("a  b https://everytime.kr/2/v/2 https://evil.com/z");
+  });
+
+  it("같은 URL이 두 번 나와도 버튼이 된 첫 번째만 빠진다", () => {
+    const r = splitEverytimeLink("https://everytime.kr/1/v/1\n본문\nhttps://everytime.kr/1/v/1");
+    expect(r.url).toBe("https://everytime.kr/1/v/1");
+    expect(r.text).toBe("본문\nhttps://everytime.kr/1/v/1");
   });
 
   it("유효한 URL과 위장 URL이 섞이면 위장 URL은 남기고 유효한 것만 버튼이 된다", () => {

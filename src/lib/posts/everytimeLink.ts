@@ -30,8 +30,9 @@ export function splitEverytimeLink(description: string): EverytimeSplit {
       const core = match.replace(TRAILING, "");
       const tail = match.slice(core.length);
       const valid = everytimePostUrl(core);
-      if (!valid) return match;
-      url ??= valid;
+      // 버튼이 된 첫 URL만 본문에서 뺀다. 두 번째 이후 에브리타임 링크는 본문에 그대로 남겨 정보를 잃지 않는다.
+      if (!valid || url !== null) return match;
+      url = valid;
       return tail;
     });
     // URL만 있던 줄은 줄째 없앤다.
