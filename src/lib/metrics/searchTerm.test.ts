@@ -31,6 +31,7 @@ describe("searchTermOf: only vocabulary words are kept", () => {
     expect(searchTermOf("검정지갑")).toMatchObject({ term: "검정 지갑", exact: true });
     expect(searchTermOf("에어팟프로케이스")).toMatchObject({ term: "에어팟 프로 케이스", exact: true });
     expect(searchTermOf("지갑을")).toMatchObject({ term: "지갑", exact: true });
+    expect(searchTermOf("지갑이요")).toMatchObject({ term: "지갑", exact: true });
     expect(searchTermOf("에어팟이랑 충전기")).toMatchObject({ term: "에어팟 충전기", exact: true });
     expect(searchTermOf("키가")).toMatchObject({ term: "키", exact: true });
   });
