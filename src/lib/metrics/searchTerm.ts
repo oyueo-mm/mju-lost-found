@@ -85,7 +85,9 @@ export function normalizeSearchText(raw: string | null | undefined): string {
 }
 
 // One particle, or two in a row ("가방이요": 이 + 요).
-const isParticles = (s: string) => PARTICLES.includes(s) || PARTICLES.some((p) => s.startsWith(p) && PARTICLES.includes(s.slice(p.length)));
+// The second only after a word of two or more characters.
+const isParticles = (s: string, last: string) =>
+  PARTICLES.includes(s) || (last.length >= 2 && PARTICLES.some((p) => s.startsWith(p) && PARTICLES.includes(s.slice(p.length))));
 
 type Piece = VocabularyWord | { word: string; kind: "number" };
 // One model number: a letter at most, one to three ASCII digits, not part of
@@ -98,10 +100,13 @@ const MODEL_NUMBER = /[a-z]?[0-9]{1,3}(?![0-9])/y;
 // word only stands alone; a particle may end the word ("지갑을").
 function piecesOf(token: string, numbers: boolean): Piece[] | null {
   if (token.length > MAX_TOKEN_CHARS) return null;
+  // The word itself, without one particle, or without two in a row -- the
+  // second only from a base of two or more characters, so a one-character
+  // word (a surname such as 공) never absorbs a name made of particles.
   const bases = [token];
-  for (const base of bases) {
-    if (bases.length > 6) break;
-    for (const p of PARTICLES) if (base.length > p.length && base.endsWith(p) && !bases.includes(base.slice(0, -p.length))) bases.push(base.slice(0, -p.length));
+  for (const p of PARTICLES) if (token.length > p.length && token.endsWith(p)) bases.push(token.slice(0, -p.length));
+  for (const one of bases.slice(1)) {
+    for (const p of PARTICLES) if (one.length > p.length + 1 && one.endsWith(p)) bases.push(one.slice(0, -p.length));
   }
   for (const base of bases) {
     const whole = VOCABULARY.get(base);
@@ -122,7 +127,7 @@ function piecesOf(token: string, numbers: boolean): Piece[] | null {
       const m = MODEL_NUMBER.exec(token);
       if (m && !reach[i + m[0].length]) reach[i + m[0].length] = [...before, { word: m[0], kind: "number" }];
     }
-    if (i > 0 && isParticles(token.slice(i)) && before.length) return before;
+    if (i > 0 && isParticles(token.slice(i), before.at(-1)?.word ?? "") && before.length) return before;
   }
   return reach[token.length];
 }
