@@ -59,6 +59,7 @@
 |---|---|---|
 | S4-ET-ORIGINAL | 게시글 본문의 에브리타임 원본 글 URL을 '채팅하기' 옆 '에브리타임 원본 글' 테두리 버튼으로 표시(렌더 시에만 처리, DB 원문 불변, https·정확한 호스트 everytime.kr/www.everytime.kr·`/<게시판>/v/<글번호>` 경로만 허용, 본문에서는 URL 제거) | 구현·테스트 완료, PR 검토 중(Preview 반영 후 갱신). 파일: `src/lib/posts/everytimeLink.ts`, `EverytimeOriginalLink.tsx`, 상세 화면 `post/[id]/page.tsx` |
 | S4-ADMIN-DASH | 관리자 운영 통계 대시보드 전면 개편(8개 영역·2단계 목차·상태 구분)과 Preview 로그인 성공 0건 원인 조사 | 완료: PR #55·#59·#60 병합, Preview 반영·실데이터 확인, 권한별 화면·내보내기 일치 검사 통과(Production 미반영). 후속: 로컬 검증 스크립트의 임시 DB 표식 확인·합성 캡처 표시·검증 기록. 구조·정의·확장 지점·검증 기록: [admin-dashboard.md](operations/admin-dashboard.md), 공유 메뉴 검증 기록: [share-menu.md](operations/share-menu.md), 작업 기록 [S4-ADMIN-DASH](tasks/S4-ADMIN-DASH.json). R-1·S-2·C-1은 해당 영역에 붙인다 |
+| S4-BUNDLE1 | 권장 1차 묶음(측정 → 전환 → 공급·노출) | 측정 #61(R-1·S-2·C-1)·전환 #67(S-1) 병합. 독립 검증 pass, 병합 대기: #64(R-2 반환 경로), #68(R-3 상태 확인 알림), #69(S-1 후속), #70(M-2 알림 이형), #71(G-1 구조화 데이터·G-2 `/guide`), #72(E-1 에브리타임 글 복사, auto-merge). 검증 대기: #75(O-2 사진 모자이크). 남음: O-1 담당자 빠른 등록(이미지 추천 범위 결정·O-3 담당자 지정 선행), R-2 주 단위 집계 후속, Preview 측정 확인, C-1 기록(출시 뒤 7일). 작업 기록 [S4-BUNDLE1](tasks/S4-BUNDLE1.json) |
 
 ## 백로그 (작은 개선·기술 부채)
 
