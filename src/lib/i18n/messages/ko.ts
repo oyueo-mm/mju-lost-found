@@ -85,6 +85,7 @@ export const ko = {
   "footer.link.privacy": "개인정보처리방침",
   "footer.link.community": "운영정책",
   "footer.link.accountGuide": "계정 안내",
+  "footer.link.findGuide": "분실물 찾는 법",
   "footer.link.feedback": "서비스 개선 제안",
   "footer.link.organizationGuide": "단체 이용 안내",
 

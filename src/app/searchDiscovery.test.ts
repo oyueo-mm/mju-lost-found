@@ -10,6 +10,7 @@ it("publishes only the main public pages on the canonical Production origin", ()
     "https://mju-find.vercel.app/",
     "https://mju-find.vercel.app/lost",
     "https://mju-find.vercel.app/found",
+    "https://mju-find.vercel.app/guide",
   ]);
   expect(robots()).toMatchObject({
     rules: { disallow: expect.arrayContaining(["/admin", "/api/", "/chat", "/me", "/notifications"]) },
