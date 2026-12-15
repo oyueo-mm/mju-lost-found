@@ -33,6 +33,20 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+// 오래된 글 상태 확인 알림 (R-3): relatedId is the post id, the board is in relatedType
+describe("resolveHref -- status check notifications", () => {
+  it("links to the post while it can be shown, and nothing otherwise", async () => {
+    resolvePostTarget.mockResolvedValueOnce({ postKind: "found", id: 9, userId: 1 });
+    expect(await resolveHref(1, "post_managed", "found_post_check_30", 9)).toBe("/post/9?type=found");
+    expect(resolvePostTarget).toHaveBeenCalledWith(-9);
+    resolvePostTarget.mockResolvedValueOnce(null);
+    expect(await resolveHref(1, "post_managed", "lost_post_check_14", 7)).toBeNull();
+    expect(resolvePostTarget).toHaveBeenLastCalledWith(7);
+    // another type with the same relatedType is not a status check
+    expect(await resolveHref(1, "message", "lost_post_check_14", 7)).toBeNull();
+  });
+});
+
 // Phase J-2: the Match domain is gone, so no new relatedType="match"
 // notification is ever created -- but historical rows can still exist and
 // must still render (just without a link) rather than breaking the page.

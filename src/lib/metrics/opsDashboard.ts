@@ -11,6 +11,8 @@ import { loadReport, type Report, type ReportRange } from "./report";
 import { RETURN_ROUTE_METRIC_PREFIX, returnRouteReportOf, type ReturnRouteReport } from "./returnRoutes";
 import { loadSearchDemand, type SearchDemandReport } from "./searchDemandReport";
 import type { TransitionReport } from "./transitions";
+import { STATUS_CHECK_RELATED_TYPES } from "@/lib/posts/statusCheckCodes";
+import { statusCheckPosts, statusCheckReportOf, type StatusCheckReport } from "./statusCheckReport";
 import { ZERO_RESULT_PREFIX } from "./zeroResultCodes";
 import { zeroResultReportOf, type ZeroResultReport } from "./zeroResultReport";
 
@@ -51,6 +53,7 @@ export type OpsDashboard = {
   search: SearchDemandReport;
   searchSuccess: SearchSuccess;
   cohorts: ReturnCohorts | null; // null: could not be read
+  statusChecks: StatusCheckReport | null; // 오래된 글 상태 확인 알림 (R-3); null: could not be read
   extras: OpsExtras;
 };
 
@@ -207,9 +210,42 @@ export async function loadReturnCohorts(from: string, until: string, now = Date.
   }
 }
 
+// 오래된 글 상태 확인 알림 (R-3): notifications sent in the period and whether
+// the post was marked done within 7 days after (real transitions only, as above).
+export async function loadStatusChecks(from: string, until: string, now = Date.now()): Promise<StatusCheckReport | null> {
+  try {
+    const notices = await prisma.notification.findMany({
+      where: { type: "POST_MANAGED", relatedType: { in: STATUS_CHECK_RELATED_TYPES }, createdAt: { gte: kstStart(from), lt: kstStart(until) } },
+      select: { relatedType: true, relatedId: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+      take: COHORT_MAX_POSTS,
+    });
+    const ids = statusCheckPosts(notices);
+    const earliest = notices.reduce((min, n) => Math.min(min, n.createdAt.getTime()), Infinity);
+    const changes =
+      ids.lost.length + ids.found.length === 0
+        ? []
+        : await prisma.postStatusChange.findMany({
+            where: {
+              toStatus: { in: DONE_LABELS },
+              NOT: { fromStatus: { in: DONE_LABELS } },
+              createdAt: { gte: new Date(earliest), lte: new Date(now) },
+              OR: [
+                ...(ids.lost.length ? [{ postType: "lost", postId: { in: ids.lost } }] : []),
+                ...(ids.found.length ? [{ postType: "found", postId: { in: ids.found } }] : []),
+              ],
+            },
+            select: { postType: true, postId: true, createdAt: true },
+          });
+    return statusCheckReportOf(notices, changes, now);
+  } catch {
+    return null;
+  }
+}
+
 export async function loadOpsDashboard(range: ReportRange, today: string): Promise<OpsDashboard> {
   const prev = previousPeriod(range.from, range.until);
-  const [report, previous, funnel, funnelFirst, transitions, search, extras, searchSuccess, cohorts] = await Promise.all([
+  const [report, previous, funnel, funnelFirst, transitions, search, extras, searchSuccess, cohorts, statusChecks] = await Promise.all([
     loadReport(range),
     loadReport({ from: prev.from, until: prev.until, unit: "month" }, { lite: true }).catch(() => null),
     loadFunnelSteps(range.from, range.until),
@@ -221,7 +257,8 @@ export async function loadOpsDashboard(range: ReportRange, today: string): Promi
     loadOpsExtras(range.from, range.until),
     loadSearchSuccess(range.from, range.until),
     loadReturnCohorts(range.from, range.until),
+    loadStatusChecks(range.from, range.until),
   ]);
   const funnelSince = dayText(funnelFirst?.day);
-  return { report, previous, previousDays: prev.days, funnel, funnelSince, transitions, search, searchSuccess, cohorts, extras };
+  return { report, previous, previousDays: prev.days, funnel, funnelSince, transitions, search, searchSuccess, cohorts, statusChecks, extras };
 }

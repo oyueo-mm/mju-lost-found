@@ -7,6 +7,7 @@ import { ZeroResultView } from "@/components/admin/dashboard/ZeroResultView";
 import { Area, Count, DeltaNote, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
 import { ReturnRouteView } from "@/components/admin/dashboard/ReturnRouteView";
 import { ReturnCohortView } from "@/components/admin/dashboard/ReturnCohortView";
+import { StatusCheckView } from "@/components/admin/dashboard/StatusCheckView";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
 import { deltaOf, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
@@ -825,6 +826,7 @@ export function OpsDashboardView({
         </KpiGrid>
         <Note>실제 반환(주인이 물건을 받은 것)은 확인하지 않습니다. 완료 표시는 작성자가 바꾼 상태이고, 채팅에서 확인된 반환은 채팅방에서 끝난 반환만 셉니다.</Note>
         <ReturnCohortView cohorts={data.cohorts} historySince={sinceLabel("completed")} />
+        <StatusCheckView report={data.statusChecks} />
         <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* An all-zero trend says nothing the 0건 tile above doesn't already say. */}
           {trend && (totals.completed ?? 0) > 0 ? (
