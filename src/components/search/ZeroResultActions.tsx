@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { buttonClassName } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/client";
-import { KEYWORD_MAX_LENGTH, KEYWORD_MIN_LENGTH } from "@/lib/keywordAlert/config";
+import { prefillableWords } from "@/lib/keywordAlert/prefill";
 import { trackZeroResult } from "@/lib/metrics/zeroResultClient";
 import { Lost112Notice } from "./Lost112Notice";
 
@@ -18,10 +18,11 @@ import { Lost112Notice } from "./Lost112Notice";
 // nothing is stored until they press 저장 there. A press is counted as a
 // fixed event name (lib/metrics/zeroResult.ts), never with the words.
 
+// Only a short search is filled in (prefillableWords); AI search never is.
 export function keywordAlertHref(q: string | undefined, type: string | undefined): string {
   const params = new URLSearchParams({ from: "zero" });
-  const words = (q ?? "").trim().replace(/\s+/g, " ").slice(0, KEYWORD_MAX_LENGTH);
-  if (words.length >= KEYWORD_MIN_LENGTH) params.set("keyword", words);
+  const words = prefillableWords(q);
+  if (words) params.set("keyword", words);
   if (type === "lost" || type === "found") params.set("type", type);
   return `/me/keyword-alerts?${params.toString()}`;
 }

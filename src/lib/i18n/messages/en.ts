@@ -470,7 +470,7 @@ export const en: Dictionary = {
   "notification.deleteFailed": "Could not delete it.",
 
   "keywordAlert.title": "Keyword alerts",
-  "keywordAlert.description": "Register keywords you care about, and we'll notify you when a new post matching your conditions is posted.", "search.zero.title": "Nothing matches yet", "search.zero.description": "We can let you know when a new post with these words is added.", "search.zero.alert": "Get alerts for new posts", "search.zero.lostPost": "Post a lost item", "keywordAlert.prefill.notice": "We've filled in your search words. Check them and add the alert to be notified when a matching post appears.", "keywordAlert.prefill.empty": "Enter a keyword to be notified when a matching new post appears.",
+  "keywordAlert.description": "Register keywords you care about, and we'll notify you when a new post matching your conditions is posted.", "search.zero.title": "Nothing matches yet", "search.zero.description": "We can let you know when a new post with these words is added.", "search.zero.alert": "Get alerts for new posts", "search.zero.lostPost": "Post a lost item", "keywordAlert.prefill.notice": "We've filled in your search words. Check them and add the alert to be notified when a matching post appears.", "keywordAlert.prefill.empty": "Enter a short keyword, such as the item's name in a word or two. We'll let you know when a matching new post appears.",
   "keywordAlert.notifications.settingsLink": "Keyword alert settings",
   "keywordAlert.form.keyword": "Main keyword",
   "keywordAlert.form.keywordPlaceholder": "e.g. AirPods",
