@@ -18,12 +18,20 @@ import { VOCABULARY } from "@/lib/metrics/searchVocabulary";
 // - Plain details ("케이스=case", "줄무늬=스트라이프") and model suffixes that are
 //   ordinary words on their own ("프로=pro", "에어=air", "미니=mini") do not
 //   expand: "프로" would match "프로젝트".
+// - Colors do not expand: their loanword forms sit inside other words
+//   ("블루" in "블루투스", "화이트" in "화이트보드", "블랙" in "블랙박스").
+// - A Hangul variant must start a word (not follow another Hangul syllable or
+//   a Latin letter or digit): "gram" looks for "그램" but not inside "프로그램".
+//   Korean particles follow a word directly, so the end is left open, as it is
+//   for the keyword as typed.
 
 const LATIN_ONLY = /^[a-z0-9]+$/;
+const WORD_CHAR = /[a-z0-9가-힣]/;
 const longEnough = (surface: string) => surface.length >= 2;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 const GENERIC_MODEL_WORDS = new Set(["프로", "맥스", "미니", "울트라", "플러스", "에어", "플립", "폴드", "se"]);
-const expands = (word: string, kind: string) => kind !== "detail" && !(kind === "model" && GENERIC_MODEL_WORDS.has(word));
+const expands = (word: string, kind: string) =>
+  kind !== "detail" && kind !== "color" && !(kind === "model" && GENERIC_MODEL_WORDS.has(word));
 
 // canonical word -> its forms safe to look for inside a post
 const FORMS = new Map<string, string[]>();
@@ -53,10 +61,17 @@ const containsWord = (haystack: string, word: string) => {
   return false;
 };
 
+const startsWord = (haystack: string, word: string) => {
+  for (let i = haystack.indexOf(word); i !== -1; i = haystack.indexOf(word, i + 1)) {
+    if (!WORD_CHAR.test(haystack[i - 1] ?? " ")) return true;
+  }
+  return false;
+};
+
 // Does a post (title and body, lower-cased) match this alert keyword? The
 // keyword as typed (case-insensitive substring, as before), or one of its
 // variants.
 export function matchesAlertKeyword(haystackLower: string, keyword: string): boolean {
   if (haystackLower.includes(keyword.toLowerCase())) return true;
-  return alertKeywordVariants(keyword).some((v) => (LATIN_ONLY.test(v) ? containsWord(haystackLower, v) : haystackLower.includes(v)));
+  return alertKeywordVariants(keyword).some((v) => (LATIN_ONLY.test(v) ? containsWord(haystackLower, v) : startsWord(haystackLower, v)));
 }
