@@ -122,6 +122,18 @@ describe("notifyKeywordAlertSubscribers", () => {
     expect(txKeywordAlertMatch.create).toHaveBeenCalled();
   });
 
+  it("동의어 (M-2): a vocabulary word also matches its listed variants, exclusions stay as typed", async () => {
+    keywordAlert.findMany.mockResolvedValueOnce([
+      alertRow({ id: 1, keyword: "에어팟" }),
+      alertRow({ id: 2, keyword: "에어팟", excludeKeywords: ["프로"] }),
+    ]);
+
+    await notifyKeywordAlertSubscribers("found", post({ title: "AirPods 한쪽 주웠어요", description: "프로 아님" }));
+
+    expect(txKeywordAlertMatch.create).toHaveBeenCalledTimes(1);
+    expect(txKeywordAlertMatch.create).toHaveBeenCalledWith({ data: { keywordAlertId: 1, postType: "found", postId: 10 } });
+  });
+
   it("does not match when the keyword is absent", async () => {
     keywordAlert.findMany.mockResolvedValueOnce([alertRow({ keyword: "우산" })]);
 

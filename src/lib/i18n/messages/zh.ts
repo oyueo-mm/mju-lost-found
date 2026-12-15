@@ -470,7 +470,7 @@ export const zh: Dictionary = {
   "keywordAlert.description": "注册您关心的关键词，符合条件的新帖子发布时会通知您。", "search.zero.title": "暂时没有找到", "search.zero.description": "有包含这些词的新帖子时，我们可以通知您。", "search.zero.alert": "接收新帖提醒", "search.zero.lostPost": "发布失物帖子", "keywordAlert.prefill.notice": "已为您填入搜索词。确认后添加提醒，有匹配的新帖子时会通知您。", "keywordAlert.prefill.empty": "请输入关键词，有匹配的新帖子时会通知您。",
   "keywordAlert.notifications.settingsLink": "关键词提醒设置",
   "keywordAlert.form.keyword": "代表关键词",
-  "keywordAlert.form.keywordPlaceholder": "例：AirPods",
+  "keywordAlert.form.keywordPlaceholder": "例：AirPods", "keywordAlert.form.keywordHint": "只写一个物品名称时，也会一并查找同一物品的其他叫法（例如 에어팟·AirPods、핸드폰·휴대폰）。",
   "keywordAlert.form.postType": "帖子类型",
   "keywordAlert.form.excludeKeywords": "排除关键词",
   "keywordAlert.form.excludeKeywordsPlaceholder": "用逗号分隔输入（可选）",
