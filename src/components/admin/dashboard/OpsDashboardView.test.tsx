@@ -110,6 +110,17 @@ describe("운영 통계 대시보드", () => {
     expect(await render({ searchSuccess: { since: "2026-11-01", searches: 4, detail: 2 } })).toContain("표본 부족 (2/4)");
   });
 
+  it("상태 확인 알림: counts, a rate only past the sample size, nothing sent says so", async () => {
+    const html = await render({ statusChecks: { sent: 30, matured: 25, doneWithin: 5 } });
+    expect(html).toContain('data-stats-section="오래된 글 상태 확인 알림" data-stats-level="2"');
+    expect(html).toMatch(/보낸 알림<\/dt><dd[^>]*>30/);
+    expect(html).toContain("20%");
+    expect(html).toContain("알림 때문에 바뀌었다고 단정할 수는 없습니다");
+    expect(await render({ statusChecks: { sent: 4, matured: 3, doneWithin: 1 } })).toContain("표본 부족 (1/3)");
+    expect(await render({ statusChecks: { sent: 0, matured: 0, doneWithin: 0 } })).toContain("이 기간에 보낸 상태 확인 알림이 없습니다.");
+    expect(await render({ statusChecks: null })).toContain("상태 확인 알림을 읽지 못했습니다.");
+  });
+
   it("shows a funnel without counters as 미측정, not as 0%", async () => {
     const html = await render();
     expect(html).toContain("이 환경에서는 아직 등록 전환을 집계하지 않았습니다.");
