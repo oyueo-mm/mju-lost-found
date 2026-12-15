@@ -41,7 +41,9 @@ import { recordDaily } from "@/lib/metrics/record";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { ShareMenu } from "@/components/post/ShareMenu";
-import { postShareDescription } from "@/lib/share/postShare";
+import { postShareDescription, type EverytimeShareFields } from "@/lib/share/postShare";
+import { createTranslator } from "@/lib/i18n/translate";
+import { ko } from "@/lib/i18n/messages/ko";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그를
 // 쓴다. 타임존은 언제나 Asia/Seoul 그대로 -- 캠퍼스에서 실제로 일어난
@@ -229,6 +231,22 @@ export default async function PostDetailPage({
   const custodyInfo = post.type === "found" ? custodyView(custody, post.status === "완료") : null;
   const hasPhotos = (post.images?.length ?? 0) >= 2 || Boolean(post.imageUrl);
   const dateText = formatEventDateTime(post);
+  // 단계 4 E-1: 에브리타임용 짧은 글. 이 화면에 공개된 값만, 화면 언어와 관계없이 한국어로.
+  const koT = createTranslator("ko", ko);
+  const koCampus = campusLabelKey(post.campus);
+  const everytimeFields: EverytimeShareFields = {
+    type,
+    title: post.title,
+    category: postCategoryLabel(post, koT),
+    campus: koCampus ? koT(koCampus) : post.campus,
+    place: post.location ?? null,
+    custody:
+      custodyInfo?.place && custodyInfo.stateKey === "post.custody.state.institutionConfirmed"
+        ? { kind: "confirmed", place: custodyInfo.place }
+        : custodyInfo?.place && custodyInfo.stateKey === "post.custody.state.reported"
+          ? { kind: "reported", place: custodyInfo.place }
+          : null,
+  };
 
   // Phase 23: plain Prisma reads (comments, view count already on `post`)
   // -- neither is AI work, so both stay in this page's normal server
@@ -380,7 +398,7 @@ export default async function PostDetailPage({
             {/* Phase I section 8: the owner gets the manage menu, any other
                 signed-in user 신고 -- never both, always in this one place. */}
             <div className="flex shrink-0 items-center gap-0.5">
-              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} />}
+              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} everytime={everytimeFields} />}
               {isOwner ? (
                 <PostManageMenu
                   id={post.id}
