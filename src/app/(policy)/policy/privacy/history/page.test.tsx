@@ -85,8 +85,8 @@ describe("이전 개인정보처리방침과 변경 내역", () => {
     expect(html).toContain("회원별 이용 일자");
     expect(html).not.toContain("최근 이용일(날짜만)"); // added after that release (450f78a)
     expect(html).not.toContain("최근 이용 시각");
-    // (the 2026-12 검색어 통계 revision is now first, so this one is fourth)
-    expect(PRIVACY_POLICY_REVISIONS[3].date).toBe("2026-10-17");
+    // (the 2026-12 운영 주체 안내 and 검색어 통계 revisions are now first, so this one is fifth)
+    expect(PRIVACY_POLICY_REVISIONS[4].date).toBe("2026-10-17");
   });
 
   it("serves a frozen, sourced archive with all eleven original sections", () => {

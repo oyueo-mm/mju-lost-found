@@ -258,7 +258,7 @@ const SECTIONS: Section[] = [
           <a href={SUPPORT_MAILTO} className="break-all font-medium text-primary hover:opacity-80">{SUPPORT_EMAIL}</a>
           )으로 연락해주세요.
         </p>
-        <p className="mt-2">명지대학교 분실물 센터는 학생들이 자체 운영하는 서비스이며, 명지대학교 공식 서비스나 학교 공식 부서가 아닙니다.</p>
+        <p className="mt-2">명지대학교 분실물 센터는 {PRIVACY_CONTACT_TEAM}이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스입니다. 개인정보처리자는 {PRIVACY_CONTACT_TEAM}이며, 이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다.</p>
       </>
     ),
   },

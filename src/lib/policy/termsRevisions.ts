@@ -15,6 +15,12 @@ export type TermsRevision = {
 export const TERMS_REVISIONS: readonly TermsRevision[] = [
   {
     // Preview: set to the actual KST day it reaches Production
+    date: "2026-12-15",
+    summary: "9조의 서비스 운영 주체 안내를 명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스라는 안내로 정리했습니다(학교의 운영·보증을 의미하지 않는다는 기존 범위와 이용자의 권리·의무 변경 없음).",
+    consent: "notice",
+  },
+  {
+    // Preview: set to the actual KST day it reaches Production
     date: "2026-11-05",
     summary: "3조에 감사 후기를, 6조에 감사 후기의 작성·전달·공개 방식을 추가했습니다(새 의무 없음).",
     consent: "notice",
