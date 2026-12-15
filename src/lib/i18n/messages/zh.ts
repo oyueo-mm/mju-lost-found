@@ -663,7 +663,7 @@ export const zh: Dictionary = {
   "form.goToEdit": "前往帖子编辑页面",
 
   "home.partners.title": "校内协助",
-  "home.partners.body": "基于学生支援组与礼拜堂方面对拾获物管理和运营的协助，以及与部分保安室协商确定的使用说明",
+  "home.partners.body": "基于学生支援组与礼拜堂方面对拾获物管理和运营的协助，以及与部分保安室商议过的使用说明",
   "landing.searchHeadline": "명지대학교\n분실물 센터",
   "landing.registerLost": "登记失物",
   "landing.registerFound": "登记拾获物品",

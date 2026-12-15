@@ -40,7 +40,7 @@ export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   {
     // Preview: set to the actual KST day it reaches Production
     date: "2026-12-15",
-    summary: "7항의 서비스 운영 주체 안내를 명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스라는 안내로 정리하고, 개인정보처리자가 운영팀이며 학교의 운영·보증을 의미하지 않는다는 문장을 더했습니다(수집 항목·목적·보관기간·문의처 변경 없음). 이용약관 9조도 같은 취지로 정리했습니다(변경 안내).",
+    summary: "7항의 서비스 운영 주체 안내를 정리하고(개인정보처리자는 명지대학교 분실물 센터 운영팀), 이용약관 9조도 같은 취지로 바꿨습니다. 수집 항목·보관기간·문의처 변경 없음.",
     consent: "notice",
     history: {
       summary: "7항 운영 주체 안내 문구 정리",
