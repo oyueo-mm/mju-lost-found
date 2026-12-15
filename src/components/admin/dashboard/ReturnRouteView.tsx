@@ -1,11 +1,21 @@
 import { fmt, Group, Note, State } from "@/components/admin/dashboard/primitives";
 import { RETURN_ROUTE_LABELS, RETURN_ROUTES } from "@/lib/posts/returnRouteCodes";
-import { routeTotal, type ReturnRouteReport, type RouteCounts } from "@/lib/metrics/returnRoutes";
+import {
+  RETURN_ROUTE_MIN_DAYS,
+  RETURN_ROUTE_MIN_ROW,
+  routePeriodShown,
+  routeRowShown,
+  routeTotal,
+  type ReturnRouteReport,
+  type RouteCounts,
+} from "@/lib/metrics/returnRoutes";
 
 // 반환 경로 (R-2) inside 물품 반환·기관 운영: how items changed hands, as told
 // (optionally) by authors right after marking a post done on its page.
 // Counts only; staff answers are shown only to viewers who may see every
-// admin's activity (the same boundary as 관리자 페이지뷰).
+// admin's activity (the same boundary as 관리자 페이지뷰). Short periods and
+// rows of a few answers are hidden (lib/metrics/returnRoutes.ts) so an answer
+// cannot be traced back to a post through its public completion date.
 
 function share(n: number, total: number) {
   return total >= 20 ? ` (${Math.round((n / total) * 100)}%)` : "";
@@ -13,6 +23,20 @@ function share(n: number, total: number) {
 
 function Column({ counts }: { counts: RouteCounts }) {
   const total = routeTotal(counts);
+  if (!routeRowShown(counts)) {
+    return (
+      <>
+        {RETURN_ROUTES.map((r) => (
+          <td key={r} className="py-1.5 pr-3 text-right text-muted-foreground">
+            –
+          </td>
+        ))}
+        <td data-return-route-small className="py-1.5 text-right text-muted-foreground">
+          응답 {RETURN_ROUTE_MIN_ROW}건 미만
+        </td>
+      </>
+    );
+  }
   return (
     <>
       {RETURN_ROUTES.map((r) => (
@@ -26,8 +50,20 @@ function Column({ counts }: { counts: RouteCounts }) {
   );
 }
 
-export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRouteReport | null; until: string; showStaff: boolean }) {
-  const measured = !!report?.since && report.since < until;
+export function ReturnRouteView({
+  report,
+  from,
+  until,
+  showStaff,
+}: {
+  report: ReturnRouteReport | null;
+  from: string;
+  until: string;
+  showStaff: boolean;
+}) {
+  // outside the admin-activity boundary, the first day is judged by member answers only
+  const since = report ? (showStaff ? report.since : report.memberSince) : null;
+  const measured = !!since && since < until;
   const rows: { label: string; counts: RouteCounts }[] = report
     ? [
         { label: "분실물 (돌려받은 사람)", counts: report.member.lost },
@@ -49,7 +85,10 @@ export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRo
         <ul>
           <li>완료 직후 한 번 묻는 선택 질문이라 답하지 않은 완료는 들어가지 않습니다. 비율은 답한 수 안에서의 비율이며(20건 이상일 때), 전체 반환의 비율이 아닙니다.</li>
           <li>게시글이나 계정과 연결하지 않고 날짜별 횟수만 저장합니다. 답을 되돌릴 수 없으므로 완료를 취소해도 횟수는 남습니다.</li>
-          <li>운영 측(관리자·기관 담당자) 답은 관리자 활동 전체 조회 권한이 있을 때만 보입니다.</li>
+          <li>
+            답한 사람을 짐작할 수 없도록 조회 기간이 {RETURN_ROUTE_MIN_DAYS}일 이상일 때만 표를 보이고, 응답이 {RETURN_ROUTE_MIN_ROW}건 미만인 줄은 숫자를 가립니다.
+          </li>
+          <li>운영 측(관리 권한이 있는 계정) 답은 관리자 활동 전체 조회 권한이 있을 때만 보입니다.</li>
         </ul>
       }
     >
@@ -57,7 +96,11 @@ export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRo
         <Note>반환 경로를 읽지 못했습니다.</Note>
       ) : !measured ? (
         <p className="text-xs text-muted-foreground">
-          <State kind="unmeasured" /> {report.since ? `${report.since}부터 집계합니다.` : "아직 응답이 없거나 이 기능 배포 전 기간입니다."}
+          <State kind="unmeasured" /> {since ? `${since}부터 집계합니다.` : "아직 응답이 없거나 이 기능 배포 전 기간입니다."}
+        </p>
+      ) : !routePeriodShown(from, until) ? (
+        <p data-return-route-short className="text-xs text-muted-foreground">
+          조회 기간이 {RETURN_ROUTE_MIN_DAYS}일 이상일 때만 보입니다. 짧은 기간에서는 답한 사람을 짐작할 수 있어 표를 숨깁니다.
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -82,7 +125,7 @@ export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRo
               ))}
             </tbody>
           </table>
-          <p className="mt-1 text-[11px] text-muted-foreground">{report.since}부터 집계</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{since}부터 집계</p>
         </div>
       )}
     </Group>

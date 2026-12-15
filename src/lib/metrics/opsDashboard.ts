@@ -101,12 +101,17 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
     orNull(
       (async () => {
         const first = await prisma.metricDaily.findFirst({ where: { metric: { startsWith: RETURN_ROUTE_METRIC_PREFIX } }, orderBy: { day: "asc" }, select: { day: true } });
+        const firstMember = await prisma.metricDaily.findFirst({
+          where: { metric: { startsWith: RETURN_ROUTE_METRIC_PREFIX, endsWith: ".member" } },
+          orderBy: { day: "asc" },
+          select: { day: true },
+        });
         const rows = await prisma.metricDaily.groupBy({
           by: ["metric"],
           where: { day: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) }, metric: { startsWith: RETURN_ROUTE_METRIC_PREFIX } },
           _sum: { value: true },
         });
-        return returnRouteReportOf(rows.map((r) => [r.metric, r._sum.value ?? 0] as [string, number]), dayText(first?.day));
+        return returnRouteReportOf(rows.map((r) => [r.metric, r._sum.value ?? 0] as [string, number]), dayText(first?.day), dayText(firstMember?.day));
       })(),
     ),
   ]);
