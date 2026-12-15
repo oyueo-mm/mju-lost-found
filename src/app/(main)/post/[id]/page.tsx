@@ -38,7 +38,7 @@ import { campusLabelKey, postCategoryLabel, postTypeLabelKey, statusLabelKeyOrNu
 import { recordDaily } from "@/lib/metrics/record";
 import type { Metadata } from "next";
 import { cache } from "react";
-import { ShareButtons } from "@/components/post/ShareButtons";
+import { ShareMenu } from "@/components/post/ShareMenu";
 import { postShareDescription } from "@/lib/share/postShare";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그를
@@ -368,23 +368,26 @@ export default async function PostDetailPage({
             </div>
             {/* Phase I section 8: the owner gets the manage menu, any other
                 signed-in user 신고 -- never both, always in this one place. */}
-            {isOwner ? (
-              <PostManageMenu
-                id={post.id}
-                type={type}
-                currentStatus={post.status}
-                statuses={type === "lost" ? LOST_STATUSES : FOUND_STATUSES}
-              />
-            ) : (
-              currentUser && (
-                <ReportButton
-                  targetType="post"
-                  targetId={encodePostTargetId(type, post.id)}
-                  buttonLabel={t("report.short")}
-                  triggerClassName="flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            <div className="flex shrink-0 items-center gap-0.5">
+              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} />}
+              {isOwner ? (
+                <PostManageMenu
+                  id={post.id}
+                  type={type}
+                  currentStatus={post.status}
+                  statuses={type === "lost" ? LOST_STATUSES : FOUND_STATUSES}
                 />
-              )
-            )}
+              ) : (
+                currentUser && (
+                  <ReportButton
+                    targetType="post"
+                    targetId={encodePostTargetId(type, post.id)}
+                    buttonLabel={t("report.short")}
+                    triggerClassName="flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  />
+                )
+              )}
+            </div>
           </div>
 
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -446,8 +449,6 @@ export default async function PostDetailPage({
           </dl>
 
           <ExpandableDescription text={post.description} className="text-[15px] leading-relaxed text-foreground" />
-
-          {!tempHidden && !post.removedAt && <ShareButtons type={type} id={post.id} title={post.title} />}
 
           {/* The main action. Phase 10/14: someone else's post only (never a
               chat with yourself); signed out, the same button goes through
