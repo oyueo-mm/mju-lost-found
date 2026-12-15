@@ -425,6 +425,8 @@ export const ko = {
   "post.closedOrganization": "폐쇄된 단체입니다",
   "post.contactOrganization": "단체에 문의하기",
   "post.startChat": "채팅하기",
+  "post.everytimeOriginal": "에브리타임 원본 글",
+  "post.everytimeOriginal.aria": "에브리타임 원본 글 (새 탭에서 열림)",
 
   // ---------- AI 추천 ----------
   "recommend.title": "추천",
