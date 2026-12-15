@@ -68,6 +68,70 @@ describe("운영 통계 대시보드", () => {
     expect(html).toContain("물건을 찾았다는 뜻은 아닙니다");
   });
 
+  it("반환 경로: member answers for everyone with the tab, staff answers only within the admin-activity boundary", async () => {
+    const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
+    const returnRoutes = returnRouteReportOf(
+      [
+        ["return.route.v1.lost.desk.member", 3],
+        ["return.route.v1.found.desk.internal", 5],
+      ],
+      "2026-12-01",
+    );
+    const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes };
+    const all = await render({ extras }, { showAdminActivity: true });
+    expect(all).toContain('data-stats-section="완료 시 반환 경로 (선택 응답)" data-stats-level="2"');
+    expect(all).toContain("분실물 (돌려받은 사람)");
+    expect(all).toContain("운영 측 · 습득물");
+    const limited = await render({ extras }, { showAdminActivity: false });
+    expect(limited).toContain("분실물 (돌려받은 사람)");
+    expect(limited).not.toContain("운영 측 · 습득물");
+
+    const none = await render({ extras: { ...extras, returnRoutes: returnRouteReportOf([], null) } });
+    expect(none).toContain("아직 응답이 없거나 이 기능 배포 전 기간입니다.");
+  });
+
+  it("반환 경로: hides the table for periods under 7 days and the numbers of rows under 5 answers", async () => {
+    const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
+    const returnRoutes = returnRouteReportOf(
+      [
+        ["return.route.v1.lost.desk.member", 4],
+        ["return.route.v1.found.desk.member", 3],
+        ["return.route.v1.found.direct.member", 4],
+      ],
+      "2026-11-01",
+    );
+    const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes };
+    const month = await render({ extras }, { showAdminActivity: false });
+    // 분실물 row: 4 answers -> no numbers; 습득물 row: 7 answers -> shown
+    expect(month).toMatch(/분실물 \(돌려받은 사람\)<\/th>(<td[^>]*>–<\/td>){4}<td data-return-route-small[^>]*>응답 5건 미만<\/td>/);
+    expect(month).toMatch(/습득물 \(돌려준 사람\)<\/th>.*?>7<\/td>/);
+    expect(month).not.toContain("data-return-route-short");
+
+    for (const short of [
+      { from: "2026-12-15", until: "2026-12-16", unit: "day" as const },
+      { from: "2026-12-10", until: "2026-12-16", unit: "day" as const },
+    ]) {
+      const html = await render({ extras }, { showAdminActivity: true, at: short });
+      expect(html).toContain("data-return-route-short");
+      expect(html).toContain("조회 기간이 7일 이상일 때만 보입니다.");
+      expect(html).not.toContain("분실물 (돌려받은 사람)");
+    }
+    const week = await render({ extras }, { at: { from: "2026-12-09", until: "2026-12-16", unit: "day" as const } });
+    expect(week).not.toContain("data-return-route-short");
+  });
+
+  it("반환 경로: outside the admin-activity boundary the first day comes from member answers only", async () => {
+    const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
+    const staffOnly = returnRouteReportOf([["return.route.v1.found.desk.internal", 6]], "2026-11-20", null);
+    const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes: staffOnly };
+    const limited = await render({ extras }, { showAdminActivity: false });
+    expect(limited).toContain("아직 응답이 없거나 이 기능 배포 전 기간입니다.");
+    expect(limited).not.toContain("2026-11-20");
+    const all = await render({ extras }, { showAdminActivity: true });
+    expect(all).toContain("2026-11-20부터 집계");
+    expect(all).toContain("운영 측 · 습득물");
+  });
+
   it("결과 없는 검색 뒤 행동: counts with their start day, 기록 없음 before any press, no made-up rate", async () => {
     const base = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null };
     const html = await render({ extras: { ...base, zeroResult: { since: "2026-12-01", alert: 12, alertCreated: 4, lostPost: 7 } } });

@@ -542,6 +542,46 @@ try {
     await ctx.close();
     return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
   });
+
+  await check("return-route", "반환 경로 선택 질문: 완료 직후 1회, 터치로 답, 고정 이름 일별 합계만(320·다크·1440)", async () => {
+    const seen = [];
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const target = await post("LostPost", `${marker} 반환 경로 ${profile}`, "return route", "인문캠퍼스");
+      const ctx = await context(profile, member.token);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${BASE}/post/${target.id}?type=lost`, { waitUntil: "networkidle" });
+      const press = (locator) => (PROFILES[profile].hasTouch ? locator.tap() : locator.click());
+      await press(page.getByRole("button", { name: "게시글 관리 메뉴" }));
+      await press(page.getByRole("menuitem", { name: /찾음/ }));
+      const dialog = page.getByRole("dialog", { name: "어떻게 돌려받으셨나요? (선택)" });
+      await dialog.waitFor({ timeout: 10_000 });
+      const box = await dialog.boundingBox();
+      const width = await page.evaluate(() => window.innerWidth);
+      expect(box && box.x >= 0 && box.x + box.width <= width + 1, `${profile}: question box outside the screen ${JSON.stringify(box)} / ${width}`);
+      const buttons = await dialog.getByRole("button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      expect(buttons.length === 5 && buttons.every((h) => h >= 44), `${profile}: answer buttons ${JSON.stringify(buttons)} (want 5, each >= 44px)`);
+      expect((await overflow(page)) <= 1, `${profile}: horizontal overflow`);
+      await shot(page, `${profile}-return-route-question`);
+      await press(dialog.getByRole("button", { name: "경비실·보관 장소에서" }));
+      await page.getByText("답해 주셔서 고맙습니다.").waitFor({ timeout: 10_000 });
+      await shot(page, `${profile}-return-route-thanks`);
+      expect(errors.length === 0, `${profile} page errors: ${errors.slice(0, 3).join(" | ")}`);
+      seen.push(profile);
+      await ctx.close();
+    }
+    // the counters are written in the server's next batched write (seconds)
+    let total = 0;
+    for (let i = 0; i < 40 && total < seen.length; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      total = Number((await one(`SELECT coalesce(sum("value"), 0) AS n FROM "MetricDaily" WHERE "metric" = 'return.route.v1.lost.desk.member'`)).n);
+    }
+    expect(total === seen.length, `return.route.v1.lost.desk.member = ${total}, want ${seen.length}`);
+    const names = (await db.query(`SELECT DISTINCT "metric" FROM "MetricDaily" WHERE "metric" LIKE 'return.route.%'`)).rows.map((r) => r.metric);
+    expect(names.every((n) => /^return\.route\.v1\.(lost|found)\.(chat|desk|direct|other)\.(member|internal)$/.test(n)), `unexpected names ${names.join(", ")}`);
+    return `${seen.join(", ")}: question after 찾음, inside the screen, 5 buttons >= 44px, answered by ${BROWSER === "webkit" ? "WebKit" : "Chromium"} touch/click; MetricDaily ${names.join(", ")} = ${total}`;
+  });
 } finally {
   await browser.close().catch(() => {});
   server.kill();
