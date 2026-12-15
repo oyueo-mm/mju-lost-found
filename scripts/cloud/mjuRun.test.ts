@@ -188,4 +188,26 @@ describe("mju-run check and redaction", () => {
     expect(scanAddedLines(diff).map((h) => `${h.line}:${h.kind}`)).toEqual(["2:이메일 주소", "3:휴대전화 번호"]);
     expect(scanAddedLines(`+++ b/t.ts\n@@ -0,0 +1 @@\n+const t = "user@example.com";\n`)).toEqual([]);
   });
+  it("allows the public contact email only in the exact policy archive file, and nothing else there", () => {
+    const pub = ["mjusmartlostfound", "gmail.com"].join("@");
+    const other = ["someone", "gmail.com"].join("@");
+    const phone = ["010", "1234", "5678"].join("-");
+    const archive = "src/lib/policy/archives/c8fc5cb.json";
+    const mk = (file: string, body: string) => `+++ b/${file}\n@@ -0,0 +1 @@\n+${body}\n`;
+    const kinds = (d: string) => scanAddedLines(d).map((h) => h.kind);
+    // exact path + exact public address: allowed (also inside href="mailto:...")
+    expect(kinds(mk(archive, `<a href=\\"mailto:${pub}\\">${pub}</a>`))).toEqual([]);
+    // same address anywhere else is still flagged
+    expect(kinds(mk("src/lib/policy/archives/other.json", pub))).toEqual(["이메일 주소"]);
+    expect(kinds(mk("src/lib/policy/archives/c8fc5cb.json.bak", pub))).toEqual(["이메일 주소"]);
+    expect(kinds(mk("README.md", pub))).toEqual(["이메일 주소"]);
+    // another address, a look-alike, or extra characters around it are flagged even in that file
+    expect(kinds(mk(archive, other))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `x${pub}`))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `${pub}.evil.kr`))).toEqual(["이메일 주소"]);
+    expect(kinds(mk(archive, `${pub} ${other}`))).toEqual(["이메일 주소"]);
+    // other checks are not relaxed there
+    expect(kinds(mk(archive, `${pub} ${phone}`))).toEqual(["휴대전화 번호"]);
+    expect(kinds(mk(archive, `github_pat_${"x".repeat(50)}`))).toContain("GitHub 토큰");
+  });
 });
