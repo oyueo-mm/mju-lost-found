@@ -6,7 +6,7 @@ import { Pagination } from "@/components/search/Pagination";
 import { SemanticSearchNotice } from "@/components/search/SemanticSearchNotice";
 import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Lost112Notice } from "@/components/search/Lost112Notice";
+import { ZeroResultActions } from "@/components/search/ZeroResultActions";
 import { LinkButton } from "@/components/ui/Button";
 import { BoardHeader } from "@/components/search/BoardHeader";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
@@ -134,7 +134,7 @@ export default async function FoundListPage({
                 )
               }
             />
-            <Lost112Notice />
+            <ZeroResultActions q={raw.q} type="found" />
           </div>
         ) : (
           <div className={BOARD_RESULTS_GRID_CLASS}>

@@ -5,7 +5,7 @@ import { Pagination } from "@/components/search/Pagination";
 import { SemanticSearchNotice } from "@/components/search/SemanticSearchNotice";
 import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Lost112Notice } from "@/components/search/Lost112Notice";
+import { ZeroResultActions } from "@/components/search/ZeroResultActions";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
 import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
@@ -84,7 +84,7 @@ export default async function SearchPage({
         {results.items.length === 0 ? (
           <div className="flex flex-col gap-4">
             <EmptyState title={t("search.empty.title")} description={t("search.empty.description")} />
-            <Lost112Notice />
+            <ZeroResultActions q={searchWords} type={query.type} />
           </div>
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>

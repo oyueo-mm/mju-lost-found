@@ -5,7 +5,7 @@ import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useI18n } from "@/lib/i18n/client";
 import { fetchPostsFromApi, fetchImagePosts, type ApiPagedResult } from "@/lib/posts/searchApiClient";
-import { Lost112Notice } from "./Lost112Notice";
+import { ZeroResultActions } from "./ZeroResultActions";
 import { Pagination } from "./Pagination";
 import { BOARD_RESULTS_GRID_CLASS, SEARCH_RESULTS_GRID_CLASS } from "./resultsLayout";
 import { SearchResultsToolbarContext } from "./SearchResultsToolbarContext";
@@ -42,7 +42,7 @@ export function SemanticSearchResults({ params, basePath, board = false, image }
       {result.items.length === 0 ? (
         <div className="flex flex-col gap-4">
           <EmptyState title={t("search.empty.title")} description={t("search.empty.description")} />
-          <Lost112Notice />
+          <ZeroResultActions q={params.q} type={params.type} />
         </div>
       ) : (
         <div className={board ? BOARD_RESULTS_GRID_CLASS : SEARCH_RESULTS_GRID_CLASS}>
