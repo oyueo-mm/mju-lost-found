@@ -277,6 +277,8 @@ export default async function AdminStatsPage({
       <OpsDashboardView
         data={data}
         periodLabel={period.label}
+        // admin page views·sign-ins·searches: the 관리자 활동 tab's boundary (its permission and 전체 보기)
+        showAdminActivity={tabAccess.admins && canViewAllAdminActivity(admin)}
         slots={{
           optOut: <StatsOptOutToggle />,
           exportPanel,

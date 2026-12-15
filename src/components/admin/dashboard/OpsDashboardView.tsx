@@ -19,6 +19,7 @@ import {
   meanDuration,
   medianBucket,
   sinceLabel,
+  SOURCE_OF,
   summarizeTimings,
   unsplitSearches,
   type Report,
@@ -116,9 +117,13 @@ export function OpsDashboardView({
   data,
   periodLabel,
   slots,
+  showAdminActivity,
 }: {
   data: OpsDashboard;
   periodLabel: string;
+  // 관리자 페이지뷰·로그인·검색 합계: only for viewers who may see every admin's activity (stats.admins + 전체 조회),
+  // the same boundary as the 관리자 활동 tab. With a handful of admins these are close to per-person activity.
+  showAdminActivity: boolean;
   // parts that keep their own controls and URL parameters (rendered by the page)
   slots: { optOut: ReactNode; dayVisits: ReactNode; hourly: ReactNode; categories: ReactNode; exportPanel: ReactNode };
 }) {
@@ -133,6 +138,15 @@ export function OpsDashboardView({
   const pc = previous?.totalCoverage;
   const compare = (now: number | null, before: number | null | undefined, keys: (keyof Report["totals"])[]) =>
     deltaOf(now, before ?? null, { comparable: !!pc && keys.every((k) => cov[k] === "full" && pc[k] === "full") });
+  // A total over a period only partly measured must say so, or it reads as the whole period's (as StatCard did).
+  const partial = (...keys: (keyof Report["totals"])[]): string | undefined => {
+    const key = keys.find((k) => cov[k] === "partial");
+    if (!key) return undefined;
+    const source = SOURCE_OF[key];
+    // 활성 회원 is also cut at the far end by its retention window, so no single start day describes it
+    return key === "active" || !source ? "일부 기간만 집계" : `${sinceLabel(source)}부터 집계`;
+  };
+  const notes = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ") || undefined;
 
   // ---------- figures shared by several areas ----------
   const sessionsAll = addSeries(visit.sessionAnon, visit.sessionMember);
@@ -157,7 +171,17 @@ export function OpsDashboardView({
   });
 
   // 검색 낱말 counters (search.demand.*): their own start, separate from 검색 이용량
-  const demandMeasured = search.since !== null;
+  // `since` is the environment's first day ever: a period that ends before it is 미측정 (the loaders then return an
+  // empty report that still carries `since`), so judge by the period, as the funnel does.
+  const demandMeasured = search.since !== null && search.since < report.range.until;
+  const transitionsMeasured = transitions.since !== null && transitions.since < report.range.until;
+  // 테스트 모드 계정 로그인 counter starts with its release; until its first record we cannot tell "none yet" from
+  // "not counted yet", so both read 미측정.
+  const unclassifiedSince = extras.signIns?.unclassifiedSince ?? null;
+  const unclassifiedMeasured = unclassifiedSince !== null && unclassifiedSince < report.range.until;
+  const excludedSince = extras.signIns?.excludedSince ?? null;
+  const demandPartial = demandMeasured && search.since! > report.range.from ? `${search.since}부터 집계` : undefined;
+  const transitionsPartial = transitionsMeasured && transitions.since! > report.range.from ? `${transitions.since}부터 집계` : undefined;
   const demand = search.boards.reduce((a, b) => ({ searches: a.searches + b.searches, zero: a.zero + b.zero, other: a.other + b.other }), { searches: 0, zero: 0, other: 0 });
   const searchScreen = transitions.screens.find((s) => s.kind === "search");
   const searchToPost = searchScreen?.next.find((n) => n.to === "post")?.count ?? 0;
@@ -215,12 +239,12 @@ export function OpsDashboardView({
       {/* ---------------- 1. 운영 개요 ---------------- */}
       <Area {...area("stats-overview")} summary={`${periodLabel}의 핵심 지표와 직전 같은 기간 대비 변화입니다.${inProgress ? " 오늘 값은 지금까지 쌓인 값입니다." : ""}`} help={coverageHelp}>
         <KpiGrid columns="lg:grid-cols-3 2xl:grid-cols-6">
-          <Kpi emphasis label="방문 세션" value={<Count value={sessionsTotal} unit="회" />} delta={<DeltaNote delta={compare(sessionsTotal, sum(pt?.sessionAnon ?? null, pt?.sessionMember ?? null), ["sessionAnon", "sessionMember"])} basis={basis} />} trend={trend ? sessionsAll : undefined} help={<p>방문 횟수입니다(사람 수 아님). 30분 넘게 조회가 없거나 날짜가 바뀌면 새 방문으로 셉니다. 관리자·통계 제외 브라우저는 빠집니다.</p>} />
-          <Kpi emphasis label="활성 회원" value={<Count value={totals.active} unit="명" />} delta={<DeltaNote delta={compare(totals.active, pt?.active, ["active"])} basis={basis} />} trend={trend ? core.active : undefined} help={<p>기간 안에 로그인 상태로 이용한 서로 다른 회원 수(관리자 제외). 탈퇴하면 그 회원의 기록이 지워져 지난 기간 값도 줄 수 있습니다.</p>} />
-          <Kpi emphasis label="신규 가입" value={<Count value={totals.signups} unit="명" />} delta={<DeltaNote delta={compare(totals.signups, pt?.signups, ["signups"])} basis={basis} unit="명" />} trend={trend ? core.signups : undefined} />
-          <Kpi emphasis label="게시글 등록" value={<Count value={postsTotal} unit="건" />} delta={<DeltaNote delta={compare(postsTotal, sum(pt?.lost ?? null, pt?.found ?? null), ["lost", "found"])} basis={basis} unit="건" />} note={`분실 ${fmt(totals.lost ?? 0)} · 습득 ${fmt(totals.found ?? 0)}`} trend={trend ? postsAll : undefined} />
-          <Kpi emphasis label="검색 이용" value={<Count value={searchTotal} unit="회" />} delta={<DeltaNote delta={compare(searchTotal, sum(pt?.searchKeyword ?? null, pt?.searchSemantic ?? null, pt?.searchImage ?? null), ["searchKeyword", "searchSemantic", "searchImage"])} basis={basis} />} note="키워드·AI·이미지 검색, 로그인 회원 포함" trend={trend ? searchAll : undefined} />
-          <Kpi emphasis label="작성자 완료 표시" value={<Count value={totals.completed} unit="건" />} delta={<DeltaNote delta={compare(totals.completed, pt?.completed, ["completed"])} basis={basis} unit="건" />} note="실제 반환을 확인한 수치 아님" trend={trend ? core.completed : undefined} />
+          <Kpi emphasis label="방문 세션" value={<Count value={sessionsTotal} unit="회" />} delta={<DeltaNote delta={compare(sessionsTotal, sum(pt?.sessionAnon ?? null, pt?.sessionMember ?? null), ["sessionAnon", "sessionMember"])} basis={basis} />} note={partial("sessionAnon", "sessionMember")} trend={trend ? sessionsAll : undefined} help={<p>방문 횟수입니다(사람 수 아님). 30분 넘게 조회가 없거나 날짜가 바뀌면 새 방문으로 셉니다. 관리자·통계 제외 브라우저는 빠집니다.</p>} />
+          <Kpi emphasis label="활성 회원" value={<Count value={totals.active} unit="명" />} delta={<DeltaNote delta={compare(totals.active, pt?.active, ["active"])} basis={basis} />} note={partial("active")} trend={trend ? core.active : undefined} help={<p>기간 안에 로그인 상태로 이용한 서로 다른 회원 수(관리자 제외). 탈퇴하면 그 회원의 기록이 지워져 지난 기간 값도 줄 수 있습니다.</p>} />
+          <Kpi emphasis label="신규 가입" value={<Count value={totals.signups} unit="명" />} delta={<DeltaNote delta={compare(totals.signups, pt?.signups, ["signups"])} basis={basis} unit="명" />} note={partial("signups")} trend={trend ? core.signups : undefined} />
+          <Kpi emphasis label="게시글 등록" value={<Count value={postsTotal} unit="건" />} delta={<DeltaNote delta={compare(postsTotal, sum(pt?.lost ?? null, pt?.found ?? null), ["lost", "found"])} basis={basis} unit="건" />} note={notes(partial("lost", "found"), `분실 ${fmt(totals.lost ?? 0)} · 습득 ${fmt(totals.found ?? 0)}`)} trend={trend ? postsAll : undefined} />
+          <Kpi emphasis label="검색 이용" value={<Count value={searchTotal} unit="회" />} delta={<DeltaNote delta={compare(searchTotal, sum(pt?.searchKeyword ?? null, pt?.searchSemantic ?? null, pt?.searchImage ?? null), ["searchKeyword", "searchSemantic", "searchImage"])} basis={basis} />} note={notes(partial("searchKeyword", "searchSemantic", "searchImage"), "키워드·AI·이미지 검색, 로그인 회원 포함")} trend={trend ? searchAll : undefined} />
+          <Kpi emphasis label="작성자 완료 표시" value={<Count value={totals.completed} unit="건" />} delta={<DeltaNote delta={compare(totals.completed, pt?.completed, ["completed"])} basis={basis} unit="건" />} note={notes(partial("completed"), "실제 반환을 확인한 수치 아님")} trend={trend ? core.completed : undefined} />
         </KpiGrid>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Group title="살펴볼 점" note={`표본이 ${MIN_RATE_SAMPLE}건 이상인 지표에서만 고릅니다.`}>
@@ -242,21 +266,41 @@ export function OpsDashboardView({
             note="아래 이용은 위 숫자에 들어가지 않습니다."
             help={
               <ul>
-                <li>관리자 계정으로 본 화면과 관리자 로그인은 관리자 활동 탭에서 따로 봅니다.</li>
-                <li>학교 계정이 아닌 Google 계정은 테스트 모드에서만 로그인할 수 있으며, 실제 이용자가 아니라서 로그인 완료·게시글 등록 전환의 로그인 성공·완료에 넣지 않습니다(2026-12-15부터 따로 셈).</li>
+                <li>관리자 계정으로 본 화면과 관리자 로그인은 관리자 활동 탭에서 따로 봅니다{showAdminActivity ? "" : "(관리자 활동 전체 조회 권한이 있어야 여기에도 합계가 보입니다)"}.</li>
+                <li>
+                  학교 계정이 아닌 Google 계정은 테스트 모드에서만 로그인할 수 있으며, 실제 이용자가 아니라서 로그인 완료·게시글 등록 전환의 로그인 성공·완료에 넣지 않습니다. 이 로그인 횟수는{" "}
+                  {unclassifiedSince ? `${unclassifiedSince}부터` : "이 기능이 배포된 뒤 첫 기록부터"} 따로 세며, 그 전 기간은 미측정입니다.
+                </li>
                 <li>관리자가 한 번이라도 로그인한 브라우저는 &lsquo;내 방문 통계에서 제외&rsquo;가 자동으로 켜져, 로그아웃한 뒤의 방문·작성 시도도 세지 않습니다.</li>
               </ul>
             }
           >
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-xs">
-              <dt className="text-muted-foreground">관리자 페이지뷰</dt>
-              <dd className="text-right tabular-nums text-foreground"><Count value={totals.internalPv} unit="회" /></dd>
-              <dt className="text-muted-foreground">관리자 로그인</dt>
-              <dd className="text-right tabular-nums text-foreground">{extras.signIns ? <Count value={extras.signIns.internal} unit="회" /> : <State kind="unmeasured" />}</dd>
+              {showAdminActivity && (
+                <>
+                  <dt className="text-muted-foreground">관리자 페이지뷰</dt>
+                  <dd className="text-right tabular-nums text-foreground"><Count value={totals.internalPv} unit="회" /></dd>
+                  <dt className="text-muted-foreground">관리자 로그인</dt>
+                  <dd className="text-right tabular-nums text-foreground">{extras.signIns ? <Count value={extras.signIns.internal} unit="회" /> : <State kind="unmeasured" />}</dd>
+                </>
+              )}
               <dt className="text-muted-foreground">테스트 모드 계정 로그인</dt>
-              <dd className="text-right tabular-nums text-foreground">{extras.signIns ? <Count value={extras.signIns.unclassified} unit="회" /> : <State kind="unmeasured" />}</dd>
-              <dt className="text-muted-foreground">관리자 검색</dt>
-              <dd className="text-right tabular-nums text-foreground"><Count value={report.internalSearches} unit="회" /></dd>
+              <dd className="text-right tabular-nums text-foreground">
+                {unclassifiedMeasured ? (
+                  <>
+                    <Count value={extras.signIns!.unclassified} unit="회" />
+                    {unclassifiedSince! > report.range.from && <span className="block text-[11px] text-muted-foreground">{unclassifiedSince}부터</span>}
+                  </>
+                ) : (
+                  <State kind="unmeasured" />
+                )}
+              </dd>
+              {showAdminActivity && (
+                <>
+                  <dt className="text-muted-foreground">관리자 검색</dt>
+                  <dd className="text-right tabular-nums text-foreground"><Count value={report.internalSearches} unit="회" /></dd>
+                </>
+              )}
             </dl>
             <div className="pt-1">{slots.optOut}</div>
           </Group>
@@ -276,10 +320,10 @@ export function OpsDashboardView({
         }
       >
         <KpiGrid>
-          <Kpi label="방문 세션" value={<Count value={sessionsTotal} unit="회" />} note={totals.sessionMember !== null && sessionsTotal ? `로그인 상태로 시작 ${percent(totals.sessionMember / sessionsTotal)}` : undefined} />
-          <Kpi label="페이지뷰" value={<Count value={pvTotal} unit="회" />} delta={<DeltaNote delta={compare(pvTotal, sum(pt?.pvAnon ?? null, pt?.pvMember ?? null), ["pvAnon", "pvMember"])} basis={basis} />} />
+          <Kpi label="방문 세션" value={<Count value={sessionsTotal} unit="회" />} note={notes(partial("sessionAnon", "sessionMember"), totals.sessionMember !== null && sessionsTotal ? `로그인 상태로 시작 ${percent(totals.sessionMember / sessionsTotal)}` : undefined)} />
+          <Kpi label="페이지뷰" value={<Count value={pvTotal} unit="회" />} delta={<DeltaNote delta={compare(pvTotal, sum(pt?.pvAnon ?? null, pt?.pvMember ?? null), ["pvAnon", "pvMember"])} basis={basis} />} note={partial("pvAnon", "pvMember")} />
           <Kpi label="방문당 페이지뷰" value={sessionsTotal && pvTotal !== null ? (pvTotal / sessionsTotal).toFixed(1) : <State kind="none" text="-" />} note="페이지뷰 ÷ 방문 세션" />
-          <Kpi label="에브리타임에서 온 방문" value={<Count value={everytime} unit="회" />} note={everytime !== null && sessionsTotal ? `전체 방문의 ${percent(everytime / sessionsTotal)} · 리퍼러 기준` : undefined} help={<p>리퍼러(이전 페이지 주소)가 에브리타임인 방문입니다. UTM 링크와 앱 안 브라우저로 온 방문은 날짜별 방문 분석의 유입 경로에서 따로 봅니다.</p>} />
+          <Kpi label="에브리타임에서 온 방문" value={<Count value={everytime} unit="회" />} note={notes(partial("sessionAnon"), everytime !== null && sessionsTotal ? `전체 방문의 ${percent(everytime / sessionsTotal)} · 리퍼러 기준` : undefined)} help={<p>리퍼러(이전 페이지 주소)가 에브리타임인 방문입니다. UTM 링크와 앱 안 브라우저로 온 방문은 날짜별 방문 분석의 유입 경로에서 따로 봅니다.</p>} />
         </KpiGrid>
         {trend ? (
           <div className="grid gap-6 md:grid-cols-2">
@@ -388,11 +432,13 @@ export function OpsDashboardView({
         <Group
           id="stats-transitions"
           title="화면 간 이동 흐름"
-          note={transitions.since ? `화면별로 다음에 연 화면과 방문 종료의 비율 · ${transitions.since}부터 · 이동 ${fmt(transitions.steps)}회` : undefined}
+          note={transitionsMeasured ? `화면별로 다음에 연 화면과 방문 종료의 비율 · ${transitions.since}부터 · 이동 ${fmt(transitions.steps)}회` : undefined}
           help={<p>비율의 분모는 그 화면에서의 &lsquo;다음 행동&rsquo;(다른 화면으로 이동 + 방문 종료)입니다. 다음 행동이 {MIN_RATE_SAMPLE}회 미만인 화면은 비율 대신 횟수만 보여 줍니다. 색은 화면마다 고정입니다.</p>}
         >
-          {transitions.since === null || transitions.screens.length === 0 ? (
-            <Note>미측정: 이 기간에 집계된 화면 이동이 없습니다.</Note>
+          {!transitionsMeasured ? (
+            <Note>미측정: 화면 이동은 {transitions.since ?? "이 기능 배포일"}부터 집계합니다. 이 기간은 그 전입니다.</Note>
+          ) : transitions.screens.length === 0 ? (
+            <Note>기록 없음: 이 기간에 집계된 화면 이동이 없습니다.</Note>
           ) : (
             <>
               <FlowRows screens={transitions.screens.slice(0, 6)} />
@@ -539,18 +585,18 @@ export function OpsDashboardView({
         }
       >
         <KpiGrid>
-          <Kpi label="검색 이용" value={<Count value={searchTotal} unit="회" />} delta={<DeltaNote delta={compare(searchTotal, sum(pt?.searchKeyword ?? null, pt?.searchSemantic ?? null, pt?.searchImage ?? null), ["searchKeyword", "searchSemantic", "searchImage"])} basis={basis} />} note="키워드·AI·이미지 합계" />
-          <Kpi label="결과 없는 검색" value={<RateValue rate={zeroRate} />} note={demandMeasured ? `${fmt(demand.zero)}회 / 낱말 집계 검색 ${fmt(demand.searches)}회` : "검색 낱말 집계 전"} help={<p>좁힘 필터(캠퍼스·기간 등) 없이 찾았는데 결과가 0건이었던 비율입니다. 통합 검색과 두 게시판 검색을 합친 값입니다.</p>} />
+          <Kpi label="검색 이용" value={<Count value={searchTotal} unit="회" />} delta={<DeltaNote delta={compare(searchTotal, sum(pt?.searchKeyword ?? null, pt?.searchSemantic ?? null, pt?.searchImage ?? null), ["searchKeyword", "searchSemantic", "searchImage"])} basis={basis} />} note={notes(partial("searchKeyword", "searchSemantic", "searchImage"), "키워드·AI·이미지 합계")} />
+          <Kpi label="결과 없는 검색" value={<RateValue rate={zeroRate} />} note={demandMeasured ? notes(demandPartial, `${fmt(demand.zero)}회 / 낱말 집계 검색 ${fmt(demand.searches)}회`) : "검색 낱말 집계 전"} help={<p>좁힘 필터(캠퍼스·기간 등) 없이 찾았는데 결과가 0건이었던 비율입니다. 통합 검색과 두 게시판 검색을 합친 값입니다.</p>} />
           <Kpi
             label="검색 후 상세 열람"
-            value={<RateValue rate={rateOf(transitions.since ? searchToPost : null, transitions.since ? searchNext : null)} />}
-            note="검색 화면 → 게시글 상세로 바로 이동"
+            value={<RateValue rate={rateOf(transitionsMeasured ? searchToPost : null, transitionsMeasured ? searchNext : null)} />}
+            note={notes(transitionsPartial, "검색 화면 → 게시글 상세로 바로 이동")}
             help={<p>검색 화면에서 다음으로 게시글 상세를 연 비율(화면 이동 집계)입니다. 상세를 열어 본 것이지 <b>물건을 찾았다는 뜻은 아닙니다</b>. 게시판 안의 검색은 포함하지 않습니다. 검색 성공 지표(검색 후 일정 시간 안의 상세 열람)는 별도로 정의할 예정입니다.</p>}
           />
-          <Kpi label="정한 낱말이 없는 검색" value={<Count value={demandMeasured ? demand.other : null} unit="회" />} note="내용은 저장하지 않음" />
+          <Kpi label="정한 낱말이 없는 검색" value={<Count value={demandMeasured ? demand.other : null} unit="회" />} note={notes(demandPartial, "내용은 저장하지 않음")} />
         </KpiGrid>
         {!demandMeasured ? (
-          <Note>미측정: 이 기간에 집계된 검색 낱말이 없습니다.</Note>
+          <Note>미측정: 검색 낱말은 {search.since ?? "이 기능 배포일"}부터 집계합니다. 이 기간은 그 전입니다.</Note>
         ) : (
           <>
             <Group
@@ -672,14 +718,18 @@ export function OpsDashboardView({
         }
       >
         <KpiGrid>
-          <Kpi label="분실물 등록" value={<Count value={totals.lost} unit="건" />} delta={<DeltaNote delta={compare(totals.lost, pt?.lost, ["lost"])} basis={basis} unit="건" />} />
-          <Kpi label="습득물 등록" value={<Count value={totals.found} unit="건" />} delta={<DeltaNote delta={compare(totals.found, pt?.found, ["found"])} basis={basis} unit="건" />} />
+          <Kpi label="분실물 등록" value={<Count value={totals.lost} unit="건" />} delta={<DeltaNote delta={compare(totals.lost, pt?.lost, ["lost"])} basis={basis} unit="건" />} note={partial("lost")} />
+          <Kpi label="습득물 등록" value={<Count value={totals.found} unit="건" />} delta={<DeltaNote delta={compare(totals.found, pt?.found, ["found"])} basis={basis} unit="건" />} note={partial("found")} />
           <Kpi label="작성 진입 → 등록 완료" value={<RateValue rate={rateOf(funnelMeasured ? guestDone : null, funnelMeasured ? guestEnter : null)} />} note={funnelMeasured ? `비로그인 시작 ${fmt(guestEnter)}건 중 ${fmt(guestDone)}건` : "등록 전환 집계 전"} />
           <Kpi label="로그인 요청 → 로그인 성공" value={<RateValue rate={rateOf(funnelMeasured ? loginOk : null, funnelMeasured ? Math.max(0, loginAsked) : null)} />} note={funnelMeasured ? `${fmt(loginOk)}건 / ${fmt(Math.max(0, loginAsked))}건${funnelExcluded ? ` · 집계 제외 ${fmt(funnelExcluded)}건 뺌` : ""}` : "등록 전환 집계 전"} />
         </KpiGrid>
         {trend && <StackedBarChart title="게시글 등록" unit="건" labels={labels} coverage={report.coverage.lost} inProgress={inProgress} series={[{ label: "분실물", values: core.lost, tone: 1 }, { label: "습득물", values: core.found, tone: 2 }]} />}
         <Group id="stats-funnel" title="등록 전환 퍼널" note={funnelMeasured ? `작성 화면 진입을 100%로 본 단계별 남은 비율 · ${data.funnelSince}부터 측정` : "이 환경에서는 아직 등록 전환을 집계하지 않았습니다."}>
           {cohortOpen && funnelMeasured && <Note>최근 24시간 안에 시작한 작성은 아직 진행 중이라 뒤 단계 수치가 더 늘 수 있습니다.</Note>}
+          {/* before the first login_excluded record, excluded sign-ins still count as 중단 at 로그인 성공 */}
+          {funnelMeasured && (excludedSince === null || excludedSince > report.range.from) && (
+            <Note>관리자·테스트 모드 계정 로그인은 {excludedSince ?? "이 기능 배포 뒤 첫 기록"}부터 따로 셉니다. 그 전에는 로그인 성공 단계의 중단에 섞여 있습니다.</Note>
+          )}
           <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
             {funnel.map((column) => (
               <FunnelChart key={`${column.board}.${column.cohort}`} column={column} measured={funnelMeasured} />
@@ -748,11 +798,11 @@ export function OpsDashboardView({
         }
       >
         <KpiGrid columns="lg:grid-cols-5">
-          <Kpi label="작성자 완료 표시" value={<Count value={totals.completed} unit="건" />} delta={<DeltaNote delta={compare(totals.completed, pt?.completed, ["completed"])} basis={basis} unit="건" />} />
+          <Kpi label="작성자 완료 표시" value={<Count value={totals.completed} unit="건" />} delta={<DeltaNote delta={compare(totals.completed, pt?.completed, ["completed"])} basis={basis} unit="건" />} note={partial("completed")} />
           <Kpi label="채팅에서 확인된 반환" value={<Count value={extras.returns} unit="건" />} />
-          <Kpi label="신규 채팅방" value={<Count value={totals.chatRooms} unit="개" />} delta={<DeltaNote delta={compare(totals.chatRooms, pt?.chatRooms, ["chatRooms"])} basis={basis} />} />
-          <Kpi label="채팅 메시지" value={<Count value={totals.messages} unit="개" />} />
-          <Kpi label="AI 추천 노출" value={<Count value={totals.recommend} unit="회" />} note={cov.recommend !== "full" ? `${sinceLabel("ops")}부터 집계` : "게시글에 비슷한 글 추천을 보여 준 횟수"} />
+          <Kpi label="신규 채팅방" value={<Count value={totals.chatRooms} unit="개" />} delta={<DeltaNote delta={compare(totals.chatRooms, pt?.chatRooms, ["chatRooms"])} basis={basis} />} note={partial("chatRooms")} />
+          <Kpi label="채팅 메시지" value={<Count value={totals.messages} unit="개" />} note={partial("messages")} />
+          <Kpi label="AI 추천 노출" value={<Count value={totals.recommend} unit="회" />} note={partial("recommend") ?? "게시글에 비슷한 글 추천을 보여 준 횟수"} />
         </KpiGrid>
         <Note>실제 반환율은 아직 측정하지 않습니다. 완료 표시는 작성자가 바꾼 상태이고, 채팅에서 확인된 반환은 채팅방에서 끝난 반환만 셉니다.</Note>
         <div className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -826,7 +876,7 @@ export function OpsDashboardView({
             <SeriesTable report={report} columns={METRICS.map((m) => ({ label: m.label, values: core[m.key] }))} />
           </Reveal>
           <Reveal label="방문 통계 표">
-            <SeriesTable report={report} columns={[...VISIT_SERIES.map((s) => ({ label: s.label, values: visit[s.key] })), { label: "페이지뷰 합계", values: pvAll }, { label: "방문 세션 합계", values: sessionsAll }]} />
+            <SeriesTable report={report} columns={[...VISIT_SERIES.filter((s) => showAdminActivity || s.key !== "internalPv").map((s) => ({ label: s.label, values: visit[s.key] })), { label: "페이지뷰 합계", values: pvAll }, { label: "방문 세션 합계", values: sessionsAll }]} />
           </Reveal>
           <Reveal label="화면별 페이지뷰 표">
             {report.breakdown.pages.length === 0 ? (

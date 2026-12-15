@@ -18,10 +18,13 @@ const { DASHBOARD_AREAS, OpsDashboardView } = await import("./OpsDashboardView")
 const range = { from: "2026-11-16", until: "2026-12-16", unit: "day" as const };
 const slots = { optOut: null, dayVisits: <p>day-visits-slot</p>, hourly: <p>hourly-slot</p>, categories: null, exportPanel: <p>export-slot</p> };
 
-async function render(patch: Record<string, unknown> = {}) {
-  const data = { ...(await loadOpsDashboard(range, "2026-12-15")), ...patch };
-  return renderToStaticMarkup(<OpsDashboardView data={data as never} periodLabel="최근 30일" slots={slots} />);
+async function render(patch: Record<string, unknown> = {}, { showAdminActivity = true, at = range } = {}) {
+  const data = { ...(await loadOpsDashboard(at, "2026-12-15")), ...patch };
+  return renderToStaticMarkup(<OpsDashboardView data={data as never} periodLabel="기간" showAdminActivity={showAdminActivity} slots={slots} />);
 }
+const signIns = (over: Record<string, unknown> = {}) => ({
+  extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over } },
+});
 
 describe("운영 통계 대시보드", () => {
   it("has the eight areas in reading order, each a table-of-contents entry", async () => {
@@ -70,9 +73,50 @@ describe("운영 통계 대시보드", () => {
   });
 
   it("lists sign-ins left out of the statistics", async () => {
-    const html = await render({ extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3 } } });
+    const html = await render(signIns());
     expect(html).toContain("테스트 모드 계정 로그인");
     expect(html).toMatch(/테스트 모드 계정 로그인<\/dt><dd[^>]*>3/);
+    expect(html).toMatch(/관리자 로그인<\/dt><dd[^>]*>2/);
+  });
+
+  it("shows admin activity totals only to viewers of every admin's activity", async () => {
+    const html = await render(signIns(), { showAdminActivity: false });
+    expect(html).not.toContain("관리자 페이지뷰");
+    expect(html).not.toContain("관리자 로그인<");
+    expect(html).not.toContain("관리자 검색</dt>");
+    expect(html).not.toContain("관리자 페이지뷰(제외분)");
+    expect(html).toMatch(/테스트 모드 계정 로그인<\/dt><dd[^>]*>3/);
+    const all = await render(signIns(), { showAdminActivity: true });
+    expect(all).toContain("관리자 검색</dt>");
+    expect(all).toContain("관리자 페이지뷰(제외분)");
+  });
+
+  it("reads 테스트 모드 계정 로그인 as 미측정 before its first record, not 0", async () => {
+    const never = await render(signIns({ unclassified: 0, unclassifiedSince: null }));
+    expect(never).toMatch(/테스트 모드 계정 로그인<\/dt><dd[^>]*><span data-state="unmeasured"/);
+    const later = await render(signIns({ unclassified: 0, unclassifiedSince: "2026-12-20" }));
+    expect(later).toMatch(/테스트 모드 계정 로그인<\/dt><dd[^>]*><span data-state="unmeasured"/);
+    const partly = await render(signIns({ unclassified: 1, unclassifiedSince: "2026-12-01" }));
+    expect(partly).toContain("2026-12-01부터");
+  });
+
+  it("reads 검색 낱말 and 화면 이동 as 미측정 for a period before they began", async () => {
+    const at = { from: "2026-11-01", until: "2026-11-08", unit: "day" as const };
+    const html = await render(
+      { search: searchDemandReportOf([], { since: "2026-12-12" }), transitions: transitionReportOf([], "2026-12-12") },
+      { at },
+    );
+    expect(html).toContain("미측정: 검색 낱말은 2026-12-12부터 집계합니다.");
+    expect(html).toContain("미측정: 화면 이동은 2026-12-12부터 집계합니다.");
+    expect(html).not.toContain("검색 경로별");
+    expect(html).toMatch(/정한 낱말이 없는 검색<\/span>[\s\S]{0,200}data-state="unmeasured"/);
+  });
+
+  it("marks totals over a partly measured period with their start", async () => {
+    // 2026-10-01.. starts before 방문 통계 and 운영 지표 began, so those totals cover only part of it
+    const html = await render({}, { at: { from: "2026-10-01", until: "2026-12-16", unit: "day" } });
+    expect(html).toMatch(/방문 세션<\/span>[\s\S]{0,600}부터 집계/);
+    expect(html).toMatch(/검색 이용<\/span>[\s\S]{0,900}부터 집계/);
   });
 });
 

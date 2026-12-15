@@ -28,7 +28,9 @@ export type OpsExtras = {
   // posts registered in the period by campus, member posts only (같은 기준: 핵심 지표의 게시글 등록)
   campus: CampusCount[] | null;
   // sign-ins in the period: counted members, and the ones left out of member statistics
-  signIns: { member: number; internal: number; unclassified: number } | null;
+  // unclassifiedSince / excludedSince: first day ever recorded (any period). These counters start with the release
+  // that added them, so a period before that day is 미측정, not 0.
+  signIns: { member: number; internal: number; unclassified: number; unclassifiedSince: string | null; excludedSince: string | null } | null;
 };
 export type OpsDashboard = {
   report: Report;
@@ -43,6 +45,8 @@ export type OpsDashboard = {
 
 const kst = (column: string, alias?: string) => Prisma.raw(`((${alias ? `${alias}.` : ""}"${column}" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Seoul')`);
 const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
+// a DATE column (no time zone): Prisma gives midnight UTC, so the ISO date is the stored day
+const dayText = (v: Date | null | undefined) => (v instanceof Date ? v.toISOString().slice(0, 10) : null);
 const orNull = async <T>(task: Promise<T>): Promise<T | null> => task.catch(() => null);
 
 export async function loadOpsExtras(from: string, until: string): Promise<OpsExtras> {
@@ -73,16 +77,22 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
       }),
     ),
     orNull(
-      prisma.$queryRaw<{ member: bigint | null; internal: bigint | null; unclassified: bigint | null }[]>`
+      prisma.$queryRaw<
+        { member: bigint | null; internal: bigint | null; unclassified: bigint | null; unclassified_since: Date | null; excluded_since: Date | null }[]
+      >`
         SELECT sum("value") FILTER (WHERE "metric" LIKE 'auth.login.hour.%') AS member,
                sum("value") FILTER (WHERE "metric" = 'auth.login.internal') AS internal,
-               sum("value") FILTER (WHERE "metric" = 'auth.login.unclassified') AS unclassified
+               sum("value") FILTER (WHERE "metric" = 'auth.login.unclassified') AS unclassified,
+               (SELECT min("day") FROM "OperationalMetricDaily" WHERE "metric" = 'auth.login.unclassified') AS unclassified_since,
+               (SELECT min("day") FROM "MetricDaily" WHERE "metric" LIKE 'post_funnel.v1.%.login_excluded') AS excluded_since
         FROM "OperationalMetricDaily"
         WHERE "day" >= ${from}::date AND "day" < ${until}::date
           AND ("metric" LIKE 'auth.login.hour.%' OR "metric" IN ('auth.login.internal', 'auth.login.unclassified'))`.then((r) => ({
         member: num(r[0]?.member),
         internal: num(r[0]?.internal),
         unclassified: num(r[0]?.unclassified),
+        unclassifiedSince: dayText(r[0]?.unclassified_since),
+        excludedSince: dayText(r[0]?.excluded_since),
       })),
     ),
   ]);
@@ -102,6 +112,6 @@ export async function loadOpsDashboard(range: ReportRange, today: string): Promi
     loadSearchDemand(range.from, range.until, today),
     loadOpsExtras(range.from, range.until),
   ]);
-  const funnelSince = funnelFirst?.day instanceof Date ? funnelFirst.day.toISOString().slice(0, 10) : null;
+  const funnelSince = dayText(funnelFirst?.day);
   return { report, previous, previousDays: prev.days, funnel, funnelSince, transitions, search, extras };
 }

@@ -165,6 +165,9 @@ for (let i = DAYS - 1; i >= 0; i--) {
   }
   if (i < 30) put(day, stored(`auth.login.hour.${String(int(9, 22)).padStart(2, "0")}`), int(1, 5));
   if (i < 30) put(day, stored("auth.login.internal"), int(0, 2));
+  // counters that start with the dashboard release: only the last few days, so the 부터 notes show
+  if (i < 5) put(day, stored("auth.login.unclassified"), int(1, 3));
+  if (i < 5) put(day, "post_funnel.v1.lost.guest.login_excluded", int(0, 2));
   // 게시글 등록 전환 (post_funnel.v1.<board>.<cohort>.<step>, written directly)
   if (i < 14) {
     for (const board of ["lost", "found"]) {
