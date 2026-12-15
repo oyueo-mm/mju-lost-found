@@ -740,7 +740,7 @@ export const zh: Dictionary = {
   "imageManager.delete": "删除图片",
   "imageManager.mask": "遮挡",
   "imageManager.maskTitle": "选择照片中要遮挡的部分",
-  "imageManager.maskHelp": "用手指或鼠标拖动，框住姓名、学号、卡号、人脸等不应公开的部分。应用后这些部分会变成马赛克，原图不会上传。",
+  "imageManager.maskHelp": "用手指或鼠标拖动，框住姓名、学号、卡号、人脸等不应公开的部分。应用后这些部分会被完全涂黑，原图不会上传。",
   "imageManager.maskCount": "已遮挡 {count} 处",
   "imageManager.maskUndo": "撤销",
   "imageManager.maskCancel": "取消",

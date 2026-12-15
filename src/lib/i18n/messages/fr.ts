@@ -99,7 +99,7 @@ export const fr: Dictionary = {
   "imageManager.moveUp": "Déplacer vers le haut", "imageManager.moveDown": "Déplacer vers le bas", "imageManager.delete": "Supprimer l'image",
   "imageManager.mask": "Masquer",
   "imageManager.maskTitle": "Choisir les zones à masquer",
-  "imageManager.maskHelp": "Faites glisser le doigt ou la souris sur les noms, numéros d’étudiant, numéros de carte ou visages. Une fois appliqué, ces zones sont pixellisées et la photo d’origine n’est jamais envoyée.",
+  "imageManager.maskHelp": "Faites glisser le doigt ou la souris sur les noms, numéros d’étudiant, numéros de carte ou visages. Une fois appliqué, ces zones sont entièrement noircies et la photo d’origine n’est jamais envoyée.",
   "imageManager.maskCount": "{count} zone(s) masquée(s)",
   "imageManager.maskUndo": "Annuler la dernière",
   "imageManager.maskCancel": "Annuler",

@@ -99,7 +99,7 @@ export const ja: Dictionary = {
   "imageManager.moveUp": "上へ移動", "imageManager.moveDown": "下へ移動", "imageManager.delete": "画像を削除",
   "imageManager.mask": "隠す",
   "imageManager.maskTitle": "写真で隠す部分を選ぶ",
-  "imageManager.maskHelp": "名前・学籍番号・カード番号・顔など見せたくない部分を指やマウスでドラッグして覆ってください。適用するとモザイクになり、元の写真はアップロードされません。",
+  "imageManager.maskHelp": "名前・学籍番号・カード番号・顔など見せたくない部分を指やマウスでドラッグして覆ってください。適用するとその部分は黒く塗りつぶされ、元の写真はアップロードされません。",
   "imageManager.maskCount": "隠した箇所 {count}",
   "imageManager.maskUndo": "元に戻す",
   "imageManager.maskCancel": "キャンセル",

@@ -745,7 +745,7 @@ export const en: Dictionary = {
   "imageManager.delete": "Delete image",
   "imageManager.mask": "Hide parts",
   "imageManager.maskTitle": "Choose what to hide in the photo",
-  "imageManager.maskHelp": "Drag over names, student numbers, card numbers or faces to cover them. When you apply, those areas are pixelated, and the original photo is never uploaded.",
+  "imageManager.maskHelp": "Drag over names, student numbers, card numbers or faces to cover them. When you apply, those areas are filled solid black, and the original photo is never uploaded.",
   "imageManager.maskCount": "{count} area(s) covered",
   "imageManager.maskUndo": "Undo",
   "imageManager.maskCancel": "Cancel",

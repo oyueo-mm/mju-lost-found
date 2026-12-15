@@ -6,8 +6,9 @@ import { applyMasks, MAX_MASKS, rectFromDrag, type MaskRect } from "@/lib/images
 import { useI18n } from "@/lib/i18n/client";
 
 // 단계 4 O-2: 올리기 전 사진에서 이름·학번·카드번호를 끌어서 가리는 창.
-// 사진은 브라우저 밖으로 나가지 않고, "가리기 적용"을 누르면 모자이크를 그린
-// 새 파일로 갤러리의 그 사진을 바꾼다(lib/images/mask.ts). 이미 올린 사진은
+// 사진은 브라우저 밖으로 나가지 않고, "가리기 적용"을 누르면 네모를 검은색으로
+// 채운 새 파일로 갤러리의 그 사진을 바꾼다(lib/images/mask.ts). 화면의 네모도
+// 결과와 같은 불투명 검정이다. 이미 올린 사진은
 // 여기서 고치지 않는다(지우고 다시 추가).
 //
 // 화면: 네이티브 <dialog>(showModal: 포커스 가두기·Esc 닫기). 사진 위에서
@@ -116,7 +117,7 @@ export function PhotoMaskDialog({
             {/* eslint-disable-next-line @next/next/no-img-element -- local blob: object URL being edited. */}
             <img src={previewUrl} alt={t("imageManager.selectedPreview")} draggable={false} className="block max-h-[min(60dvh,36rem)] max-w-full object-contain" />
             {rects.map((r, i) => (
-              <span key={i} aria-hidden className="absolute bg-black/80 ring-2 ring-white" style={box(r)} data-photo-mask-rect />
+              <span key={i} aria-hidden className="absolute bg-black ring-2 ring-white" style={box(r)} data-photo-mask-rect />
             ))}
             {draft && <span aria-hidden className="absolute border-2 border-dashed border-white bg-black/40" style={box(draft)} />}
           </div>

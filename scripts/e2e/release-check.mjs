@@ -423,13 +423,12 @@ try {
     return `og:title placement by user agent: ${Object.entries(placement).map(([k, v]) => `${k}=${v}`).join(", ")}; all 200 without cookies`;
   });
 
-  // 단계 4 S-1: a 0건 search screen offers a keyword alert with the words filled in
-  // and a 분실물 post; presses and alerts made from there are fixed daily counts.
   // 단계 4 O-2: a picked photo can be masked before upload; the masked copy
-  // replaces it in the gallery and the covered area loses its detail.
-  await check("photo-mask", "사진 가리기(모자이크) 320/다크 390/1440, 원본 대신 가린 사진", async () => {
-    // Mean difference between neighbouring pixels inside a box (0..1 fractions):
-    // high for a photo's detail, near zero for a coarse mosaic.
+  // replaces it in the gallery and the covered area is solid black, as shown
+  // in the editor (a mosaic let digits be read back, PR #75 verification).
+  await check("photo-mask", "사진 가리기(단색 채우기) 320/다크 390/1440, 원본 대신 가린 사진", async () => {
+    // Inside a box (0..1 fractions): mean difference between neighbouring
+    // pixels (a photo's detail) and the brightest channel value seen.
     const detail = (page, rect) => page.evaluate(async ({ rect }) => {
       const img = document.querySelector('ul img[src^="blob:"]');
       await img.decode();
@@ -441,13 +440,16 @@ try {
       const x = Math.floor(rect.x * c.width), y = Math.floor(rect.y * c.height);
       const w = Math.floor(rect.w * c.width), h = Math.floor(rect.h * c.height);
       const d = g.getImageData(x, y, w, h).data;
-      let sum = 0, n = 0;
-      for (let j = 0; j < h; j++) for (let i = 1; i < w; i++) {
-        const a = (j * w + i) * 4, b = a - 4;
+      let sum = 0, n = 0, max = 0;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const a = (j * w + i) * 4;
+        max = Math.max(max, d[a], d[a + 1], d[a + 2]);
+        if (i === 0) continue;
+        const b = a - 4;
         sum += Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]);
         n++;
       }
-      return { value: sum / n / 3, src: img.src };
+      return { value: sum / n / 3, max, src: img.src };
     }, { rect });
     const RECT = { x: 0.2, y: 0.3, w: 0.5, h: 0.3 };
     const results = [];
@@ -470,6 +472,12 @@ try {
       await page.mouse.move(box.x + box.width * (RECT.x + RECT.w), box.y + box.height * (RECT.y + RECT.h), { steps: 8 });
       await page.mouse.up();
       expect((await dialog.locator("[data-photo-mask-rect]").count()) === 1, `${profile}: drag did not make a box`);
+      // What the editor shows is what the file gets: an opaque black box.
+      const shown = await dialog.locator("[data-photo-mask-rect]").first().evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, opacity: s.opacity };
+      });
+      expect(shown.bg === "rgb(0, 0, 0)" && shown.opacity === "1", `${profile}: editor box is ${JSON.stringify(shown)}, not opaque black`);
       for (const b of await dialog.getByRole("button").all()) {
         const h = (await b.boundingBox())?.height ?? 0;
         expect(h >= 44, `${profile} dialog button "${await b.innerText()}" is ${h}px tall`);
@@ -480,16 +488,17 @@ try {
       await dialog.locator("[data-photo-mask-apply]").click();
       await dialog.waitFor({ state: "hidden", timeout: 15000 });
       await page.waitForFunction((src) => document.querySelector('ul img[src^="blob:"]')?.src !== src, before.src);
-      // the inner part of the box, away from its edges
-      const after = await detail(page, { x: RECT.x + 0.05, y: RECT.y + 0.05, w: RECT.w - 0.1, h: RECT.h - 0.1 });
-      expect(after.value < before.value / 2,`${profile}: covered area still detailed (${after.value.toFixed(1)} vs ${before.value.toFixed(1)})`);
+      // the box, less a 1% rim for the drag rounding and WebP edge ringing
+      const after = await detail(page, { x: RECT.x + 0.01, y: RECT.y + 0.01, w: RECT.w - 0.02, h: RECT.h - 0.02 });
+      expect(before.max > 40, `${profile}: test photo area was already dark (max ${before.max})`);
+      expect(after.max <= 8 && after.value < 0.5, `${profile}: covered area is not solid black (max ${after.max}, detail ${after.value.toFixed(2)} vs ${before.value.toFixed(1)})`);
       expect((await page.locator('ul img[src^="blob:"]').count()) === 1, `${profile}: gallery should still hold one photo`);
       expect(errors.length === 0, `${profile} page errors: ${errors.join(" | ")}`);
       await shot(page, `${profile}-photo-mask-after`);
-      results.push(`${profile} ${before.value.toFixed(1)}→${after.value.toFixed(1)}`);
+      results.push(`${profile} detail ${before.value.toFixed(1)}→${after.value.toFixed(2)}, max ${before.max}→${after.max}`);
       await ctx.close();
     }
-    return `drag → box → 적용: covered-area detail ${results.join(", ")}; buttons ≥44px; no overflow or page errors; one photo stays in the gallery`;
+    return `drag → opaque black box in the editor → 적용: covered area solid black (${results.join("; ")}); buttons ≥44px; no overflow or page errors; one photo stays in the gallery`;
   });
 
   await check("zero-result", "0건 화면 다음 행동(알림 미리 채움·분실물 글), 320/다크 390/1440, 고정 이름 합계만", async () => {

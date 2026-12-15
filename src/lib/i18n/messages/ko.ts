@@ -776,7 +776,7 @@ export const ko = {
   "imageManager.delete": "이미지 삭제",
   "imageManager.mask": "가리기",
   "imageManager.maskTitle": "사진에서 가릴 부분 고르기",
-  "imageManager.maskHelp": "이름·학번·카드번호·얼굴처럼 보이면 안 되는 부분을 손가락이나 마우스로 끌어 네모로 덮으세요. 적용하면 그 부분이 모자이크로 바뀌고, 가리기 전 사진은 올라가지 않아요.",
+  "imageManager.maskHelp": "이름·학번·카드번호·얼굴처럼 보이면 안 되는 부분을 손가락이나 마우스로 끌어 네모로 덮으세요. 적용하면 그 부분이 검은색으로 완전히 채워지고, 가리기 전 사진은 올라가지 않아요.",
   "imageManager.maskCount": "가린 곳 {count}개",
   "imageManager.maskUndo": "되돌리기",
   "imageManager.maskCancel": "취소",
