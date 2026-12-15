@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { LinkIcon, ShareIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/client";
-import { postSharePath, type ShareSource } from "@/lib/share/postShare";
+import { everytimeShareText, postSharePath, type EverytimeShareFields, type ShareSource } from "@/lib/share/postShare";
 import type { PostType } from "@/lib/posts/schema";
 
 async function copyText(text: string): Promise<boolean> {
@@ -22,8 +22,19 @@ const ITEM =
 // 게시글 공유 메뉴: 상세 상단에 아이콘 버튼 하나만 두고, 기기 공유창(Web Share)·
 // 링크 복사·에브리타임용 공유를 한 메뉴에서 고른다. 넓은 화면은 팝오버, 좁은
 // 화면은 하단 시트로 같은 요소를 다르게 배치한다. 링크에는 유입 출처(UTM)만
-// 붙고 개인정보·본문은 담지 않는다.
-export function ShareMenu({ type, id, title }: { type: PostType; id: number; title: string }) {
+// 붙고 개인정보·본문은 담지 않는다. 에브리타임용 공유는 링크만이 아니라 공개된
+// 값으로 만든 짧은 글(+링크)을 복사한다(단계 4 E-1, lib/share/postShare.ts).
+export function ShareMenu({
+  type,
+  id,
+  title,
+  everytime,
+}: {
+  type: PostType;
+  id: number;
+  title: string;
+  everytime?: EverytimeShareFields;
+}) {
   const { t } = useI18n();
   const canShare = useSyncExternalStore(
     () => () => {},
@@ -98,6 +109,13 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
     say((await copyText(urlFor(source))) ? t("post.share.copied") : t("post.share.failed"));
   };
 
+  const copyForEverytime = async () => {
+    if (!everytime) return copy("everytime");
+    setOpen(false);
+    const ok = await copyText(everytimeShareText(everytime, urlFor("everytime")));
+    say(ok ? t("post.share.everytimeCopied") : t("post.share.failed"));
+  };
+
   const share = async () => {
     setOpen(false);
     try {
@@ -145,7 +163,7 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
               <LinkIcon className="size-4.5 shrink-0 text-muted-foreground" />
               {t("post.share.copy")}
             </button>
-            <button type="button" role="menuitem" onClick={() => copy("everytime")} className={ITEM}>
+            <button type="button" role="menuitem" onClick={copyForEverytime} className={ITEM} data-share-everytime>
               <LinkIcon className="size-4.5 shrink-0 text-muted-foreground" />
               {t("post.share.everytime")}
             </button>
