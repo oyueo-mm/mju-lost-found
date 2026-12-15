@@ -26,6 +26,7 @@ import { inflateRawSync } from "node:zlib";
 import "../db/install-guard.mjs";
 import { pgConfig } from "../db/pgConfig.mjs";
 import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
+import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
 import { createAdminStatsFixture, startServer } from "./adminStatsFixture.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -50,6 +51,7 @@ const { chromium } = require("playwright");
 const { default: pg } = await import("pg");
 const db = new pg.Client(pgConfig(process.env.DATABASE_URL));
 await db.connect();
+await assertLocalTestDatabase(db); // localhost alone is not proof: the DB must hold this run's token
 
 const fixture = await createAdminStatsFixture({ root: ROOT, db });
 const TIERS = [

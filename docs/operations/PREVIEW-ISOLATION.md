@@ -101,6 +101,7 @@ node scripts/db/local-test-db.mjs reset         # 데이터 폴더 삭제
 
 - 엔진: PGlite(Postgres 17 + pgvector, prisma 의존성으로 잠금 파일에 고정). 시스템 Postgres 16에는 pgvector가 없다.
 - 경계: 127.0.0.1만, 포트 `MJU_LOCAL_DB_PORT`(기본 54329), 데이터 `.local-db/pglite`(gitignore), 상속된 `DATABASE_URL`·`DIRECT_URL`·`PREVIEW_*`·`PRODUCTION_DB_GATE_URL`·`PG*`·승인 변수는 지우고 로컬 URL만 넘긴다(`accessPolicy`가 `local`로 판정). `run`은 `node`·`npm`·`npx`·`psql`만 실행한다.
+- 실행 표식(2026-12-15): 시작할 때마다 새 토큰을 이 DB의 `mju_local_test.instance`에 쓰고 자식에게 `MJU_LOCAL_TEST_DB_TOKEN`으로 넘긴다. 쓰기를 하는 검증 스크립트는 `assertLocalTestDatabase(db)`로 연결한 DB에 같은 토큰이 있는지 먼저 본다. localhost 주소만으로는 로컬 임시 DB라고 단정할 수 없기 때문이다(원격 DB로 가는 터널). 이것도 실수 방지 장치다.
 - Supabase 전용 객체(`extensions`·`realtime` 스키마, `realtime.topic()`, `anon`·`authenticated`·`service_role` 역할)는 빈 대역으로 먼저 만든다. 이름만 맞춘 것이며 Realtime 인가·Storage·Auth 동작은 흉내 내지 않는다.
 - 실측(2026-12-12, 이 컨테이너): 빈 DB에 마이그레이션 83개 전부 적용, `vector` 0.8.1.
 - 단위 테스트(`vitest`)는 여전히 DB에 접속하지 않는다(`accessPolicy`의 test 문맥). 이 DB는 스크립트·개발 서버·통합 확인용이다.
