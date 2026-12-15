@@ -735,7 +735,7 @@ export const mn: Dictionary = {
   "imageManager.empty": "Зураг нэмнэ үү", "imageManager.selectedPreview": "Сонгосон зургийн урьдчилсан харагдац",
   "imageManager.postImage": "Нийтлэлийн зураг", "imageManager.primary": "Үндсэн",
   "imageManager.moveUp": "Дээш зөөх", "imageManager.moveDown": "Доош зөөх",
-  "imageManager.delete": "Зураг устгах", "imageManager.camera": "Зураг авах",
+  "imageManager.delete": "Зураг устгах", "imageManager.mask": "Нуух", "imageManager.maskTitle": "Зурган дээр нуух хэсгийг сонгох", "imageManager.maskHelp": "Нэр, оюутны дугаар, картын дугаар, нүүр зэрэг харагдах ёсгүй хэсгийг хуруу эсвэл хулганаар чирж бүрхээрэй. Хэрэглэхэд тэдгээр хэсэг мозайк болж, анхны зураг байршуулагдахгүй.", "imageManager.maskCount": "{count} хэсэг нуусан", "imageManager.maskUndo": "Буцаах", "imageManager.maskCancel": "Болих", "imageManager.maskApply": "Хэрэглэх", "imageManager.maskFailed": "Зургийг нууж чадсангүй. Дахин оролдох эсвэл өөр зураг сонгоно уу.", "imageManager.camera": "Зураг авах",
   "imageManager.gallery": "Цомгоос сонгох",
   "imageManager.limits": "JPEG, PNG, WebP · 10MB хүртэл · {max} хүртэл зураг ({count}/{max})",
   "install.title": "Апп болгон суулгах", "install.description": "Нүүр дэлгэцэд нэмээд илүү хурдан нэвтэрнэ үү.",

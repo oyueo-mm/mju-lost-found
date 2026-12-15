@@ -568,6 +568,18 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     });
   }
 
+  // 단계 4 O-2: swap a not-yet-uploaded photo for its masked copy (same slot,
+  // same order). The unmasked original was never uploaded; its preview URL is
+  // released and the masked file starts the photo step right away.
+  function handleReplaceNewImage(localId: string, file: File) {
+    const old = items.find((item) => item.kind === "new" && item.localId === localId);
+    if (old?.kind !== "new") return;
+    void prepareImageForUpload(file);
+    const previewUrl = URL.createObjectURL(file);
+    URL.revokeObjectURL(old.previewUrl);
+    setItems((prev) => prev.map((item) => (item.kind === "new" && item.localId === localId ? { ...item, file, previewUrl } : item)));
+  }
+
   // Phase 11-4D section 9: an *existing* image's delete uses the real
   // per-image endpoint immediately (unlike a newly-picked file, which is
   // just removed from local preview state) -- this always has a real,
@@ -1266,6 +1278,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
           deletingExistingId={deletingExistingId}
           onFilesSelected={handleFilesSelected}
           onRemoveNew={handleRemoveNewImage}
+          onReplaceNew={handleReplaceNewImage}
           onDeleteExisting={handleDeleteExistingImage}
           onMove={handleMoveItem}
         />

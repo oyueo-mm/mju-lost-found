@@ -410,6 +410,73 @@ try {
 
   // 단계 4 S-1: a 0건 search screen offers a keyword alert with the words filled in
   // and a 분실물 post; presses and alerts made from there are fixed daily counts.
+  // 단계 4 O-2: a picked photo can be masked before upload; the masked copy
+  // replaces it in the gallery and the covered area loses its detail.
+  await check("photo-mask", "사진 가리기(모자이크) 320/다크 390/1440, 원본 대신 가린 사진", async () => {
+    // Mean difference between neighbouring pixels inside a box (0..1 fractions):
+    // high for a photo's detail, near zero for a coarse mosaic.
+    const detail = (page, rect) => page.evaluate(async ({ rect }) => {
+      const img = document.querySelector('ul img[src^="blob:"]');
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      const x = Math.floor(rect.x * c.width), y = Math.floor(rect.y * c.height);
+      const w = Math.floor(rect.w * c.width), h = Math.floor(rect.h * c.height);
+      const d = g.getImageData(x, y, w, h).data;
+      let sum = 0, n = 0;
+      for (let j = 0; j < h; j++) for (let i = 1; i < w; i++) {
+        const a = (j * w + i) * 4, b = a - 4;
+        sum += Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]);
+        n++;
+      }
+      return { value: sum / n / 3, src: img.src };
+    }, { rect });
+    const RECT = { x: 0.2, y: 0.3, w: 0.5, h: 0.3 };
+    const results = [];
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile, member.token);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${BASE}/found/new`);
+      await page.locator('input[type="file"][multiple]').setInputFiles(PHOTO);
+      await page.locator('ul img[src^="blob:"]').first().waitFor();
+      const before = await detail(page, RECT);
+      await page.locator("[data-photo-mask-open]").first().click();
+      const dialog = page.locator("[data-photo-mask-dialog]");
+      await dialog.waitFor({ state: "visible" });
+      const surface = dialog.locator("[data-photo-mask-surface]");
+      const box = await surface.boundingBox();
+      await page.mouse.move(box.x + box.width * RECT.x, box.y + box.height * RECT.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * (RECT.x + RECT.w), box.y + box.height * (RECT.y + RECT.h), { steps: 8 });
+      await page.mouse.up();
+      expect((await dialog.locator("[data-photo-mask-rect]").count()) === 1, `${profile}: drag did not make a box`);
+      for (const b of await dialog.getByRole("button").all()) {
+        const h = (await b.boundingBox())?.height ?? 0;
+        expect(h >= 44, `${profile} dialog button "${await b.innerText()}" is ${h}px tall`);
+      }
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px with the dialog open`);
+      await shot(page, `${profile}-photo-mask-dialog`);
+      await dialog.locator("[data-photo-mask-apply]").click();
+      await dialog.waitFor({ state: "hidden", timeout: 15000 });
+      await page.waitForFunction((src) => document.querySelector('ul img[src^="blob:"]')?.src !== src, before.src);
+      // the inner part of the box, away from its edges
+      const after = await detail(page, { x: RECT.x + 0.05, y: RECT.y + 0.05, w: RECT.w - 0.1, h: RECT.h - 0.1 });
+      expect(after.value < before.value / 2,`${profile}: covered area still detailed (${after.value.toFixed(1)} vs ${before.value.toFixed(1)})`);
+      expect((await page.locator('ul img[src^="blob:"]').count()) === 1, `${profile}: gallery should still hold one photo`);
+      expect(errors.length === 0, `${profile} page errors: ${errors.join(" | ")}`);
+      await shot(page, `${profile}-photo-mask-after`);
+      results.push(`${profile} ${before.value.toFixed(1)}→${after.value.toFixed(1)}`);
+      await ctx.close();
+    }
+    return `drag → box → 적용: covered-area detail ${results.join(", ")}; buttons ≥44px; no overflow or page errors; one photo stays in the gallery`;
+  });
+
   await check("zero-result", "0건 화면 다음 행동(알림 미리 채움·분실물 글), 320/다크 390/1440, 고정 이름 합계만", async () => {
     const words = `${marker.slice(-6)} 없는물건`;
     const path = `/found?q=${encodeURIComponent(words)}`;

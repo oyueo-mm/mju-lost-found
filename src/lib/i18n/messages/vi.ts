@@ -733,7 +733,7 @@ export const vi: Dictionary = {
   "imageManager.empty": "Hãy thêm ảnh", "imageManager.selectedPreview": "Xem trước ảnh đã chọn",
   "imageManager.postImage": "Ảnh bài đăng", "imageManager.primary": "Ảnh chính",
   "imageManager.moveUp": "Di chuyển lên", "imageManager.moveDown": "Di chuyển xuống",
-  "imageManager.delete": "Xóa ảnh", "imageManager.camera": "Chụp ảnh",
+  "imageManager.delete": "Xóa ảnh", "imageManager.mask": "Che bớt", "imageManager.maskTitle": "Chọn phần cần che trong ảnh", "imageManager.maskHelp": "Kéo ngón tay hoặc chuột để che tên, mã số sinh viên, số thẻ hoặc khuôn mặt. Khi áp dụng, các vùng đó bị làm mờ và ảnh gốc không được tải lên.", "imageManager.maskCount": "Đã che {count} vùng", "imageManager.maskUndo": "Hoàn tác", "imageManager.maskCancel": "Hủy", "imageManager.maskApply": "Áp dụng", "imageManager.maskFailed": "Không thể che ảnh. Hãy thử lại hoặc chọn ảnh khác.", "imageManager.camera": "Chụp ảnh",
   "imageManager.gallery": "Chọn từ thư viện",
   "imageManager.limits": "JPEG, PNG, WebP · tối đa 10MB · tối đa {max} ảnh ({count}/{max})",
   "install.title": "Cài đặt như ứng dụng", "install.description": "Thêm vào màn hình chính để truy cập nhanh hơn.",
