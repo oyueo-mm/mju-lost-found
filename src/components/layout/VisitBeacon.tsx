@@ -6,6 +6,7 @@ import { landingTags } from "@/lib/metrics/landing";
 
 import { recordVisitsAction } from "@/app/visitActions";
 import { ACTIVITY_THROTTLE_MS, changesBuckets, markSent, pendingUpdate, type FlowRecord, type FlowUpdate } from "@/lib/metrics/flow";
+import { creditSearch, parseSearchMark, type SearchMark } from "@/lib/metrics/searchSuccess";
 import { pageKindOf, refSourceOf, sanitizeUtm, SESSION_IDLE_MS, MAX_EVENTS_PER_CALL, stepFrom, type PageKind, type VisitEvent } from "@/lib/metrics/visits";
 
 // 방문 통계 beacon (운영 통계). One event per page the browser actually shows
@@ -95,6 +96,40 @@ function swapPrevious(kind: PageKind, now: number): { kind: unknown; at: unknown
     memoryPrev = { kind, at: now };
   }
   return prev;
+}
+// 검색 성공 (lib/metrics/searchSuccess.ts): this tab's last search screen
+// view (time, and whether a detail view has already been credited to it).
+const SEARCH_MARK_KEY = "mju-find:visit-search";
+let memorySearchMark: SearchMark | null = null; // when storage is unavailable
+
+function readSearchMark(): SearchMark | null {
+  try {
+    const raw = window.sessionStorage.getItem(SEARCH_MARK_KEY);
+    return raw ? parseSearchMark(JSON.parse(raw)) : null;
+  } catch {
+    return memorySearchMark;
+  }
+}
+
+function writeSearchMark(mark: SearchMark) {
+  try {
+    window.sessionStorage.setItem(SEARCH_MARK_KEY, JSON.stringify(mark));
+  } catch {
+    memorySearchMark = mark;
+  }
+}
+
+// A search screen view starts a new window; a detail view inside it is
+// marked once.
+function noteSearchStep(kind: PageKind, now: number): boolean {
+  if (kind === "search") {
+    writeSearchMark({ at: now, hit: false });
+    return false;
+  }
+  if (kind !== "post") return false;
+  const { hit, next } = creditSearch(readSearchMark(), now);
+  if (next) writeSearchMark(next);
+  return hit;
 }
 let unloading = false;
 let lastActivityNote = 0;
@@ -290,6 +325,7 @@ export function VisitBeacon() {
     const event: VisitEvent = { kind, sessionStart: startsSession(now) };
     const from = stepFrom(swapPrevious(kind, now), event.sessionStart, now);
     if (from) event.from = from;
+    if (noteSearchStep(kind, now)) event.searchHit = true;
     notePageView(kind, now, event.sessionStart);
     if (event.sessionStart) {
       const params = landingTags(window.location.search);

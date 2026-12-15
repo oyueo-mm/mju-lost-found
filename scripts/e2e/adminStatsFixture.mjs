@@ -104,6 +104,10 @@ export async function createAdminStatsFixture({ root, db }) {
       for (const [from, to, w] of [["home", "lost", 6], ["home", "found", 4], ["home", "search", 3], ["lost", "post", 7], ["found", "post", 4], ["search", "post", 3], ["post", "chat", 1], ["post", "lost", 2], ["home", "write", 1], ["write", "login", 1], ["login", "write", 1]]) {
         put(day, stored(`visit.step.${from}.${to}`), int(1, 3) * w);
       }
+      // 검색 성공 (visit.search_success.v1.*): search screen views and the ones followed by a detail within 30 minutes
+      const searchViews = int(3, 9);
+      put(day, stored("visit.search_success.v1.search"), searchViews);
+      put(day, stored("visit.search_success.v1.detail"), int(0, searchViews));
       // searches
       for (const kind of ["keyword", "semantic", "image"]) {
         const n = kind === "keyword" ? int(10, 30) : kind === "semantic" ? int(2, 8) : int(0, 2);
@@ -151,10 +155,20 @@ export async function createAdminStatsFixture({ root, db }) {
     for (let i = 0; i < 60; i++) {
       const table = i % 3 === 0 ? "FoundPost" : "LostPost";
       const offset = -int(0, DAYS - 1);
-      await db.query(
-        `INSERT INTO "${table}" (user_id, title, description, category, category_code, campus, created_at, updated_at) VALUES ($1, $2, 'fixture', $3, $3, $4, now() + ($5 || ' days')::interval, now())`,
+      const { rows: [post] } = await db.query(
+        `INSERT INTO "${table}" (user_id, title, description, category, category_code, campus, created_at, updated_at) VALUES ($1, $2, 'fixture', $3, $3, $4, now() + ($5 || ' days')::interval, now()) RETURNING id, created_at`,
         [member.user.id, `${marker} 게시글 ${i}`, CATS[int(0, CATS.length - 1)], rand() < 0.6 ? "인문캠퍼스" : "자연캠퍼스", String(offset)],
       );
+      // 반환 코호트: about half marked done some hours to days after registration (never in the future)
+      if (rand() < 0.5) {
+        const lost = table === "LostPost";
+        const doneAt = new Date(Math.min(Date.now(), new Date(post.created_at).getTime() + int(1, 24 * 12) * 3_600_000));
+        await db.query(`UPDATE "${table}" SET status = $1 WHERE id = $2`, [lost ? "찾음" : "완료", post.id]);
+        await db.query(
+          `INSERT INTO "PostStatusChange" (post_type, post_id, from_status, to_status, changed_by_user_id, action, created_at) VALUES ($1, $2, $3, $4, $5, 'owner_status', $6)`,
+          [lost ? "lost" : "found", post.id, lost ? "찾는 중" : "보관 중", lost ? "찾음" : "완료", member.user.id, doneAt],
+        );
+      }
     }
     return { counters: rows.length, posts: 60 };
   }

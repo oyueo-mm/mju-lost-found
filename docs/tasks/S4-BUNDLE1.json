@@ -1,0 +1,66 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S4-BUNDLE1",
+  "goal": "단계 4 권장 1차 묶음(docs/SERVICE_IMPROVEMENT_CANDIDATES.md 5장)을 측정 → 전환 → 공급·노출 순서로 작은 PR로 구현한다. 측정 안 한 지표는 만들지 않고, 새 지표는 관리자 대시보드(PR #55 구조)에 통합하며, 개인정보 최소 수집을 지킨다. 단계 3 출시 브랜치(claude/release-stage3)와 섞지 않고 Production은 승인 전 금지.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "medium",
+  "thread": "단계 4 1차 개선 묶음 구현",
+  "branch": "claude/project-thread-uz3u8v",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/metrics/searchSuccess.ts",
+      "src/lib/metrics/returnCohort.ts",
+      "src/lib/metrics/opsDashboard.ts",
+      "src/lib/metrics/pathAnalysis.ts",
+      "src/lib/metrics/visits.ts",
+      "src/app/visitActions.ts",
+      "src/components/layout/VisitBeacon.tsx",
+      "src/components/admin/dashboard/OpsDashboardView.tsx",
+      "src/components/admin/dashboard/ReturnCohortView.tsx",
+      "docs/operations/admin-dashboard.md",
+      "docs/operations/cpu-baseline.md"
+    ]
+  },
+  "depends_on": ["S4-ADMIN-DASH"],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "지표 수집·개인정보 영향이 있는 다단계 기능 개발(코디네이터 지정)",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": { "scope": "측정 PR: 검색 성공 카운터, 반환 코호트 조회·표시", "status": "pending" },
+  "approvals": [],
+  "merge": { "state": "waiting", "blocked_by": "CI·독립 검증" },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
+  "wait": null,
+  "checkpoint": "측정 PR 1(S-2 검색 성공, R-1 반환 코호트, C-1 기록 절차) 구현·단위 테스트",
+  "remaining": [
+    "측정 PR 2: R-2 완료 시 반환 경로 선택(익명 일별 합계, 작성자 확인)",
+    "전환: S-1 0건 화면 다음 행동, R-3 오래된 글 상태 확인 알림, M-2 키워드 알림 동의어",
+    "공급·노출: O-1 담당자 빠른 등록, O-2 사진 개인정보 가림, G-1 구조화 데이터, G-2 안내 페이지, E-1 에브리타임 본문 복사",
+    "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)"
+  ],
+  "next_steps": ["측정 PR 1 생성·CI·독립 검증 요청"],
+  "decisions": [
+    {
+      "what": "S-2 검색 성공을 검색 화면 보기 → 같은 탭 30분 안 첫 상세 보기(검색 1회당 최대 1번)로 정의하고 고정 이름 카운터 두 개만 추가",
+      "why": "화면 이동 집계는 바로 다음 화면만 보므로 '일정 시간 안 상세 열람'을 계산할 수 없음. 검색어·게시글 ID 없이 같은 방문 카운터 경로(관리자·통계 제외 동일)로 모아 수집 범위가 늘지 않음"
+    },
+    {
+      "what": "R-1 반환 코호트는 새 수집 없이 게시글 시각·현재 상태·첫 완료 이력으로 계산하고 운영 측 등록 글도 포함",
+      "why": "습득물 대부분이 운영 측 등록이라 빼면 표본이 사라짐. 게시판에 공개된 글의 상태 합계라 관리자 개인 활동량 경계(PR #55)와 무관. 기존 '기관 보관 습득물'도 같은 기준"
+    },
+    {
+      "what": "C-1은 코드 지표가 아니라 기록 절차 문서로",
+      "why": "Hobby에서 사용량 API가 없고 세션에 토큰이 없음. 측정하지 않은 값을 화면에 만들지 않는다는 지시"
+    }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-15T19:28:00Z"
+}
