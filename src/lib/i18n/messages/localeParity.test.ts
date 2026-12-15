@@ -13,7 +13,7 @@ import { zh } from "./zh";
 describe("locale dictionary parity", () => {
   it("exposes every Korean dictionary key in all supported locales", () => {
     const keySet = Object.keys(ko).sort();
-    expect(keySet).toHaveLength(975); // Three deferred-auth, seven post-share, three department-campus, six zero-result, one keyword-alert synonym hint, nine return-route and eight photo-mask messages, in every locale.
+    expect(keySet).toHaveLength(977); // Three deferred-auth, seven post-share, three department-campus, six zero-result, one keyword-alert synonym hint, nine return-route, two Everytime-original-link and eight photo-mask messages, in every locale.
 
     for (const dictionary of [en, zh, vi, mn, ja, fr]) {
       expect(Object.keys(dictionary).sort()).toEqual(keySet);
