@@ -56,7 +56,7 @@ export const vi: Dictionary = {
   "brand.description": "Trung tâm đồ thất lạc thông minh dành cho người MJU",
 
   "footer.tagline": "Dịch vụ đăng tin, tìm kiếm và liên hệ về đồ thất lạc dành cho sinh viên Đại học Myongji.",
-  "footer.disclaimer": "Đây không phải là dịch vụ chính thức của Đại học Myongji mà là dịch vụ do sinh viên phát triển và vận hành.",
+  "footer.disclaimer": "Do đội ngũ MJU Find vận hành.",
   "footer.contact": "Liên hệ đội ngũ vận hành",
   "footer.developerContact": "Liên hệ nhà phát triển",
   "footer.copyright":

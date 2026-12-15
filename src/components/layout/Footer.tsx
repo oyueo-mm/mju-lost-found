@@ -120,10 +120,9 @@ export async function Footer() {
                 이제 모든 화면 크기에서 한 번만 나온다(모바일에서 브랜드명을
                 한 번 더 적던 중복 문구는 없앴다). */}
             <p className="text-xs text-muted-foreground">{t("footer.tagline")}</p>
-            {/* Phase 12-9 §5: "이 학교 공식 서비스가 아니다" + "학생이
-                개발·운영한다" 고지 -- 모든 화면 크기에서 보인다. 같은 사실을
-                되풀이하던 "Created by MJU students" 줄은 이 문장과 중복이라
-                뺐다. */}
+            {/* 운영 주체(MJU Find 운영팀)만 밝힌다. 학교 공식 운영이라고
+                표시하지 않으며, 법적 고지(운영 주체·학교와의 관계)는 개인정보
+                처리방침 7항·이용약관에 그대로 있다. 모든 화면 크기에서 보인다. */}
             <p className="text-xs text-muted-foreground">{t("footer.disclaimer")}</p>
           </div>
 

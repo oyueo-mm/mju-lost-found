@@ -20,8 +20,9 @@ describe("교내 협력 안내", () => {
   it("claims no official operation/designation and shows no partner logo or image", () => {
     expect(html).not.toMatch(/공식|지정|운영하는|직영|인증/);
     expect(html).not.toMatch(/<img|<svg|background-image/);
-    // the footer still says this is a student-run, non-official service
-    expect(ko["footer.disclaimer"]).toContain("공식 서비스가 아닌");
+    // the footer names the operating team and never claims official operation
+    expect(ko["footer.disclaimer"]).toContain("MJU Find 운영팀");
+    expect(ko["footer.disclaimer"]).not.toMatch(/공식 운영|직영/);
   });
 });
 

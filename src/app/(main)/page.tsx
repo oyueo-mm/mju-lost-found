@@ -18,6 +18,8 @@ const siteData = JSON.stringify({
   "@type": "WebSite",
   name: KOREAN_SITE_NAME,
   alternateName: ENGLISH_SITE_NAME,
+  description: "명지대학교 교내 분실물·습득물을 한곳에서 조회하고 등록·관리하는 서비스",
+  inLanguage: "ko",
   url: `https://${PRODUCTION_HOST}/`,
 }).replace(/</g, "\\u003c");
 
