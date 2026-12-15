@@ -65,6 +65,7 @@ const RUN = `${new Date().toISOString().replace(/[:.]/g, "-")}${BROWSER === "web
 const OUT = join(ROOT, ".e2e-artifacts", "release-check", RUN);
 mkdirSync(OUT, { recursive: true });
 process.env.AUTH_SECRET = randomUUID() + randomUUID(); // this process tree only, never written anywhere
+process.env.CRON_SECRET = randomUUID(); // local daily-cron calls (status-check), this process tree only
 
 const require = createRequire(import.meta.url);
 const { chromium, webkit, devices } = require("playwright");
@@ -406,6 +407,40 @@ try {
     }
     expect(placement.kakaotalk === "head", `KakaoTalk scraper gets og:title in ${placement.kakaotalk}, not <head>`);
     return `og:title placement by user agent: ${Object.entries(placement).map(([k, v]) => `${k}=${v}`).join(", ")}; all 200 without cookies`;
+  });
+
+  // 단계 4 R-3: the daily cron sends one in-app "찾으셨나요?" per open post at 14/30 days.
+  await check("status-check", "오래된 글 상태 확인 알림: 14·30일 열린 글만 1회, 중복 없음, 알림에서 글로 이동", async () => {
+    const ago = (days) => `now() - interval '${days} days'`;
+    const mk = async (table, title, days, extra = "") => one(
+      `INSERT INTO "${table}" (user_id, title, description, category, campus, created_at, updated_at${extra ? `, ${extra.split("=")[0]}` : ""}) VALUES ($1, $2, 'status check fixture', 'wallet', '인문캠퍼스', ${ago(days)}, now()${extra ? `, ${extra.split("=")[1]}` : ""}) RETURNING id`,
+      [member.user.id, `${marker} ${title}`],
+    );
+    const due14 = await mk("LostPost", "14일 열린 분실물", 15);
+    const due30 = await mk("FoundPost", "30일 열린 습득물", 31);
+    const young = await mk("LostPost", "10일 된 글", 10);
+    const old = await mk("LostPost", "60일 된 글", 60);
+    const done = await mk("LostPost", "이미 찾은 글", 15, "status='찾음'");
+    const hidden = await mk("FoundPost", "숨긴 글", 15, "temp_hidden_at=now()");
+    const cron = () => fetch(`${BASE}/api/admin/settings`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    expect((await fetch(`${BASE}/api/admin/settings`)).status === 401, "cron without the secret must be refused");
+    for (let i = 0; i < 2; i++) {
+      const res = await cron();
+      expect(res.ok, `cron run ${i + 1} status ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    }
+    const { rows } = await db.query(`SELECT related_type, related_id, title FROM "Notification" WHERE user_id = $1 AND type = 'post_managed' ORDER BY related_id`, [member.user.id]);
+    const got = rows.map((r) => `${r.related_type}:${r.related_id}`).sort();
+    const want = [`lost_post_check_14:${due14.id}`, `found_post_check_30:${due30.id}`].sort();
+    expect(JSON.stringify(got) === JSON.stringify(want), `notifications ${JSON.stringify(got)}, expected ${JSON.stringify(want)} (young ${young.id}, old ${old.id}, done ${done.id}, hidden ${hidden.id} must get none; two runs, no duplicate)`);
+    const ctx = await context("mobile-390", member.token);
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/notifications`, { waitUntil: "networkidle" });
+    await page.getByText("잃어버린 물건을 찾으셨나요?").first().tap();
+    await page.waitForURL(new RegExp(`/post/${due14.id}\\?type=lost`), { timeout: 15000 });
+    await shot(page, "mobile-390-status-check-post");
+    await ctx.close();
+    await db.query(`DELETE FROM "Notification" WHERE user_id = $1`, [member.user.id]);
+    return `2 cron runs: ${got.join(", ")} only (10·60일, 찾음, 숨김 제외, 중복 없음); 401 without the secret; tapping the notification opens /post/${due14.id}?type=lost`;
   });
 
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
