@@ -20,6 +20,7 @@ import type { PostType } from "@/lib/posts/schema";
 import { getLocalizedLocationSuggestions, getLocationSuggestions } from "@/lib/posts/campusLocations";
 import { ImageProcessingError, prepareImageForUpload, UploadRateLimitedError, uploadPostImage } from "@/lib/images/client";
 import { browserStorage, clearDraft, draftKey, readDraft, writeDraft, type PostDraft } from "@/lib/posts/postDraft";
+import { belongsToPrevious, receiptRedirect } from "@/lib/posts/nextPostDraft";
 import { isValidCategorySelection } from "@/lib/posts/categoryTaxonomy";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 import { MAX_IMAGES_PER_POST } from "@/lib/images/config";
@@ -381,7 +382,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   const previousPostId = nextDefaults?.afterId ?? null;
   const storedDraft = useMemo(() => {
     const draft = hydrated && draftStorageKey ? readDraft(browserStorage(), draftStorageKey) : null;
-    return draft && previousPostId !== null && draft.createdPostId === previousPostId ? null : draft;
+    return belongsToPrevious(draft, previousPostId) ? null : draft;
   }, [hydrated, draftStorageKey, previousPostId]);
   const [draftOfferClosed, setDraftOfferClosed] = useState(false);
   const pendingDraft = draftOfferClosed ? null : storedDraft;
@@ -425,16 +426,16 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       // 연속 등록 (단계 4 O-1): a draft or receipt left by the post this one
       // follows (its photos failed and the poster moved on) belongs to that
       // post -- it must not fill the next item's form or send it back there.
-      const restored = previousPostId !== null && found?.draft.createdPostId === previousPostId ? null : found;
+      const restored = belongsToPrevious(found?.draft, previousPostId) ? null : found;
       if (found && !restored) void clearDeferredDraft(type).catch(() => {});
-      if (previousPostId !== null && draftStorageKey && readDraft(browserStorage(), draftStorageKey)?.createdPostId === previousPostId) {
+      if (draftStorageKey && belongsToPrevious(readDraft(browserStorage(), draftStorageKey), previousPostId)) {
         clearDraft(browserStorage(), draftStorageKey);
       }
       if (!restored) {
         try {
           const receipt = JSON.parse(sessionStorage.getItem(`mju-find:post-receipt:${type}`) ?? "null");
-          if (receipt?.id === previousPostId) sessionStorage.removeItem(`mju-find:post-receipt:${type}`);
-          else if (receipt?.owner === draftOwnerId && Number.isSafeInteger(receipt.id) && receipt.id > 0 && receipt.expires > Date.now()) router.replace(`/post/${receipt.id}/edit?type=${type}`);
+          const resumeId = receiptRedirect(receipt, draftOwnerId, previousPostId, Date.now());
+          if (resumeId !== null) router.replace(`/post/${resumeId}/edit?type=${type}`);
           else sessionStorage.removeItem(`mju-find:post-receipt:${type}`);
         } catch {}
         return;
