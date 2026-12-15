@@ -144,6 +144,7 @@ export function KeywordAlertForm({
           disabled={pending}
           className={FIELD_CLASS}
         />
+        <span className="text-xs text-muted-foreground">{t("keywordAlert.form.keywordHint")}</span>
       </label>
 
       <label className="flex flex-col gap-1.5 text-sm">
