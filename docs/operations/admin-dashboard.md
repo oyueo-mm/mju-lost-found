@@ -54,4 +54,5 @@ Preview에서 Google 로그인·등록이 실제로 성공했는데 퍼널의 �
 ## 검증 도구
 
 - `node scripts/e2e/admin-stats-shots.mjs --label <이름>`: 로컬 임시 DB(PGlite)에 합성 집계를 넣고 6개 화면(1440·820·390·320, 다크 1440·390)을 캡처한다. 결과는 `.e2e-artifacts/admin-stats-shots/<이름>/`(커밋하지 않음).
+- `node scripts/e2e/admin-stats-permissions.mjs`: 같은 로컬 임시 DB·합성 집계로 권한 5단계(운영 통계만, 운영·사용자 통계, 운영+관리자 통계, 최고 관리자, 관리자 통계만)를 열어 화면의 방문 세션·페이지뷰·검색 이용·관리자 페이지뷰가 운영 요약·방문 통계 CSV와 Excel 방문 통계 시트의 값과 같은지, 관리자 활동 합계·열이 `stats.admins`에게만 보이는지, 관리자 통계만 가진 계정에 운영 통계 탭·내보내기가 없는지 확인한다. 결과는 `.e2e-artifacts/admin-stats-permissions/report.json`. 2026-12-16 실행: 5단계 모두 통과(53개 검사). 두 스크립트의 합성 데이터는 `scripts/e2e/adminStatsFixture.mjs`에 있다.
 - `node scripts/e2e/release-check.mjs --only admin-stats-sections`: 화면 이동·등록 전환·검색 섹션이 320/390/1440에서 넘치지 않는지 확인한다.
