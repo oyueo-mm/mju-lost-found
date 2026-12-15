@@ -38,6 +38,17 @@ export type PrivacyPolicyRevision = {
 // Production -- set it at the release.
 export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   {
+    // Preview: set to the actual KST day it reaches Production
+    date: "2026-12-15",
+    summary: "7항의 서비스 운영 주체 안내를명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스라는 안내로 정리했습니다(수집 항목·목적·보관기간·문의처 변경 없음).",
+    consent: "notice",
+    history: {
+      summary: "7항 운영 주체 안내 문구 정리",
+      before: "7항: 학생들이 자체 운영하는 서비스이며 학교 공식 서비스·부서가 아니라는 안내",
+      after: "7항: 명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스라는 안내(개인정보 문의처 동일)",
+    },
+  },
+  {
     // Preview: set to the actual KST day it reaches Production (S3-DATA)
     date: "2026-12-11",
     summary:

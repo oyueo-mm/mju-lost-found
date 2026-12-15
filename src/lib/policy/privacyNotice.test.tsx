@@ -5,6 +5,7 @@ const cookieSet = vi.fn();
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSet }) }));
 
 import { PRIVACY_POLICY_EFFECTIVE_DATE } from "@/lib/auth/terms";
+import { PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
 import { PrivacyPolicyNotice } from "@/components/layout/PrivacyPolicyNotice";
 import { dismissPrivacyNoticeAction } from "@/app/privacyNoticeActions";
 import {
@@ -39,9 +40,11 @@ describe("개인정보처리방침 변경 안내", () => {
     const notice = privacyNotice(effective, effective)!;
     expect(notice.id).toBe(effective);
     expect(notice.href).toBe("/policy/privacy#changes");
-    // the newest revision's own summary (the 2026-12 검색어 통계 revision)
-    expect(notice.summary).toContain("검색어 통계");
-    expect(notice.summary).toContain("90일 보관");
+    // the newest revision's own summary (the 2026-12 운영 주체 안내 revision;
+    // the 검색어 통계 revision before it keeps its own entry)
+    expect(notice.summary).toContain("운영 주체 안내");
+    expect(PRIVACY_POLICY_REVISIONS[1].summary).toContain("검색어 통계");
+    expect(PRIVACY_POLICY_REVISIONS[1].summary).toContain("90일 보관");
   });
 
   it("renders a non-blocking bar: text, link and a close button, no dialog", () => {

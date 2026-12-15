@@ -86,10 +86,10 @@ describe("개인정보처리방침: 이용 통계", () => {
     expect(html).toContain('href="mailto:mjusmartlostfound@gmail.com"');
   });
 
-  it("names the actual student-run privacy contact without inventing a phone or a school department", () => {
+  it("names the actual operating team as privacy contact without inventing a phone, a school department or official operation", () => {
     expect(section(7)).toContain("명지대학교 분실물 센터 운영팀");
-    expect(section(7)).toContain("학생들이 자체 운영하는 서비스");
-    expect(section(7)).toContain("학교 공식 부서가 아닙니다");
+    expect(section(7)).toContain("명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스입니다");
+    expect(section(7)).not.toMatch(/비공식|공식 부서|공식 서비스|공식적으로/);
     expect(html).not.toContain('href="tel:');
   });
 

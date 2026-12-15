@@ -40,6 +40,10 @@ export default function TermsHistoryPage() {
       </div>
 
       <div className="space-y-2 text-muted-foreground">
+        <Link href="/policy/terms/history/23498c4" className="inline-block font-medium text-primary hover:opacity-80">
+          9조 운영 주체 안내 개정 전 이용약관 전문 보기
+        </Link>
+        <p className="text-xs">2026-11-05 시행 이후 9조 운영 주체 안내를 정리하기 전까지 적용된 이용약관의 보관본입니다.</p>
         <Link href="/policy/terms/history/450f78a" className="inline-block font-medium text-primary hover:opacity-80">
           감사 후기 조항 추가 전 이용약관 전문 보기
         </Link>
