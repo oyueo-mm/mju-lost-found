@@ -1,0 +1,263 @@
+# Preview deployment through the existing deploy tooling
+# (scripts/deployments/deploy.mjs: prisma generate -> client gate -> Preview
+# DB compatibility gate -> vercel deploy -> DeploymentRecord -> CSP check).
+#
+# Never on every push: each deployment costs ~0.31 GB of the Hobby plan's
+# 10 GB Function Storage, and going over it once made Vercel prune old
+# deployments, rollback targets included (docs/CI_CD.md).
+#
+# Automatic (docs/operations/AUTO-MERGE.md): when CI succeeds on a vercel push
+# AND the repository variable MJU_AUTO_PREVIEW is `on` (dormant until the
+# owner sets it), the gate runs scripts/ci/auto-preview.mjs and deploys only
+# when app files changed since the last successful Preview and fewer than
+# MJU_AUTO_PREVIEW_DAILY_MAX (default 3) Preview deployments started in 24 h.
+# Whether the `preview` environment still asks the owner is an environment
+# setting (docs/operations/AUTO-MERGE.md 5장 끝); manual runs are owner-only.
+#
+# Manual:
+#   - Actions > Deploy Preview > Run workflow (branch: vercel), or
+#   - REST: POST /repos/{owner}/{repo}/actions/workflows/deploy-preview.yml/dispatches
+#     with {"ref":"vercel","inputs":{...}} (works from a cloud session via `gh api`).
+#
+# The Vercel token cannot be scoped to Preview, so this workflow is guarded
+# like a Production one (docs/CI_CD.md, "시크릿 격리"):
+#   * job `gate` has NO secrets: trusted-commit check (vercel tip, CI passed)
+#     and the quality gate run there, with the normal npm install;
+#   * job `deploy` runs only for the owner or the first attempt of an
+#     automatic run (re-checked in the job itself), in the `preview`
+#     environment (deployment branch: vercel only; a reviewer only if the
+#     owner keeps one, AUTO-MERGE.md 5장 끝), installs with
+#     --ignore-scripts and a lockfile-pinned Vercel CLI while no secret is in
+#     the environment, and hands VERCEL_TOKEN / DB URLs only to the steps
+#     that use them;
+#   * every action is pinned to a commit SHA; no pull_request trigger.
+#
+# Preview isolation (docs/operations/PREVIEW-ISOLATION.md), when the owner's setup tool has set the
+# repository variable MJU_PREVIEW_ISOLATION=on: VERCEL_PROJECT_ID / VERCEL_TOKEN are the SEPARATE
+# Preview project (mju-find-preview) and a token denied the Production project. The deploy job then
+# also checks the project, applies migrations to the Preview DB, moves the fixed address
+# mju-lost-found-preview.vercel.app to the verified deployment and prunes older Previews.
+#
+# GitHub environment `preview` holds (docs/CI_CD.md, "시크릿"):
+#   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
+#   vars     VERCEL_ORG_ID, VERCEL_PROJECT_ID, PREVIEW_SUPABASE_URL,
+#            MAX_DEPLOYMENTS (optional, default 20)
+name: Deploy Preview
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [vercel]
+  workflow_dispatch:
+    inputs:
+      alias:
+        description: "Also move the fixed alias mju-lost-found-preview.vercel.app (Google login works only there)"
+        type: boolean
+        default: false
+      csp_mode:
+        description: "MJU_CSP_MODE for this build (Production runs report-only)"
+        type: choice
+        options: [report-only, off]
+        default: report-only
+
+permissions: {}
+
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    # manual: a vercel run started (or re-run) by the repository owner only -- with no `preview` reviewer, this keeps
+    # write collaborators from running the token job outside the automatic path and its daily cap.
+    # automatic: switched on, CI succeeded on a vercel PUSH, and that commit is still the tip
+    # (github.sha of a workflow_run event is the default-branch tip; an older CI run deploys nothing).
+    if: >-
+      github.ref == 'refs/heads/vercel' &&
+      ((github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
+      (vars.MJU_AUTO_PREVIEW == 'on' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # trusted-commit.sh reads ci.yml runs
+      deployments: read # auto-preview.mjs reads earlier `preview` deployments
+    outputs:
+      deploy: ${{ steps.auto.outputs.deploy }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Trusted commit (vercel tip, CI passed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/trusted-commit.sh
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Automatic run? (app change since the last Preview, daily cap)
+        id: auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MAX_PER_DAY: ${{ vars.MJU_AUTO_PREVIEW_DAILY_MAX || '3' }}
+        run: |
+          if [ "$EVENT" != "workflow_run" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          node scripts/ci/auto-preview.mjs --sha "$GITHUB_SHA"
+
+      - name: "Quality gate (no build: Vercel builds the upload; ci.yml built this commit)"
+        if: steps.auto.outputs.deploy == 'true'
+        run: bash scripts/ci/verify.sh --skip-build
+
+  deploy:
+    needs: gate
+    # Checked again here, not only in `gate`: re-running just this job reuses the old gate outputs and skips the
+    # gate. So the token job runs only for the owner (any run, any attempt) or the first attempt of an automatic run.
+    if: >-
+      needs.gate.outputs.deploy == 'true' &&
+      (github.triggering_actor == github.repository_owner ||
+      (github.event_name == 'workflow_run' && github.run_attempt == 1))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: preview
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash # -eo pipefail: a failed deploy.mjs is not hidden by tee
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      ALIAS: ${{ inputs.alias || 'false' }} # automatic runs never move the fixed alias
+      CSP_MODE: ${{ inputs.csp_mode || 'report-only' }}
+    steps:
+      - name: Required settings present
+        env:
+          HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          HAS_DB: ${{ secrets.PREVIEW_DIRECT_URL != '' && secrets.PREVIEW_DATABASE_URL != '' }}
+        run: |
+          missing=0
+          for v in VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set in the 'preview' environment"; missing=1; fi
+          done
+          if [ "$HAS_TOKEN" != "true" ]; then echo "::error::VERCEL_TOKEN is not set"; missing=1; fi
+          if [ "$HAS_DB" != "true" ]; then echo "::error::PREVIEW_DATABASE_URL / PREVIEW_DIRECT_URL are not set"; missing=1; fi
+          exit $missing
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # no npm cache here: a job that receives secrets restores nothing that
+      # another run could have written
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false # v5+ auto-caches npm; secret-receiving job must restore nothing
+
+      - name: Install (no secrets, no install scripts, pinned Vercel CLI)
+        run: bash scripts/ci/install-deploy-tools.sh --app
+
+      - name: Link the Vercel project and write the Preview DB file
+        env:
+          PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+          PREVIEW_DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+          PREVIEW_SUPABASE_URL: ${{ vars.PREVIEW_SUPABASE_URL }}
+        run: |
+          umask 077
+          mkdir -p .vercel
+          node -e 'require("fs").writeFileSync(".vercel/project.json", JSON.stringify({ orgId: process.env.VERCEL_ORG_ID, projectId: process.env.VERCEL_PROJECT_ID }))'
+          {
+            printf 'DATABASE_URL=%s\n' "$PREVIEW_DATABASE_URL"
+            printf 'DIRECT_URL=%s\n' "$PREVIEW_DIRECT_URL"
+            if [ -n "$PREVIEW_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PREVIEW_SUPABASE_URL"; fi
+          } > .env.preview.local
+
+      # Preview isolation (docs/operations/PREVIEW-ISOLATION.md): with MJU_PREVIEW_ISOLATION=on this environment
+      # holds a token for the separate Preview project only. Refuse before anything is uploaded unless the linked
+      # project IS that project (never the Production one).
+      - name: Isolated Preview project check
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: node scripts/deployments/preview-alias.mjs check
+
+      # Preview DB only (PREVIEW_DIRECT_URL, session pooler 5432). `migrate deploy` applies committed migrations;
+      # migrate dev/reset and db push stay forbidden on remote databases (AGENTS.md).
+      - name: Apply migrations to the Preview DB
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
+        run: npx --no-install prisma migrate deploy --config prisma7.config.ts
+
+      - name: Function Storage guard (Hobby 10 GB)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          MAX_DEPLOYMENTS: ${{ vars.MAX_DEPLOYMENTS || '20' }}
+        run: |
+          npx --no-install vercel api "/v6/deployments?projectId=${VERCEL_PROJECT_ID}&limit=100" > "$RUNNER_TEMP/deployments.json"
+          node -e '
+            const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).deployments ?? [];
+            const kept = list.filter((d) => d.state === "READY" || d.readyState === "READY").length;
+            const max = Number(process.env.MAX_DEPLOYMENTS);
+            console.log(`kept deployments: ${kept} (limit ${max}, ~0.31 GB each)`);
+            if (kept >= max) { console.error("::error::too many kept deployments; remove expired Previews first (never the Production rollback target)"); process.exit(1); }
+          ' "$RUNNER_TEMP/deployments.json"
+
+      - name: Deploy (scripts/deployments/deploy.mjs preview)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          args=(preview "--csp-mode=${CSP_MODE}")
+          if [ "$ALIAS" = "true" ]; then args+=(--alias); fi
+          node scripts/deployments/deploy.mjs "${args[@]}" | tee "$RUNNER_TEMP/deploy.log"
+
+      - name: Remove credential files
+        if: always()
+        run: rm -f .env.preview.local
+
+      - name: Confirm the deployed commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url=$(grep -oE 'https://[a-z0-9-]+-[a-z0-9]{9}-oyueo\.vercel\.app' "$RUNNER_TEMP/deploy.log" | head -1)
+          # full-URL form: `--deployment` makes the CLI load the account (/v2/user), denied to a project-scoped token
+          sha=$(npx --no-install vercel curl "$url/api/version" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).gitSha)}catch{console.log("")}})')
+          expected=$(git rev-parse HEAD)
+          {
+            echo "### Preview deployment"
+            echo "- URL: $url"
+            echo "- commit: \`$sha\` (expected \`$expected\`)"
+            echo "- fixed alias moved: $ALIAS, CSP: $CSP_MODE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$sha" = "$expected"
+          echo "$url" > "$RUNNER_TEMP/deployment-url"
+
+      # Only after the commit check passed: the fixed address always serves a verified, successful Preview.
+      - name: Move the fixed Preview address (isolated project)
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          node scripts/deployments/preview-alias.mjs assign "$(cat "$RUNNER_TEMP/deployment-url")"
+          echo "- fixed address: mju-lost-found-preview.vercel.app moved" >> "$GITHUB_STEP_SUMMARY"
+
+      # Hobby storage is shared with Production (10 GB, ~0.31 GB per deployment): keep the newest READY Previews
+      # and the aliased one, delete the rest of THIS project's Preview deployments (never a production target).
+      - name: Remove older Preview deployments (isolated project)
+        if: vars.MJU_PREVIEW_ISOLATION == 'on'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          KEEP: ${{ vars.MJU_PREVIEW_KEEP || '3' }}
+        run: node scripts/deployments/preview-alias.mjs prune --keep "$KEEP"

@@ -3,10 +3,18 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/prisma", () => ({ prisma: { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ "?column?": 1 }]) } }));
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => void fn() }));
 
-const { activityActor, bucketOf, firstSeen, kstDay, LATENCY_BUCKETS_MS, normalizeRoute } = await import("./record");
+const { activityActor, bucketOf, firstSeen, kstDay, LATENCY_BUCKETS_MS, normalizeRoute, splitDailyKey } = await import("./record");
 const { bucketList, percentileLabel, periodStart } = await import("./dashboard");
 
 describe("운영 통계 recording", () => {
+  it("splits a batched counter key at the first | only, so two names never collide in one batch", () => {
+    expect(splitDailyKey("2026-12-11|visit.pv.anon")).toEqual({ day: "2026-12-11", metric: "visit.pv.anon" });
+    const a = splitDailyKey("2026-12-11|audience_v3.search.term.v1.lost.n.우산|x");
+    const b = splitDailyKey("2026-12-11|audience_v3.search.term.v1.lost.n.우산");
+    expect(a.metric).toBe("audience_v3.search.term.v1.lost.n.우산|x");
+    expect(a.metric).not.toBe(b.metric);
+  });
+
   it("uses the KST calendar day", () => {
     expect(kstDay(new Date("2026-10-14T14:59:59Z"))).toBe("2026-10-14");
     expect(kstDay(new Date("2026-10-14T15:00:00Z"))).toBe("2026-10-15");

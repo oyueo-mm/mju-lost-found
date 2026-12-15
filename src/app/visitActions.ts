@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { addDailyCount, addDailyMinimum, currentAudience, recordRoleDimensions } from "@/lib/metrics/record";
 import { CONTENT_FIRST, CONTENT_PREFIX, CONTENT_PAIR_PREFIX, isContentCollectionHost } from "@/lib/metrics/contentMeasurement";
 import { flowCounterChanges, parseFlowUpdate } from "@/lib/metrics/flow";
+import { STEP_PREFIX } from "@/lib/metrics/transitions";
 import { channelOf, deviceOf, isBotUserAgent, isPageKind, isRefSource, MAX_EVENTS_PER_CALL, sanitizeUtm } from "@/lib/metrics/visits";
 
 // 방문 통계: page views from components/layout/VisitBeacon (real browser
@@ -41,6 +42,10 @@ import { channelOf, deviceOf, isBotUserAgent, isPageKind, isRefSource, MAX_EVENT
 //                               session's latest end screen, duration,
 //                               page count and end hour, moved between
 //                               buckets as the browser reports changes
+//   step.<from>.<to>            화면 이동 (lib/metrics/transitions.ts): views
+//                               that continue a session in the same tab, by
+//                               the tab's previous screen kind and this one
+//                               (16 x 16 fixed names at most)
 //
 // A browser opted out ("내 방문 통계에서 제외", on by default once an admin
 // has signed in there) still sends its views with `optedOut`: signed in as
@@ -133,7 +138,11 @@ export async function recordVisitsAction(
       // judged at each view (a visit that signs in midway counts from that
       // point on); member + anon = all page views of that hour
       addDailyCount(`visit.${audience}.hour.${String(kstNow.getUTCHours()).padStart(2, "0")}`);
-      if (event.sessionStart !== true) continue;
+      if (event.sessionStart !== true) {
+        // 화면 이동: the same tab moved here from that screen kind
+        if (isPageKind(event.from) && event.from !== "admin") addDailyCount(`${STEP_PREFIX}${event.from}.${event.kind}`);
+        continue;
+      }
       addDailyCount(`visit.session.${audience}`);
       // No legacy marker/counter writes. First ordinary observations are saved
       // atomically with this release's counters, even without a Content tag.

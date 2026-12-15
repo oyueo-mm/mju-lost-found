@@ -1,0 +1,60 @@
+# 로드맵과 백로그
+
+2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
+
+## 단계 0 — 개발 환경 이전 (2026-12-10 인프라 구축 종료, 0-7만 다음 승인된 릴리스에서)
+
+| # | 항목 | 상태 | 비고 |
+| --- | --- | --- | --- |
+| 0-1 | 현재 상태 조사, 미푸시 브랜치 보존, 최신 백업·롤백 대상 확인 | 완료 2026-12-07 | handover 1~5장 |
+| 0-2 | 맥락 문서(PROJECT_CONTEXT, ROADMAP, CLOUD_DEVELOPMENT, CI_CD), CLAUDE.md/AGENTS.md 정비 | 완료 2026-12-07 | |
+| 0-3 | Linux 품질 게이트(`scripts/ci/verify.sh`), CI 워크플로 | 완료 2026-12-07 | GitHub Actions에서 통과(PR #1, 얕은 클론 문제 수정) |
+| 0-4 | `vercel` 기본 브랜치 fast-forward, 이전 PR 병합, 브랜치 보호 | 완료 2026-12-08 | PR #1 병합 `65bef53`, push CI 성공, Ruleset 2개, CODEOWNERS |
+| 0-5 | Claude Code Web 첫 세션 검증 | 완료 2026-12-08(빌드 제외) | Built-in 환경에서 빌드 외 전 단계 통과. 세션 내 빌드는 전용 환경(Hugging Face 허용) 지정 시 가능, 선택 사항. CLOUD_DEVELOPMENT.md 2-1 |
+| 0-8 | AI 자원·토큰 효율·전달 정책, 작업 기록 체계, 읽기 전용 상태 도구(YachtLab 이식) | 완료 2026-12-08 (PR #5 병합) | AGENTS.md "AI 자원·전달 정책", `docs/tasks/`, `scripts/ci/*`·`scripts/context/*` |
+| 0-6 | GitHub Environments(preview/production)·시크릿 등록, Preview 배포 워크플로 1회 검증 | **완료 2026-12-10**: Preview 시크릿(프로젝트 한정 토큰), 첫 CI Preview run 48556456427 성공(PR #19). Production 시크릿은 별도 승인 | CI_CD.md 4-1 |
+| 0-7 | Production 배포 워크플로 검증(다음 승인된 릴리스에서 CLI와 병행) | 이후 | 기존 CLI는 비상 수단으로 유지 |
+| 0-10 | 권한 확인 창 최소화(허용 목록 권한 가드, 실제 CLI 판정 하네스) | **완료 2026-12-10**: PR #13 병합 `23f3c2e`·Setup script 반영·`--installed` 통과(Auto 모드 미검증). 후속은 Vercel 토큰 발급 오류, 자동 병합·Preview 자동 배포 실환경 검증 | [PERMISSIONS.md](operations/PERMISSIONS.md) |
+| 0-9 | 자동 병합·Preview 자동 배포(merge-guard 필수 상태, auto-merge 도구, Dependabot 정리, 자동 Preview, 초기 설정 스크립트) | PR #10 병합·GitHub 설정 적용(2026-12-08), low PR auto-merge 실환경 확인(PR #18, CI 진행 중 켜기), 첫 CI Preview(2026-12-10). **완료 2026-12-10**: PR #20 병합·`preview` 승인 제거·`MJU_AUTO_PREVIEW=on`(소유자), PR #21(앱 주석, low)로 PR→CI→자동 병합→자동 Preview(run 48624718390, `61c69db`)→커밋 확인까지 무개입 성공. 인프라 구축 종료, 제품 기능 개발 재개 | [AUTO-MERGE.md](operations/AUTO-MERGE.md). 고위험·정책 PR은 계속 소유자 병합 |
+| 0-12 | 통합 권한 하네스(PowerShell 판정, 안전한 자동 재작성, 명령 실행 하네스 `mju-run`, 소유자 Windows PC 관리 설정·설치기, 한국어 승인 카드, 확인 창 전후 계수) | 완료: PR #40 병합(2026-12-12), Setup script·Windows 설치는 0-13 분리판으로 완료(2026-12-13) | [PERMISSIONS.md](operations/PERMISSIONS.md) 8장, 작업 기록 `PERMISSIONS-HARNESS` |
+| 0-13 | 권한 인프라 Bootstrap·Self-update(병합 커밋 기준 설치·갱신, SHA256 자동 검증, 버전 불일치 감지, 백업·자체 테스트·자동 복구, 프로젝트별 정책 분리) | 완료(2026-12-13): PR #42 병합 `5cd66e1`, 클라우드 Setup script 갱신, 소유자 PC 설치(`-Status` 0). 남은 일: PC Claude Code 재시작·Auto 모드 선택(소유자) 뒤 확인 창 실측, 새 클라우드 스레드 `guard=` 확인 | [PERMISSIONS.md](operations/PERMISSIONS.md) 8-9장, 작업 기록 `BOOTSTRAP-HARNESS` |
+| 0-11 | Preview·Production 분리(Preview 전용 Vercel 프로젝트·토큰, `production` 운영 계보, Preview 자율 병합·마이그레이션·고정 주소, 로컬 임시 DB) | **적용 완료(2026-12-13)**: PR #37~#41 병합, 격리 켜짐, 새 토큰·옛 토큰 폐기, 고정 주소 이전. 남은 것 PR #43(소유자 병합)·선택 후속([handover](operations/handover.md) 6장) | [PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) |
+
+## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
+
+1. Vercel Active CPU 원인 확인과 무료 범위 절감(홈 prefetch, 모델 콜드 스타트 측정). 2026-12-10: 홈 카테고리 칩 10개의 `/search` prefetch 끔(Preview 자동 배포, Production은 다음 승인 릴리스에 포함). 2026-12-11(S3-CPU): 전역 내비게이션·목록·페이지네이션·검색 빠른 링크 등 공통 `<Link>`와 `LinkButton`도 prefetch 끔(가드 테스트 `linkPrefetch.test.ts`). 모델 로딩은 이미 프로세스당 1회 promise 캐시라 코드 변경 없음, 콜드 스타트 실측은 남음. robots·cron 점검 결과 추가 변경 불필요.
+2. Supabase Preview 재정지 방지(주간 keep-alive 또는 개발 재개 시 Restore). Restore는 2026-12-07 완료.
+3. 클라우드 백업 활성화(비공개 저장소 `oyueo-mm/mju-find-backup` Push 완료·Actions 꺼 둠, R2, 비용 경보 → Preview 실행 → Production 실행 → 복원 훈련, 14회 연속 성공 후 노트북 백업 보조 전환).
+4. 보안 설정: Supabase Auth 가입 차단(A-2), 계정 MFA 점검, 쓰기 권한 협업자 3명 정리 여부(보류), 두 번째 승인자 계정 또는 Preview 전용 Vercel 프로젝트(개발 브랜치 Preview 허용 조건), Enforce SSL, CSP Enforce 판단, A-3 정리 삭제 모드 전환.
+5. 로그인 상태 자동 스모크(전용 Production 스모크 계정) 설계 승인 여부.
+
+## 단계 2 — 보류된 릴리스
+
+- **지연 인증 + 등록 퍼널**(`feat/deferred-post-auth`): Preview 검증 완료. 운영 도구 변경과 섞인 배포 범위 정리, 실제 Google+사진 단일 흐름, iOS Safari 확인 후 승인 배포. 결과 불명 POST 멱등성은 별도 설계.
+- 웹 푸시(Production VAPID 설정, [CHAT_PUSH.md](CHAT_PUSH.md) 체크리스트).
+- 관리자 이름·소속 열람(`hold/admin-identity-views`): 정책·동의 재검토 필요.
+
+## 단계 3 — 신규 기능 (환경 이전 완료 후)
+
+2026-12-11 사용자 확정: 아래 7개를 모두 진행한다(다음 기능 선택을 묻지 않음, high 변경·Production은 기존 승인 정책, 개인정보 최소 수집, 인프라 개편 보류). 각 항목은 개인정보 영향(수집 항목·보관 기간·동의)을 먼저 검토한다. 각 스레드는 자기 행만 갱신한다. 지연 로그인 확대는 지연 인증 릴리스(단계 2) 뒤로 둔다.
+
+| ID | 항목 | 순서 | 상태 | 기존 구현(중복 금지) |
+| --- | --- | --- | --- | --- |
+| S3-UI | UI/UX·강조색 개선 | 1차 | 병합(PR #31, 강조색 AA·고대비 7:1 보정. 레이아웃은 기존 디자인 유지) | `globals.css` `--primary`, `src/lib/theme`, `docs/design/ui-pilot` |
+| S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 병합(PR #30, 등록 화면 기본값·기기 로컬 선택. 검색 기본 캠퍼스는 결과를 숨길 수 있어 제외) | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의) |
+| S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 공유하기·링크 복사·에브리타임용 링크 복사(`components/post/ShareButtons.tsx`, `lib/share/postShare.ts`), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치고 A-5 요청 제한 뒤로(단계 3 통합 점검 PR) |
+| S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어는 허용 어휘 낱말만 집계(`searchDemandReport.ts`, PR #34 병합, 처리방침 시행일은 Production 반영일로) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
+| S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 병합(PR #23·#27 prefetch 끔, 게시글 OG·본문 조회 1회로). 남은 것: 모델 콜드 스타트 실측(Production 지표) | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
+| S3-ADMIN | 관리자 분석 센터 개편 | 2차(S3-DATA 데이터 계층 뒤) | 화면 이동·등록 전환 최대 이탈(PR #33 병합), 검색 낱말·미충족 수요 섹션(PR #35, 2026-12-13 병합 `11c3434`, Preview 반영). 320px 통계 표 글자 단위 줄바꿈 수정(PR #44) | `admin/stats/page.tsx`, `components/admin` 통계 뷰, 내보내기 |
+
+출시 전 검증(2026-12-13): 재사용 E2E 하네스 `scripts/e2e/release-check.mjs`(Chromium, `--browser webkit`으로 Safari 기기 에뮬레이션)와 절차 [release-verification.md](operations/release-verification.md). 로컬 에뮬레이션 7개 검사 통과(두 엔진), 실제 Preview(Chrome) 확인 완료. 남은 것: 실제 iPhone 실기기(미확인), Preview 관리자 계정 통계 확인, Production 승인.
+
+## 백로그 (작은 개선·기술 부채)
+
+- 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
+- Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7) 검토: 워크플로 변경이라 high. 독립 검증 후 소유자 병합.
+- 토큰 사용량 기준선: transcript를 얻을 수 있는 환경(로컬 CLI 등)에서 `token-usage.mjs`로 측정. 프로젝트 스레드는 transcript가 없어 미측정.
+- `isCurrentlySuspended()`가 실제 시계를 읽는 구조: 보유기간 정리처럼 `now`를 받는 호출부와 일관되게 시각 인자 지원 검토.
+- 쓰지 않는 `imageEmbeddingDino` 컬럼·인덱스 제거(마이그레이션, 승인 필요).
+- 오래된 로컬 worktree·브랜치 정리(`hotfix/callback-url-backslash` 등).
+- 공지 등 운영 문서에 남은 오래된 환경 가정(`.env` 기반 명령 예시) 정리.

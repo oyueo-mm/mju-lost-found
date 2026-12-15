@@ -56,3 +56,20 @@ describe("runRetention: 관리자 활동 기록", () => {
     ]);
   });
 });
+
+describe("runRetention: 검색어 통계", () => {
+  it("deletes per-term search totals older than 90 days, and no other counter", async () => {
+    withdrawn = [];
+    calls.length = 0;
+    const result = await runRetention(new Date("2026-12-11T18:00:00Z"));
+    const deletes = calls.filter((c) => c.model === "metricDaily");
+    expect(deletes).toContainEqual({
+      model: "metricDaily",
+      method: "deleteMany",
+      args: { where: { metric: { startsWith: "audience_v3.search.term.v1." }, day: { lt: new Date("2026-09-12T18:00:00Z") } } },
+    });
+    // the board totals (search.demand.v1.*) and every other counter stay
+    for (const d of deletes) expect(JSON.stringify(d.args)).not.toContain("search.demand");
+    expect(result.searchTermMetricsDeleted).toBe(0);
+  });
+});

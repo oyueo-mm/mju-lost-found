@@ -3,6 +3,8 @@ import Link from "next/link";
 import { PRIVACY_POLICY_EFFECTIVE_DATE } from "@/lib/policy/privacyPolicy";
 import { PRIVACY_CONTACT_TEAM, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { LAST_ACTIVE_INTERVAL_MINUTES } from "@/lib/metrics/activityTime";
+import { MIN_TERM_COUNT } from "@/lib/metrics/searchTerm";
+import { SEARCH_TERM_RETENTION_DAYS } from "@/lib/retention/policy";
 
 type Section = { title: string; body: React.ReactNode };
 
@@ -61,8 +63,10 @@ const SECTIONS: Section[] = [
           있습니다. 연락처·학번처럼 보이는 내용이 있는 후기는 공개되지 않으며, 받은 분은 언제든 비공개로 바꾸거나 목록에서 숨길 수 있습니다.
         </p>
         <p className="mt-2">
-          AI 검색·추천을 위해 게시글의 글과 사진을 서버 안에서 변환해 저장합니다. 검색에 입력한 문장·사진은 결과를 만드는 데만
-          사용하고 저장하지 않습니다. 다만 요청 주소에 포함된 검색어는 호스팅 접속 기록에 남을 수 있습니다.
+          AI 검색·추천을 위해 게시글의 글과 사진을 서버 안에서 변환해 저장합니다. 검색에 입력한 사진은 결과를 만드는 데만
+          사용하고 저장하지 않습니다. 검색에 입력한 글은 결과를 만드는 데 사용하고, 검색 글 자체는 저장하지 않으며 5항의 검색어
+          통계(미리 정한 물품명·브랜드·모델·색상 등의 낱말만, 검색한 사람과 연결하지 않는 횟수)로만 집계합니다. 다만 요청 주소에
+          포함된 검색어는 호스팅 접속 기록에 남을 수 있습니다.
         </p>
         <p className="mt-2">
           Google 로그인과 별도로 동의 화면에서 직접 동의해야 회원 기능을 이용할 수 있습니다. 동의하지 않아도 공개 게시글
@@ -182,7 +186,15 @@ const SECTIONS: Section[] = [
             <strong className="font-medium text-foreground">방문 통계·브라우저 저장소</strong>: 방문 시각·화면 종류 등 방문
             요약과 미전송 조회 기록, 변경 안내를 닫은 시행일을 브라우저에 저장합니다. 방문 요약은 다음 방문 때 교체하며,
             7일이 지난 요약은 통계에 반영하지 않습니다. 서버에는 조회·방문 수, 로그인 여부·기기 종류·유입 경로·캠페인,
-            방문 시간대·체류 시간·첫 화면·마지막 화면 등의 개인을 식별할 수 없는 날짜별 합계만 저장합니다.
+            방문 시간대·체류 시간·첫 화면·마지막 화면·화면 간 이동(바로 앞 화면 종류) 등의 개인을 식별할 수 없는 날짜별 합계만 저장합니다.
+          </li>
+          <li>
+            <strong className="font-medium text-foreground">검색어 통계</strong>: 검색 개선과 찾는 물건의 수요 파악을 위해, 검색 글에서
+            미리 정한 물품명·브랜드·모델·색상 등의 낱말만 골라 게시판·날짜별 검색 횟수와 결과가 없었던 횟수로 집계합니다. 그 밖의
+            내용(이름·학번·전화번호·이메일·문장 등)은 저장하기 전에 버리고, 정한 낱말이 없는 검색은 글 없이 검색 횟수와 결과 유무만
+            셉니다. 숫자는 브랜드·모델명과 함께 쓴 세 자리 이하 모델 번호 하나만 남기며, 검색 글에 숫자가 다섯 개 이상이면 숫자를
+            남기지 않습니다. 검색한 사람·계정·IP·기기와 연결해 저장하지 않습니다. 낱말별 합계는 {SEARCH_TERM_RETENTION_DAYS}일간 보관 후
+            삭제하며, 관리자 통계 화면에는 조회 기간에 {MIN_TERM_COUNT}회 이상 검색된 낱말만 표시합니다.
           </li>
           <li>
             <strong className="font-medium text-foreground">회원별 이용 일자</strong>: 로그인 상태로 이용한 날짜를 하루

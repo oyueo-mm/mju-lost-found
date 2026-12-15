@@ -60,7 +60,7 @@ export function LinkButton({
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={buttonClassName(variant, size, className)}>
+    <Link href={href} prefetch={false} className={buttonClassName(variant, size, className)}>
       {children}
     </Link>
   );

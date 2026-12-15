@@ -51,8 +51,8 @@
      for primary actions, the active nav/tab/filter, links and focus; body
      text and headings stay near-black. --primary-muted is that accent at
      14% over white, as the runtime computes it. */
-  --primary: #006ec7;
-  --primary-foreground: #ffffff;
+  --primary: var(--accent-l, #006ec7);
+  --primary-foreground: var(--accent-l-fg, #ffffff);
   --primary-muted: #dbebf7;
 
   /* Semantic status colors -- exactly three, matching the only three
@@ -226,8 +226,8 @@ html[data-privacy-notice="closed"] [data-privacy-notice-bar] {
     --border: #262a35;
     --ring: #5b8ef2;
 
-    --primary: #5b8ef2;
-    --primary-foreground: #0b0d12;
+    --primary: var(--accent-d, #5b8ef2);
+    --primary-foreground: var(--accent-d-fg, #0b0d12);
     --primary-muted: #182238;
 
     --success: #34d399;
@@ -264,8 +264,8 @@ html[data-privacy-notice="closed"] [data-privacy-notice-bar] {
   --border: #262a35;
   --ring: #5b8ef2;
 
-  --primary: #5b8ef2;
-  --primary-foreground: #0b0d12;
+  --primary: var(--accent-d, #5b8ef2);
+  --primary-foreground: var(--accent-d-fg, #0b0d12);
   --primary-muted: #182238;
 
   --success: #34d399;
@@ -290,86 +290,12 @@ html[data-privacy-notice="closed"] [data-privacy-notice-bar] {
 /* ---------- Accent colors (Phase H-3) ----------
    Only --primary/--primary-foreground/--primary-muted/--ring change per
    accent -- every other token (status colors, borders, backgrounds) stays
-   the shared design-system value regardless of accent, so switching accent
-   never touches the "찾는 중"/"완료"/destructive semantics. "블루" needs no
-   rule of its own: it's already the light/dark default above. Each accent
-   gets a light rule and two dark rules (media-guarded "시스템" + explicit
-   data-theme="dark"), the same three-way split the base theme uses. */
-:root[data-accent="green"] {
-  --primary: #16a34a;
-  --primary-foreground: #ffffff;
-  --primary-muted: #eafbf0;
-  --ring: #16a34a;
-}
-:root[data-accent="purple"] {
-  --primary: #7c3aed;
-  --primary-foreground: #ffffff;
-  --primary-muted: #f2ecfe;
-  --ring: #7c3aed;
-}
-:root[data-accent="rose"] {
-  --primary: #e11d48;
-  --primary-foreground: #ffffff;
-  --primary-muted: #ffe9ee;
-  --ring: #e11d48;
-}
-:root[data-accent="amber"] {
-  --primary: #b45309;
-  --primary-foreground: #ffffff;
-  --primary-muted: #fff3e0;
-  --ring: #b45309;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"])[data-accent="green"] {
-    --primary: #4ade80;
-    --primary-foreground: #052e16;
-    --primary-muted: #0f2a1a;
-    --ring: #4ade80;
-  }
-  :root:not([data-theme="light"])[data-accent="purple"] {
-    --primary: #a78bfa;
-    --primary-foreground: #1c1033;
-    --primary-muted: #241a3d;
-    --ring: #a78bfa;
-  }
-  :root:not([data-theme="light"])[data-accent="rose"] {
-    --primary: #fb7185;
-    --primary-foreground: #2b0a14;
-    --primary-muted: #33121b;
-    --ring: #fb7185;
-  }
-  :root:not([data-theme="light"])[data-accent="amber"] {
-    --primary: #fbbf24;
-    --primary-foreground: #2b1c02;
-    --primary-muted: #34260a;
-    --ring: #fbbf24;
-  }
-}
-:root[data-theme="dark"][data-accent="green"] {
-  --primary: #4ade80;
-  --primary-foreground: #052e16;
-  --primary-muted: #0f2a1a;
-  --ring: #4ade80;
-}
-:root[data-theme="dark"][data-accent="purple"] {
-  --primary: #a78bfa;
-  --primary-foreground: #1c1033;
-  --primary-muted: #241a3d;
-  --ring: #a78bfa;
-}
-:root[data-theme="dark"][data-accent="rose"] {
-  --primary: #fb7185;
-  --primary-foreground: #2b0a14;
-  --primary-muted: #33121b;
-  --ring: #fb7185;
-}
-:root[data-theme="dark"][data-accent="amber"] {
-  --primary: #fbbf24;
-  --primary-foreground: #2b1c02;
-  --primary-muted: #34260a;
-  --ring: #fbbf24;
-}
+   the shared design-system value regardless of accent. The runtime theme
+   (lib/theme/constants.ts accentSchemeVars) writes a contrast-checked pair
+   per scheme (--accent-l/-d and their foregrounds) for a non-default
+   accent; the base blocks above read them with the 명지 블루 values as the
+   fallback, so one accent adapts to light, dark and 시스템 without a rule
+   per color. */
 
 /* ---------- High contrast (Phase H-3) ----------
    Not a "darken everything" pass -- specifically widens the gap between

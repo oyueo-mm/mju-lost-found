@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { X509Certificate, createHash } from "node:crypto";
 
 import { SUPABASE_ROOT_CA_2021, pgPoolSettings } from "./tls";
@@ -21,6 +21,18 @@ describe("pgPoolSettings (DB connection TLS)", () => {
     expect(pgPoolSettings("postgresql://postgres@127.0.0.1:55432/verify")).toEqual({ connectionString: "postgresql://postgres@127.0.0.1:55432/verify", ssl: false });
     expect(pgPoolSettings("postgresql://u@db.example.com/x")).toEqual({ connectionString: "postgresql://u@db.example.com/x" });
     expect(pgPoolSettings("not a url")).toEqual({ connectionString: "not a url" });
+  });
+
+  it("uses one pool connection for the PGlite local test database only", () => {
+    const local = "postgresql://127.0.0.1:54329/postgres?sslmode=disable";
+    vi.stubEnv("MJU_LOCAL_TEST_DB", "1");
+    try {
+      expect(pgPoolSettings(local)).toEqual({ connectionString: local, ssl: false, max: 1 });
+      expect(pgPoolSettings("postgresql://db.abcdefghijklmnopqrst.supabase.co:5432/postgres")).not.toHaveProperty("max");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(pgPoolSettings(local)).not.toHaveProperty("max");
   });
 
   it("embeds the pinned Supabase Root 2021 CA", () => {

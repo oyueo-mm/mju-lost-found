@@ -368,7 +368,8 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
       const rows = await prisma.$queryRaw<(Row & { metric: string })[]>`
         SELECT date_trunc(${trunc}, "day")::date AS bucket, "metric", sum("value") AS n
         FROM "OperationalMetricDaily"
-        WHERE ("metric" LIKE 'visit.%' OR "metric" LIKE 'search.%.%') AND "day" >= ${from}::date AND "day" < ${until}::date
+        WHERE ("metric" LIKE 'visit.%' OR ("metric" LIKE 'search.%.%' AND "metric" NOT LIKE 'search.term.%' AND "metric" NOT LIKE 'search.demand.%'))
+          AND "day" >= ${from}::date AND "day" < ${until}::date
         GROUP BY 1, 2`.catch(() => []);
       const seriesOf = new Map<string, VisitSeriesKey>(VISIT_SERIES.flatMap((s) => s.metrics.map((m) => [m, s.key] as const)));
       visitTotals = new Map();

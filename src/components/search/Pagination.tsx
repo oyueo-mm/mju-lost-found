@@ -61,7 +61,7 @@ export function Pagination({ basePath, currentSearchParams, page, totalPages }: 
               {item}
             </span>
           ) : (
-            <Link key={item} href={hrefFor(item)} onClick={navigate} className={`rounded-lg ${itemPx} py-1.5 text-foreground hover:bg-muted`}>
+            <Link key={item} href={hrefFor(item)} prefetch={false} onClick={navigate} className={`rounded-lg ${itemPx} py-1.5 text-foreground hover:bg-muted`}>
               {item}
             </Link>
           ),
@@ -73,7 +73,7 @@ export function Pagination({ basePath, currentSearchParams, page, totalPages }: 
   return (
     <nav className="flex items-center justify-center gap-1 text-sm sm:gap-2">
       {page > 1 ? (
-        <Link href={hrefFor(page - 1)} onClick={navigate} className="whitespace-nowrap rounded-lg px-2 py-1.5 text-foreground hover:bg-muted sm:px-3">
+        <Link href={hrefFor(page - 1)} prefetch={false} onClick={navigate} className="whitespace-nowrap rounded-lg px-2 py-1.5 text-foreground hover:bg-muted sm:px-3">
           {t("search.pagination.prev")}
         </Link>
       ) : (
@@ -84,7 +84,7 @@ export function Pagination({ basePath, currentSearchParams, page, totalPages }: 
       {pageList(1, "flex items-center gap-0.5 sm:hidden", "px-2", "px-0.5")}
 
       {page < totalPages ? (
-        <Link href={hrefFor(page + 1)} onClick={navigate} className="whitespace-nowrap rounded-lg px-2 py-1.5 text-foreground hover:bg-muted sm:px-3">
+        <Link href={hrefFor(page + 1)} prefetch={false} onClick={navigate} className="whitespace-nowrap rounded-lg px-2 py-1.5 text-foreground hover:bg-muted sm:px-3">
           {t("search.pagination.next")}
         </Link>
       ) : (

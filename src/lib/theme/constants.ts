@@ -47,27 +47,76 @@ export function normalizeCustomAccent(value: string | null): string | null {
   return `#${rgb.slice(1).map((part) => Number(part).toString(16).padStart(2, "0")).join("")}`;
 }
 
-function accentTokens(hex: string): { primary: string; foreground: string; muted: string } {
-  const value = hex.slice(1);
-  const rgb = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16));
-  const luminance = rgb.map((channel) => channel / 255).map((channel) =>
-    channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-  ).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-  const foreground = luminance > 0.179 ? "#111827" : "#ffffff";
-  return { primary: hex, foreground, muted: `rgba(${rgb.join(", ")}, 0.14)` };
+// Self-contained on purpose (no outer references, ES5-style): the very same
+// function body is serialized into the blocking init script by
+// themeInitScript(), so the first paint and a live change can never
+// disagree. Returns CSS variables for one accent: a copy of the accent
+// nudged (hue kept, only darkened in light / lightened in dark) until it
+// reaches `minContrast` against the darkest/lightest surface it sits on --
+// it is used as link text and button fill, and a preset such as pink fails
+// 4.5:1 on white as-is -- plus the readable foreground for each scheme.
+export function accentSchemeVars(hex: string, minContrast: number): Record<string, string> {
+  function lum(c: number[]): number {
+    const v = c.map(function (x) {
+      x /= 255;
+      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  }
+  function ratio(a: number[], b: number[]): number {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function toHex(c: number[]): string {
+    return "#" + c.map(function (x) { return ("0" + Math.round(x).toString(16)).slice(-2); }).join("");
+  }
+  function parse(h: string): number[] {
+    return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); });
+  }
+  function nudge(base: number[], toward: number, surface: number[]): number[] {
+    let c = base;
+    for (let t = 0; t <= 1; t += 0.01) {
+      c = base.map(function (x) { return Math.round(x + (toward - x) * t); });
+      if (ratio(c, surface) >= minContrast) break;
+    }
+    return c;
+  }
+  function readable(fill: number[], dark: string, light: string): string {
+    return ratio(fill, parse(dark)) >= ratio(fill, parse(light)) ? dark : light;
+  }
+  const rgb = parse(hex);
+  const light = nudge(rgb, 0, [246, 248, 250]);
+  const dark = nudge(rgb, 255, [28, 31, 39]);
+  return {
+    "--accent-l": toHex(light),
+    "--accent-l-fg": readable(light, "#111827", "#ffffff"),
+    "--accent-d": toHex(dark),
+    "--accent-d-fg": readable(dark, "#0b0d12", "#ffffff"),
+    "--primary-muted": "rgba(" + rgb.join(", ") + ", 0.14)",
+    "--ring": hex,
+  };
 }
+
+const ACCENT_VAR_NAMES = ["--accent-l", "--accent-l-fg", "--accent-d", "--accent-d-fg", "--primary-muted", "--ring"];
 
 function presetSwatch(accent: AccentColor): string | null {
   return accent === "custom" ? null : ACCENT_COLORS.find((color) => color.value === accent)?.swatch ?? null;
 }
 
+function clearAccentVars(root: HTMLElement): void {
+  for (const name of ACCENT_VAR_NAMES) root.style.removeProperty(name);
+  // Legacy inline values from versions that wrote --primary directly.
+  root.style.removeProperty("--primary");
+  root.style.removeProperty("--primary-foreground");
+}
+
 function applyAccentTokens(root: HTMLElement, hex: string, highContrast: boolean): void {
-  const tokens = accentTokens(hex);
-  root.style.setProperty("--primary", tokens.primary);
-  root.style.setProperty("--primary-foreground", tokens.foreground);
-  root.style.setProperty("--primary-muted", tokens.muted);
-  if (highContrast) root.style.removeProperty("--ring");
-  else root.style.setProperty("--ring", tokens.primary);
+  clearAccentVars(root);
+  const vars = accentSchemeVars(hex, highContrast ? 7 : 4.5);
+  for (const [name, value] of Object.entries(vars)) {
+    if (name === "--ring" && highContrast) continue;
+    root.style.setProperty(name, value);
+  }
 }
 
 export function resolveStoredAccent(accent: string | null, customAccent: string | null): { accent: AccentColor; customAccent: string | null } {
@@ -103,12 +152,8 @@ export function themeInitScript(): string {
     if(accent!=='custom'&&!swatches[accent]){accent='mjuBlue';}
     if(accent==='custom'&&!match){accent='mjuBlue';}
     var hex=accent==='custom'?custom:swatches[accent];
-    var value=hex.slice(1), rgb=[parseInt(value.slice(0,2),16),parseInt(value.slice(2,4),16),parseInt(value.slice(4,6),16)];
-    var lum=rgb.map(function(channel){channel/=255;return channel<=.03928?channel/12.92:Math.pow((channel+.055)/1.055,2.4);});
-    root.style.setProperty('--primary',hex);
-    root.style.setProperty('--primary-foreground',.2126*lum[0]+.7152*lum[1]+.0722*lum[2]>.179?'#111827':'#ffffff');
-    root.style.setProperty('--primary-muted','rgba('+rgb.join(', ')+', 0.14)');
-    if(contrast!=='true'){root.style.setProperty('--ring',hex);}
+    var vars=(${accentSchemeVars.toString()})(hex,contrast==='true'?7:4.5);
+    if(accent!=='mjuBlue'){for(var name in vars){if(name==='--ring'&&contrast==='true')continue;root.style.setProperty(name,vars[name]);}}
     if(mode==='light'||mode==='dark'){root.setAttribute('data-theme',mode);}
     root.setAttribute('data-accent',accent);
     if(contrast==='true'){root.setAttribute('data-contrast','high');}
@@ -125,13 +170,12 @@ export function applyTheme(mode: ThemeMode, accent: AccentColor, highContrast: b
   else root.setAttribute("data-theme", mode);
   root.setAttribute("data-accent", accent);
   const accentHex = accent === "custom" ? customAccent : presetSwatch(accent);
-  if (accentHex) {
+  // The default accent is the stylesheet's own light/dark pair (already
+  // contrast-checked), so it needs no inline variables.
+  if (accentHex && accent !== DEFAULT_ACCENT) {
     applyAccentTokens(root, accentHex, highContrast);
   } else {
-    root.style.removeProperty("--primary");
-    root.style.removeProperty("--primary-foreground");
-    root.style.removeProperty("--primary-muted");
-    root.style.removeProperty("--ring");
+    clearAccentVars(root);
   }
   if (highContrast) root.setAttribute("data-contrast", "high");
   else root.removeAttribute("data-contrast");

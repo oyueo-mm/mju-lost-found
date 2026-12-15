@@ -217,7 +217,20 @@ export type VisitEvent = {
   utmMedium?: string | null;
   utmCampaign?: string | null;
   utmContent?: string | null;
+  // 화면 이동 (lib/metrics/transitions.ts): the kind of the screen this tab
+  // showed just before, within the same visit session. Only on a view that
+  // does not start a session; never a path, id or query.
+  from?: PageKind;
 };
+
+// The screen a tab moves from, if this view continues its session in the
+// same tab. `prev` is the tab's own last view (sessionStorage), so two tabs
+// open side by side never read as one moving into the other.
+export function stepFrom(prev: { kind: unknown; at: unknown } | null, sessionStart: boolean, now: number): PageKind | undefined {
+  if (sessionStart || !prev || !isPageKind(prev.kind) || prev.kind === "admin") return undefined;
+  const at = typeof prev.at === "number" ? prev.at : NaN;
+  return now - at >= 0 && now - at <= SESSION_IDLE_MS ? prev.kind : undefined;
+}
 
 // Visit session: 30 minutes without a page view, or a new KST day, starts a
 // new one (a common web-analytics convention). A session is not a person:

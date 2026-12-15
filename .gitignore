@@ -12,6 +12,9 @@
 
 # testing
 /coverage
+# local throw-away test database (scripts/db/local-test-db.mjs)
+/.local-db/
+/.e2e-artifacts/
 
 # next.js
 /.next/
@@ -55,3 +58,5 @@ next-env.d.ts
 
 # Python bytecode from regression scripts
 __pycache__/
+/.github/tools/*/node_modules
+/.claude/settings.local.json

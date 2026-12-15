@@ -127,6 +127,7 @@ export function DesktopNavDropdown({ item, active, open, onOpen, onClose, onSign
       <Link
         ref={triggerRef}
         href={item.href}
+        prefetch={false}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={menuId}
@@ -282,6 +283,7 @@ function NavChildEntry({
     <Link
       ref={index === 0 ? (node) => { firstLinkRef.current = node; } : undefined}
       href={child.href ?? "#"}
+      prefetch={false}
       tabIndex={open ? 0 : -1}
       aria-label={t(child.labelKey)}
       className={className}

@@ -30,12 +30,18 @@ describe("개인정보처리방침 변경 안내", () => {
     expect(PRIVACY_NOTICE_DAYS).toBe(30);
   });
 
-  it("follows the policy's 시행일 and links to its change history", () => {
-    const notice = privacyNotice(PRIVACY_POLICY_EFFECTIVE_DATE)!;
-    expect(notice.id).toBe(PRIVACY_POLICY_EFFECTIVE_DATE);
+  it("retires the November 5 banner during its original display window", () => {
+    expect(privacyNotice("2026-11-24", "2026-11-05")).toBeNull();
+  });
+
+  it("uses the effective date and change history link for a future announcement", () => {
+    const effective = "2026-12-01";
+    const notice = privacyNotice(effective, effective)!;
+    expect(notice.id).toBe(effective);
     expect(notice.href).toBe("/policy/privacy#changes");
-    expect(notice.summary).toContain("감사 후기");
-    expect(notice.summary).toContain("회원탈퇴 시 처리");
+    // the newest revision's own summary (the 2026-12 검색어 통계 revision)
+    expect(notice.summary).toContain("검색어 통계");
+    expect(notice.summary).toContain("90일 보관");
   });
 
   it("renders a non-blocking bar: text, link and a close button, no dialog", () => {

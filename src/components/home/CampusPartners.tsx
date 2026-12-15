@@ -14,7 +14,7 @@ export async function CampusPartners() {
         {t("home.partners.title")}
       </h2>
       <p className="leading-relaxed break-keep text-muted-foreground">{t("home.partners.body")}</p>
-      <Link href="/policy/community" className="w-fit text-sm font-medium text-primary hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+      <Link href="/policy/community" prefetch={false} className="w-fit text-sm font-medium text-primary hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
         {t("footer.link.community")} <span aria-hidden="true">→</span>
       </Link>
     </section>

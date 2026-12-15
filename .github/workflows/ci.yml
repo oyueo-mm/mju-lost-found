@@ -1,0 +1,50 @@
+# Quality gate for every pull request and every push to the deploy line.
+# No secrets, no database, no deployment: scripts/ci/verify.sh is the same
+# gate that Claude Code Web sessions and WSL run (docs/CI_CD.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    # production: the owner-merged release line (docs/operations/PREVIEW-ISOLATION.md); trusted-commit.sh
+    # needs a successful CI run on its tip
+    branches: [vercel, production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # ~200 MB of pinned ONNX models (scripts/downloadModel.mjs checks every
+      # file's SHA-256, so a cached copy is verified before it is trusted).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/downloadModel.mjs') }}
+
+      # The permission guard judges Grep with ripgrep (the engine Claude Code ships). Installing it here
+      # runs those tests on the real rg path; without it they test the stricter full-walk fallback.
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep && rg --version
+
+      - name: Quality gate (install, prisma generate, QR registry, route types, typecheck, lint, unit tests, build)
+        run: bash scripts/ci/verify.sh

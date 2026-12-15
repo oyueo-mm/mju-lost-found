@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/cloud/session-start.sh\"",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Edit(/src/**)", "Edit(/docs/**)", "Edit(/scripts/**)", "Edit(/public/**)", "Edit(/prisma/schema.prisma)", "Edit(/*.md)",
+      "Edit(/*.ts)", "Edit(/*.mjs)", "Edit(/*.json)", "Edit(//tmp/**)", "Edit(//mnt/project-files/**)"
+    ],
+    "deny": [
+      "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.*.local)", "Read(**/.env.production*)", "Read(**/.env.operations-*)",
+      "Read(~/.config/gh/**)", "Read(~/.local/share/com.vercel.cli/**)", "Read(~/.ssh/**)", "Read(~/.netrc)", "Read(~/.git-credentials)",
+      "Read(~/.npmrc)",
+      "Bash(gh secret *)", "Bash(gh variable *)", "Bash(gh auth token*)", "Bash(gh pr merge *)", "Bash(gh pr review *)",
+      "Bash(gh workflow run deploy-production*)", "Bash(gh workflow run rollback-production*)",
+      "Bash(gh workflow run .github/workflows/deploy-production*)", "Bash(gh workflow run .github/workflows/rollback-production*)",
+      "Bash(gh api *pulls/*/merge*)", "Bash(gh api *pending_deployments*)",
+      "Bash(vercel env pull*)", "Bash(npx vercel env pull*)", "Bash(vercel pull*)", "Bash(npx vercel pull*)",
+      "Bash(node .github/tools/setup/delivery-setup.mjs *--apply*)"
+    ],
+    "ask": [
+      "Bash(git push *--force*)", "Bash(git push -f *)", "Bash(git push * -f)", "Bash(git push * -f *)", "Bash(git push *+*)",
+      "Bash(git push *--delete*)", "Bash(git push * -d *)", "Bash(git push *--mirror*)", "Bash(git push *--prune*)",
+      "Bash(git push *:vercel*)", "Bash(git push *:main*)", "Bash(git push *:refs/heads/vercel*)", "Bash(git push *:refs/heads/main*)",
+      "Bash(git push * vercel)", "Bash(git push * vercel *)", "Bash(git push * main)", "Bash(git push * main *)",
+      "Bash(node scripts/deployments/deploy.mjs production*)", "Bash(node scripts/db/approved-operation.mjs*)",
+      "Bash(npm run operations:production*)", "Bash(node scripts/deployments/record.mjs*)", "Bash(npm run deployments:record*)",
+      "Bash(vercel --prod*)", "Bash(npx vercel --prod*)", "Bash(vercel deploy --prod*)", "Bash(npx vercel deploy --prod*)",
+      "Bash(vercel promote*)", "Bash(npx vercel promote*)", "Bash(vercel rollback*)", "Bash(npx vercel rollback*)",
+      "Bash(vercel env add*)", "Bash(vercel env rm*)", "Bash(npx vercel env add*)", "Bash(npx vercel env rm*)",
+      "Bash(npx prisma migrate deploy*)", "Bash(npx prisma migrate resolve*)", "Bash(npx prisma migrate reset*)",
+      "Bash(npx prisma migrate dev*)", "Bash(npx prisma db push*)", "Bash(npx prisma db execute*)",
+      "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)",
+      "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)", "Edit(**/.env*)"
+    ]
+  }
+}

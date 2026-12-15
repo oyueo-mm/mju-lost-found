@@ -40,6 +40,8 @@
 
 ## 3. 배포 절차 (Preview 검증 후 Production 승격)
 
+> 2026-12-07: 아래는 초기 절차다. 현행 명령은 게이트가 포함된 `scripts/deployments/deploy.mjs`([operations/deployment.md](operations/deployment.md))이며, GitHub Actions 전환은 [CI_CD.md](CI_CD.md)를 따른다. `vercel deploy --prod`를 직접 실행하지 않는다.
+
 배포는 Vercel CLI로 한다(Git 연동 자동 배포 없음). 작업 트리가 깨끗하고 commit/push된 상태에서 진행한다.
 
 1. 테스트: `npx vitest run`, `npx tsc --noEmit`, `npm run lint`
@@ -316,9 +318,16 @@ MJU Find의 이용약관, 운영정책과 게시글 작성 화면의 안내 문�
 
 - 관리자 화면 `/admin/stats`(관리자만): 일·주·월 단위 신규 가입, 활성 이용자, 분실/습득 등록, 키워드·자연어·이미지 검색,
   AI 추천 노출, 채팅방·메시지, 반환 완료, 홍보 전후 비교, API 응답 시간(p50/p95)·오류율, AI 추론·DB 지연, DB·Storage 용량.
-- 기존 테이블로 셀 수 있는 지표는 그 테이블에서 센다. 나머지만 `MetricDaily`(검색·추천 일별 카운터, 검색어 원문 없음),
+- 검색어·미충족 수요(2026-12-11 S3-DATA): 검색 글은 저장하지 않고 허용 어휘(물품명·브랜드·모델·색상 등) 낱말별 검색 수·0건 수만 `MetricDaily`에
+  남긴다. 그 밖의 낱말(이름·학번·전화번호·이메일 등)은 저장 전에 버리고, 어휘가 없는 검색은 횟수·0건 여부만 센다. 검색한 사람과 잇지 않으며
+  90일 뒤 삭제, 3회 이상만 조회된다. 상세 [search-demand.md](operations/search-demand.md).
+- 기존 테이블로 셀 수 있는 지표는 그 테이블에서 센다. 나머지만 `MetricDaily`(검색·추천 일별 카운터. 검색어는 위 검색어 통계만),
   `ActivityDay`(회원 id의 HMAC으로 하루 1행), `ApiMetricHourly`(시간대·경로별 요청 수·오류 수·지연 분포)에 기록한다.
   기록은 응답 뒤에 하고 실패해도 요청에 영향이 없다. API 지연은 인스턴스 메모리에 모았다가 최대 1분에 한 번 쓴다.
+- 화면 이동(`visit.step.<이전 화면 종류>.<화면 종류>`, 2026-12-11 S3-DATA): 같은 탭에서 방문이 이어진 조회를 바로 앞 화면 종류별로
+  하루 합계만 센다(최대 16×16개 고정 이름, 경로·게시글 번호·검색어·개인별 경로 없음). 새 탭으로 연 화면은 이전 화면이 없어 빠진다.
+  읽기는 `src/lib/metrics/pathAnalysis.ts`(`loadTransitions`: 화면별 진입·유입·다음 화면·종료 비율, 수집 시작일 이후만;
+  `loadFunnelSteps`: 게시글 등록 전환의 단계 간 전환율·이탈 수). 관리자 화면 표시는 S3-ADMIN.
 - 보관: 활성 기록 400일, API 지연 90일(매일 정리 cron). 일별 카운터는 하루 몇 행이라 유지한다.
 - 용량: 매일 정리 cron이 DB·Storage 크기를 기록하고 대시보드가 무료 한도 대비 %로 보여 준다(60% 주의, 80% 조치).
 - 매월 1회 확인: Vercel 대시보드 → Usage(함수 호출, Active CPU, 이미지 변환, 데이터 전송)와 Supabase 대시보드 → Usage.

@@ -1,0 +1,85 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "VERCEL-TOKEN-DASHBOARD",
+  "goal": "vercel login(OAuth)으로 토큰을 만들 수 없는 문제(HTTP 403 Cannot create tokens for this app) 해결: 소유자가 대시보드에서 만든 프로젝트 한정 토큰을 숨김 입력으로 받아 범위를 증명한 뒤 preview 시크릿으로 등록하고, 이미 적용된 GitHub 설정은 다시 적용하지 않고 Preview 단계만 재개한다. Production 변경 없음.",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "Vercel 토큰 발급 오류 해결",
+  "branch": "claude/project-thread-1ra5vj",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      ".github/tools/secrets/register-preview-secrets.mjs",
+      ".github/tools/secrets/core.mjs",
+      ".github/tools/setup/delivery-setup.mjs",
+      "scripts/ci/previewSecrets.test.ts",
+      "scripts/ci/autoMerge.test.ts",
+      "docs/CI_CD.md",
+      "docs/operations/AUTO-MERGE.md",
+      "docs/operations/handover.md",
+      "docs/tasks/AUTO-MERGE-CD.json"
+    ]
+  },
+  "depends_on": [
+    "AUTO-MERGE-CD"
+  ],
+  "model_assignment": {
+    "tier": "opus-medium",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "rationale": "시크릿·배포 신뢰 경계 판단(총괄 지정)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": {
+    "scope": "토큰 숨김 입력·비노출, 범위 증명 fail-closed, 저장 순서·부분 실패, GitHub 설정 재적용 없음(resume-preview), Production 미접촉",
+    "status": "pending"
+  },
+  "approvals": [],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "verification-missing: 독립 심층 검증(high), 이후 소유자 병합"
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "wait": {
+    "kind": "user_action",
+    "detail": "PR 병합 뒤 대시보드에서 프로젝트 한정 토큰 발급, resume-preview 실행",
+    "action": "node .github/tools/setup/delivery-setup.mjs resume-preview"
+  },
+  "checkpoint": "도구 변경·테스트 완료, 독립 검증 전",
+  "remaining": [
+    "독립 검증",
+    "소유자 병합·재개 실행",
+    "첫 Preview에서 vercel deploy·curl 확정"
+  ],
+  "next_steps": [
+    "PR 생성·검증 기록"
+  ],
+  "decisions": [
+    {
+      "what": "CLI 자격 토큰 생성 경로 제거, 대시보드 발급 토큰을 숨김 입력",
+      "why": "Vercel CLI 59.11.7 안내문: vercel login OAuth 세션은 토큰 생성 API 불가, classic 전체 계정 토큰 필요(광범위 토큰을 PC에서 쓰지 않기 위함)"
+    },
+    {
+      "what": "범위 증명: 프로젝트·배포 200, /v2/user·다른 프로젝트 거부, 고정 CLI vercel api 성공, 판정 불가는 거부",
+      "why": "팀·전체 계정 토큰을 실수로 등록하지 않게 fail-closed"
+    },
+    {
+      "what": "resume-preview 추가, --apply 재실행 시 전부 적용돼 있으면 백업·확인 없이 건너뜀",
+      "why": "이미 적용된 GitHub 설정을 반복 적용하지 않음(사용자 지시)"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
+  },
+  "updated_at": "2026-12-08T09:00:00Z"
+}

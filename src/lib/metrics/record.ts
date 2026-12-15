@@ -9,7 +9,8 @@ import { classifyActor, type ActorClassification } from "./audience";
 // 운영 통계 recording (admin dashboard, /admin/stats). Rules:
 // - Only what the existing tables can't answer is recorded here: search
 //   counts by kind, recommendations shown, active members, API timings.
-// - No search text, no user id in the clear, no IP, no path ids.
+// - No search text (검색어 통계 keeps only fixed vocabulary words:
+//   searchTerm.ts), no user id in the clear, no IP, no path ids.
 // - Never on the request's critical path, never able to fail a request:
 //   writes run after the response (next/server after()) and swallow errors
 //   (a missing table -- e.g. before the migration -- just means no data).
@@ -119,6 +120,15 @@ export function recordDaily(metric: DailyMetric, dedupeParts?: unknown[]): Promi
   // Keep role resolution alive even when the caller does not await metrics.
   later(() => task);
   return task;
+}
+
+// A metrics task started while handling a request (it reads the request's
+// headers / session right away) is kept alive after the response and
+// awaited by the batched write, the same way recordDaily's is.
+export function keepMetricsTask(task: Promise<boolean>): void {
+  classifications.add(task);
+  void task.finally(() => classifications.delete(task));
+  later(() => task);
 }
 
 // Adds to a per-day counter in the same batched write (방문 통계 uses its
@@ -357,6 +367,13 @@ function noteObservation() {
   });
 }
 
+// "<day>|<metric>": split at the first "|" only (the day never has one), so
+// a metric name can never be cut short and collide with another in a batch.
+export function splitDailyKey(key: string): { day: string; metric: string } {
+  const at = key.indexOf("|");
+  return { day: key.slice(0, at), metric: key.slice(at + 1) };
+}
+
 export async function flushTimings(): Promise<void> {
   await Promise.all([...classifications]);
   if (pending.size === 0 && pendingDaily.size === 0 && pendingDailyMinimum.size === 0 && hourlySinceMarked) return;
@@ -381,9 +398,9 @@ export async function flushTimings(): Promise<void> {
   // a batch is written
   // whole or not at all. If it fails it goes back into memory and is retried
   // with the next batch (never written twice: nothing was committed).
-  const dailyJson = JSON.stringify(daily.map(([key, n]) => ({ day: key.split("|")[0], metric: key.split("|")[1], value: n })));
+  const dailyJson = JSON.stringify(daily.map(([key, n]) => ({ ...splitDailyKey(key), value: n })));
   const rowsJson = JSON.stringify(rows.map((r) => ({ hour: r.hour, route: r.route, count: r.count, errors: r.errors, total_ms: r.totalMs, buckets: r.buckets })));
-  const minimaJson = JSON.stringify(minima.map(([key, value]) => ({ day: key.split("|")[0], metric: key.split("|")[1], value })));
+  const minimaJson = JSON.stringify(minima.map(([key, value]) => ({ ...splitDailyKey(key), value })));
   try {
     await prisma.$transaction([
       prisma.$executeRaw`INSERT INTO "MetricDaily" ("day", "metric", "value")

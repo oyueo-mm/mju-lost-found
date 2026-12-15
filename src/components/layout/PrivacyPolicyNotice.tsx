@@ -27,7 +27,7 @@ export function PrivacyPolicyNotice({ notice }: { notice: NonNullable<PrivacyNot
         <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 flex-1 break-keep">
           <span className="font-semibold">{notice.text}</span> <span className="text-muted-foreground">{notice.summary}</span>{" "}
-          <Link href={notice.href} className="font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline">
+          <Link href={notice.href} prefetch={false} className="font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline">
             변경 내용 보기
           </Link>
         </p>
