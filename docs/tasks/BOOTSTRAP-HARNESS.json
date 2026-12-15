@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "BOOTSTRAP-HARNESS",
   "goal": "자동화 인프라(관리 설정·권한 가드·mju-run)의 설치·갱신을 사람이 커밋 해시·SHA256을 옮겨 적지 않고 하게 한다. 원격 vercel에 병합된 커밋만 설치하고, 무결성 검증·버전 불일치 감지·백업·자체 테스트·자동 복구·중복 설치 방지를 갖추며, 소유자 PC의 다른 프로젝트에는 정책이 걸리지 않게 프로젝트별로 분리한다",
-  "status": "blocked",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "통합 권한 하네스 구축",
@@ -88,16 +88,8 @@
     "target": "none",
     "state": "not_applicable"
   },
-  "wait": {
-    "kind": "user_action",
-    "detail": "소유자 PC에서 Claude Code 재시작(훅은 시작 시 로드)·Auto 모드 선택",
-    "action": "PC의 Claude Code(Desktop)를 완전히 종료 후 다시 열고, MJU 폴더 세션에서 Auto 모드 선택"
-  },
-  "checkpoint": "2026-12-13 Setup script 로더 COMMIT 5cd66e1·SHA256 62b19856…667e 적용(update_environment), PC 설치 완료(백업 mju-backup\\20261213210952, -Status 0)",
-  "remaining": [
-    "소유자: PC Claude Code 재시작·Auto 모드 선택 → 재시작 뒤 확인 창 실측",
-    "새 클라우드 스레드 시작 로그에서 guard=d6818cb84f6d 확인"
-  ],
+  "checkpoint": "2026-12-15 완료: 소유자 PC 재시작·Auto 모드 뒤 Remote Control 실측 10건 기대대로(확인 창 0회, -Status 0 최신 5cd66e1, node -e·Read/PowerShell 비밀 파일·settings.local.json 쓰기 deny, Grep·Glob·git 조회 실행, 강제 Push 판정 ASK). 새 클라우드 컨테이너 guard=d6818cb84f6d, bootstrap.mjs status latest, harness.mjs --installed 280/280",
+  "remaining": [],
   "next_steps": [
     "후속 후보: 설치기를 Windows PowerShell 5.1에서도 읽히게(UTF-8 BOM) 하거나 5.1에서 명확히 안내 후 종료"
   ],
@@ -120,5 +112,5 @@
     "manual_interventions": 2,
     "usage": "미확인"
   },
-  "updated_at": "2026-12-13T12:16:00Z"
+  "updated_at": "2026-12-15T16:04:00Z"
 }
