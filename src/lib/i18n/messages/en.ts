@@ -667,8 +667,8 @@ export const en: Dictionary = {
   "form.retrying": "Retrying...",
   "form.goToEdit": "Go to the edit page",
 
-  "home.partners.title": "Campus partners",
-  "home.partners.body": "A lost and found service in cooperation with the Student Support Team, the Chaplain's Office and campus security",
+  "home.partners.title": "Campus support",
+  "home.partners.body": "Built on the Student Support Team's and Chapel's help with found-item handling and operations, and on usage guidance agreed with some campus security offices",
   "landing.searchHeadline": "명지대학교\n분실물 센터",
   "landing.registerLost": "Post a lost item",
   "landing.registerFound": "Post a found item",
