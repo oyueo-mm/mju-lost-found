@@ -4,6 +4,7 @@ import { ApiStatsTable, type ApiStatRow } from "@/components/admin/ApiStatsTable
 import { BarList, GroupedBarChart, Meter, StackedBarChart } from "@/components/admin/StatsCharts";
 import { biggestDropLine, FlowRows, FunnelChart, PairBars, RankList } from "@/components/admin/dashboard/charts";
 import { Area, Count, DeltaNote, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
+import { ReturnRouteView } from "@/components/admin/dashboard/ReturnRouteView";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
 import { deltaOf, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
@@ -822,6 +823,7 @@ export function OpsDashboardView({
             {extras.staffedInstitutions === 0 && <p className="text-xs text-muted-foreground">아직 담당자가 지정된 기관이 없습니다. 기관 관리에서 담당자를 지정하면 기관 접수·보관을 운영할 수 있습니다.</p>}
           </Group>
         </div>
+        <ReturnRouteView report={extras.returnRoutes} until={report.range.until} showStaff={showAdminActivity} />
       </Area>
 
       {/* ---------------- 7. 서버 상태·운영 비용 ---------------- */}

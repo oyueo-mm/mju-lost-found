@@ -66,6 +66,28 @@ describe("운영 통계 대시보드", () => {
     expect(html).toContain("물건을 찾았다는 뜻은 아닙니다");
   });
 
+  it("반환 경로: member answers for everyone with the tab, staff answers only within the admin-activity boundary", async () => {
+    const { returnRouteReportOf } = await import("@/lib/metrics/returnRoutes");
+    const returnRoutes = returnRouteReportOf(
+      [
+        ["return.route.v1.lost.desk.member", 3],
+        ["return.route.v1.found.desk.internal", 5],
+      ],
+      "2026-12-01",
+    );
+    const extras = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, returnRoutes };
+    const all = await render({ extras }, { showAdminActivity: true });
+    expect(all).toContain('data-stats-section="완료 시 반환 경로 (선택 응답)" data-stats-level="2"');
+    expect(all).toContain("분실물 (돌려받은 사람)");
+    expect(all).toContain("운영 측 · 습득물");
+    const limited = await render({ extras }, { showAdminActivity: false });
+    expect(limited).toContain("분실물 (돌려받은 사람)");
+    expect(limited).not.toContain("운영 측 · 습득물");
+
+    const none = await render({ extras: { ...extras, returnRoutes: returnRouteReportOf([], null) } });
+    expect(none).toContain("아직 응답이 없거나 이 기능 배포 전 기간입니다.");
+  });
+
   it("shows a funnel without counters as 미측정, not as 0%", async () => {
     const html = await render();
     expect(html).toContain("이 환경에서는 아직 등록 전환을 집계하지 않았습니다.");
