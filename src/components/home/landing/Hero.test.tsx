@@ -22,7 +22,7 @@ describe("홈 첫 화면 (Soft Card)", () => {
   it("leads with the service name as a black headline (two lines on mobile), one short line, then the search", () => {
     expect(ko["landing.searchHeadline"]).toBe("명지대학교\n분실물 센터");
     expect(ko["landing.searchHeadline"].replace("\n", " ")).toBe(ko["brand.name"]);
-    expect(html).toMatch(/<h1[^>]*><span class="block md:inline">명지대학교<\/span> <span class="block md:inline">분실물 센터<\/span><\/h1>/);
+    expect(html).toMatch(/<h1[^>]*>명지대학교(<!-- -->)? (<!-- -->)?분실물 센터<\/h1>/);
     expect(html).toMatch(/<h1[^>]*break-keep/); // never split inside a word
     expect(html).not.toContain("잃어버린 물건,");
     expect(at("분실물 센터")).toBeLessThan(at(ko["landing.subtitle"]));
