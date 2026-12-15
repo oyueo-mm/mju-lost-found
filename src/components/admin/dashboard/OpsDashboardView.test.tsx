@@ -23,7 +23,7 @@ async function render(patch: Record<string, unknown> = {}, { showAdminActivity =
   return renderToStaticMarkup(<OpsDashboardView data={data as never} periodLabel="기간" showAdminActivity={showAdminActivity} slots={slots} />);
 }
 const signIns = (over: Record<string, unknown> = {}) => ({
-  extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over } },
+  extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over }, zeroResult: null },
 });
 
 describe("운영 통계 대시보드", () => {
@@ -130,6 +130,24 @@ describe("운영 통계 대시보드", () => {
     const all = await render({ extras }, { showAdminActivity: true });
     expect(all).toContain("2026-11-20부터 집계");
     expect(all).toContain("운영 측 · 습득물");
+  });
+
+  it("결과 없는 검색 뒤 행동: counts with their start day, 기록 없음 before any press, no made-up rate", async () => {
+    const base = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null };
+    const html = await render({ extras: { ...base, zeroResult: { since: "2026-12-01", alert: 12, alertCreated: 4, lostPost: 7 } } });
+    expect(html).toContain('data-stats-section="결과 없는 검색 뒤 행동" data-stats-level="2"');
+    expect(html).toMatch(/새 글 알림 받기 누름<\/dt><dd[^>]*>12/);
+    expect(html).toMatch(/실제로 알림 추가<\/dt><dd[^>]*>4/);
+    expect(html).toMatch(/분실물 글 올리기 누름<\/dt><dd[^>]*>7/);
+    expect(html).toContain("2026-12-01부터 집계 · 그 전 기간은 포함되지 않음");
+    expect(html).toContain("비율을 계산하지 않습니다");
+
+    const full = await render({ extras: { ...base, zeroResult: { since: "2026-11-01", alert: 1, alertCreated: 0, lostPost: 0 } } });
+    expect(full).toContain("2026-11-01부터 측정");
+
+    const none = await render({ extras: { ...base, zeroResult: { since: null, alert: 0, alertCreated: 0, lostPost: 0 } } });
+    expect(none).toContain("0회가 아니라 기록 없음");
+    expect(none).not.toContain("data-zero-result-report");
   });
 
   it("반환 코호트: a young cohort is 진행 중, few completion times are 표본 부족, and nothing is 0% by default", async () => {

@@ -479,7 +479,7 @@ export const vi: Dictionary = {
   "notification.deleteFailed": "Không xoá được.",
 
   "keywordAlert.title": "Thông báo từ khoá",
-  "keywordAlert.description": "Đăng ký từ khoá bạn quan tâm, chúng tôi sẽ thông báo khi có bài đăng mới phù hợp điều kiện.",
+  "keywordAlert.description": "Đăng ký từ khoá bạn quan tâm, chúng tôi sẽ thông báo khi có bài đăng mới phù hợp điều kiện.", "search.zero.title": "Chưa có kết quả phù hợp", "search.zero.description": "Chúng tôi có thể báo cho bạn khi có bài đăng mới chứa các từ này.", "search.zero.alert": "Nhận thông báo bài mới", "search.zero.lostPost": "Đăng tin đồ thất lạc", "keywordAlert.prefill.notice": "Đã điền sẵn từ bạn tìm. Hãy kiểm tra rồi thêm thông báo để được báo khi có bài phù hợp.", "keywordAlert.prefill.empty": "Nhập từ khoá để được báo khi có bài đăng mới phù hợp.",
   "keywordAlert.notifications.settingsLink": "Cài đặt thông báo từ khoá",
   "keywordAlert.form.keyword": "Từ khoá chính",
   "keywordAlert.form.keywordPlaceholder": "Ví dụ: AirPods",
