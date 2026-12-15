@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=98ba940dc2d2 mju-run sha256(12)=609fbcf2dbe7
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=0b0a50502337 mju-run sha256(12)=609fbcf2dbe7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -787,7 +787,8 @@ export function isBroadPathspec(x, cwd, literal = false) {
   if (literal) {
     try { return !statSync(p).isFile(); } catch { return false; }
   }
-  if (/[*?[\]]/.test(spec)) return true;
+  // 글롭 문자. POSIX에서는 백슬래시도 글롭 이스케이프(`packag\e.json`이 package.json이 된다)라 광범위로 본다(Windows에서는 경로 구분자).
+  if ((process.platform === "win32" ? /[*?[\]]/ : /[*?[\]\\]/).test(spec)) return true;
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 // git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.
@@ -848,13 +849,19 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
     if (base === "git") {
       let i = 0;
       let literalSpecs = false; // git --literal-pathspecs: 글롭·경로 매직 없이 이름 그대로만
-      while (i < a.length && /^-/.test(a[i])) { if (a[i] === "--literal-pathspecs") literalSpecs = true; if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++; i++; }
+      let gitCwd = ctx.cwd; // git -C <폴더>: 경로 지정은 그 폴더 기준이다(저장소 루트 기준으로 판정하면 `git -C src add app`이 폴더 staging을 통과한다)
+      while (i < a.length && /^-/.test(a[i])) {
+        if (a[i] === "--literal-pathspecs") literalSpecs = true;
+        if (a[i] === "-C" && a[i + 1] !== undefined) gitCwd = P.resolve(gitCwd || process.cwd(), nativePath(a[i + 1]));
+        if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++;
+        i++;
+      }
       const sub = a[i];
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
       // 광범위한 staging(2026-12-12 소유자 커밋 규칙): 변경 파일만 경로를 적어 staging한다. 비밀 파일·무관한 변경이 섞이는 것을 막는다.
-      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd, literalSpecs)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
-      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd, literalSpecs)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
+      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, gitCwd, literalSpecs)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
+      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, gitCwd, literalSpecs)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
       if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
