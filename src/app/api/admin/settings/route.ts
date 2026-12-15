@@ -1,3 +1,4 @@
+import { sendStatusChecks } from "@/lib/posts/statusCheck";
 import { prunePushOutbox } from "@/lib/push/service";
 import { cleanExpiredChatRealtimeGrants } from "@/lib/chat/realtimeGrants";
 import { NextRequest } from "next/server";
@@ -72,6 +73,9 @@ export const GET = withErrorHandling(async (request: NextRequest) => {
       deployments = feed.deployments.length;
     }
   }
+  // 오래된 글 상태 확인 알림 (R-3): in-app only, bounded, once per post and
+  // mark (lib/posts/statusCheck.ts). Never fails the clean-up.
+  const statusChecks = await sendStatusChecks().catch(() => null);
   // 채팅 웹 푸시: delivery rows older than 7 days (never fails the clean-up)
   const pushOutboxPruned = await prunePushOutbox().catch(() => null);
   // Security audit A-3: uploads never attached within a day are removed
@@ -81,6 +85,6 @@ export const GET = withErrorHandling(async (request: NextRequest) => {
   // image cache at all (lib/images/imageCache.ts) -- a daily check that
   // deletes nothing, readable before any photo is deleted.
   const imageCachePurge = hasImagePurgeApi() ? "available" : "unavailable";
-  console.log("retention run", JSON.stringify({ ...result, capacity, deployments, pushOutboxPruned, unattachedUploads, imageCachePurge }));
+  console.log("retention run", JSON.stringify({ ...result, capacity, deployments, statusChecks, pushOutboxPruned, unattachedUploads, imageCachePurge }));
   return jsonOk(result);
 });
