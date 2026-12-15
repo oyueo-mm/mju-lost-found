@@ -46,6 +46,6 @@ describe("홈 첫 화면 (Soft Card)", () => {
     expect(html).not.toContain('href="/login"');
     expect(html).not.toContain("로그인 없이");
     expect(html).not.toContain("비공식");
-    expect(ko["footer.disclaimer"]).toContain("공식 서비스가 아닌");
+    expect(ko["footer.disclaimer"]).not.toMatch(/비공식|학교 공식/);
   });
 });

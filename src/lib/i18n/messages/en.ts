@@ -56,7 +56,7 @@ export const en: Dictionary = {
   "brand.description": "A smart Lost & Found center for the Myongji University community",
 
   "footer.tagline": "A lost-and-found posting, search and contact service for Myongji University students.",
-  "footer.disclaimer": "This is not an official Myongji University service; it is developed and operated by students.",
+  "footer.disclaimer": "Operated by the 명지대학교 분실물 센터 operations team.",
   "footer.contact": "Contact the team",
   "footer.developerContact": "Developer",
   "footer.copyright":
