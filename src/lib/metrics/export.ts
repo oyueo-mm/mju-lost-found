@@ -70,9 +70,9 @@ function coverageNote(coverage: Coverage, key: MetricKey | VisitSeriesKey): stri
   return coverage === "none" ? `미측정(${sinceLabel(source)}부터 집계)` : `${sinceLabel(source)} 이후만 집계(이전은 미측정)`;
 }
 
-export function datasetsOf(report: Report, users?: UserReport, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): Dataset[] {
+export function datasetsOf(report: Report, users?: UserReport, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): Dataset[] {
   return [
-    ...opsDatasets(report),
+    ...opsDatasets(report, options),
     ...(users ? [userDataset(users)] : []),
     ...(hourly ? [hourlyDataset(hourly)] : []),
     ...(dayVisits ? ["figures" in dayVisits ? multiDayVisitsDataset(dayVisits) : dayVisitsDataset(dayVisits)] : []),
@@ -370,7 +370,12 @@ export function hourlyDataset(h: HourlyCells): Dataset {
   };
 }
 
-function opsDatasets(report: Report): Dataset[] {
+// Admin page views (관리자 페이지뷰, 제외분) are admin activity: with a handful of admins they are close to per-person
+// activity, so the file carries them only for viewers of every admin's activity -- the 관리자 활동 tab's boundary
+// (stats.admins + canViewAllAdminActivity), as on the dashboard.
+export type ExportOptions = { adminActivity?: boolean };
+
+function opsDatasets(report: Report, { adminActivity = false }: ExportOptions = {}): Dataset[] {
   const { totals, totalCoverage: cov, buckets } = report;
   const at = (key: MetricKey, i: number) => report.core[key][i];
   const vat = (key: VisitSeriesKey, i: number) => report.visit[key][i];
@@ -419,7 +424,8 @@ function opsDatasets(report: Report): Dataset[] {
     const start = startOf(b);
     const anon = vat("pvAnon", i);
     const all = sumOf(anon, vat("pvMember", i));
-    return [start, anon, vat("pvMember", i), all, vat("sessionAnon", i), vat("sessionMember", i), sumOf(vat("sessionAnon", i), vat("sessionMember", i)), ratio(anon, all), at("active", i), vat("internalPv", i)];
+    const row = [start, anon, vat("pvMember", i), all, vat("sessionAnon", i), vat("sessionMember", i), sumOf(vat("sessionAnon", i), vat("sessionMember", i)), ratio(anon, all), at("active", i)];
+    return adminActivity ? [...row, vat("internalPv", i)] : row;
   });
   const visitTotal = [
     "합계",
@@ -431,7 +437,7 @@ function opsDatasets(report: Report): Dataset[] {
     sessions,
     ratio(totals.pvAnon, sumOf(totals.pvAnon, totals.pvMember)),
     totals.active,
-    totals.internalPv,
+    ...(adminActivity ? [totals.internalPv] : []),
   ];
   const pagesMeasured = cov.pvAnon !== "none";
   const deviceRows = buckets.map((b, i) => [
@@ -510,7 +516,7 @@ function opsDatasets(report: Report): Dataset[] {
             { label: "방문 세션 합계", kind: "int" },
             { label: "비로그인 비율(PV)", kind: "pct" },
             { label: "활성 회원", kind: "int" },
-            { label: "관리자 페이지뷰(제외분)", kind: "int" },
+            ...(adminActivity ? [{ label: "관리자 페이지뷰(제외분)", kind: "int" as const }] : []),
           ],
           rows: visitRows,
           total: visitTotal,
@@ -975,14 +981,14 @@ export function toSheets(report: Report, label?: string, datasets = datasetsOf(r
   });
 }
 
-export function toXlsx(report: Report, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): Buffer {
-  return buildXlsx(toSheets(report, label, datasetsOf(report, users, hourly, dayVisits, inflow), notice), { title: `${KOREAN_SITE_NAME} 운영 통계`, createdAt: new Date() });
+export function toXlsx(report: Report, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): Buffer {
+  return buildXlsx(toSheets(report, label, datasetsOf(report, users, hourly, dayVisits, inflow, options), notice), { title: `${KOREAN_SITE_NAME} 운영 통계`, createdAt: new Date() });
 }
 
 // One CSV per data kind: "#" lines (service, period, time, caveats) on top
 // -- skipped by most tools with a comment option -- then plain tables.
-export function toCsv(report: Report, key: DatasetKey, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): string {
-  const ds = datasetsOf(report, users, hourly, dayVisits, inflow).find((d) => d.key === key);
+export function toCsv(report: Report, key: DatasetKey, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): string {
+  const ds = datasetsOf(report, users, hourly, dayVisits, inflow, options).find((d) => d.key === key);
   if (!ds) throw new Error(`no data for ${key}`);
   // "#" lines are written as they are (never quoted), so a reader's comment
   // option skips each one whole even when it holds a comma.

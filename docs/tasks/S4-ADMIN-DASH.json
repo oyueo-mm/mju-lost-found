@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "관리자 분석 대시보드 전면 개편",
   "branch": "claude/project-thread-f1haiw",
-  "prs": [],
+  "prs": [55],
   "head": null,
   "scope": {
     "files": [
@@ -46,16 +46,16 @@
   ],
   "verification": {
     "scope": "관리자 통계 화면 재구성, 퍼널 제외 계정 분리 집계, 테스트 모드 로그인 카운터",
-    "status": "pending"
+    "status": "passed",
+    "sha": "5174162f2114338b97eb96d2e91bee3b90dc636d",
+    "record": "PR #55 3be137f fail blockers=3(issuecomment-7744214225) → 5174162 pass(issuecomment-7744430366)"
   },
-  "approvals": [
-    { "item": "병합(high, Preview 분리 적용 시 독립 검증 후 자동 병합 대상)", "state": "pending" }
-  ],
-  "merge": { "state": "waiting", "blocked_by": "high 독립 검증" },
+  "approvals": [],
+  "merge": { "state": "merged" },
   "deploy": { "target": "preview", "state": "pending" },
   "wait": null,
-  "checkpoint": "구현·품질 게이트·전후 캡처 완료(2026-12-15). PR 생성 단계",
-  "remaining": ["PR 독립 검증", "병합 뒤 Preview에서 실제 데이터로 화면 확인"],
+  "checkpoint": "PR #55 소유자 병합(2026-12-16 KST). 후속: 내보내기 파일 관리자 페이지뷰 열 권한 조건(별도 PR)",
+  "remaining": ["내보내기 권한 후속 PR 병합", "자동 Preview 배포 뒤 실제 데이터로 화면 확인(관리자 Preview 계정 필요)"],
   "next_steps": [],
   "decisions": [
     {
