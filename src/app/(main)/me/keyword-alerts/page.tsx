@@ -2,13 +2,18 @@ import { requireReadyUser } from "@/lib/auth/session";
 import { listKeywordAlerts } from "@/lib/keywordAlert/service";
 import { KeywordAlertManager } from "@/components/keywordAlert/KeywordAlertManager";
 import { getTranslator } from "@/lib/i18n/server";
+import { keywordAlertPrefillOf, keywordAlertPrefillPath } from "@/lib/keywordAlert/prefill";
 
 // 키워드 알림 Phase: "mypost" LoginReason 재사용 -- /me/comments와 동일한
 // 이유(src/lib/auth/session.ts의 LoginReason은 새 페이지마다 늘리지
 // 않는다는 기존 관례, 그 파일 자신의 주석 참고). userId는 언제나 세션에서
 // 만 오므로, 다른 사용자의 알림 규칙을 URL로 볼 수 있는 경로가 없다.
-export default async function KeywordAlertsPage() {
-  const user = await requireReadyUser("mypost", "/me/keyword-alerts");
+export default async function KeywordAlertsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // 0건 화면의 "새 글 알림 받기" (S-1): the search words and board fill the
+  // new-alert form; nothing is saved until the user presses 저장. Sign-in
+  // comes back here with the same (re-validated) values.
+  const prefill = keywordAlertPrefillOf(await searchParams);
+  const user = await requireReadyUser("mypost", keywordAlertPrefillPath(prefill));
   const t = await getTranslator();
 
   let alerts;
@@ -30,7 +35,7 @@ export default async function KeywordAlertsPage() {
           {t("common.networkError")}
         </div>
       ) : (
-        <KeywordAlertManager alerts={alerts} />
+        <KeywordAlertManager alerts={alerts} prefill={prefill} />
       )}
     </div>
   );

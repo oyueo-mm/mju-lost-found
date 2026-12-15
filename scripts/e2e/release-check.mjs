@@ -452,6 +452,69 @@ try {
     return `2 cron runs: ${got.join(", ")} only (10·60일, 찾음, 숨김, 탈퇴 작성자 제외, 중복 없음); 401 without the secret; tapping the notification opens /post/${due14.id}?type=lost`;
   });
 
+  // 단계 4 S-1: a 0건 search screen offers a keyword alert with the words filled in
+  // and a 분실물 post; presses and alerts made from there are fixed daily counts.
+  await check("zero-result", "0건 화면 다음 행동(알림 미리 채움·분실물 글), 320/다크 390/1440, 고정 이름 합계만", async () => {
+    const words = `${marker.slice(-6)} 없는물건`;
+    const path = `/found?q=${encodeURIComponent(words)}`;
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+      const box = page.locator("[data-zero-result-actions]");
+      await box.waitFor({ timeout: 15000 });
+      for (const link of await box.locator("a").all()) {
+        const h = (await link.boundingBox())?.height ?? 0;
+        expect(h >= 44, `${profile} button "${await link.innerText()}" is ${h}px tall`);
+      }
+      expect((await box.locator("a").count()) === 2, `${profile}: expected 알림 + 분실물 글 buttons on the 습득물 board`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      await shot(page, `${profile}-zero-result`);
+      await ctx.close();
+    }
+    // Counting: a browser that did not opt out of statistics (unlike context()).
+    const counted = async (token, ip) => {
+      const ctx = await browser.newContext({ locale: "ko-KR", ...PROFILES["mobile-390"], userAgent: DESKTOP_UA, extraHTTPHeaders: { "x-forwarded-for": ip } });
+      if (token) await ctx.addCookies(cookie(token));
+      return ctx;
+    };
+    const signedIn = await counted(member.token, "198.51.100.71");
+    const page = await signedIn.newPage();
+    await page.goto(BASE + path, { waitUntil: "networkidle" });
+    await page.locator("[data-zero-result-actions] a").first().tap();
+    await page.waitForURL(/\/me\/keyword-alerts\?/, { timeout: 15000 });
+    const url = new URL(page.url());
+    expect(url.searchParams.get("from") === "zero" && url.searchParams.get("type") === "found", `alert link ${url.search}`);
+    await page.locator("[data-keyword-alert-prefill]").waitFor({ timeout: 15000 });
+    const alertForm = page.locator("form").filter({ has: page.getByRole("button", { name: "추가하기", exact: true }) });
+    const filled = await alertForm.locator("input[type=text]").first().inputValue();
+    expect(filled === words, `keyword field "${filled}", expected the search words`);
+    await shot(page, "mobile-390-zero-result-alert-prefill");
+    await alertForm.getByRole("button", { name: "추가하기", exact: true }).tap();
+    await page.locator("[data-keyword-alert-prefill]").waitFor({ state: "detached", timeout: 15000 });
+    const alert = await one(`SELECT keyword, post_type FROM "KeywordAlert" WHERE user_id = $1 ORDER BY id DESC LIMIT 1`, [member.user.id]);
+    expect(alert?.keyword === words, `created alert ${JSON.stringify(alert)}`);
+    await signedIn.close();
+    const anon = await counted(null, "198.51.100.72");
+    const anonPage = await anon.newPage();
+    await anonPage.goto(BASE + path, { waitUntil: "networkidle" });
+    await anonPage.locator("[data-zero-result-actions] a", { hasText: "분실물 글 올리기" }).tap();
+    await anonPage.waitForURL(/\/lost\/new/, { timeout: 15000 });
+    await anon.close();
+    let rows = [];
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      ({ rows } = await db.query(`SELECT metric, value FROM "MetricDaily" WHERE metric LIKE 'conversion.zero_result.%' ORDER BY metric`));
+      if (rows.length >= 3) break;
+    }
+    const got = Object.fromEntries(rows.map((r) => [r.metric, r.value]));
+    for (const event of ["alert", "alert_created", "lost_post"]) expect(got[`conversion.zero_result.v1.${event}`] === 1, `${event} counted ${got[`conversion.zero_result.v1.${event}`]}; rows ${JSON.stringify(got)}`);
+    const stray = await one(`SELECT count(*)::int AS n FROM "MetricDaily" WHERE metric LIKE $1`, [`%${marker.slice(-6)}%`]);
+    expect(stray.n === 0, "a metric name contains the search words");
+    return `buttons ≥44px, no overflow (320·다크 390·1440); 알림 link prefilled "${words}" (습득물) and saved; MetricDaily ${JSON.stringify(got)}; no metric holds the words`;
+  });
+
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();

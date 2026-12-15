@@ -303,6 +303,15 @@ describe("bracket paths in git add / commit", () => {
   it("rejects a bracket path without the literal form, even when the file exists", () => {
     for (const cmd of [`git add "${route}"`, `git add -- "${route}"`, `git commit -m x -- "${route}"`, 'git add "[a-z]"']) expect(d(cmd), cmd).toBe("deny");
   });
+  it("resolves pathspecs against the git -C directory, so a folder reached through -C is still a folder", () => {
+    for (const cmd of ["git -C src add app", "git -C src add -- app", 'git -C src/app commit -m x -- "(main)"', "git --literal-pathspecs -C src add app", 'git -C src add ":(literal)app"']) expect(d(cmd), cmd).toBe("deny");
+    for (const cmd of ["git -C src add app/layout.tsx", "git -C src/app add layout.tsx"]) expect(d(cmd), cmd).toBe("allow");
+  });
+  it("treats a backslash as a glob escape outside literal mode", () => {
+    // 따옴표 안의 백슬래시는 셸이 지우지 않고 git에 그대로 간다(따옴표 밖 `a\.ts`는 셸이 `a.ts`로 만든다).
+    for (const cmd of ["git add 'packag\\e.json'", 'git add "src/lib/a\\.ts"']) expect(d(cmd), cmd).toBe("deny");
+    expect(d("git --literal-pathspecs add 'packag\\e.json'")).not.toBe("deny");
+  });
   it("still rejects globs, directories and other pathspec magic, literal or not", () => {
     for (const cmd of [
       'git --literal-pathspecs add "src/app/(main)/post/[id]"',
