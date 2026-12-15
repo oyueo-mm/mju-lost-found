@@ -15,16 +15,12 @@ export async function Hero() {
 
   return (
     <HomeSearchProvider><section className="flex flex-col gap-2.5 rounded-3xl border border-border bg-muted/60 px-4 pt-5 pb-4 md:gap-4 md:px-10 md:py-10" data-home-hero>
-      {/* 서비스 명칭 자체가 제목: 모바일은 두 줄(대학명 / 분실물 센터), md 이상은
-          한 줄. 두 줄 사이는 공백 하나라 한 줄일 때도 자연스럽게 읽힌다. */}
-      <h1 className="text-[1.75rem] leading-[1.25] font-extrabold tracking-[-0.03em] break-keep text-foreground sm:text-4xl md:text-5xl md:leading-[1.2]">
-        <span className="block md:inline">{line1}</span>
-        {line2 && (
-          <>
-            {" "}
-            <span className="block md:inline">{line2}</span>
-          </>
-        )}
+      {/* 서비스 명칭 자체가 제목: 모바일도 한 줄. 글자 크기는 화면 너비(vw)에
+          맞추고, 하한을 rem으로 둬 접근성 글자 확대 시에는 공백에서 자연스럽게
+          줄바꿈된다(공백 하나로 이어진 두 구절). */}
+      <h1 className="text-[clamp(1.1rem,6.8vw,1.75rem)] leading-[1.25] font-extrabold tracking-[-0.03em] break-keep text-foreground sm:text-4xl md:text-5xl md:leading-[1.2]">
+        {line1}
+        {line2 && <> {line2}</>}
       </h1>
 
       <p className="max-w-xl text-sm leading-relaxed break-keep whitespace-pre-line text-muted-foreground md:text-base">
