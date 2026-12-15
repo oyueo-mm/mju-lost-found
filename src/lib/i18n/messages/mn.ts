@@ -409,6 +409,8 @@ export const mn: Dictionary = {
   "post.closedOrganization": "Хаагдсан байгууллага",
   "post.contactOrganization": "Байгууллагад хандах",
   "post.startChat": "Чат эхлүүлэх",
+  "post.everytimeOriginal": "Everytime дээрх анхны пост",
+  "post.everytimeOriginal.aria": "Everytime дээрх анхны пост (шинэ табд нээгдэнэ)",
 
   "recommend.title": "Санал",
   "recommend.description":

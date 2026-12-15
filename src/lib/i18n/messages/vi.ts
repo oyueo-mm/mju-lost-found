@@ -407,6 +407,8 @@ export const vi: Dictionary = {
   "post.closedOrganization": "Tổ chức đã đóng",
   "post.contactOrganization": "Liên hệ tổ chức",
   "post.startChat": "Bắt đầu trò chuyện",
+  "post.everytimeOriginal": "Bài gốc trên Everytime",
+  "post.everytimeOriginal.aria": "Bài gốc trên Everytime (mở trong tab mới)",
 
   "recommend.title": "Gợi ý",
   "recommend.description":

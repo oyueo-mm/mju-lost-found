@@ -31,6 +31,8 @@ import { StatusScreen } from "@/components/layout/StatusScreen";
 import { LinkButton } from "@/components/ui/Button";
 import { ChevronRightIcon, ImageOffIcon, EyeIcon } from "@/components/icons";
 import { ExpandableDescription } from "@/components/post/ExpandableDescription";
+import { EverytimeOriginalLink } from "@/components/post/EverytimeOriginalLink";
+import { splitEverytimeLink } from "@/lib/posts/everytimeLink";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
@@ -344,6 +346,15 @@ export default async function PostDetailPage({
   // (open to its literal author too, unless a manager of that organization);
   // a personal post is never offered to its own author.
   const showChat = post.organizationId !== null ? organizationChat.show : !isOwner;
+  // 본문 속 에브리타임 원본 글 URL은 버튼으로 옮기고 본문에서는 뺀다(렌더 시에만, DB 원문 불변).
+  const everytime = splitEverytimeLink(post.description);
+  const originalButton = everytime.url ? (
+    <EverytimeOriginalLink
+      href={everytime.url}
+      label={t("post.everytimeOriginal")}
+      ariaLabel={t("post.everytimeOriginal.aria")}
+    />
+  ) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -466,7 +477,9 @@ export default async function PostDetailPage({
             )}
           </dl>
 
-          <ExpandableDescription text={post.description} className="text-[15px] leading-relaxed text-foreground" />
+          {everytime.text && (
+            <ExpandableDescription text={everytime.text} className="text-[15px] leading-relaxed text-foreground" />
+          )}
 
           {/* The main action. Phase 10/14: someone else's post only (never a
               chat with yourself); signed out, the same button goes through
@@ -476,18 +489,26 @@ export default async function PostDetailPage({
           {showChat && (
             <div className="flex flex-col gap-2">
               {organizationChat.disabled ? (
-                <span className="w-fit rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground opacity-60">
-                  {t("post.closedOrganization")}
-                </span>
-              ) : currentUser ? (
-                <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-fit rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground opacity-60">
+                    {t("post.closedOrganization")}
+                  </span>
+                  {originalButton}
+                </div>
               ) : (
-                <Link
-                  href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
-                  className="flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:w-fit"
-                >
-                  {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
-                </Link>
+                <div className="flex flex-wrap items-start gap-2 [&>*]:grow sm:[&>*]:grow-0">
+                  {currentUser ? (
+                    <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
+                  ) : (
+                    <Link
+                      href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
+                      className="flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    >
+                      {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
+                    </Link>
+                  )}
+                  {originalButton}
+                </div>
               )}
               {/* LOST112 연계 §9/§10: contacting a found post's finder */}
               {post.type === "found" && (
@@ -495,6 +516,7 @@ export default async function PostDetailPage({
               )}
             </div>
           )}
+          {!showChat && originalButton && <div className="flex">{originalButton}</div>}
           {post.type === "lost" && (
             <Notice short={t("post.lostPropertyNotice.short")} full={t("post.lostPropertyNotice")} more={t("post.notice.more")} />
           )}
