@@ -632,6 +632,8 @@ export const vi: Dictionary = {
   "form.exactTime": "Giờ chính xác",
   "form.rateLimited": "Bạn đã đạt giới hạn yêu cầu. Có thể thử lại sau {time} (khoảng {minutes} phút nữa). Nội dung đang viết và ảnh vẫn được giữ nguyên.",
   "form.nextPostNotice": "Cơ sở và người đăng được giữ từ bài trước của bạn. Hãy nhập mới thông tin đồ vật, địa điểm, ngày và ảnh.",
+  "form.nextPostNotice.custody": "Cơ sở, người đăng và tình trạng giữ đồ được giữ từ bài trước của bạn. Hãy nhập mới thông tin đồ vật, nơi nhặt được, ngày và ảnh.",
+  "form.photoFirstHint": "Hãy bắt đầu bằng ảnh. Nếu thấy tên, mã sinh viên hoặc liên lạc, hãy che bằng nút \"Che bớt\" dưới ảnh.",
   "form.photos": "Ảnh",
   "form.photosOptional": "(tuỳ chọn)",
   "form.create": "Đăng",

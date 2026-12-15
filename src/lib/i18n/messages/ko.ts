@@ -663,6 +663,8 @@ export const ko = {
   "form.exactTime": "정확한 시간",
   "form.rateLimited": "요청 한도에 도달했어요. {time} 이후(약 {minutes}분 뒤)에 다시 시도할 수 있어요. 작성 중인 내용과 사진은 그대로 남아 있어요.",
   "form.nextPostNotice": "이전 게시글의 캠퍼스와 게시 주체를 이어서 사용해요. 물품 정보, 장소, 날짜, 사진은 새로 입력해 주세요.",
+  "form.nextPostNotice.custody": "이전 게시글의 캠퍼스, 게시 주체, 보관 상태를 이어서 사용해요. 물품 정보, 습득 장소, 날짜, 사진은 새로 입력해 주세요.",
+  "form.photoFirstHint": "사진부터 올려 보세요. 이름·학번·연락처가 보이면 사진 아래 '가리기'로 덮을 수 있어요.",
   "form.photos": "사진",
   "form.photosOptional": "(선택)",
   "form.create": "등록하기",

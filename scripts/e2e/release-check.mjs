@@ -502,6 +502,65 @@ try {
     return `drag → opaque black box in the editor → 적용: covered area solid black (${results.join("; ")}); buttons ≥44px; no overflow or page errors; one photo stays in the gallery`;
   });
 
+  // 단계 4 O-1: "다음 습득물 등록" keeps the 보관 상태 of the previous post,
+  // starts from the photos, and nothing of the previous item (its draft or
+  // its receipt) reaches the next form.
+  await check("quick-register", "연속 등록: 보관 상태 이어받기·사진 우선·이전 글 초안/영수증 차단, 320/다크 390/1440", async () => {
+    const prev = await one(
+      `INSERT INTO "FoundPost" (user_id, title, description, category, campus, custody, created_at, updated_at) VALUES ($1, $2, 'quick register fixture', 'wallet', '자연캠퍼스', $3::jsonb, now(), now()) RETURNING id`,
+      [member.user.id, `${marker} 이전 물건`, JSON.stringify({ state: "REPORTED", place: "학생지원팀" })],
+    );
+    const leak = `${marker} 이전 물건 초안`;
+    const results = [];
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile, member.token);
+      // what a failed photo step on the previous post leaves behind
+      await ctx.addInitScript(({ owner, id, title }) => {
+        if (sessionStorage.getItem("qr-seeded")) return;
+        sessionStorage.setItem("qr-seeded", "1");
+        localStorage.setItem(`mju-find:post-draft:v1:${owner}:found`, JSON.stringify({
+          title, description: title, categoryCode: null, subcategory: null, campus: "자연캠퍼스", location: "", locationUnknown: true,
+          date: "", time: "", dateUnknown: true, exactTime: false, organizationId: null, photoCount: 0, createdPostId: id, savedAt: Date.now(),
+        }));
+        sessionStorage.setItem("mju-find:post-receipt:found", JSON.stringify({ id, owner, expires: Date.now() + 3600000 }));
+      }, { owner: member.user.id, id: prev.id, title: leak });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${BASE}/found/new?after=${prev.id}`, { waitUntil: "networkidle" });
+      expect(new URL(page.url()).pathname === "/found/new", `${profile}: sent to ${page.url()} (the previous post's receipt)`);
+      const notice = await page.locator("[data-next-post-notice]").innerText();
+      expect(notice.includes("보관 상태"), `${profile}: notice does not say the 보관 상태 came over: ${notice}`);
+      const firstIsPhotos = await page.evaluate(() => document.querySelector("form section")?.hasAttribute("data-photo-section") ?? false);
+      expect(firstIsPhotos, `${profile}: the photo section is not first`);
+      expect(await page.locator("[data-photo-first-hint]").isVisible(), `${profile}: no masking hint next to the photos`);
+      const handed = page.getByRole("button", { name: "기관에 맡김" });
+      expect((await handed.getAttribute("aria-pressed")) === "true", `${profile}: 기관에 맡김 not chosen`);
+      const placeValues = await page.locator("fieldset input").evaluateAll((els) => els.map((e) => e.value));
+      expect(placeValues.includes("학생지원팀"), `${profile}: place not filled (${JSON.stringify(placeValues)})`);
+      expect((await page.locator('input[name="title"]').inputValue()) === "", `${profile}: title is not empty`);
+      expect(!(await page.content()).includes(leak), `${profile}: the previous post's draft shows on the next form`);
+      await page.waitForFunction((key) => localStorage.getItem(key) === null, `mju-find:post-draft:v1:${member.user.id}:found`, { timeout: 5000 });
+      expect((await page.evaluate(() => sessionStorage.getItem("mju-find:post-receipt:found"))) === null, `${profile}: receipt not cleared`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      expect(errors.length === 0, `${profile} page errors: ${errors.join(" | ")}`);
+      await shot(page, `${profile}-quick-register`);
+      results.push(profile);
+      await ctx.close();
+    }
+    // A plain new found post (no 연속 등록, no organization) keeps its order and starts empty.
+    const ctx = await context("mobile-390", member.token);
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/found/new`, { waitUntil: "networkidle" });
+    const plainFirst = await page.evaluate(() => document.querySelector("form section")?.hasAttribute("data-photo-section") ?? false);
+    expect(!plainFirst, "a plain found post should keep the photos last");
+    expect((await page.getByRole("button", { name: "기관에 맡김" }).getAttribute("aria-pressed")) === "false", "a plain found post must start with no 보관 상태");
+    await ctx.close();
+    await db.query(`DELETE FROM "FoundPost" WHERE id = $1 AND user_id = $2`, [prev.id, member.user.id]);
+    return `?after=${prev.id} (기관에 맡김·학생지원팀): ${results.join(", ")} -- notice names 보관 상태, photos first with the masking hint, 기관에 맡김 + place filled, title empty, previous draft not shown and cleared, receipt cleared without a redirect; plain /found/new unchanged`;
+  });
+
   // 단계 4 R-3: the daily cron sends one in-app "찾으셨나요?" per open post at 14/30 days.
   await check("status-check", "오래된 글 상태 확인 알림: 14·30일 열린 글만 1회, 중복 없음, 알림에서 글로 이동", async () => {
     const ago = (days) => `now() - interval '${days} days'`;
