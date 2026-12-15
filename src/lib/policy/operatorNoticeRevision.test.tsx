@@ -34,6 +34,8 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     expect(privacy).toContain(NEUTRAL);
     expect(terms).not.toMatch(OLD_WORDING);
     expect(privacy).not.toMatch(OLD_WORDING);
+    // the no-endorsement scope is kept, in neutral words
+    expect(terms).toContain("이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다");
     // the service-change clause and the privacy contact are untouched
     expect(terms).toContain("서비스 운영상 또는 기술상 필요한 경우 기능이 변경되거나 서비스 제공이 일시적 또는 지속적으로 중단될 수 있습니다");
     expect(privacy).toContain(SUPPORT_EMAIL);
