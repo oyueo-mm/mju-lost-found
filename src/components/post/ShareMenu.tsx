@@ -34,7 +34,13 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
   const [toast, setToast] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 열면 첫 항목에 포커스를 둬 키보드로 바로 고를 수 있게 한다.
+  useEffect(() => {
+    if (open) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [open]);
 
   useEffect(() => {
     return () => {
@@ -51,6 +57,19 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
       if (event.key === "Escape") {
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+      if (items.length === 0) return;
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      let next: number | null = null;
+      if (event.key === "ArrowDown") next = (index + 1) % items.length;
+      else if (event.key === "ArrowUp") next = index <= 0 ? items.length - 1 : index - 1;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = items.length - 1;
+      if (next !== null) {
+        event.preventDefault();
+        items[next].focus();
       }
     }
     document.addEventListener("mousedown", onPointerDown);
@@ -104,6 +123,7 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
           {/* 좁은 화면에서만 보이는 배경. 누르면 시트가 닫힌다. */}
           <div className="fixed inset-0 z-30 bg-black/40 sm:hidden" aria-hidden onClick={() => setOpen(false)} />
           <div
+            ref={menuRef}
             role="menu"
             aria-label={t("post.share.menu")}
             className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border-t border-border bg-card pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-auto sm:top-full sm:mt-1 sm:w-56 sm:rounded-card sm:border sm:py-1 sm:shadow-lg"
