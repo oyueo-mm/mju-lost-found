@@ -697,8 +697,8 @@ export const ko = {
   "form.goToEdit": "게시물 수정 페이지로 이동",
 
   // ---------- 랜딩(로그아웃 방문자) ----------
-  "home.partners.title": "교내 협력",
-  "home.partners.body": "학생지원팀·교목팀·교내 경비실과 협력하는 분실물 서비스",
+  "home.partners.title": "교내 협조",
+  "home.partners.body": "학생지원팀·채플 측의 습득물 관리·운영 협조와 일부 경비실과 협의한 이용 안내를 바탕으로 합니다",
   "landing.searchHeadline": "명지대학교\n분실물 센터",
   "landing.registerLost": "분실물 등록하기",
   "landing.registerFound": "습득물 등록하기",
