@@ -1,6 +1,6 @@
 import { Count, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
 import { rateOf } from "@/lib/metrics/dashboardMeasure";
-import { COHORT_MIN_TIME_SAMPLE, durationText, type CohortGroupKey, type CohortStats, type ReturnCohorts } from "@/lib/metrics/returnCohort";
+import { COHORT_MAX_POSTS, COHORT_MIN_TIME_SAMPLE, durationText, type CohortGroupKey, type CohortStats, type ReturnCohorts } from "@/lib/metrics/returnCohort";
 
 // 반환 코호트 (R-1) inside 물품 반환·기관 운영: of the posts registered in the
 // period, how many were marked done and how long it took. Every figure comes
@@ -72,10 +72,11 @@ export function ReturnCohortView({ cohorts, historySince }: { cohorts: ReturnCoh
     <Group
       id="stats-return-cohort"
       title="반환 코호트 (등록 기준)"
-      note="이 기간에 등록된 게시글이 완료 표시까지 간 비율과 걸린 시간입니다."
+      note="이 기간에 등록된 모든 게시글(운영 측 등록 포함)이 완료 표시까지 간 비율과 걸린 시간입니다."
       help={
         <ul>
-          <li>이 기간에 <b>등록된</b> 글을 묶어 지금까지의 상태를 봅니다(운영 측이 등록한 글 포함, 삭제된 글 제외). 완료 표시는 작성자나 기관이 바꾼 상태이며 실제 반환 확인이 아닙니다. 되돌린 글은 완료로 세지 않습니다.</li>
+          <li>이 기간에 <b>등록된</b> 글을 묶어 지금까지의 상태를 봅니다. 운영 측(관리자·기관)이 등록한 글과 임시 숨김 중인 글을 포함하고 삭제된 글은 뺍니다. 그래서 여기 &lsquo;등록&rsquo;은 일반 사용자 글만 세는 &lsquo;게시글 등록·전환&rsquo; 영역의 등록 수와 다릅니다.</li>
+          <li>완료 표시는 작성자나 기관이 바꾼 상태이며 실제 반환 확인이 아닙니다. 되돌린 글은 완료로 세지 않습니다. 완료 시각은 상태가 실제로 완료로 바뀐 기록만 씁니다(완료된 글의 보관 정보 수정·기관 처리는 완료 시각이 아님).</li>
           <li><b>7일·30일 내</b>: 등록 후 그 기간이 지난 글 중 그 안에 처음 완료 표시된 비율입니다. 아직 기간이 지나지 않은 글만 있으면 진행 중으로 보입니다.</li>
           <li><b>중앙값·p75</b>: 등록부터 처음 완료 표시까지 걸린 시간입니다. 완료 시각이 {COHORT_MIN_TIME_SAMPLE}건 미만이면 표본 부족으로 보입니다.</li>
           <li>상태 변경 이력은 {historySince}부터 있습니다. 그 전에 완료된 글은 완료 수에는 들어가지만 걸린 시간과 7일·30일 비율에서는 빠집니다.</li>
@@ -89,6 +90,7 @@ export function ReturnCohortView({ cohorts, historySince }: { cohorts: ReturnCoh
         <Note>이 기간에 등록된 게시글이 없습니다.</Note>
       ) : (
         <>
+          {cohorts.truncated && <Note tone="warning">조회 기간의 게시글이 너무 많아 오래된 글부터 게시판별 {fmt(COHORT_MAX_POSTS)}건까지만 셌습니다. 기간을 줄여 조회해 주세요.</Note>}
           <KpiGrid>
             <Kpi label="7일 내 완료 표시" value={<Within rate={t.within7} />} note={t.within7.d ? `${fmt(t.within7.n)}건 / 7일 지난 글 ${fmt(t.within7.d)}건` : "등록 후 7일이 지난 글 없음"} />
             <Kpi label="30일 내 완료 표시" value={<Within rate={t.within30} />} note={t.within30.d ? `${fmt(t.within30.n)}건 / 30일 지난 글 ${fmt(t.within30.d)}건` : "등록 후 30일이 지난 글 없음"} />

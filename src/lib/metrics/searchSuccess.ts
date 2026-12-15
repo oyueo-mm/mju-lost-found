@@ -14,7 +14,10 @@ import { SESSION_IDLE_MS } from "./visits";
 // What it is not: opening a detail is not finding the item. Searches inside
 // the 분실물·습득물 boards are not search screen views (a query change on the
 // same screen is not a new view), so this is the 검색 화면 only. A detail
-// opened in a new tab starts without the tab's search time and is missed.
+// opened in a new tab usually starts without the tab's search time and is
+// missed; a duplicated tab (or one with an opener) may copy sessionStorage
+// and credit the same search twice, and a crafted request can add to the
+// numerator (bounded by the visit rate limit) -- a rate past 100% means that.
 // A detail credited just after midnight counts on the new day while its
 // search view counted on the day before.
 

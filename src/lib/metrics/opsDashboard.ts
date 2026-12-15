@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma";
 import { previousPeriod } from "./dashboardMeasure";
 import { tableAudienceSql } from "./legacyAudience";
 import { loadFunnelSteps, loadSearchSuccess, loadTransitions } from "./pathAnalysis";
-import { returnCohortsOf, type CohortPost, type ReturnCohorts } from "./returnCohort";
+import { COHORT_MAX_POSTS, returnCohortsOf, type CohortPost, type ReturnCohorts } from "./returnCohort";
 import type { SearchSuccess } from "./searchSuccess";
 import { FUNNEL_PREFIX, type FunnelColumn } from "./postFunnelReport";
 import { loadReport, type Report, type ReportRange } from "./report";
@@ -105,9 +105,14 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
 
 // 반환 코호트 (returnCohort.ts): posts registered in [from, until) KST and the
 // first status change into done for each. Typed queries; at most
-// COHORT_MAX_POSTS posts per board (a longer range than the service has
-// posts for is still whole).
-const COHORT_MAX_POSTS = 20_000;
+// COHORT_MAX_POSTS posts per board, oldest first (past that the view says
+// the cohort was cut).
+//
+// Only real transitions count as a completion: a row whose status did not
+// change (an institution's 보관 장소·인계 on a done post, an author's
+// 보관 정보 edit: fromStatus = toStatus = 완료) is not when the post was done --
+// the same rule as report.ts COMPLETED_WHERE. A post done before status
+// history began keeps "completion time unknown".
 const DONE_LABELS = ["찾음", "완료"];
 const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
@@ -115,13 +120,22 @@ export async function loadReturnCohorts(from: string, until: string, now = Date.
   try {
     const createdAt = { gte: kstStart(from), lt: kstStart(until) };
     const [lost, found] = await Promise.all([
-      prisma.lostPost.findMany({ where: { createdAt, removedAt: null }, select: { id: true, createdAt: true, status: true, campus: true }, take: COHORT_MAX_POSTS }),
+      prisma.lostPost.findMany({
+        where: { createdAt, removedAt: null },
+        select: { id: true, createdAt: true, status: true, campus: true },
+        orderBy: { createdAt: "asc" },
+        take: COHORT_MAX_POSTS + 1,
+      }),
       prisma.foundPost.findMany({
         where: { createdAt, removedAt: null },
         select: { id: true, createdAt: true, status: true, campus: true, custodyOrganizationId: true },
-        take: COHORT_MAX_POSTS,
+        orderBy: { createdAt: "asc" },
+        take: COHORT_MAX_POSTS + 1,
       }),
     ]);
+    const truncated = lost.length > COHORT_MAX_POSTS || found.length > COHORT_MAX_POSTS;
+    lost.splice(COHORT_MAX_POSTS);
+    found.splice(COHORT_MAX_POSTS);
     const lostIds = lost.map((p) => p.id);
     const foundIds = found.map((p) => p.id);
     const changes =
@@ -130,6 +144,7 @@ export async function loadReturnCohorts(from: string, until: string, now = Date.
         : await prisma.postStatusChange.findMany({
             where: {
               toStatus: { in: DONE_LABELS },
+              NOT: { fromStatus: { in: DONE_LABELS } },
               OR: [
                 ...(lostIds.length ? [{ postType: "lost", postId: { in: lostIds } }] : []),
                 ...(foundIds.length ? [{ postType: "found", postId: { in: foundIds } }] : []),
@@ -151,7 +166,7 @@ export async function loadReturnCohorts(from: string, until: string, now = Date.
       // a history row older than the post itself (clock skew) is no completion time
       return { ...p, createdAt: p.createdAt.getTime(), doneAt: at !== null && at >= p.createdAt.getTime() ? at : null };
     });
-    return returnCohortsOf(posts, now);
+    return { ...returnCohortsOf(posts, now), truncated };
   } catch {
     return null;
   }

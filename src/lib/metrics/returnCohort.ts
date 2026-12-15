@@ -18,6 +18,7 @@
 // - Every post counts, the ones staff registered too (most 습득물): the
 //   same posts every visitor sees on the boards.
 
+export const COHORT_MAX_POSTS = 20_000; // per board; the loader reads the oldest first and says when it cut
 export const COHORT_MIN_TIME_SAMPLE = 5; // fewer completion times than this: no median / p75
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -48,6 +49,7 @@ export type ReturnCohorts = {
   total: CohortStats;
   weeks: ({ week: string } & CohortStats)[]; // registration week (KST Monday), oldest first
   groups: ({ key: CohortGroupKey } & CohortStats)[];
+  truncated?: boolean; // the loader read only the oldest posts of a very long range
 };
 
 // Nearest-rank percentile of sorted values.

@@ -604,7 +604,7 @@ export function OpsDashboardView({
             note={searchSuccessMeasured ? notes(searchSuccessPartial, `${fmt(searchSuccess.detail)}회 / 검색 화면 ${fmt(searchSuccess.searches)}회`) : "수집 전 기간"}
             help={
               <p>
-                검색 화면을 연 뒤 <b>같은 탭에서 30분 안에</b> 게시글 상세를 하나 이상 연 비율입니다(검색 화면 1회에 최대 1번). 바로 다음 화면이 아니어도 셉니다. 새 탭으로 연 상세와 게시판 안의 검색은 들어가지 않으며, 상세를 연 것이지 물건을 찾았다는 뜻은 아닙니다.
+                검색 화면을 연 뒤 <b>같은 탭에서 30분 안에</b> 게시글 상세를 하나 이상 연 비율입니다(검색 화면 1회에 최대 1번). 바로 다음 화면이 아니어도 셉니다. 게시판 안의 검색과 대부분의 새 탭 상세는 들어가지 않습니다(탭 복제처럼 브라우저가 탭 정보를 복사하면 같은 검색이 두 번 셀 수 있어 드물게 비율이 높게 나옵니다). 상세를 연 것이지 물건을 찾았다는 뜻은 아닙니다.
                 {searchSuccess.since ? ` ${searchSuccess.since}부터 집계합니다.` : " 이 기능 배포일부터 집계합니다."}
               </p>
             }
