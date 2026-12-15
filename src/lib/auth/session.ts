@@ -88,9 +88,11 @@ export async function getRejoinIdentityId(): Promise<number | null> {
 
 export type LoginReason = "write" | "chat" | "match" | "mypost" | "notification";
 
-// Only ever built from this module's own string literals (the `reason`
-// union above) and each call site's own hardcoded path -- never from
-// unsanitized user input -- so no sanitization is needed on the way out.
+// Built from this module's own string literals (the `reason` union above)
+// and each call site's own path. Most paths are hardcoded; /me/keyword-alerts
+// adds query values it re-validated itself (lib/keywordAlert/prefill.ts:
+// a fixed marker, one of three boards, and a short keyword the form accepts),
+// always under its own fixed path, so no sanitization is needed on the way out.
 // sanitizeCallbackUrl() below is what guards the *return* trip (reading
 // this same param back out of the URL on /login), which is the side that
 // actually matters for open-redirect safety.
