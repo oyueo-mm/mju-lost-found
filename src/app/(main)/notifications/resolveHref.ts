@@ -1,3 +1,4 @@
+import { parseStatusCheckRelatedType } from "@/lib/posts/statusCheckCodes";
 import { getChatRoomForUser, getMessage } from "@/lib/chat/service";
 import { getCommentPostRef } from "@/lib/comment/service";
 import { getReportTargetRef } from "@/lib/report/service";
@@ -41,6 +42,12 @@ export async function resolveHref(
     if (!change || (change.postType !== "found" && change.postType !== "lost")) return null;
     const post = await resolvePostTarget(encodePostTargetId(change.postType, change.postId));
     return post ? `/post/${change.postId}?type=${change.postType}` : null;
+  }
+  // 오래된 글 상태 확인 알림 (R-3, lib/posts/statusCheck.ts): relatedId is the post id
+  const statusCheck = type === "post_managed" ? parseStatusCheckRelatedType(relatedType) : null;
+  if (statusCheck) {
+    const post = await resolvePostTarget(encodePostTargetId(statusCheck.board, relatedId));
+    return post ? `/post/${relatedId}?type=${statusCheck.board}` : null;
   }
   if (type === "post_managed" && (relatedType === "found_post" || relatedType === "lost_post")) {
     const board = relatedType === "found_post" ? "found" : "lost";
