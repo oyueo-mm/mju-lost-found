@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +13,9 @@ import TermsPage from "@/app/(policy)/policy/terms/page";
 import PrivacyPage from "@/app/(policy)/policy/privacy/page";
 import TermsHistory from "@/app/(policy)/policy/terms/history/page";
 import ArchivedTermsPage from "@/app/(policy)/policy/terms/history/23498c4/page";
+import stage3Archive from "@/lib/policy/archives/c8fc5cb.json";
+import PrivacyHistory from "@/app/(policy)/policy/privacy/history/page";
+import ArchivedStage3Page from "@/app/(policy)/policy/privacy/history/c8fc5cb/page";
 
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 const NEUTRAL = "명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스";
@@ -52,6 +56,42 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     // the preserved text keeps its original wording
     expect(termsArchive.sectionsHtml).toContain("비공식 프로젝트");
     expect(renderToStaticMarkup(TermsHistory())).toContain('href="/policy/terms/history/23498c4"');
+  });
+
+  it("keeps the 단계 3 (검색어 통계) privacy text as a sourced archive, dated like its revision entry, linked from the history page", () => {
+    expect(stage3Archive.sourceBlob).toBe(blob(stage3Archive.sourceCommit, stage3Archive.sourcePath));
+    // the release branch's page file (38b53e8) has this same blob
+    expect(stage3Archive.sourceBlob).toBe("c5b35ee197acb109033d3d6d24346aa62636caf9");
+    expect(PRIVACY_POLICY_REVISIONS[1].summary).toContain("검색어 통계");
+    expect(stage3Archive.effectiveDate).toBe(PRIVACY_POLICY_REVISIONS[1].date);
+    expect(renderToStaticMarkup(ArchivedStage3Page())).toContain(stage3Archive.sectionsHtml);
+    expect([...stage3Archive.sectionsHtml.matchAll(/<section\b/g)]).toHaveLength(7);
+    expect(stage3Archive.sectionsHtml).toContain("검색어 통계");
+    expect(stage3Archive.sectionsHtml).toContain("학교 공식 부서가 아닙니다");
+    expect(renderToStaticMarkup(PrivacyHistory())).toContain('href="/policy/privacy/history/c8fc5cb"');
+  });
+
+  it("matches the archive to its Git source: re-rendering that commit's page reproduces the stored HTML exactly", async () => {
+    const tmp = "src/app/(policy)/policy/privacy/zzArchiveCheck.tsx";
+    const source = execSync(`git show ${stage3Archive.sourceCommit}:"${stage3Archive.sourcePath}"`, { encoding: "utf8", maxBuffer: 16 << 20 });
+    writeFileSync(tmp, source);
+    try {
+      // the file exists only while this test runs
+      // @ts-expect-error -- temporary module written above
+      const mod = await import("@/app/(policy)/policy/privacy/zzArchiveCheck");
+      const html = renderToStaticMarkup(mod.default());
+      const open = '<div class="flex flex-col gap-5 rounded-card border border-border bg-card p-5 text-sm leading-relaxed text-foreground">';
+      const from = html.indexOf(open) + open.length;
+      const to = html.indexOf("</section></div>", from) + "</section>".length;
+      expect(from).toBeGreaterThan(open.length - 1);
+      expect(html.slice(from, to)).toBe(stage3Archive.sectionsHtml);
+    } finally {
+      unlinkSync(tmp);
+    }
+    // the only e-mail addresses in the archive are the three published in the policy: the commit harness allows exactly
+    // these, in this file only (scripts/cloud/managed/mju-run.mjs ARCHIVE_EMAIL_EXEMPT)
+    const emails = stage3Archive.sectionsHtml.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+    expect(new Set(emails)).toEqual(new Set([SUPPORT_EMAIL, ["privacy", "supabase.io"].join("@"), ["privacy", "vercel.com"].join("@")]));
   });
 
   it("leaves the earlier privacy archive unchanged", () => {

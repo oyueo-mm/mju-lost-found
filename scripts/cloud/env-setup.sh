@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=270867784203
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2821,6 +2821,16 @@ export function redact(text) {
   for (const [, re] of SECRET_PATTERNS) t = t.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), "<REDACTED>");
   return t;
 }
+// 소유자 허용(2026-12-15, A안 + 외부 처리업체 공개 주소 2개 승인): 정책 보존본(Git 원문을 고정 HTML로 저장한 파일)은 처리방침 원문에
+// 이미 공개된 주소 3개(운영팀 문의, 처리업체 Supabase·Vercel 개인정보 문의)를 그대로 담는다. 이메일 검사에서만, 지정한 파일 경로와
+// 그 파일에 지정한 주소가 둘 다 정확히 같을 때 그 주소 글자만 뺀 뒤 검사한다(다른 이메일·전화번호·비밀값은 그대로 걸린다). 보존본과
+// 원문의 일치는 src/lib/policy/operatorNoticeRevision.test.tsx가 검증한다. 소스에 주소가 직접 남지 않게 조립한다.
+export const ARCHIVE_EMAIL_EXEMPT = new Map([
+  ["src/lib/policy/archives/c8fc5cb.json", [["mjusmartlostfound", "gmail.com"], ["privacy", "supabase.io"], ["privacy", "vercel.com"]].map((p) => p.join("@"))],
+]);
+// 앞뒤에 주소 글자가 더 붙은 다른 주소(x더하기·gmail.com.evil)는 빼지 않는다.
+const archiveEmailRe = (email) => new RegExp(`(?<![A-Za-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`, "g");
+const ARCHIVE_EMAIL_RES = new Map([...ARCHIVE_EMAIL_EXEMPT].map(([f, list]) => [f, list.map(archiveEmailRe)]));
 // git diff --cached -U0 출력에서 추가된 줄을 검사한다. 반환 [{ file, line, kind }]
 export function scanAddedLines(diff) {
   const hits = [];
@@ -2830,7 +2840,11 @@ export function scanAddedLines(diff) {
     const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
     if (h) { line = Number(h[1]); continue; }
     if (l.startsWith("+") && !l.startsWith("+++")) {
-      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(l)) hits.push({ file, line, kind });
+      const exemptRes = ARCHIVE_EMAIL_RES.get(file);
+      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) {
+        const target = exemptRes && kind === "이메일 주소" ? exemptRes.reduce((s, r) => s.replace(r, ""), l.slice(1)) : l;
+        if (re.test(target)) hits.push({ file, line, kind });
+      }
       line++;
     }
   }
