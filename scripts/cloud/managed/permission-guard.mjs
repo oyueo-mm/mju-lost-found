@@ -597,8 +597,13 @@ export function isBroadAdd(x) {
 // 파일 하나가 아니라 여러 파일을 고르는 경로 지정(2026-12-12 독립 검증): 경로 매직(:!x ·:^x ·:(top)),
 // 글롭(* ? [), 폴더(., ./., src/.., 저장소 절대 경로 등 실제로 폴더인 것). 소유자 규칙은 "파일을 이름으로" staging.
 export function isBroadPathspec(x, cwd) {
-  if (x.startsWith(":") || /[*?[]/.test(x)) return true;
+  if (x.startsWith(":") || /[*?]/.test(x)) return true;
   const p = P.resolve(cwd || process.cwd(), nativePath(x));
+  // 대괄호는 글롭일 수 있지만, Next.js 동적 라우트(`[id]`)처럼 그 이름 그대로 실존하는
+  // 일반 파일이면 이름으로 지정한 파일 하나다(2026-12-15 실운영 오탐). 실존 파일이 아니면 여전히 광범위로 본다.
+  if (/[[\]]/.test(x)) {
+    try { return !statSync(p).isFile(); } catch { return true; }
+  }
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 // git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.

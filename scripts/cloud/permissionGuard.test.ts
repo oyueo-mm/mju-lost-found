@@ -289,3 +289,28 @@ describe("hook entry point", () => {
     expect(execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: "not json", encoding: "utf8" })).toBe("");
   });
 });
+
+// 2026-12-15: Next.js 동적 라우트 파일(`[id]`)은 이름으로 지정한 파일이므로 staging을 허용한다.
+// 글롭·실존하지 않는 대괄호 경로·폴더·경로 매직은 계속 광범위 staging으로 거부한다.
+describe("bracket paths in git add / commit", () => {
+  const route = "src/app/(main)/post/[id]/page.tsx";
+  it("allows an existing literal bracket file", () => {
+    expect(d(`git add "${route}"`)).toBe("allow");
+    expect(d(`git add -- "${route}" src/lib/a.ts`)).toBe("allow");
+  });
+  it("still rejects globs, missing bracket paths, directories and magic", () => {
+    for (const cmd of [
+      'git add "src/app/(main)/post/[id]"',
+      'git add "src/app/(main)/post/[i]d/page.tsx"',
+      'git add "src/app/(main)/post/[x]/page.tsx"',
+      'git add "src/app/(main)/post/[a-z]*/page.tsx"',
+      'git add "src/**/*.tsx"',
+      'git add "src/app/(main)/post/?id?/page.tsx"',
+      'git add ":(literal)src/app/(main)/post/[id]/page.tsx"',
+      'git add ":/"',
+      "git add .",
+      "git add src/app",
+      "git add [",
+    ]) expect(d(cmd), cmd).toBe("deny");
+  });
+});

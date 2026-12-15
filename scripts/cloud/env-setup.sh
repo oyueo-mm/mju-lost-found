@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7d02790b8304 mju-run sha256(12)=dcffc22f760c
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -776,8 +776,13 @@ export function isBroadAdd(x) {
 // 파일 하나가 아니라 여러 파일을 고르는 경로 지정(2026-12-12 독립 검증): 경로 매직(:!x ·:^x ·:(top)),
 // 글롭(* ? [), 폴더(., ./., src/.., 저장소 절대 경로 등 실제로 폴더인 것). 소유자 규칙은 "파일을 이름으로" staging.
 export function isBroadPathspec(x, cwd) {
-  if (x.startsWith(":") || /[*?[]/.test(x)) return true;
+  if (x.startsWith(":") || /[*?]/.test(x)) return true;
   const p = P.resolve(cwd || process.cwd(), nativePath(x));
+  // 대괄호는 글롭일 수 있지만, Next.js 동적 라우트(`[id]`)처럼 그 이름 그대로 실존하는
+  // 일반 파일이면 이름으로 지정한 파일 하나다(2026-12-15 실운영 오탐). 실존 파일이 아니면 여전히 광범위로 본다.
+  if (/[[\]]/.test(x)) {
+    try { return !statSync(p).isFile(); } catch { return true; }
+  }
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 // git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.
