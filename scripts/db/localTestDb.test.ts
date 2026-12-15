@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { childEnv, localMaxConnections, localPort, localUrl, parseArgs, DATA_DIR } from "./local-test-db.mjs";
+import { assertLocalTestDatabase, childEnv, localMaxConnections, localPort, localUrl, parseArgs, stampLocalTestDatabase, DATA_DIR } from "./local-test-db.mjs";
 import { databaseTarget } from "../../src/lib/db/accessPolicy.mjs";
 
 describe("local-test-db boundaries", () => {
@@ -44,6 +44,52 @@ describe("local-test-db boundaries", () => {
     expect(localMaxConnections({})).toBe(1);
     expect(localMaxConnections({ MJU_LOCAL_DB_MAX_CONNECTIONS: "4" })).toBe(4);
     for (const bad of ["0", "33", "-1", "x", "4 "]) expect(() => localMaxConnections({ MJU_LOCAL_DB_MAX_CONNECTIONS: bad })).toThrow();
+  });
+
+  it("passes this run's token to the child and never an inherited one", () => {
+    const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(childEnv({ MJU_LOCAL_TEST_DB_TOKEN: "stale" }, 54329, token).MJU_LOCAL_TEST_DB_TOKEN).toBe(token);
+    expect(childEnv({ MJU_LOCAL_TEST_DB_TOKEN: "stale" }, 54329).MJU_LOCAL_TEST_DB_TOKEN).toBeUndefined();
+  });
+
+  describe("assertLocalTestDatabase (a localhost URL is not proof: a tunnel can lead to a remote DB)", () => {
+    const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const env = { MJU_LOCAL_TEST_DB: "1", MJU_LOCAL_TEST_DB_TOKEN: token };
+    const dbWith = (rows: Array<{ token: string }>) => ({ query: async () => ({ rows }) });
+    const dbWithoutMarker = { query: async () => { throw new Error('relation "mju_local_test.instance" does not exist'); } };
+
+    it("accepts the database that holds exactly this run's token", async () => {
+      await expect(assertLocalTestDatabase(dbWith([{ token }]), env)).resolves.toBeUndefined();
+    });
+
+    it("refuses a database without the marker (e.g. a tunnel to Preview)", async () => {
+      await expect(assertLocalTestDatabase(dbWithoutMarker, env)).rejects.toThrow(/no local-test-db marker/);
+    });
+
+    it("refuses another run's token, several rows, or none", async () => {
+      await expect(assertLocalTestDatabase(dbWith([{ token: "6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b" }]), env)).rejects.toThrow(/not the one/);
+      await expect(assertLocalTestDatabase(dbWith([{ token }, { token }]), env)).rejects.toThrow(/not the one/);
+      await expect(assertLocalTestDatabase(dbWith([]), env)).rejects.toThrow(/not the one/);
+    });
+
+    it("refuses before querying when the environment has no well-formed token", async () => {
+      let asked = false;
+      const db = { query: async () => { asked = true; return { rows: [{ token }] }; } };
+      for (const bad of [{}, { MJU_LOCAL_TEST_DB: "1" }, { MJU_LOCAL_TEST_DB: "1", MJU_LOCAL_TEST_DB_TOKEN: "x' OR '1'='1" }, { MJU_LOCAL_TEST_DB_TOKEN: token }]) {
+        await expect(assertLocalTestDatabase(db, bad)).rejects.toThrow(/no run token/);
+      }
+      expect(asked).toBe(false);
+    });
+  });
+
+  it("stamps a token into the served database, replacing an older run's", async () => {
+    const sql: string[] = [];
+    const params: unknown[][] = [];
+    const db = { exec: async (s: string) => { sql.push(s); }, query: async (s: string, p: unknown[] = []) => { sql.push(s); params.push(p); } };
+    await stampLocalTestDatabase(db, "0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(sql.join("\n")).toMatch(/DELETE FROM mju_local_test\.instance/);
+    expect(params).toEqual([["0f8fad5b-d9cb-469f-a165-70867728950e"]]);
+    await expect(stampLocalTestDatabase(db, "not-a-uuid")).rejects.toThrow();
   });
 
   it("keeps its data under the gitignored .local-db folder", () => {

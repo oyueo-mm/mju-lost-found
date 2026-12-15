@@ -1,7 +1,8 @@
 // Shared fixture for the /admin/stats checks that run against the throw-away local database
 // (scripts/db/local-test-db.mjs): admin-stats-shots.mjs (screenshots) and admin-stats-permissions.mjs
 // (permission tiers vs. Excel·CSV export). Everything here writes to that local database only; callers must have
-// checked `assertDatabaseEnvironment(process.env) === "local"` first.
+// checked `assertDatabaseEnvironment(process.env) === "local"` first, and createAdminStatsFixture itself refuses
+// a database that does not hold this local-test-db run's token (assertLocalTestDatabase).
 //
 // The counters are SYNTHETIC aggregates (MetricDaily) drawn from a fixed seed, so two runs draw the same data.
 import { createRequire } from "node:module";
@@ -11,9 +12,12 @@ import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { createJiti } from "jiti";
+import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
 
 export async function createAdminStatsFixture({ root, db }) {
   if (!process.env.AUTH_SECRET) throw new Error("AUTH_SECRET must be set (a random value for this process tree)");
+  // Checked here too, so a future caller that forgets cannot write through a localhost tunnel to a remote DB.
+  await assertLocalTestDatabase(db);
   const require = createRequire(join(root, "package.json"));
   const { encode } = await import(pathToFileURL(require.resolve("@auth/core/jwt")).href);
   const jiti = createJiti(join(root, "scripts/e2e/"), { alias: { "@": join(root, "src") } });
