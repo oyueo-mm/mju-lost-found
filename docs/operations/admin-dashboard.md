@@ -45,6 +45,8 @@ Preview에서 Google 로그인·등록이 실제로 성공했는데 퍼널의 �
 
 확인 방법: 통계 제외가 꺼진 새 브라우저에서 학교 계정(관리자 아님)으로 4번 경로를 밟고 다음 날 퍼널을 본다.
 
+Preview 실데이터 확인(2026-12-15, PR #55·#59 반영 뒤, 소유자의 인증된 Chrome으로 운영 통계 화면만 열람·DB 직접 조회 없음): 비로그인 퍼널 2개(분실·습득) 모두 로그인 시작 1, 로그인 성공 0이었고 개요의 관리자 로그인은 4회, 테스트 모드 계정 로그인은 집계 시작 전이라 "미측정"이었다. 2번(관리자 계정은 집계 제외)과 일치한다. 그 로그인은 `login_excluded` 도입 전 기록이라 퍼널의 집계 제외 칸에는 나타나지 않는다.
+
 ## 확장 지점
 
 - R-1 반환 코호트: 6번 영역의 "실제 반환율은 아직 측정하지 않습니다" 안내 자리에 KPI와 코호트 표를 넣는다(`docs/SERVICE_IMPROVEMENT_CANDIDATES.md`).
@@ -53,6 +55,17 @@ Preview에서 Google 로그인·등록이 실제로 성공했는데 퍼널의 �
 
 ## 검증 도구
 
-- `node scripts/e2e/admin-stats-shots.mjs --label <이름>`: 로컬 임시 DB(PGlite)에 합성 집계를 넣고 6개 화면(1440·820·390·320, 다크 1440·390)을 캡처한다. 결과는 `.e2e-artifacts/admin-stats-shots/<이름>/`(커밋하지 않음).
+- `node scripts/e2e/admin-stats-shots.mjs --label <이름>`: 로컬 임시 DB(PGlite)에 합성 집계를 넣고 6개 화면(1440·820·390·320, 다크 1440·390)을 캡처한다. 결과는 `.e2e-artifacts/admin-stats-shots/<이름>/`(커밋하지 않음). 모든 캡처 위쪽에 "합성 데이터 · 실제 이용 수치 아님" 띠가 붙는다(`scripts/e2e/syntheticLabel.mjs`, 따로 찍은 합성 화면에도 `node scripts/e2e/syntheticLabel.mjs <파일…>`로 붙인다. 실데이터 캡처에는 붙이지 않는다).
+- 세 로컬 스크립트(`admin-stats-shots`·`admin-stats-permissions`·`release-check`)와 공유 fixture는 쓰기 전에 연결한 DB가 이번 `local-test-db.mjs` 실행이 띄운 그 DB인지 확인한다(`assertLocalTestDatabase`: 실행마다 새로 만든 토큰이 DB의 `mju_local_test.instance`에 있어야 함). 주소가 localhost여도 원격 DB로 가는 터널이면 표식이 없어 쓰기 전에 멈춘다(PR #60 검증 참고 사항 보완).
 - `node scripts/e2e/admin-stats-permissions.mjs`: 같은 로컬 임시 DB·합성 집계로 권한 5단계(운영 통계만, 운영·사용자 통계, 운영+관리자 통계, 최고 관리자, 관리자 통계만)를 열어 화면의 방문 세션·페이지뷰·검색 이용·관리자 페이지뷰가 운영 요약·방문 통계 CSV와 Excel 방문 통계 시트의 값과 같은지, 관리자 활동 합계·열이 `stats.admins`에게만 보이는지, 관리자 통계만 가진 계정에 운영 통계 탭·내보내기가 없는지 확인한다. 결과는 `.e2e-artifacts/admin-stats-permissions/report.json`. 2026-12-16 실행: 5단계 모두 통과(53개 검사). 두 스크립트의 합성 데이터는 `scripts/e2e/adminStatsFixture.mjs`에 있다.
 - `node scripts/e2e/release-check.mjs --only admin-stats-sections`: 화면 이동·등록 전환·검색 섹션이 320/390/1440에서 넘치지 않는지 확인한다.
+
+## 검증 기록 (2026-12-15)
+
+| 항목 | 방법 | 결과 |
+| --- | --- | --- |
+| 변경 전후 화면 | `admin-stats-shots.mjs`로 PR #55 전 빌드(before)와 뒤 빌드(after)를 같은 합성 집계로 캡처, 6개 화면 + 1440·390 영역별 | 가로 넘침 0px, 영역 8개(목차 13개). 캡처는 프로젝트 파일 `admin-dashboard/before`·`after`이며 모두 **합성 데이터**(띠 표시). 실데이터 "변경 전" 캡처는 Preview가 이미 교체돼 만들 수 없었다 |
+| Preview 실데이터 | 소유자의 인증된 Chrome(관리자)으로 운영 통계 열람, 배포 보호 유지 | 화면 정상, 로그인 성공 0건 원인 확인(위 절). 캡처 `admin-dashboard/preview`(실데이터, 띠 없음) |
+| 권한별 화면·내보내기 | `admin-stats-permissions.mjs`, 로컬 임시 DB | 5단계 53개 검사 통과. 세션 2536·페이지뷰 7473·검색 171이 화면·CSV·Excel에서 같고, 관리자 페이지뷰 88은 `stats.admins` 보유 단계(운영+관리자, 최고 관리자)에서만 화면·CSV에 보임 |
+
+미확인: 실제 Preview에서 권한 단계를 바꿔 가며 보는 확인(Preview 데이터·권한을 바꾸지 않기 위해 로컬 임시 DB로 대신함), iPhone 실기기.
