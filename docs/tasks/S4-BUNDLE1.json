@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "단계 4 1차 개선 묶음 구현",
   "branch": "claude/project-thread-uz3u8v-*",
-  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75],
+  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75, 76, 77, 78],
   "head": null,
   "scope": {
     "files": [
@@ -17,6 +17,8 @@
       "src/lib/metrics/opsDashboard.ts",
       "src/lib/metrics/zeroResult.ts",
       "src/lib/posts/statusCheck.ts",
+      "src/lib/posts/nextPostDefaults.ts",
+      "src/lib/posts/nextPostDraft.ts",
       "src/lib/keywordAlert/synonyms.ts",
       "src/lib/siteSchema.ts",
       "src/app/(policy)/guide/page.tsx",
@@ -24,6 +26,7 @@
       "src/components/post/ShareMenu.tsx",
       "src/components/post/PhotoMaskDialog.tsx",
       "src/components/post/PostImageManager.tsx",
+      "src/components/post/PostForm.tsx",
       "src/lib/images/mask.ts",
       "src/lib/i18n/messages/localeParity.test.ts",
       "scripts/e2e/release-check.mjs",
@@ -35,35 +38,35 @@
     "tier": "opus-high",
     "model": "claude-opus-5-5",
     "effort": "high",
-    "rationale": "지표 수집·개인정보 영향이 있는 다단계 기능 개발(코디네이터 지정)",
+    "rationale": "지표 수집·개인정보 영향이 있는 다단계 기능 개발과 병합 대기열 순차 통합(코디네이터 지정)",
     "verified": "confirmed",
     "escalations": []
   },
   "tests": [
-    { "name": "bash scripts/ci/verify.sh --skip-install (PR마다)", "result": "pass" },
-    { "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,guide,share-metadata,photo-mask", "result": "pass" }
+    { "name": "bash scripts/ci/verify.sh --skip-install (PR·갱신 head마다, build 포함)", "result": "pass" },
+    { "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,return-route,guide,share-metadata,photo-mask,quick-register,deferred-auth-draft", "result": "pass" }
   ],
   "verification": {
-    "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글): #61·#64·#67·#68·#69·#70·#71·#72 pass, #75 대기",
+    "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글)과 vercel 병합 head 승계 검증: #61·#64·#67·#68·#69·#70·#71·#72·#76·#77 pass. #75는 모자이크 복원 가능(fail) → 불투명 검정 채우기로 수정 후 pass, 최신 head 승계 대기. #78 심층 pass, 권고 테스트 커밋 승계 대기",
     "status": "pending"
   },
   "approvals": [],
   "merge": {
     "state": "waiting",
-    "blocked_by": "#61·#67 병합. #72 auto-merge 등록. #64·#68·#69·#70·#71 소유자 병합(high 또는 clean 422). #75 검증 대기"
+    "blocked_by": "병합: #61·#64·#67·#68·#69·#70·#72·#73·#74·#76(에브리타임 #73·#74 포함). #77 auto-merge 등록. 소유자 병합 대기(high): #71(G-1·G-2), #75(O-2). #78(O-1)은 #75 위 Draft"
   },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(하루 6회 상한으로 #61 반영 Preview 미확인)" },
-  "wait": { "kind": "user_action", "detail": "독립 검증 pass, high 또는 clean 상태라 auto-merge 불가", "action": "PR #64·#68·#69·#70·#71 병합" },
-  "checkpoint": "측정(R-1·S-2·C-1·R-2) → 전환(S-1·R-3·M-2) → 공급·노출(G-1·G-2·E-1·O-2) PR 완료. O-1만 남음",
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(하루 6회 상한). 측정 지표 Preview 확인은 인증된 Claude in Chrome 필요" },
+  "wait": { "kind": "user_action", "detail": "high PR은 소유자 병합 규칙", "action": "PR #71·#75 병합(하나를 병합하면 다른 하나는 localeParity 한 줄 재조정 뒤 승계 검증)" },
+  "checkpoint": "측정(R-1·S-2·C-1·R-2) → 전환(S-1·R-3·M-2) → 공급·노출(G-1·G-2·E-1·O-2·O-1) PR 모두 작성. 남은 것은 #71·#75 소유자 병합과 #78 base 전환",
   "remaining": [
-    "R-2 주 단위 집계 후속: #64 병합 뒤 claude/project-thread-uz3u8v-route-weeks 커밋 6219771을 vercel 위로 cherry-pick(새 브랜치 이름)",
-    "localeParity 키 수: #70·#71·#72·#75가 같은 줄을 바꿈. 병합 순서대로 남은 PR의 base를 맞춤",
-    "O-1 담당자 빠른 등록: 이미지 기반 카테고리 추천은 게시 전 이미지 추론 경로(함수 수 상한·추론 비용)가 필요해 범위 결정 필요. 기관 담당자 지정(O-3, 소유자) 선행",
+    "#75 병합 뒤 #78 base를 vercel로 바꾸고 최신 vercel 병합 → Draft 해제 → 승계 검증",
+    "localeParity 키 수: #71(+1)·#75(+8)·#78(+2)가 같은 줄을 바꿈. 병합 순서대로 남은 PR을 맞춤",
     "Preview에서 측정 지표(검색 성공 KPI, 반환 코호트, 반환 경로, 상태 확인 알림, 0건 화면 행동) 확인: 인증된 Claude in Chrome",
     "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)",
-    "개인정보처리방침 반영 여부 판단: R-2 반환 경로 선택(익명 일별 합계), S-1·R-3 고정 이름 합계"
+    "개인정보처리방침 반영 여부 판단: R-2 반환 경로 선택(익명 일별 합계), S-1·R-3 고정 이름 합계",
+    "O-1 이미지 기반 카테고리 추천: 소유자 결정으로 보류. 실제 담당자 이용 데이터와 의견을 확보한 뒤 검토"
   ],
-  "next_steps": ["소유자 병합 결과에 따라 parity·충돌 조정", "O-1 범위 결정 뒤 구현"],
+  "next_steps": ["소유자 병합 결과에 따라 parity·충돌 조정", "#78 base 전환"],
   "decisions": [
     {
       "what": "S-2 검색 성공을 검색 화면 보기 → 같은 탭 30분 안 첫 상세 보기(검색 1회당 최대 1번)로 정의하고 고정 이름 카운터 두 개만 추가",
@@ -72,6 +75,10 @@
     {
       "what": "R-1 반환 코호트는 새 수집 없이 게시글 시각·현재 상태·첫 완료 이력으로 계산하고 운영 측 등록 글도 포함",
       "why": "습득물 대부분이 운영 측 등록이라 빼면 표본이 사라짐. 공개 글 상태 합계라 관리자 개인 활동량 경계(PR #55)와 무관"
+    },
+    {
+      "what": "R-2 반환 경로 표는 조회 기간 안의 끝난 온전한 주(월~일) 합산만(PR #77)",
+      "why": "겹치는 두 기간의 차이로 하루치 응답을 거꾸로 구하지 못하게(#64 검증 참고)"
     },
     {
       "what": "C-1은 코드 지표가 아니라 기록 절차 문서로",
@@ -90,10 +97,18 @@
       "why": "개인정보 최소, 에브리타임은 한국어 커뮤니티"
     },
     {
-      "what": "O-2 가림은 서버 없이 브라우저에서 거친 모자이크(짧은 변 블록 3개)로, 아직 올리지 않은 사진만",
-      "why": "원본이 업로드 전이라 가린 파일만 올라감. 이미 올린 사진을 고치려면 저장소 객체 교체가 필요해 범위 밖"
+      "what": "O-2 가림은 서버 없이 브라우저에서 불투명 검정(#000000) 채우기로, 아직 올리지 않은 사진만. 편집 화면도 같은 불투명 검정 상자",
+      "why": "처음 구현한 거친 모자이크는 학번 숫자가 복원될 수 있었음(PR #75 독립 검증 fail). 원본이 업로드 전이라 가린 파일만 올라감"
+    },
+    {
+      "what": "O-1은 소유자 결정 A안: 추가 AI 추론·새 이미지 모델 없이 연속 등록이 보관 상태(직접 보관·기관에 맡김+장소)를 잇고, 연속 등록·단체 소속 습득물 등록은 사진 칸을 맨 위에 둠. 이전 글 초안(지연 로그인 사진 초안 포함)·영수증은 다음 폼에 채우지 않고 지움",
+      "why": "비용 증가 없이 반복 입력을 줄이고, 이전 물품의 사진·개인정보가 다음 등록에 남지 않게. 기타 문구는 자유 서술이라 잇지 않음. 이미지 추천은 실제 이용 데이터 확보 뒤 검토"
+    },
+    {
+      "what": "병합 대기열은 공통 파일(i18n 7개·localeParity·release-check·admin-dashboard.md)을 바꾸는 PR을 순차로, git merge-tree로 무충돌이 확인된 PR만 병렬로. 소유자 부재 중에는 자동 병합 대상(medium)을 high보다 먼저",
+      "why": "같은 줄 충돌 반복(소유자 지시, 2026-12-15). high는 소유자 병합 규칙이라 대기열이 막히지 않게"
     }
   ],
-  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-15T21:10:00Z"
+  "metrics": { "owner_questions": 1, "manual_interventions": 0 },
+  "updated_at": "2026-12-15T22:45:00Z"
 }
