@@ -11,7 +11,7 @@ vi.mock("./record", () => ({
 let forwarded = "203.0.113.5";
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": forwarded }) }));
 
-const { recordZeroResult } = await import("./zeroResult");
+const { admitZeroResult, recordZeroResult, ZERO_RESULT_MAX_PER_HOUR } = await import("./zeroResult");
 const { recordZeroResultAction } = await import("@/app/zeroResultActions");
 
 beforeEach(() => {
@@ -53,6 +53,20 @@ describe("0건 화면 다음 행동 기록", () => {
     expect(addDailyCount).not.toHaveBeenCalled();
     await recordZeroResultAction("lost_post");
     expect(addDailyCount).toHaveBeenCalledWith("conversion.zero_result.v1.lost_post");
+  });
+
+  it("counts a client at most ZERO_RESULT_MAX_PER_HOUR times an hour, before reading the session", async () => {
+    const t0 = Date.parse("2026-12-16T00:00:00Z");
+    for (let i = 0; i < ZERO_RESULT_MAX_PER_HOUR; i++) expect(admitZeroResult("cap-test", t0 + i)).toBe(true);
+    expect(admitZeroResult("cap-test", t0 + 1000)).toBe(false);
+    expect(admitZeroResult("cap-other", t0 + 1000)).toBe(true);
+    expect(admitZeroResult("cap-test", t0 + 60 * 60 * 1000 + 1)).toBe(true);
+
+    forwarded = "192.0.2.99";
+    for (let i = 0; i < ZERO_RESULT_MAX_PER_HOUR; i++) await recordZeroResult(i % 2 ? "alert" : "lost_post");
+    currentAudience.mockClear();
+    expect(await recordZeroResult("alert_created")).toBe(false);
+    expect(currentAudience).not.toHaveBeenCalled();
   });
 
   it("never throws into the page", async () => {

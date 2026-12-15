@@ -65,6 +65,7 @@ const RUN = `${new Date().toISOString().replace(/[:.]/g, "-")}${BROWSER === "web
 const OUT = join(ROOT, ".e2e-artifacts", "release-check", RUN);
 mkdirSync(OUT, { recursive: true });
 process.env.AUTH_SECRET = randomUUID() + randomUUID(); // this process tree only, never written anywhere
+process.env.CRON_SECRET = randomUUID(); // local daily-cron calls (status-check), this process tree only
 
 const require = createRequire(import.meta.url);
 const { chromium, webkit, devices } = require("playwright");
@@ -423,6 +424,49 @@ try {
     return `og:title placement by user agent: ${Object.entries(placement).map(([k, v]) => `${k}=${v}`).join(", ")}; all 200 without cookies`;
   });
 
+  // 단계 4 R-3: the daily cron sends one in-app "찾으셨나요?" per open post at 14/30 days.
+  await check("status-check", "오래된 글 상태 확인 알림: 14·30일 열린 글만 1회, 중복 없음, 알림에서 글로 이동", async () => {
+    const ago = (days) => `now() - interval '${days} days'`;
+    const mk = async (table, title, days, extra = "") => one(
+      `INSERT INTO "${table}" (user_id, title, description, category, campus, created_at, updated_at${extra ? `, ${extra.split("=")[0]}` : ""}) VALUES ($1, $2, 'status check fixture', 'wallet', '인문캠퍼스', ${ago(days)}, now()${extra ? `, ${extra.split("=")[1]}` : ""}) RETURNING id`,
+      [member.user.id, `${marker} ${title}`],
+    );
+    const due14 = await mk("LostPost", "14일 열린 분실물", 15);
+    const due30 = await mk("FoundPost", "30일 열린 습득물", 31);
+    const young = await mk("LostPost", "10일 된 글", 10);
+    const old = await mk("LostPost", "60일 된 글", 60);
+    const done = await mk("LostPost", "이미 찾은 글", 15, "status='찾음'");
+    const hidden = await mk("FoundPost", "숨긴 글", 15, "temp_hidden_at=now()");
+    // a deactivated (탈퇴) author: the post stays, no notification may be queued for them
+    const withdrawn = await makeUser("withdrawn");
+    await db.query(`UPDATE "User" SET deleted_at = now() WHERE id = $1`, [withdrawn.user.id]);
+    const orphan = await one(`INSERT INTO "LostPost" (user_id, title, description, category, campus, created_at, updated_at) VALUES ($1, $2, 'status check fixture', 'wallet', '인문캠퍼스', ${ago(15)}, now()) RETURNING id`, [withdrawn.user.id, `${marker} 탈퇴 작성자 글`]);
+    const cron = () => fetch(`${BASE}/api/admin/settings`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    expect((await fetch(`${BASE}/api/admin/settings`)).status === 401, "cron without the secret must be refused");
+    for (let i = 0; i < 2; i++) {
+      const res = await cron();
+      expect(res.ok, `cron run ${i + 1} status ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    }
+    const { rows } = await db.query(`SELECT related_type, related_id, title FROM "Notification" WHERE user_id = $1 AND type = 'post_managed' ORDER BY related_id`, [member.user.id]);
+    const got = rows.map((r) => `${r.related_type}:${r.related_id}`).sort();
+    const want = [`lost_post_check_14:${due14.id}`, `found_post_check_30:${due30.id}`].sort();
+    expect(JSON.stringify(got) === JSON.stringify(want), `notifications ${JSON.stringify(got)}, expected ${JSON.stringify(want)} (young ${young.id}, old ${old.id}, done ${done.id}, hidden ${hidden.id} must get none; two runs, no duplicate)`);
+    const toWithdrawn = await one(`SELECT count(*)::int AS n FROM "Notification" WHERE user_id = $1`, [withdrawn.user.id]);
+    expect(toWithdrawn.n === 0, `a deactivated author got ${toWithdrawn.n} notification(s) for post ${orphan.id}`);
+    await db.query(`DELETE FROM "LostPost" WHERE user_id = $1`, [withdrawn.user.id]);
+    await db.query(`DELETE FROM "UserIdentityInfo" WHERE user_id = $1`, [withdrawn.user.id]);
+    await db.query(`DELETE FROM "User" WHERE id = $1 AND email LIKE $2`, [withdrawn.user.id, `${marker}-%`]);
+    const ctx = await context("mobile-390", member.token);
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/notifications`, { waitUntil: "networkidle" });
+    await page.getByText("잃어버린 물건을 찾으셨나요?").first().tap();
+    await page.waitForURL(new RegExp(`/post/${due14.id}\\?type=lost`), { timeout: 15000 });
+    await shot(page, "mobile-390-status-check-post");
+    await ctx.close();
+    await db.query(`DELETE FROM "Notification" WHERE user_id = $1`, [member.user.id]);
+    return `2 cron runs: ${got.join(", ")} only (10·60일, 찾음, 숨김, 탈퇴 작성자 제외, 중복 없음); 401 without the secret; tapping the notification opens /post/${due14.id}?type=lost`;
+  });
+
   // 단계 4 S-1: a 0건 search screen offers a keyword alert with the words filled in
   // and a 분실물 post; presses and alerts made from there are fixed daily counts.
   await check("zero-result", "0건 화면 다음 행동(알림 미리 채움·분실물 글), 320/다크 390/1440, 고정 이름 합계만", async () => {
@@ -497,6 +541,46 @@ try {
     const bar = await page.locator("[data-privacy-notice-bar]").count();
     await ctx.close();
     return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
+  });
+
+  await check("return-route", "반환 경로 선택 질문: 완료 직후 1회, 터치로 답, 고정 이름 일별 합계만(320·다크·1440)", async () => {
+    const seen = [];
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const target = await post("LostPost", `${marker} 반환 경로 ${profile}`, "return route", "인문캠퍼스");
+      const ctx = await context(profile, member.token);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${BASE}/post/${target.id}?type=lost`, { waitUntil: "networkidle" });
+      const press = (locator) => (PROFILES[profile].hasTouch ? locator.tap() : locator.click());
+      await press(page.getByRole("button", { name: "게시글 관리 메뉴" }));
+      await press(page.getByRole("menuitem", { name: /찾음/ }));
+      const dialog = page.getByRole("dialog", { name: "어떻게 돌려받으셨나요? (선택)" });
+      await dialog.waitFor({ timeout: 10_000 });
+      const box = await dialog.boundingBox();
+      const width = await page.evaluate(() => window.innerWidth);
+      expect(box && box.x >= 0 && box.x + box.width <= width + 1, `${profile}: question box outside the screen ${JSON.stringify(box)} / ${width}`);
+      const buttons = await dialog.getByRole("button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      expect(buttons.length === 5 && buttons.every((h) => h >= 44), `${profile}: answer buttons ${JSON.stringify(buttons)} (want 5, each >= 44px)`);
+      expect((await overflow(page)) <= 1, `${profile}: horizontal overflow`);
+      await shot(page, `${profile}-return-route-question`);
+      await press(dialog.getByRole("button", { name: "경비실·보관 장소에서" }));
+      await page.getByText("답해 주셔서 고맙습니다.").waitFor({ timeout: 10_000 });
+      await shot(page, `${profile}-return-route-thanks`);
+      expect(errors.length === 0, `${profile} page errors: ${errors.slice(0, 3).join(" | ")}`);
+      seen.push(profile);
+      await ctx.close();
+    }
+    // the counters are written in the server's next batched write (seconds)
+    let total = 0;
+    for (let i = 0; i < 40 && total < seen.length; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      total = Number((await one(`SELECT coalesce(sum("value"), 0) AS n FROM "MetricDaily" WHERE "metric" = 'return.route.v1.lost.desk.member'`)).n);
+    }
+    expect(total === seen.length, `return.route.v1.lost.desk.member = ${total}, want ${seen.length}`);
+    const names = (await db.query(`SELECT DISTINCT "metric" FROM "MetricDaily" WHERE "metric" LIKE 'return.route.%'`)).rows.map((r) => r.metric);
+    expect(names.every((n) => /^return\.route\.v1\.(lost|found)\.(chat|desk|direct|other)\.(member|internal)$/.test(n)), `unexpected names ${names.join(", ")}`);
+    return `${seen.join(", ")}: question after 찾음, inside the screen, 5 buttons >= 44px, answered by ${BROWSER === "webkit" ? "WebKit" : "Chromium"} touch/click; MetricDaily ${names.join(", ")} = ${total}`;
   });
 } finally {
   await browser.close().catch(() => {});

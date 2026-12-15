@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { ACTIVE_RECIPIENT_WHERE } from "@/lib/notification/recipients";
 import { NotificationType, Prisma, type KeywordAlertPostType } from "@/generated/prisma/client";
 import type { PostType } from "@/lib/posts/schema";
+import { matchesAlertKeyword } from "./synonyms";
 
 // 키워드 알림 Phase: 새 LostPost/FoundPost가 커밋된 *뒤에* 호출되는
 // best-effort 매칭 -- posts/aiService.ts의 createLostPost/createFoundPost가
@@ -39,7 +40,8 @@ function matchesAlert(
   post: MatchablePost,
   haystackLower: string,
 ): boolean {
-  if (!includesKeyword(haystackLower, alert.keyword)) return false;
+  // 동의어 (M-2): a keyword that is a whole 검색 어휘 word also matches its listed variants
+  if (!matchesAlertKeyword(haystackLower, alert.keyword)) return false;
   if (alert.excludeKeywords.some((ex) => includesKeyword(haystackLower, ex))) return false;
   if (alert.campuses.length > 0 && !alert.campuses.includes(post.campus)) return false;
   if (alert.categories.length > 0 && !alert.categories.includes(post.category)) return false;

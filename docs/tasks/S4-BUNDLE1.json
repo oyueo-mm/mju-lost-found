@@ -4,24 +4,30 @@
   "goal": "단계 4 권장 1차 묶음(docs/SERVICE_IMPROVEMENT_CANDIDATES.md 5장)을 측정 → 전환 → 공급·노출 순서로 작은 PR로 구현한다. 측정 안 한 지표는 만들지 않고, 새 지표는 관리자 대시보드(PR #55 구조)에 통합하며, 개인정보 최소 수집을 지킨다. 단계 3 출시 브랜치(claude/release-stage3)와 섞지 않고 Production은 승인 전 금지.",
   "status": "in_progress",
   "priority": "P1",
-  "risk": "medium",
+  "risk": "high",
   "thread": "단계 4 1차 개선 묶음 구현",
-  "branch": "claude/project-thread-uz3u8v",
-  "prs": [],
+  "branch": "claude/project-thread-uz3u8v-*",
+  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75],
   "head": null,
   "scope": {
     "files": [
       "src/lib/metrics/searchSuccess.ts",
       "src/lib/metrics/returnCohort.ts",
+      "src/lib/metrics/returnRoutes.ts",
       "src/lib/metrics/opsDashboard.ts",
-      "src/lib/metrics/pathAnalysis.ts",
-      "src/lib/metrics/visits.ts",
-      "src/app/visitActions.ts",
-      "src/components/layout/VisitBeacon.tsx",
-      "src/components/admin/dashboard/OpsDashboardView.tsx",
-      "src/components/admin/dashboard/ReturnCohortView.tsx",
-      "docs/operations/admin-dashboard.md",
-      "docs/operations/cpu-baseline.md"
+      "src/lib/metrics/zeroResult.ts",
+      "src/lib/posts/statusCheck.ts",
+      "src/lib/keywordAlert/synonyms.ts",
+      "src/lib/siteSchema.ts",
+      "src/app/(policy)/guide/page.tsx",
+      "src/lib/share/postShare.ts",
+      "src/components/post/ShareMenu.tsx",
+      "src/components/post/PhotoMaskDialog.tsx",
+      "src/components/post/PostImageManager.tsx",
+      "src/lib/images/mask.ts",
+      "src/lib/i18n/messages/localeParity.test.ts",
+      "scripts/e2e/release-check.mjs",
+      "docs/operations/admin-dashboard.md"
     ]
   },
   "depends_on": ["S4-ADMIN-DASH"],
@@ -33,34 +39,61 @@
     "verified": "confirmed",
     "escalations": []
   },
-  "tests": [],
-  "verification": { "scope": "측정 PR: 검색 성공 카운터, 반환 코호트 조회·표시", "status": "pending" },
-  "approvals": [],
-  "merge": { "state": "waiting", "blocked_by": "CI·독립 검증" },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
-  "wait": null,
-  "checkpoint": "측정 PR 1(S-2 검색 성공, R-1 반환 코호트, C-1 기록 절차) 구현·단위 테스트",
-  "remaining": [
-    "측정 PR 2: R-2 완료 시 반환 경로 선택(익명 일별 합계, 작성자 확인)",
-    "전환: S-1 0건 화면 다음 행동, R-3 오래된 글 상태 확인 알림, M-2 키워드 알림 동의어",
-    "공급·노출: O-1 담당자 빠른 등록, O-2 사진 개인정보 가림, G-1 구조화 데이터, G-2 안내 페이지, E-1 에브리타임 본문 복사",
-    "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)"
+  "tests": [
+    { "name": "bash scripts/ci/verify.sh --skip-install (PR마다)", "result": "pass" },
+    { "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,guide,share-metadata,photo-mask", "result": "pass" }
   ],
-  "next_steps": ["측정 PR 1 생성·CI·독립 검증 요청"],
+  "verification": {
+    "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글): #61·#64·#67·#68·#69·#70·#71·#72 pass, #75 대기",
+    "status": "pending"
+  },
+  "approvals": [],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "#61·#67 병합. #72 auto-merge 등록. #64·#68·#69·#70·#71 소유자 병합(high 또는 clean 422). #75 검증 대기"
+  },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(하루 6회 상한으로 #61 반영 Preview 미확인)" },
+  "wait": { "kind": "user_action", "detail": "독립 검증 pass, high 또는 clean 상태라 auto-merge 불가", "action": "PR #64·#68·#69·#70·#71 병합" },
+  "checkpoint": "측정(R-1·S-2·C-1·R-2) → 전환(S-1·R-3·M-2) → 공급·노출(G-1·G-2·E-1·O-2) PR 완료. O-1만 남음",
+  "remaining": [
+    "R-2 주 단위 집계 후속: #64 병합 뒤 claude/project-thread-uz3u8v-route-weeks 커밋 6219771을 vercel 위로 cherry-pick(새 브랜치 이름)",
+    "localeParity 키 수: #70·#71·#72·#75가 같은 줄을 바꿈. 병합 순서대로 남은 PR의 base를 맞춤",
+    "O-1 담당자 빠른 등록: 이미지 기반 카테고리 추천은 게시 전 이미지 추론 경로(함수 수 상한·추론 비용)가 필요해 범위 결정 필요. 기관 담당자 지정(O-3, 소유자) 선행",
+    "Preview에서 측정 지표(검색 성공 KPI, 반환 코호트, 반환 경로, 상태 확인 알림, 0건 화면 행동) 확인: 인증된 Claude in Chrome",
+    "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)",
+    "개인정보처리방침 반영 여부 판단: R-2 반환 경로 선택(익명 일별 합계), S-1·R-3 고정 이름 합계"
+  ],
+  "next_steps": ["소유자 병합 결과에 따라 parity·충돌 조정", "O-1 범위 결정 뒤 구현"],
   "decisions": [
     {
       "what": "S-2 검색 성공을 검색 화면 보기 → 같은 탭 30분 안 첫 상세 보기(검색 1회당 최대 1번)로 정의하고 고정 이름 카운터 두 개만 추가",
-      "why": "화면 이동 집계는 바로 다음 화면만 보므로 '일정 시간 안 상세 열람'을 계산할 수 없음. 검색어·게시글 ID 없이 같은 방문 카운터 경로(관리자·통계 제외 동일)로 모아 수집 범위가 늘지 않음"
+      "why": "화면 이동 집계는 바로 다음 화면만 보므로 '일정 시간 안 상세 열람'을 계산할 수 없음. 검색어·게시글 ID 없이 같은 방문 카운터 경로로 모아 수집 범위가 늘지 않음"
     },
     {
       "what": "R-1 반환 코호트는 새 수집 없이 게시글 시각·현재 상태·첫 완료 이력으로 계산하고 운영 측 등록 글도 포함",
-      "why": "습득물 대부분이 운영 측 등록이라 빼면 표본이 사라짐. 게시판에 공개된 글의 상태 합계라 관리자 개인 활동량 경계(PR #55)와 무관. 기존 '기관 보관 습득물'도 같은 기준"
+      "why": "습득물 대부분이 운영 측 등록이라 빼면 표본이 사라짐. 공개 글 상태 합계라 관리자 개인 활동량 경계(PR #55)와 무관"
     },
     {
       "what": "C-1은 코드 지표가 아니라 기록 절차 문서로",
       "why": "Hobby에서 사용량 API가 없고 세션에 토큰이 없음. 측정하지 않은 값을 화면에 만들지 않는다는 지시"
+    },
+    {
+      "what": "M-2 이형 확장에서 색(color)·단순 특징·일반 모델 접미어 제외, 라틴 이형은 낱말 단위, 한글 이형은 낱말 첫머리에서만",
+      "why": "외래어 색 이형이 블루투스·화이트보드·블랙박스 안에서 일치(독립 검증 지적), 그램이 프로그램 안에서 일치"
+    },
+    {
+      "what": "G-2 안내 페이지에 특정 경비실 위치·운영 시간을 쓰지 않고 확정된 협조 문구만",
+      "why": "확인된 자료 없음. 학교 공식 운영·모든 경비실 참여 암시 금지(2026-12-16 확정)"
+    },
+    {
+      "what": "E-1 에브리타임 글은 상세에 공개된 값만, 화면 언어와 관계없이 한국어",
+      "why": "개인정보 최소, 에브리타임은 한국어 커뮤니티"
+    },
+    {
+      "what": "O-2 가림은 서버 없이 브라우저에서 거친 모자이크(짧은 변 블록 3개)로, 아직 올리지 않은 사진만",
+      "why": "원본이 업로드 전이라 가린 파일만 올라감. 이미 올린 사진을 고치려면 저장소 객체 교체가 필요해 범위 밖"
     }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-15T19:28:00Z"
+  "updated_at": "2026-12-15T21:10:00Z"
 }
