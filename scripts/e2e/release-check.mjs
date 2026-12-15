@@ -32,6 +32,7 @@ import { createJiti } from "jiti";
 import "../db/install-guard.mjs";
 import { pgConfig } from "../db/pgConfig.mjs";
 import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
+import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 // Entry point: re-run itself inside a fresh local test database (enough socket
@@ -75,6 +76,8 @@ const terms = await jiti.import("../../src/lib/auth/terms.ts");
 const { default: pg } = await import("pg");
 const db = new pg.Client(pgConfig(process.env.DATABASE_URL));
 await db.connect();
+// localhost is not proof (a tunnel can lead elsewhere): the database must hold this run's token.
+await assertLocalTestDatabase(db);
 const one = async (sql, params) => (await db.query(sql, params)).rows[0];
 
 const marker = `e2e-${RUN.slice(0, 19)}`;
@@ -368,9 +371,13 @@ try {
     const ctx = await context("mobile-390");
     const page = await ctx.newPage();
     await page.goto(`${BASE}/post/${publicPost.id}?type=lost`);
-    for (const name of ["링크 복사", "에브리타임용 링크 복사"]) expect(await page.getByRole("button", { name, exact: true }).count() === 1, `share button ${name} missing`);
+    // One share menu since PR #56 (owner request): a single "공유" button opens the copy items.
+    const shareButton = page.getByRole("button", { name: "공유", exact: true });
+    expect(await shareButton.count() === 1, "share menu button 공유 missing");
+    await shareButton.click();
+    for (const name of ["링크 복사", "에브리타임용 공유"]) expect(await page.getByRole("menuitem", { name, exact: true }).count() === 1, `share menu item ${name} missing`);
     await ctx.close();
-    return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share buttons shown`;
+    return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share menu opens with 링크 복사·에브리타임용 공유`;
   });
 
   await check("link-preview-crawlers", "링크 미리보기 크롤러가 받는 HTML(쿠키·JS 없음, 메타 위치)", async () => {

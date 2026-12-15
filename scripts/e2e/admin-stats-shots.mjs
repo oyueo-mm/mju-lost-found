@@ -26,13 +26,15 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import "../db/install-guard.mjs";
 import { pgConfig } from "../db/pgConfig.mjs";
 import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
+import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
 import { createAdminStatsFixture, startServer } from "./adminStatsFixture.mjs";
+import { labelSynthetic } from "./syntheticLabel.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 if (process.env.MJU_LOCAL_TEST_DB !== "1") {
@@ -61,6 +63,7 @@ const { chromium } = require("playwright");
 const { default: pg } = await import("pg");
 const db = new pg.Client(pgConfig(process.env.DATABASE_URL));
 await db.connect();
+await assertLocalTestDatabase(db); // localhost alone is not proof: the DB must hold this run's token
 
 const fixture = await createAdminStatsFixture({ root: ROOT, db });
 const admin = await fixture.makeUser("admin", { isAdmin: true });
@@ -126,6 +129,9 @@ try {
   stop();
   await db.end();
 }
+// Synthetic counters: every capture carries a visible "합성 데이터" strip (syntheticLabel.mjs).
+for (const f of readdirSync(OUT).filter((name) => name.endsWith(".png"))) await labelSynthetic(join(OUT, f));
+summary.synthetic = "모든 캡처 위쪽에 '합성 데이터 · 실제 이용 수치 아님' 띠를 붙였다";
 writeFileSync(join(OUT, "summary.json"), JSON.stringify(summary, null, 2));
 console.log(`output: ${OUT}`);
 process.exit(0);

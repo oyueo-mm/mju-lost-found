@@ -22,12 +22,19 @@
 //     which src/lib/db/accessPolicy.mjs classifies as "local" -- inherited DATABASE_URL /
 //     DIRECT_URL values are replaced, never used, so a Preview/Production URL cannot leak in;
 //   * no network, no secrets, no Supabase project is touched;
-//   * `run` starts only node, npm, npx or psql (RUN_COMMANDS).
+//   * `run` starts only node, npm, npx or psql (RUN_COMMANDS);
+//   * every start writes a fresh random token into the database it serves
+//     (mju_local_test.instance) and hands the same token to the child as
+//     MJU_LOCAL_TEST_DB_TOKEN. Scripts that WRITE call assertLocalTestDatabase(db)
+//     before their first write: "localhost" alone is not proof, since a localhost
+//     tunnel can lead to a remote database, but only the database this launcher
+//     started holds this run's token.
 // The Supabase-only objects that migrations reference (extensions / realtime schemas,
 // realtime.topic(), anon / authenticated / service_role roles) are created as empty
 // stand-ins first (SUPABASE_SHIM_SQL). They imitate names, not Supabase behaviour:
 // Realtime authorization, Storage and Auth are NOT emulated here.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,16 +99,49 @@ export function localUrl(port) {
   return `postgresql://postgres:postgres@${HOST}:${port}/postgres?sslmode=disable`;
 }
 
-/** Child environment: inherited DB settings are dropped, the local URL is the only one. @param {Record<string, string | undefined>} env @param {number} port */
-export function childEnv(env, port) {
+/** Child environment: inherited DB settings are dropped, the local URL is the only one. @param {Record<string, string | undefined>} env @param {number} port @param {string} [token] this run's marker token */
+export function childEnv(env, port, token) {
   const out = { ...env };
   for (const key of Object.keys(out)) {
-    if (/^(DATABASE_URL|DIRECT_URL|PREVIEW_DATABASE_URL|PREVIEW_DIRECT_URL|PRODUCTION_DB_GATE_URL|POSTGRES_[A-Z_]*|PG(HOST|PORT|USER|PASSWORD|DATABASE|SERVICE)|MJU_DB_OPERATION|MJU_DB_APPROVAL_REFERENCE)$/.test(key)) delete out[key];
+    if (/^(DATABASE_URL|DIRECT_URL|PREVIEW_DATABASE_URL|PREVIEW_DIRECT_URL|PRODUCTION_DB_GATE_URL|POSTGRES_[A-Z_]*|PG(HOST|PORT|USER|PASSWORD|DATABASE|SERVICE)|MJU_DB_OPERATION|MJU_DB_APPROVAL_REFERENCE|MJU_LOCAL_TEST_DB_TOKEN)$/.test(key)) delete out[key];
   }
   out.DATABASE_URL = localUrl(port);
   out.DIRECT_URL = localUrl(port);
   out.MJU_LOCAL_TEST_DB = "1";
+  if (token) out.MJU_LOCAL_TEST_DB_TOKEN = token;
   return out;
+}
+
+export const MARKER_TABLE = "mju_local_test.instance";
+const TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Writes this run's token into the served database (replacing an older run's). @param {{ exec: (sql: string) => Promise<unknown>, query: (sql: string, params?: unknown[]) => Promise<unknown> }} db @param {string} token */
+export async function stampLocalTestDatabase(db, token) {
+  if (!TOKEN_RE.test(token)) throw new Error("bad local test DB token");
+  await db.exec(`CREATE SCHEMA IF NOT EXISTS mju_local_test; CREATE TABLE IF NOT EXISTS ${MARKER_TABLE} (token text NOT NULL); DELETE FROM ${MARKER_TABLE};`);
+  await db.query(`INSERT INTO ${MARKER_TABLE} (token) VALUES ($1)`, [token]);
+}
+
+/**
+ * Throws unless `db` (a connected pg client) is the database that THIS run of local-test-db started:
+ * MJU_LOCAL_TEST_DB=1, a well-formed MJU_LOCAL_TEST_DB_TOKEN, and exactly that token in the marker table.
+ * A remote database behind a localhost tunnel has no such row (or another run's), so it is refused before any write.
+ * @param {{ query: (sql: string) => Promise<{ rows: Array<{ token?: unknown }> }> }} db @param {Record<string, string | undefined>} [env]
+ */
+export async function assertLocalTestDatabase(db, env = process.env) {
+  const token = env.MJU_LOCAL_TEST_DB_TOKEN ?? "";
+  if (env.MJU_LOCAL_TEST_DB !== "1" || !TOKEN_RE.test(token)) {
+    throw new Error("not started by scripts/db/local-test-db.mjs (no run token): refusing to write");
+  }
+  let rows;
+  try {
+    ({ rows } = await db.query(`SELECT token FROM ${MARKER_TABLE}`));
+  } catch {
+    throw new Error("connected database has no local-test-db marker: refusing to write (is DATABASE_URL a tunnel to another database?)");
+  }
+  if (rows.length !== 1 || rows[0].token !== token) {
+    throw new Error("connected database is not the one this local-test-db run started: refusing to write");
+  }
 }
 
 /** Parse argv. Throws on anything unknown so a typo never does something else. @param {string[]} argv */
@@ -167,7 +207,9 @@ async function main() {
 
   const { db, server } = await start(port);
   const stop = async () => { await server.stop().catch(() => {}); await db.close().catch(() => {}); };
-  const env = childEnv(process.env, port);
+  const token = randomUUID();
+  await stampLocalTestDatabase(db, token);
+  const env = childEnv(process.env, port, token);
   console.log(`local test DB on ${HOST}:${port} (${existsSync(DATA_DIR) ? ".local-db/pglite" : "new"}); applying migrations`);
   const migrated = await migrate(env);
   if (migrated !== 0) { await stop(); console.error("migrations failed on the local test DB; use --reset to start clean"); return migrated; }
