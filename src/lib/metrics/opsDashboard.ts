@@ -182,6 +182,7 @@ export async function loadStatusChecks(from: string, until: string, now = Date.n
     const notices = await prisma.notification.findMany({
       where: { type: "POST_MANAGED", relatedType: { in: STATUS_CHECK_RELATED_TYPES }, createdAt: { gte: kstStart(from), lt: kstStart(until) } },
       select: { relatedType: true, relatedId: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
       take: COHORT_MAX_POSTS,
     });
     const ids = statusCheckPosts(notices);

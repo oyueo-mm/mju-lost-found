@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { ACTIVE_RECIPIENT_WHERE } from "@/lib/notification/recipients";
 
 import { STATUS_CHECK_MARKS, statusCheckRelatedType, type StatusCheckBoard, type StatusCheckMark } from "./statusCheckCodes";
 
@@ -11,6 +12,9 @@ import { STATUS_CHECK_MARKS, statusCheckRelatedType, type StatusCheckBoard, type
 // - Only posts registered within STATUS_CHECK_WINDOW_DAYS after each mark, so
 //   switching this on never sweeps every old post at once, and a missed cron
 //   day is caught up the next day.
+// - Authors whose account is deactivated (탈퇴) get nothing: the recipient
+//   query is filtered with ACTIVE_RECIPIENT_WHERE like every other fan-out
+//   (notification/recipients.ts). A suspended author is still reminded.
 // - Open, not removed, not temporarily hidden; 습득물 kept by an institution
 //   (custody organization or a pending transfer) are left to that institution.
 // - Once per post and mark: the Notification unique key (user, type,
@@ -48,13 +52,13 @@ export async function sendStatusChecks(now = new Date()): Promise<StatusCheckRes
     const createdAt = statusCheckWindow(days, now);
     const [lost, found] = await Promise.all([
       prisma.lostPost.findMany({
-        where: { createdAt, status: "SEARCHING", removedAt: null, tempHiddenAt: null },
+        where: { createdAt, status: "SEARCHING", removedAt: null, tempHiddenAt: null, user: ACTIVE_RECIPIENT_WHERE },
         select: { id: true, userId: true, title: true },
         orderBy: { createdAt: "asc" },
         take: STATUS_CHECK_MAX_PER_RUN,
       }),
       prisma.foundPost.findMany({
-        where: { createdAt, status: "KEEPING", removedAt: null, tempHiddenAt: null, custodyOrganizationId: null, pendingTransferOrganizationId: null },
+        where: { createdAt, status: "KEEPING", removedAt: null, tempHiddenAt: null, custodyOrganizationId: null, pendingTransferOrganizationId: null, user: ACTIVE_RECIPIENT_WHERE },
         select: { id: true, userId: true, title: true },
         orderBy: { createdAt: "asc" },
         take: STATUS_CHECK_MAX_PER_RUN,

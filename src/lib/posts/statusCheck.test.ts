@@ -23,7 +23,8 @@ describe("오래된 글 상태 확인 알림", () => {
     await sendStatusChecks(now);
     expect(lostFind).toHaveBeenCalledTimes(2);
     const lost14 = lostFind.mock.calls[0][0];
-    expect(lost14.where).toEqual({ createdAt: statusCheckWindow(14, now), status: "SEARCHING", removedAt: null, tempHiddenAt: null });
+    // a deactivated (탈퇴) author is filtered out in the query itself
+    expect(lost14.where).toEqual({ createdAt: statusCheckWindow(14, now), status: "SEARCHING", removedAt: null, tempHiddenAt: null, user: { deletedAt: null } });
     expect(lost14.where.createdAt.gte.toISOString()).toBe("2026-11-29T18:00:00.000Z");
     expect(lost14.where.createdAt.lte.toISOString()).toBe("2026-12-02T18:00:00.000Z");
     expect(lost14.take).toBe(STATUS_CHECK_MAX_PER_RUN);
@@ -35,6 +36,7 @@ describe("오래된 글 상태 확인 알림", () => {
       tempHiddenAt: null,
       custodyOrganizationId: null,
       pendingTransferOrganizationId: null,
+      user: { deletedAt: null },
     });
     expect(createMany).not.toHaveBeenCalled(); // nothing to send
   });

@@ -422,6 +422,10 @@ try {
     const old = await mk("LostPost", "60일 된 글", 60);
     const done = await mk("LostPost", "이미 찾은 글", 15, "status='찾음'");
     const hidden = await mk("FoundPost", "숨긴 글", 15, "temp_hidden_at=now()");
+    // a deactivated (탈퇴) author: the post stays, no notification may be queued for them
+    const withdrawn = await makeUser("withdrawn");
+    await db.query(`UPDATE "User" SET deleted_at = now() WHERE id = $1`, [withdrawn.user.id]);
+    const orphan = await one(`INSERT INTO "LostPost" (user_id, title, description, category, campus, created_at, updated_at) VALUES ($1, $2, 'status check fixture', 'wallet', '인문캠퍼스', ${ago(15)}, now()) RETURNING id`, [withdrawn.user.id, `${marker} 탈퇴 작성자 글`]);
     const cron = () => fetch(`${BASE}/api/admin/settings`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
     expect((await fetch(`${BASE}/api/admin/settings`)).status === 401, "cron without the secret must be refused");
     for (let i = 0; i < 2; i++) {
@@ -432,6 +436,11 @@ try {
     const got = rows.map((r) => `${r.related_type}:${r.related_id}`).sort();
     const want = [`lost_post_check_14:${due14.id}`, `found_post_check_30:${due30.id}`].sort();
     expect(JSON.stringify(got) === JSON.stringify(want), `notifications ${JSON.stringify(got)}, expected ${JSON.stringify(want)} (young ${young.id}, old ${old.id}, done ${done.id}, hidden ${hidden.id} must get none; two runs, no duplicate)`);
+    const toWithdrawn = await one(`SELECT count(*)::int AS n FROM "Notification" WHERE user_id = $1`, [withdrawn.user.id]);
+    expect(toWithdrawn.n === 0, `a deactivated author got ${toWithdrawn.n} notification(s) for post ${orphan.id}`);
+    await db.query(`DELETE FROM "LostPost" WHERE user_id = $1`, [withdrawn.user.id]);
+    await db.query(`DELETE FROM "UserIdentityInfo" WHERE user_id = $1`, [withdrawn.user.id]);
+    await db.query(`DELETE FROM "User" WHERE id = $1 AND email LIKE $2`, [withdrawn.user.id, `${marker}-%`]);
     const ctx = await context("mobile-390", member.token);
     const page = await ctx.newPage();
     await page.goto(`${BASE}/notifications`, { waitUntil: "networkidle" });
@@ -440,7 +449,7 @@ try {
     await shot(page, "mobile-390-status-check-post");
     await ctx.close();
     await db.query(`DELETE FROM "Notification" WHERE user_id = $1`, [member.user.id]);
-    return `2 cron runs: ${got.join(", ")} only (10·60일, 찾음, 숨김 제외, 중복 없음); 401 without the secret; tapping the notification opens /post/${due14.id}?type=lost`;
+    return `2 cron runs: ${got.join(", ")} only (10·60일, 찾음, 숨김, 탈퇴 작성자 제외, 중복 없음); 401 without the secret; tapping the notification opens /post/${due14.id}?type=lost`;
   });
 
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
