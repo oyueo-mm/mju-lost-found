@@ -396,6 +396,8 @@ export const zh: Dictionary = {
   "post.closedOrganization": "该团体已关闭",
   "post.contactOrganization": "向团体咨询",
   "post.startChat": "发起聊天",
+  "post.everytimeOriginal": "Everytime 原帖",
+  "post.everytimeOriginal.aria": "Everytime 原帖(在新标签页打开)",
 
   "recommend.title": "推荐",
   "recommend.description": "与此帖子相似的{board}帖子。是否为同一物品，请通过聊天确认。",

@@ -397,6 +397,8 @@ export const en: Dictionary = {
   "post.closedOrganization": "This organization is closed",
   "post.contactOrganization": "Contact the organization",
   "post.startChat": "Start a chat",
+  "post.everytimeOriginal": "Original Everytime post",
+  "post.everytimeOriginal.aria": "Original Everytime post (opens in a new tab)",
 
   "recommend.title": "Suggestions",
   "recommend.description":
