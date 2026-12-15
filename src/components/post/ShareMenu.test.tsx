@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -17,5 +18,13 @@ describe("ShareMenu", () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("링크 복사");
     expect(html).not.toContain("에브리타임용");
+  });
+
+  it("모바일 시트·토스트는 하단 탭바(z-40)보다 위에 놓이고 키보드 이동을 지원한다", () => {
+    const source = readFileSync(new URL("./ShareMenu.tsx", import.meta.url), "utf8");
+    expect(source).toContain("z-[60]");
+    expect(source).toContain("z-50 bg-black/40");
+    expect(source).toContain("bottom-[calc(4.5rem+env(safe-area-inset-bottom))]");
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Escape", "Tab"]) expect(source).toContain(`"${key}"`);
   });
 });
