@@ -59,6 +59,11 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
         triggerRef.current?.focus();
         return;
       }
+      // 메뉴 패턴: Tab은 메뉴를 닫고 다음 요소로 넘어간다.
+      if (event.key === "Tab") {
+        setOpen(false);
+        return;
+      }
       const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
       if (items.length === 0) return;
       const index = items.indexOf(document.activeElement as HTMLElement);
@@ -121,12 +126,13 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
       {open && (
         <>
           {/* 좁은 화면에서만 보이는 배경. 누르면 시트가 닫힌다. */}
-          <div className="fixed inset-0 z-30 bg-black/40 sm:hidden" aria-hidden onClick={() => setOpen(false)} />
+          {/* 모바일 하단 탭바(z-40)보다 위에 둬 시트가 가려지지 않게 한다. */}
+          <div className="fixed inset-0 z-50 bg-black/40 sm:hidden" aria-hidden onClick={() => setOpen(false)} />
           <div
             ref={menuRef}
             role="menu"
             aria-label={t("post.share.menu")}
-            className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border-t border-border bg-card pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-auto sm:top-full sm:mt-1 sm:w-56 sm:rounded-card sm:border sm:py-1 sm:shadow-lg"
+            className="fixed inset-x-0 bottom-0 z-[60] rounded-t-2xl border-t border-border bg-card pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-auto sm:top-full sm:mt-1 sm:w-56 sm:rounded-card sm:border sm:py-1 sm:shadow-lg"
           >
             <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-border sm:hidden" aria-hidden />
             {canShare && (
@@ -152,7 +158,7 @@ export function ShareMenu({ type, id, title }: { type: PostType; id: number; tit
         aria-live="polite"
         className={
           toast
-            ? "fixed inset-x-4 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-50 mx-auto w-fit max-w-full rounded-full bg-foreground px-4 py-2.5 text-center text-sm text-background shadow-lg"
+            ? "fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[70] mx-auto md:bottom-6 w-fit max-w-full rounded-full bg-foreground px-4 py-2.5 text-center text-sm text-background shadow-lg"
             : "sr-only"
         }
       >
