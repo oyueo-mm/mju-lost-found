@@ -188,8 +188,18 @@ describe("mju-run check and redaction", () => {
     expect(scanAddedLines(diff).map((h) => `${h.line}:${h.kind}`)).toEqual(["2:이메일 주소", "3:휴대전화 번호"]);
     expect(scanAddedLines(`+++ b/t.ts\n@@ -0,0 +1 @@\n+const t = "user@example.com";\n`)).toEqual([]);
   });
-  it("allows the public contact email only in the exact policy archive file, and nothing else there", () => {
+  it("allows the three published policy addresses only in the exact policy archive file, and nothing else there", () => {
     const pub = ["mjusmartlostfound", "gmail.com"].join("@");
+    const supabase = ["privacy", "supabase.io"].join("@");
+    const vercel = ["privacy", "vercel.com"].join("@");
+    const mkA = (file: string, body: string) => `+++ b/${file}\n@@ -0,0 +1 @@\n+${body}\n`;
+    const kindsA = (d: string) => scanAddedLines(d).map((h) => h.kind);
+    // the two processor contacts: allowed in that file, flagged anywhere else (and a swapped address is not allowed)
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", `${supabase} ${vercel} ${pub}`))).toEqual([]);
+    expect(kindsA(mkA("src/lib/policy/archives/other.json", supabase))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("docs/x.md", vercel))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", ["support", "vercel.com"].join("@")))).toEqual(["이메일 주소"]);
+    expect(kindsA(mkA("src/lib/policy/archives/c8fc5cb.json", `${supabase}.evil.kr`))).toEqual(["이메일 주소"]);
     const other = ["someone", "gmail.com"].join("@");
     const phone = ["010", "1234", "5678"].join("-");
     const archive = "src/lib/policy/archives/c8fc5cb.json";
