@@ -14,11 +14,16 @@ export async function recordPostFunnel(raw: unknown, step: FunnelStep, completed
     if (!flow || !FUNNEL_STEPS.includes(step) || (step === "complete" && !completedOnServer)) return;
     if (flow.cohort === "member" && step.startsWith("login_")) return;
     const audience = await currentAudience();
-    if (audience === "internal" || audience === "unclassified") return;
-    if ((step === "login_success" || step === "complete") && audience !== "member") return;
+    // A guest who signs in to an admin or Google-test-mode account leaves the
+    // funnel there; that is counted apart (a total only), so the 로그인 성공
+    // stage does not read as people giving up. Every other step of such an
+    // account is still left out.
+    const excluded = step === "login_success" && flow.cohort === "guest" && (audience === "internal" || audience === "unclassified");
+    if (!excluded && (audience === "internal" || audience === "unclassified")) return;
+    if (!excluded && (step === "login_success" || step === "complete") && audience !== "member") return;
     const h = await headers();
     if (!(await checkRateLimit("postFunnel", { ip: clientIpFrom(h) })).ok) return;
     if (!(await checkRateLimit("postFunnel", { global: true })).ok) return;
-    await prisma.$executeRaw(postFunnelTransition(flow, step));
+    await prisma.$executeRaw(postFunnelTransition(flow, step, excluded ? "login_excluded" : step));
   } catch { /* Measurement must never block writing or signing in. */ }
 }

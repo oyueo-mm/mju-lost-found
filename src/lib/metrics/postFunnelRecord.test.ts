@@ -22,6 +22,26 @@ describe("funnel server boundary", () => {
     await recordPostFunnel(flow(), "enter");
     expect(mocks.query).not.toHaveBeenCalled();
   });
+  it("counts a guest's sign-in into an excluded account apart, and nothing after it", async () => {
+    for (const audience of ["internal", "unclassified"]) {
+      mocks.query.mockClear();
+      mocks.audience.mockResolvedValue(audience);
+      await recordPostFunnel(flow(), "login_success");
+      expect(mocks.query).toHaveBeenCalledOnce();
+      expect(JSON.stringify(mocks.query.mock.calls)).toContain("post_funnel.v1.lost.guest.login_excluded");
+      expect(JSON.stringify(mocks.query.mock.calls)).not.toContain(flow().id);
+      mocks.query.mockClear();
+      await recordPostFunnel(flow(), "complete", true);
+      await recordPostFunnel(flow(), "submit");
+      await recordPostFunnel({ ...flow(), cohort: "member" }, "login_success");
+      expect(mocks.query).not.toHaveBeenCalled();
+    }
+  });
+  it("counts a member's sign-in as 로그인 성공", async () => {
+    mocks.audience.mockResolvedValue("member");
+    await recordPostFunnel(flow(), "login_success");
+    expect(JSON.stringify(mocks.query.mock.calls)).toContain("post_funnel.v1.lost.guest.login_success");
+  });
   it("counts a server-confirmed member creation without storing its user identifier or content", async () => {
     mocks.audience.mockResolvedValue("member");
     await recordPostFunnel(flow(), "complete", true);

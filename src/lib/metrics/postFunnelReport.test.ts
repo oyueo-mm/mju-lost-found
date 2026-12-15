@@ -32,6 +32,24 @@ describe("게시글 등록 전환 step to step", () => {
     expect(column("lost", "guest").biggestDrop).toBe("start");
   });
 
+  it("sets sign-ins into excluded accounts apart from the 로그인 성공 drop", () => {
+    const [lostGuest, lostMember] = funnelReportOf([
+      ["post_funnel.v1.lost.guest.enter", 40],
+      ["post_funnel.v1.lost.guest.start", 30],
+      ["post_funnel.v1.lost.guest.submit", 20],
+      ["post_funnel.v1.lost.guest.login_start", 10],
+      ["post_funnel.v1.lost.guest.login_success", 4],
+      ["post_funnel.v1.lost.guest.login_excluded", 6],
+      ["post_funnel.v1.lost.member.login_excluded", 3], // never written; ignored
+    ]);
+    const success = lostGuest.stages.find((s) => s.step === "login_success")!;
+    expect(success).toMatchObject({ count: 4, excluded: 6, drop: 0, rate: 1 });
+    expect(lostGuest.excluded).toBe(6);
+    expect(lostGuest.biggestDrop).toBe("start");
+    expect(lostMember.excluded).toBe(0);
+    expect(lostGuest.stages.filter((s) => s.step !== "login_success").every((s) => s.excluded === 0)).toBe(true);
+  });
+
   it("never shows a negative drop, and no rate without a base", () => {
     const complete = column("found", "member").stages.at(-1)!;
     expect(complete.drop).toBe(0);

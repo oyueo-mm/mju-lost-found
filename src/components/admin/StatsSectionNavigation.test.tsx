@@ -2,7 +2,25 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Section } from "./StatsBlocks";
-import { activeSectionIndex } from "./StatsSectionNavigation";
+import { activeSectionIndex, entriesOf, visibleEntries } from "./StatsSectionNavigation";
+
+describe("two-level table of contents", () => {
+  const entries = entriesOf([
+    { id: "a", title: "A", level: "1" },
+    { id: "a1", title: "A1", level: "2" },
+    { id: "b", title: "B" },
+    { id: "b1", title: "B1", level: "2" },
+    { id: "b2", title: "B2", level: "2" },
+  ]);
+  it("lists every area, and the parts of the area being read only", () => {
+    expect(visibleEntries(entries, "b1").map((e) => e.id)).toEqual(["a", "b", "b1", "b2"]);
+    expect(visibleEntries(entries, "a").map((e) => e.id)).toEqual(["a", "a1", "b"]);
+    expect(visibleEntries(entries, "").map((e) => e.id)).toEqual(["a", "a1", "b"]);
+  });
+  it("treats a leading part with no area as an area", () => {
+    expect(entriesOf([{ id: "x", title: "X", level: "2" }])[0]).toMatchObject({ area: "x", level: 2 });
+  });
+});
 
 describe("statistics scrollspy", () => {
   it("keeps the first section active above its heading", () => {

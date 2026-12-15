@@ -2,12 +2,15 @@ import { Prisma } from "@/generated/prisma/client";
 import { createHash } from "node:crypto";
 import { FUNNEL_STEPS, funnelPrerequisite, type PostFunnel, type FunnelStep } from "./postFunnel";
 
-export function postFunnelTransition(flow: PostFunnel, step: FunnelStep) {
+// `counted`: the counter the transition adds to -- the step itself, or
+// "login_excluded" for a guest's sign-in into an account the statistics leave
+// out (same bit as 로그인 성공, so one attempt is counted once either way).
+export function postFunnelTransition(flow: PostFunnel, step: FunnelStep, counted: FunnelStep | "login_excluded" = step) {
     const bit = 1 << FUNNEL_STEPS.indexOf(step);
     const required = funnelPrerequisite(step, flow.cohort);
     const key = `post-funnel:${createHash("sha256").update(`${flow.id}:${flow.board}:${flow.cohort}:${flow.day}`).digest("hex")}`;
     const window = new Date(`${flow.day}T00:00:00Z`);
-    const metric = `post_funnel.v1.${flow.board}.${flow.cohort}.${step}`;
+    const metric = `post_funnel.v1.${flow.board}.${flow.cohort}.${counted}`;
     return Prisma.sql`
       WITH admitted AS (
         INSERT INTO "RateLimitCounter" ("key", "window_start", "count")

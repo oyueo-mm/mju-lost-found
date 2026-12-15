@@ -204,9 +204,14 @@ export function recordSignIn(at: Date = new Date()): void {
   const hour = String(new Date(at.getTime() + KST_OFFSET_MS).getUTCHours()).padStart(2, "0");
   addDailyCount(`auth.login.hour.${hour}`, 1, kstDay(at));
 }
+// Sign-ins the member statistics leave out are counted apart, as totals only:
+// admins (auth.login.internal, also by role) and, from 2026-12-15, accounts
+// let in only by the Google test mode (auth.login.unclassified), so the
+// dashboard can say why a test sign-in is not in 로그인 완료.
 export function recordClassifiedSignIn(classification: ActorClassification) {
   if (classification.audience === "member") recordSignIn();
   else if (classification.audience === "internal") { addDailyCount("auth.login.internal"); addRoleCount("auth.login.internal", classification); }
+  else addDailyCount("auth.login.unclassified");
 }
 
 // Active member: one row per member per KST day, keyed by an HMAC of the id.

@@ -300,6 +300,7 @@ export function HourlyStatsView({
 
   return (
     <Section
+      plain
       title="시간대 분석"
       description={
         <>
