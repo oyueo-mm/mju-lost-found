@@ -53,16 +53,32 @@ export function redact(text) {
   for (const [, re] of SECRET_PATTERNS) t = t.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), "<REDACTED>");
   return t;
 }
+// 소유자 허용(2026-12-15, A안 + 외부 처리업체 공개 주소 2개 승인): 정책 보존본(Git 원문을 고정 HTML로 저장한 파일)은 처리방침 원문에
+// 이미 공개된 주소 3개(운영팀 문의, 처리업체 Supabase·Vercel 개인정보 문의)를 그대로 담는다. 이메일 검사에서만, 지정한 파일 경로와
+// 그 파일에 지정한 주소가 둘 다 정확히 같을 때 그 주소 글자만 뺀 뒤 검사한다(다른 이메일·전화번호·비밀값은 그대로 걸린다). 보존본과
+// 원문의 일치는 src/lib/policy/operatorNoticeRevision.test.tsx가 검증한다. 소스에 주소가 직접 남지 않게 조립한다.
+export const ARCHIVE_EMAIL_EXEMPT = new Map([
+  ["src/lib/policy/archives/c8fc5cb.json", [["mjusmartlostfound", "gmail.com"], ["privacy", "supabase.io"], ["privacy", "vercel.com"]].map((p) => p.join("@"))],
+]);
+// 앞뒤에 주소 글자가 더 붙은 다른 주소(x더하기·gmail.com.evil)는 빼지 않는다.
+const archiveEmailRe = (email) => new RegExp(`(?<![A-Za-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`, "g");
+const ARCHIVE_EMAIL_RES = new Map([...ARCHIVE_EMAIL_EXEMPT].map(([f, list]) => [f, list.map(archiveEmailRe)]));
 // git diff --cached -U0 출력에서 추가된 줄을 검사한다. 반환 [{ file, line, kind }]
 export function scanAddedLines(diff) {
   const hits = [];
-  let file = null, line = 0;
+  let file = null, line = 0, inHunk = false;
   for (const l of String(diff).split("\n")) {
-    if (l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); continue; }
+    // 파일 머리(`+++ b/파일`)는 hunk 밖에서만 머리다. hunk 안의 `+++ …`는 `++ …`를 추가한 본문 줄이므로 검사한다.
+    if (l.startsWith("diff --git ")) { inHunk = false; continue; }
+    if (!inHunk && l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); continue; }
     const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
-    if (h) { line = Number(h[1]); continue; }
-    if (l.startsWith("+") && !l.startsWith("+++")) {
-      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(l)) hits.push({ file, line, kind });
+    if (h) { line = Number(h[1]); inHunk = true; continue; }
+    if (inHunk && l.startsWith("+")) {
+      const exemptRes = ARCHIVE_EMAIL_RES.get(file);
+      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) {
+        const target = exemptRes && kind === "이메일 주소" ? exemptRes.reduce((s, r) => s.replace(r, ""), l.slice(1)) : l;
+        if (re.test(target)) hits.push({ file, line, kind });
+      }
       line++;
     }
   }
@@ -138,7 +154,7 @@ function cmdCommit(args) {
   if (msgHits.length) { err("mju-run: 커밋 메시지에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of msgHits.slice(0, 10)) err(`  메시지 ${h.line}행 ${h.kind}`); process.exit(4); }
   const rel = [];
   for (const f of files) {
-    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
+    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd, true)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
     const abs = resolve(cwd, f);
     if (isSecretPath(abs) || (existsSync(abs) && isSecretPath(realpathSync(abs)))) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
     const r = relative(top, abs).split(sep).join("/");
@@ -149,15 +165,16 @@ function cmdCommit(args) {
   const before = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
   const extra = before.filter((x) => !rel.includes(x));
   if (extra.length) die(3, `이미 staging된 다른 파일이 있다(먼저 정리): ${extra.join(", ")}`);
-  const add = git(["add", "--", ...rel], top);
+  // --literal-pathspecs: `[id]` 같은 이름도 글롭이 아니라 그대로의 경로로만 staging한다.
+  const add = git(["--literal-pathspecs", "add", "--", ...rel], top);
   if (add.code !== 0) { show(add.err); process.exit(add.code); }
   const staged = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
   const unexpected = staged.filter((x) => !rel.includes(x));
-  if (unexpected.length) { git(["restore", "--staged", "--", ...staged], top); die(3, `목록 밖 파일이 staging됐다: ${unexpected.join(", ")}`); }
+  if (unexpected.length) { git(["--literal-pathspecs", "restore", "--staged", "--", ...staged], top); die(3, `목록 밖 파일이 staging됐다: ${unexpected.join(", ")}`); }
   if (!staged.length) die(3, "staging된 변경이 없다");
   const hits = scanAddedLines(git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"], top).out);
   if (hits.length) {
-    git(["restore", "--staged", "--", ...staged], top);
+    git(["--literal-pathspecs", "restore", "--staged", "--", ...staged], top);
     err("mju-run: 비밀값·개인정보로 보이는 줄이 있어 staging을 되돌렸다(값은 출력하지 않음):");
     for (const h of hits.slice(0, 30)) err(`  ${h.file}:${h.line} ${h.kind}`);
     process.exit(4);

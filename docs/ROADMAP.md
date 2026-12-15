@@ -58,7 +58,7 @@
 | ID | 항목 | 상태 |
 |---|---|---|
 | S4-ET-ORIGINAL | 게시글 본문의 에브리타임 원본 글 URL을 '채팅하기' 옆 '에브리타임 원본 글' 테두리 버튼으로 표시(렌더 시에만 처리, DB 원문 불변, https·정확한 호스트 everytime.kr/www.everytime.kr·`/<게시판>/v/<글번호>` 경로만 허용, 본문에서는 URL 제거) | 구현·테스트 완료, PR 검토 중(Preview 반영 후 갱신). 파일: `src/lib/posts/everytimeLink.ts`, `EverytimeOriginalLink.tsx`, 상세 화면 `post/[id]/page.tsx` |
-| S4-ADMIN-DASH | 관리자 운영 통계 대시보드 전면 개편(8개 영역·2단계 목차·상태 구분)과 Preview 로그인 성공 0건 원인 조사 | 완료: PR #55·#59 병합, Preview 반영·실데이터 확인, 권한별 화면·내보내기 일치 검사 통과(Production 미반영). 구조·정의·확장 지점: [admin-dashboard.md](operations/admin-dashboard.md), 작업 기록 [S4-ADMIN-DASH](tasks/S4-ADMIN-DASH.json). R-1·S-2·C-1은 해당 영역에 붙인다 |
+| S4-ADMIN-DASH | 관리자 운영 통계 대시보드 전면 개편(8개 영역·2단계 목차·상태 구분)과 Preview 로그인 성공 0건 원인 조사 | 완료: PR #55·#59·#60 병합, Preview 반영·실데이터 확인, 권한별 화면·내보내기 일치 검사 통과(Production 미반영). 후속: 로컬 검증 스크립트의 임시 DB 표식 확인·합성 캡처 표시·검증 기록. 구조·정의·확장 지점·검증 기록: [admin-dashboard.md](operations/admin-dashboard.md), 공유 메뉴 검증 기록: [share-menu.md](operations/share-menu.md), 작업 기록 [S4-ADMIN-DASH](tasks/S4-ADMIN-DASH.json). R-1·S-2·C-1은 해당 영역에 붙인다 |
 
 ## 백로그 (작은 개선·기술 부채)
 

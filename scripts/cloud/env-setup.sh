@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=d6818cb84f6d mju-run sha256(12)=dcffc22f760c
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=0b0a50502337 mju-run sha256(12)=609fbcf2dbe7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -768,16 +768,27 @@ const FILTERS = new Set(["head", "tail", "jq", "grep", "wc", "sort", "uniq", "cu
 
 // git add의 광범위 staging 인자: 전체(-A·--all·-u·--update, 긴 옵션 앞부분 포함), 작업 트리 루트(. ./ :/ *), 경로 매직(:(top) 등).
 export function isBroadAdd(x) {
-  if ([".", "./", ":/", ":/:", "*", ":"].includes(x) || /^:[(/]/.test(x)) return true;
+  // `:(literal)경로`는 글롭·매직 없이 이름 그대로인 경로 하나라 여기서는 넘기고, isBroadPathspec이 실존 파일인지 따로 본다.
+  if ([".", "./", ":/", ":/:", "*", ":"].includes(x) || (/^:[(/]/.test(x) && !x.startsWith(":(literal)"))) return true;
   if (/^--[a-z]/.test(x)) { const n = x.slice(2).split("=")[0]; return "all".startsWith(n) || "update".startsWith(n) || (n.length >= 4 && "no-ignore-removal".startsWith(n)); }
   if (/^-[A-Za-z]+$/.test(x)) for (const ch of x.slice(1)) { if (ch === "A" || ch === "u") return true; }
   return false;
 }
 // 파일 하나가 아니라 여러 파일을 고르는 경로 지정(2026-12-12 독립 검증): 경로 매직(:!x ·:^x ·:(top)),
 // 글롭(* ? [), 폴더(., ./., src/.., 저장소 절대 경로 등 실제로 폴더인 것). 소유자 규칙은 "파일을 이름으로" staging.
-export function isBroadPathspec(x, cwd) {
-  if (x.startsWith(":") || /[*?[]/.test(x)) return true;
-  const p = P.resolve(cwd || process.cwd(), nativePath(x));
+// literal=true: git이 글롭·경로 매직 없이 이름 그대로만 해석한다(git --literal-pathspecs, 또는 `:(literal)` 접두).
+// 그때는 실존하는 일반 파일 하나(또는 삭제된 정확한 경로 하나)만 가리키므로 `[id]` 같은 Next.js 동적 라우트 파일도 허용한다.
+// literal이 아니면 git이 대괄호도 글롭(`[a-z]`)으로 해석해 다른 수정 파일까지 staging하므로(2026-12-15 독립 검증) 모두 광범위로 본다.
+export function isBroadPathspec(x, cwd, literal = false) {
+  let spec = x;
+  if (spec.startsWith(":(literal)")) { spec = spec.slice(":(literal)".length); literal = true; }
+  if (spec.startsWith(":")) return true;
+  const p = P.resolve(cwd || process.cwd(), nativePath(spec));
+  if (literal) {
+    try { return !statSync(p).isFile(); } catch { return false; }
+  }
+  // 글롭 문자. POSIX에서는 백슬래시도 글롭 이스케이프(`packag\e.json`이 package.json이 된다)라 광범위로 본다(Windows에서는 경로 구분자).
+  if ((process.platform === "win32" ? /[*?[\]]/ : /[*?[\]\\]/).test(spec)) return true;
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 // git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.
@@ -837,13 +848,20 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
     extra.push(classifyReaderOptions(base, a));
     if (base === "git") {
       let i = 0;
-      while (i < a.length && /^-/.test(a[i])) { if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++; i++; }
+      let literalSpecs = false; // git --literal-pathspecs: 글롭·경로 매직 없이 이름 그대로만
+      let gitCwd = ctx.cwd; // git -C <폴더>: 경로 지정은 그 폴더 기준이다(저장소 루트 기준으로 판정하면 `git -C src add app`이 폴더 staging을 통과한다)
+      while (i < a.length && /^-/.test(a[i])) {
+        if (a[i] === "--literal-pathspecs") literalSpecs = true;
+        if (a[i] === "-C" && a[i + 1] !== undefined) gitCwd = P.resolve(gitCwd || process.cwd(), nativePath(a[i + 1]));
+        if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++;
+        i++;
+      }
       const sub = a[i];
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
       // 광범위한 staging(2026-12-12 소유자 커밋 규칙): 변경 파일만 경로를 적어 staging한다. 비밀 파일·무관한 변경이 섞이는 것을 막는다.
-      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
-      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
+      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, gitCwd, literalSpecs)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
+      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, gitCwd, literalSpecs)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
       if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
@@ -1631,7 +1649,7 @@ function gitRun(c, args, branch) {
   let k = 0;
   while (k < args.length && args[k].startsWith("-")) {
     const a = args[k];
-    if (a === "--no-pager" || a === "-P") { k++; continue; }
+    if (a === "--no-pager" || a === "-P" || a === "--literal-pathspecs") { k++; continue; }
     if (a === "-C") { const d = args[k + 1]; if (d === undefined) return false; const abs = c.abs(d); if (checkRead(abs, "git -C")) return false; c.cwd = abs; k += 2; continue; }
     return false;
   }
@@ -1663,7 +1681,7 @@ function gitRun(c, args, branch) {
     case "add":
       o = P_({ s: "Auvn", sv: "", l: ["all", "update", "verbose", "dry-run", "intent-to-add", "ignore-removal", "no-all", "renormalize"], lo: [] });
       if (!o) return false;
-      for (const p of o.pos) { const a = c.abs(p); if (isSecretPath(a) || isSecretPath(realish(a))) return false; if (!inRoots(a)) return false; }
+      for (const p of o.pos) { const a = c.abs(p.replace(/^:\(literal\)/, "")); if (isSecretPath(a) || isSecretPath(realish(a))) return false; if (!inRoots(a)) return false; }
       return true;
     case "rm":
       o = P_({ s: "rqnf", l: ["cached", "quiet", "dry-run", "ignore-unmatch", "force", "sparse"] });
@@ -1884,7 +1902,7 @@ function mjuRunArgsOk(a, c) {
     const head = rest.slice(0, dd), files = rest.slice(dd + 1);
     if (!(head.length === 2 && (head[0] === "-F" || head[0] === "-m"))) return false;
     if (head[0] === "-F") c.reads.push([c.abs(head[1]), "mju-run commit -F"]);
-    for (const f of files) { if (isBroadAdd(f) || f.startsWith("-") || isBroadPathspec(f, c.cwd)) return false; c.reads.push([c.abs(f), "mju-run commit"]); }
+    for (const f of files) { if (isBroadAdd(f) || f.startsWith("-") || isBroadPathspec(f, c.cwd, true)) return false; c.reads.push([c.abs(f), "mju-run commit"]); }
     return true;
   }
   if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);
@@ -2821,16 +2839,32 @@ export function redact(text) {
   for (const [, re] of SECRET_PATTERNS) t = t.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), "<REDACTED>");
   return t;
 }
+// 소유자 허용(2026-12-15, A안 + 외부 처리업체 공개 주소 2개 승인): 정책 보존본(Git 원문을 고정 HTML로 저장한 파일)은 처리방침 원문에
+// 이미 공개된 주소 3개(운영팀 문의, 처리업체 Supabase·Vercel 개인정보 문의)를 그대로 담는다. 이메일 검사에서만, 지정한 파일 경로와
+// 그 파일에 지정한 주소가 둘 다 정확히 같을 때 그 주소 글자만 뺀 뒤 검사한다(다른 이메일·전화번호·비밀값은 그대로 걸린다). 보존본과
+// 원문의 일치는 src/lib/policy/operatorNoticeRevision.test.tsx가 검증한다. 소스에 주소가 직접 남지 않게 조립한다.
+export const ARCHIVE_EMAIL_EXEMPT = new Map([
+  ["src/lib/policy/archives/c8fc5cb.json", [["mjusmartlostfound", "gmail.com"], ["privacy", "supabase.io"], ["privacy", "vercel.com"]].map((p) => p.join("@"))],
+]);
+// 앞뒤에 주소 글자가 더 붙은 다른 주소(x더하기·gmail.com.evil)는 빼지 않는다.
+const archiveEmailRe = (email) => new RegExp(`(?<![A-Za-z0-9._%+-])${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`, "g");
+const ARCHIVE_EMAIL_RES = new Map([...ARCHIVE_EMAIL_EXEMPT].map(([f, list]) => [f, list.map(archiveEmailRe)]));
 // git diff --cached -U0 출력에서 추가된 줄을 검사한다. 반환 [{ file, line, kind }]
 export function scanAddedLines(diff) {
   const hits = [];
-  let file = null, line = 0;
+  let file = null, line = 0, inHunk = false;
   for (const l of String(diff).split("\n")) {
-    if (l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); continue; }
+    // 파일 머리(`+++ b/파일`)는 hunk 밖에서만 머리다. hunk 안의 `+++ …`는 `++ …`를 추가한 본문 줄이므로 검사한다.
+    if (l.startsWith("diff --git ")) { inHunk = false; continue; }
+    if (!inHunk && l.startsWith("+++ ")) { file = l.slice(4).replace(/^b\//, ""); continue; }
     const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
-    if (h) { line = Number(h[1]); continue; }
-    if (l.startsWith("+") && !l.startsWith("+++")) {
-      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(l)) hits.push({ file, line, kind });
+    if (h) { line = Number(h[1]); inHunk = true; continue; }
+    if (inHunk && l.startsWith("+")) {
+      const exemptRes = ARCHIVE_EMAIL_RES.get(file);
+      for (const [kind, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) {
+        const target = exemptRes && kind === "이메일 주소" ? exemptRes.reduce((s, r) => s.replace(r, ""), l.slice(1)) : l;
+        if (re.test(target)) hits.push({ file, line, kind });
+      }
       line++;
     }
   }
@@ -2906,7 +2940,7 @@ function cmdCommit(args) {
   if (msgHits.length) { err("mju-run: 커밋 메시지에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of msgHits.slice(0, 10)) err(`  메시지 ${h.line}행 ${h.kind}`); process.exit(4); }
   const rel = [];
   for (const f of files) {
-    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
+    if (f.startsWith("-") || isBroadAdd(f) || isBroadPathspec(f, cwd, true)) die(3, `파일 경로만 적는다(광범위 staging 금지): ${f}`);
     const abs = resolve(cwd, f);
     if (isSecretPath(abs) || (existsSync(abs) && isSecretPath(realpathSync(abs)))) die(4, `비밀 파일은 커밋하지 않는다: ${f}`);
     const r = relative(top, abs).split(sep).join("/");
@@ -2917,15 +2951,16 @@ function cmdCommit(args) {
   const before = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
   const extra = before.filter((x) => !rel.includes(x));
   if (extra.length) die(3, `이미 staging된 다른 파일이 있다(먼저 정리): ${extra.join(", ")}`);
-  const add = git(["add", "--", ...rel], top);
+  // --literal-pathspecs: `[id]` 같은 이름도 글롭이 아니라 그대로의 경로로만 staging한다.
+  const add = git(["--literal-pathspecs", "add", "--", ...rel], top);
   if (add.code !== 0) { show(add.err); process.exit(add.code); }
   const staged = git(["diff", "--cached", "--name-only"], top).out.split("\n").filter(Boolean);
   const unexpected = staged.filter((x) => !rel.includes(x));
-  if (unexpected.length) { git(["restore", "--staged", "--", ...staged], top); die(3, `목록 밖 파일이 staging됐다: ${unexpected.join(", ")}`); }
+  if (unexpected.length) { git(["--literal-pathspecs", "restore", "--staged", "--", ...staged], top); die(3, `목록 밖 파일이 staging됐다: ${unexpected.join(", ")}`); }
   if (!staged.length) die(3, "staging된 변경이 없다");
   const hits = scanAddedLines(git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"], top).out);
   if (hits.length) {
-    git(["restore", "--staged", "--", ...staged], top);
+    git(["--literal-pathspecs", "restore", "--staged", "--", ...staged], top);
     err("mju-run: 비밀값·개인정보로 보이는 줄이 있어 staging을 되돌렸다(값은 출력하지 않음):");
     for (const h of hits.slice(0, 30)) err(`  ${h.file}:${h.line} ${h.kind}`);
     process.exit(4);

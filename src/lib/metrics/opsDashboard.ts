@@ -3,11 +3,15 @@ import { prisma } from "@/lib/db/prisma";
 
 import { previousPeriod } from "./dashboardMeasure";
 import { tableAudienceSql } from "./legacyAudience";
-import { loadFunnelSteps, loadTransitions } from "./pathAnalysis";
+import { loadFunnelSteps, loadSearchSuccess, loadTransitions } from "./pathAnalysis";
+import { COHORT_MAX_POSTS, returnCohortsOf, type CohortPost, type ReturnCohorts } from "./returnCohort";
+import type { SearchSuccess } from "./searchSuccess";
 import { FUNNEL_PREFIX, type FunnelColumn } from "./postFunnelReport";
 import { loadReport, type Report, type ReportRange } from "./report";
 import { loadSearchDemand, type SearchDemandReport } from "./searchDemandReport";
 import type { TransitionReport } from "./transitions";
+import { ZERO_RESULT_PREFIX } from "./zeroResultCodes";
+import { zeroResultReportOf, type ZeroResultReport } from "./zeroResultReport";
 
 // Everything the 운영 통계 dashboard (/admin/stats, 일반 사용자 운영 통계 tab)
 // reads, in one parallel load: the period report (the same one the Excel /
@@ -31,6 +35,8 @@ export type OpsExtras = {
   // unclassifiedSince / excludedSince: first day ever recorded (any period). These counters start with the release
   // that added them, so a period before that day is 미측정, not 0.
   signIns: { member: number; internal: number; unclassified: number; unclassifiedSince: string | null; excludedSince: string | null } | null;
+  // 0건 검색 화면에서 누른 다음 행동 (S-1): fixed daily counts, no query, no person
+  zeroResult: ZeroResultReport | null;
 };
 export type OpsDashboard = {
   report: Report;
@@ -40,6 +46,8 @@ export type OpsDashboard = {
   funnelSince: string | null; // first KST day with 게시글 등록 전환 counters in this environment
   transitions: TransitionReport;
   search: SearchDemandReport;
+  searchSuccess: SearchSuccess;
+  cohorts: ReturnCohorts | null; // null: could not be read
   extras: OpsExtras;
 };
 
@@ -50,7 +58,7 @@ const dayText = (v: Date | null | undefined) => (v instanceof Date ? v.toISOStri
 const orNull = async <T>(task: Promise<T>): Promise<T | null> => task.catch(() => null);
 
 export async function loadOpsExtras(from: string, until: string): Promise<OpsExtras> {
-  const [returns, custodyFound, staffed, campus, signIns] = await Promise.all([
+  const [returns, custodyFound, staffed, campus, signIns, zeroResult] = await Promise.all([
     orNull(
       prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "PostReturn" WHERE "revoked_at" IS NULL AND ${kst("created_at")} >= ${from}::date AND ${kst("created_at")} < ${until}::date`.then((r) => num(r[0]?.n)),
     ),
@@ -95,13 +103,94 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
         excludedSince: dayText(r[0]?.excluded_since),
       })),
     ),
+    orNull(loadZeroResult(from, until)),
   ]);
-  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns };
+  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns, zeroResult };
+}
+
+async function loadZeroResult(from: string, until: string): Promise<ZeroResultReport> {
+  const [rows, first] = await Promise.all([
+    prisma.metricDaily.findMany({
+      where: { metric: { startsWith: ZERO_RESULT_PREFIX }, day: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) } },
+      select: { metric: true, value: true },
+    }),
+    prisma.metricDaily.findFirst({ where: { metric: { startsWith: ZERO_RESULT_PREFIX } }, orderBy: { day: "asc" }, select: { day: true } }),
+  ]);
+  return zeroResultReportOf(rows, dayText(first?.day));
+}
+
+// 반환 코호트 (returnCohort.ts): posts registered in [from, until) KST and the
+// first status change into done for each. Typed queries; at most
+// COHORT_MAX_POSTS posts per board, oldest first (past that the view says
+// the cohort was cut).
+//
+// Only real transitions count as a completion: a row whose status did not
+// change (an institution's 보관 장소·인계 on a done post, an author's
+// 보관 정보 edit: fromStatus = toStatus = 완료) is not when the post was done --
+// the same rule as report.ts COMPLETED_WHERE. A post done before status
+// history began keeps "completion time unknown".
+const DONE_LABELS = ["찾음", "완료"];
+const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
+
+export async function loadReturnCohorts(from: string, until: string, now = Date.now()): Promise<ReturnCohorts | null> {
+  try {
+    const createdAt = { gte: kstStart(from), lt: kstStart(until) };
+    const [lost, found] = await Promise.all([
+      prisma.lostPost.findMany({
+        where: { createdAt, removedAt: null },
+        select: { id: true, createdAt: true, status: true, campus: true },
+        orderBy: { createdAt: "asc" },
+        take: COHORT_MAX_POSTS + 1,
+      }),
+      prisma.foundPost.findMany({
+        where: { createdAt, removedAt: null },
+        select: { id: true, createdAt: true, status: true, campus: true, custodyOrganizationId: true },
+        orderBy: { createdAt: "asc" },
+        take: COHORT_MAX_POSTS + 1,
+      }),
+    ]);
+    const truncated = lost.length > COHORT_MAX_POSTS || found.length > COHORT_MAX_POSTS;
+    lost.splice(COHORT_MAX_POSTS);
+    found.splice(COHORT_MAX_POSTS);
+    const lostIds = lost.map((p) => p.id);
+    const foundIds = found.map((p) => p.id);
+    const changes =
+      lostIds.length + foundIds.length === 0
+        ? []
+        : await prisma.postStatusChange.findMany({
+            where: {
+              toStatus: { in: DONE_LABELS },
+              NOT: { fromStatus: { in: DONE_LABELS } },
+              OR: [
+                ...(lostIds.length ? [{ postType: "lost", postId: { in: lostIds } }] : []),
+                ...(foundIds.length ? [{ postType: "found", postId: { in: foundIds } }] : []),
+              ],
+            },
+            select: { postType: true, postId: true, createdAt: true },
+          });
+    const firstDone = new Map<string, number>();
+    for (const c of changes) {
+      const key = `${c.postType}:${c.postId}`;
+      const at = c.createdAt.getTime();
+      if (!firstDone.has(key) || at < firstDone.get(key)!) firstDone.set(key, at);
+    }
+    const posts: CohortPost[] = [
+      ...lost.map((p) => ({ type: "lost" as const, id: p.id, createdAt: p.createdAt, campus: p.campus, custody: false, done: p.status === "FOUND" })),
+      ...found.map((p) => ({ type: "found" as const, id: p.id, createdAt: p.createdAt, campus: p.campus, custody: p.custodyOrganizationId !== null, done: p.status === "COMPLETED" })),
+    ].map(({ id, ...p }) => {
+      const at = p.done ? (firstDone.get(`${p.type}:${id}`) ?? null) : null;
+      // a history row older than the post itself (clock skew) is no completion time
+      return { ...p, createdAt: p.createdAt.getTime(), doneAt: at !== null && at >= p.createdAt.getTime() ? at : null };
+    });
+    return { ...returnCohortsOf(posts, now), truncated };
+  } catch {
+    return null;
+  }
 }
 
 export async function loadOpsDashboard(range: ReportRange, today: string): Promise<OpsDashboard> {
   const prev = previousPeriod(range.from, range.until);
-  const [report, previous, funnel, funnelFirst, transitions, search, extras] = await Promise.all([
+  const [report, previous, funnel, funnelFirst, transitions, search, extras, searchSuccess, cohorts] = await Promise.all([
     loadReport(range),
     loadReport({ from: prev.from, until: prev.until, unit: "month" }, { lite: true }).catch(() => null),
     loadFunnelSteps(range.from, range.until),
@@ -111,7 +200,9 @@ export async function loadOpsDashboard(range: ReportRange, today: string): Promi
     loadTransitions(range.from, range.until),
     loadSearchDemand(range.from, range.until, today),
     loadOpsExtras(range.from, range.until),
+    loadSearchSuccess(range.from, range.until),
+    loadReturnCohorts(range.from, range.until),
   ]);
   const funnelSince = dayText(funnelFirst?.day);
-  return { report, previous, previousDays: prev.days, funnel, funnelSince, transitions, search, extras };
+  return { report, previous, previousDays: prev.days, funnel, funnelSince, transitions, search, searchSuccess, cohorts, extras };
 }

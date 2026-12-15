@@ -6,6 +6,7 @@ import { requireReadyUser } from "@/lib/auth/session";
 import { createKeywordAlert, deleteKeywordAlert, updateKeywordAlert } from "@/lib/keywordAlert/service";
 import { createKeywordAlertSchema, updateKeywordAlertSchema } from "@/lib/keywordAlert/schema";
 import { rateLimitMessage } from "@/lib/rateLimit";
+import { recordZeroResult } from "@/lib/metrics/zeroResult";
 
 export type KeywordAlertActionState = { error: string } | { ok: true };
 
@@ -23,7 +24,7 @@ export async function createKeywordAlertAction(input: {
   campuses: string[];
   categories: string[];
   excludeKeywords: string[];
-}): Promise<KeywordAlertActionState> {
+}, source?: unknown): Promise<KeywordAlertActionState> {
   const user = await requireReadyUser("mypost", "/me/keyword-alerts");
 
   const parsed = createKeywordAlertSchema.safeParse(input);
@@ -33,6 +34,10 @@ export async function createKeywordAlertAction(input: {
   if (result.kind === "rate_limited" || result.kind === "rate_limit_unavailable") return { error: rateLimitMessage(result) };
   if (result.kind === "too_many") return { error: "키워드 알림은 최대 20개까지 만들 수 있어요." };
   if (result.kind !== "ok") return { error: "키워드 알림을 추가하지 못했습니다." };
+
+  // 0건 화면에서 넘어와 실제로 만든 알림 (S-1): one fixed daily count, no
+  // keyword, no user. Never fails the create.
+  if (source === "zero") await recordZeroResult("alert_created");
 
   revalidatePath("/me/keyword-alerts");
   return { ok: true };

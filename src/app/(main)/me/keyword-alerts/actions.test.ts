@@ -6,10 +6,12 @@ const createKeywordAlert = vi.fn();
 const updateKeywordAlert = vi.fn();
 const deleteKeywordAlert = vi.fn();
 const revalidatePath = vi.fn();
+const recordZeroResult = vi.fn();
 
 vi.mock("@/lib/auth/session", () => ({ requireReadyUser }));
 vi.mock("@/lib/keywordAlert/service", () => ({ createKeywordAlert, updateKeywordAlert, deleteKeywordAlert }));
 vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("@/lib/metrics/zeroResult", () => ({ recordZeroResult }));
 
 const { createKeywordAlertAction, updateKeywordAlertAction, deleteKeywordAlertAction } = await import("./actions");
 
@@ -37,6 +39,23 @@ describe("createKeywordAlertAction", () => {
     expect(createKeywordAlert).toHaveBeenCalledWith(user, expect.objectContaining({ keyword: "지갑" }));
     expect(result).toEqual({ ok: true });
     expect(revalidatePath).toHaveBeenCalledWith("/me/keyword-alerts");
+  });
+
+  it("counts one alert_created only for a real create opened from a 0건 search screen", async () => {
+    createKeywordAlert.mockResolvedValue({ kind: "ok", data: { id: 10 } });
+
+    await createKeywordAlertAction(validInput);
+    await createKeywordAlertAction(validInput, "something-else");
+    expect(recordZeroResult).not.toHaveBeenCalled();
+
+    await createKeywordAlertAction(validInput, "zero");
+    expect(recordZeroResult).toHaveBeenCalledTimes(1);
+    expect(recordZeroResult).toHaveBeenCalledWith("alert_created");
+
+    createKeywordAlert.mockResolvedValueOnce({ kind: "too_many" });
+    await createKeywordAlertAction(validInput, "zero");
+    await createKeywordAlertAction({ ...validInput, keyword: "a" }, "zero");
+    expect(recordZeroResult).toHaveBeenCalledTimes(1);
   });
 
   it("rejects invalid input before ever calling the service", async () => {

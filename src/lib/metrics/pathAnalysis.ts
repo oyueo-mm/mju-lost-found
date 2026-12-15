@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { FUNNEL_PREFIX, funnelReportOf, type FunnelColumn } from "./postFunnelReport";
+import { SEARCH_SUCCESS_PREFIX, searchSuccessOf, STORED_SEARCH_SUCCESS, type SearchSuccess } from "./searchSuccess";
 import { STEP_PREFIX, STORED_PREFIX, transitionReportOf, type TransitionReport } from "./transitions";
 
 // Read side of 화면 이동 and 게시글 등록 전환 (step to step) for the admin
@@ -39,6 +40,21 @@ export async function loadTransitions(from: string, until: string): Promise<Tran
     return transitionReportOf(totals, since);
   } catch {
     return transitionReportOf([], null);
+  }
+}
+
+// 검색 성공 (searchSuccess.ts): read from the first day with search screen
+// views counted, so a period that starts before it is only partly measured
+// (`since` lets the view say "…부터 집계") and one that ends before it is 미측정.
+export async function loadSearchSuccess(from: string, until: string): Promise<SearchSuccess> {
+  try {
+    const first = await prisma.metricDaily.findFirst({ where: { metric: STORED_SEARCH_SUCCESS.search }, orderBy: { day: "asc" }, select: { day: true } });
+    const since = first ? dayOf(first.day) : null;
+    if (!since || since >= until) return searchSuccessOf([], since);
+    const start = since > from ? since : from;
+    return searchSuccessOf(await sums([`audience_v3.${SEARCH_SUCCESS_PREFIX}`], start, until), since);
+  } catch {
+    return searchSuccessOf([], null);
   }
 }
 

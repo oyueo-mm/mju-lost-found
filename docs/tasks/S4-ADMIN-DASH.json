@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "관리자 분석 대시보드 전면 개편",
   "branch": "claude/project-thread-f1haiw",
-  "prs": [55, 59],
+  "prs": [55, 59, 60],
   "head": null,
   "scope": {
     "files": [
@@ -54,7 +54,7 @@
   "merge": { "state": "merged" },
   "deploy": { "target": "preview", "state": "deployed" },
   "wait": null,
-  "checkpoint": "PR #55·#59 소유자 병합, 자동 Preview 배포(a917370 이후). 2026-12-16 KST: Preview 실데이터 화면 확인(소유자 Chrome, 관리자 세션), 권한 5단계 화면·Excel·CSV 일치 53개 검사 통과(admin-stats-permissions.mjs, 로컬 임시 DB)",
+  "checkpoint": "PR #55·#59 소유자 병합, 자동 Preview 배포(a917370 이후). 2026-12-16 KST: Preview 실데이터 화면 확인(소유자 Chrome, 관리자 세션), 권한 5단계 화면·Excel·CSV 일치 53개 검사 통과(admin-stats-permissions.mjs, 로컬 임시 DB), PR #60 소유자 병합. 후속(소유자 지시): 로컬 검증 스크립트가 localhost 터널로 원격 DB에 쓰지 않도록 local-test-db 실행 토큰 확인(assertLocalTestDatabase), 합성 캡처에 '합성 데이터' 띠(syntheticLabel.mjs), 관리자 대시보드·공유 메뉴 검증 기록(admin-dashboard.md·share-menu.md), 공유 메뉴 단일화로 깨진 release-check share-metadata 기대값 갱신",
   "remaining": [],
   "next_steps": [],
   "decisions": [
@@ -72,5 +72,5 @@
     }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-15T17:45:00Z"
+  "updated_at": "2026-12-15T19:55:00Z"
 }

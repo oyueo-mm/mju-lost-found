@@ -221,6 +221,9 @@ export type VisitEvent = {
   // showed just before, within the same visit session. Only on a view that
   // does not start a session; never a path, id or query.
   from?: PageKind;
+  // 검색 성공 (lib/metrics/searchSuccess.ts): on a post detail view only, the
+  // first one within the window after this tab's last search screen view.
+  searchHit?: true;
 };
 
 // The screen a tab moves from, if this view continues its session in the
