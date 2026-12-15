@@ -46,6 +46,7 @@ describe("운영 통계 내보내기 action", () => {
       expect.objectContaining({ hourly: true }),
       expect.objectContaining({ dayVisits: true }),
       expect.objectContaining({ inflow: true }),
+      { adminActivity: true },
     );
     expect(loadUserReport).toHaveBeenLastCalledWith({ from: "2026-10-10", until: "2026-10-17", unit: "day" });
     // 날짜·시간대별 without chosen days: the page's default, the last 7 days
@@ -62,11 +63,24 @@ describe("운영 통계 내보내기 action", () => {
       expect.objectContaining({ hourly: true }),
       expect.objectContaining({ dayVisits: true }),
       expect.objectContaining({ inflow: true }),
+      { adminActivity: true },
     );
 
     const custom = await exportStatsAction({ format: "csv", preset: "custom", from: "2026-10-01", to: "2026-10-15", dataset: "server" });
     expect(loadReport).toHaveBeenLastCalledWith({ from: "2026-10-01", until: "2026-10-16", unit: "day" });
     expect(custom).toMatchObject({ ok: true, filename: "mju-find-stats-server_20261001-20261015.csv" });
+  });
+
+  it("leaves admin page views out of the file without the 관리자 활동 boundary", async () => {
+    // 운영 통계 only (e.g. the 운영·홍보 preset): the file is built without admin activity
+    requireAdmin.mockResolvedValue({ id: 2, isAdmin: false, adminPermissions: ["stats.operations"] });
+    await exportStatsAction({ format: "xlsx", preset: "week" });
+    expect((toXlsx.mock.lastCall as unknown[]).at(-1)).toEqual({ adminActivity: false });
+    await exportStatsAction({ format: "csv", preset: "week", dataset: "visits" });
+    expect((toCsv.mock.lastCall as unknown[]).at(-1)).toEqual({ adminActivity: false });
+    requireAdmin.mockResolvedValue({ id: 3, isAdmin: false, adminPermissions: ["stats.operations", "stats.admins"] });
+    await exportStatsAction({ format: "xlsx", preset: "week" });
+    expect((toXlsx.mock.lastCall as unknown[]).at(-1)).toEqual({ adminActivity: true });
   });
 
   it("exports the calendar's days for 날짜·시간대별 -- only those, named after them", async () => {

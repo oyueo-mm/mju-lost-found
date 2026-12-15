@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { requireAnyPermission } from "@/lib/auth/session";
 import { can } from "@/lib/permissions/check";
+import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
 import { DATASETS, exportFileName, toCsv, toXlsx } from "@/lib/metrics/export";
 import { PERIOD_PRESETS } from "@/lib/metrics/exportOptions";
 import { kstDay } from "@/lib/metrics/record";
@@ -50,6 +51,8 @@ export async function exportStatsAction(input: StatsExportInput): Promise<StatsE
   // 사용자 통계 sheet is left out unless the viewer may see it.
   const ops = can(admin, "stats.operations");
   const usersAllowed = can(admin, "stats.users");
+  // admin page views: only for viewers of every admin's activity (the 관리자 활동 tab's boundary)
+  const options = { adminActivity: can(admin, "stats.admins") && canViewAllAdminActivity(admin) };
   if (format === "xlsx" ? !ops : dataset === "users" ? !usersAllowed : !ops) {
     return { ok: false, error: "이 통계를 내보낼 권한이 없습니다." };
   }
@@ -73,7 +76,7 @@ export async function exportStatsAction(input: StatsExportInput): Promise<StatsE
         ok: true,
         filename: exportFileName(report, "xlsx"),
         mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        base64: toXlsx(report, period.label, users, testDataNotice(), hourly, dayVisits, inflow).toString("base64"),
+        base64: toXlsx(report, period.label, users, testDataNotice(), hourly, dayVisits, inflow, options).toString("base64"),
       };
     }
     const key = dataset as (typeof DATASETS)[number]["key"];
@@ -81,7 +84,7 @@ export async function exportStatsAction(input: StatsExportInput): Promise<StatsE
       ok: true,
       filename: exportFileName(report, "csv", key, selection.days, visit),
       mime: "text/csv;charset=utf-8",
-      base64: Buffer.from(toCsv(report, key, period.label, users, testDataNotice(), hourly, dayVisits, inflow), "utf8").toString("base64"),
+      base64: Buffer.from(toCsv(report, key, period.label, users, testDataNotice(), hourly, dayVisits, inflow, options), "utf8").toString("base64"),
     };
   } catch {
     return { ok: false, error: "파일을 만들지 못했습니다. 잠시 후 다시 시도해 주세요." };

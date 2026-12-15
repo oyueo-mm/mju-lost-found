@@ -141,7 +141,7 @@ function unzip(buf: Buffer): Map<string, string> {
 describe("운영 통계 내보내기", () => {
   it("builds six sheets whose totals match the report (the dashboard's numbers)", () => {
     const report = fakeReport();
-    const sets = datasetsOf(report);
+    const sets = datasetsOf(report, undefined, undefined, undefined, undefined, { adminActivity: true });
     expect(sets.map((s) => s.name)).toEqual(["운영 요약", "방문 통계", "유입 분석", "서비스 이용", "카테고리별 현황", "완료 처리", "서버 운영", "방문 시간·이탈"]);
     const summary = sets[0].tables[0].rows;
     const value = (label: string) => summary.find((r) => r[1] === label)?.[2];
@@ -278,8 +278,19 @@ describe("운영 통계 내보내기", () => {
     expect(server.tables[2].rows[0].slice(0, 2)).toEqual(["ai:text-embed", "AI 문장 임베딩 1건 계산 (검색어·게시글)"]);
   });
 
+  it("carries admin page views only for viewers of every admin's activity", () => {
+    const hidden = datasetsOf(fakeReport())[1].tables[0];
+    expect(hidden.columns.map((c) => c.label)).not.toContain("관리자 페이지뷰(제외분)");
+    expect(hidden.rows[1]).toEqual(["2026-10-15", 71, 38, 109, 21, 0, 21, 71 / 109, 9]);
+    expect(hidden.total).toHaveLength(hidden.columns.length);
+    expect(toCsv(fakeReport(), "visits")).toContain("\r\n2026-10-15,71,38,109,21,0,21,65.1,9\r\n");
+    const shown = datasetsOf(fakeReport(), undefined, undefined, undefined, undefined, { adminActivity: true })[1].tables[0];
+    expect(shown.columns.at(-1)?.label).toBe("관리자 페이지뷰(제외분)");
+    expect(shown.total).toHaveLength(shown.columns.length);
+  });
+
   it("writes one CSV per data kind, with notes on top and blanks for 미측정", () => {
-    const csv = toCsv(fakeReport(), "visits");
+    const csv = toCsv(fakeReport(), "visits", undefined, undefined, undefined, undefined, undefined, undefined, { adminActivity: true });
     expect(csv.startsWith("﻿# 명지대학교 분실물 센터 운영 통계 - 방문 통계")).toBe(true);
     expect(csv).toContain("# 통계 기간: 2026-10-14 ~ 2026-10-16 · 집계 단위 일별");
     expect(csv).toContain("# 빈 칸은 미측정");
