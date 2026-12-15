@@ -377,7 +377,22 @@ try {
     await shareButton.click();
     for (const name of ["링크 복사", "에브리타임용 공유"]) expect(await page.getByRole("menuitem", { name, exact: true }).count() === 1, `share menu item ${name} missing`);
     await ctx.close();
-    return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share menu opens with 링크 복사·에브리타임용 공유`;
+    // 단계 4 E-1: 에브리타임용 공유 copies a short post made of public fields plus the link.
+    const clip = await context("desktop-1440");
+    await clip.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+    const clipPage = await clip.newPage();
+    await clipPage.goto(`${BASE}/post/${publicPost.id}?type=lost`);
+    await clipPage.getByRole("button", { name: "공유", exact: true }).click();
+    await clipPage.getByRole("menuitem", { name: "에브리타임용 공유", exact: true }).click();
+    await clipPage.getByText("에브리타임에 붙여 넣을 글을 복사했어요.").waitFor({ timeout: 10000 });
+    const copied = await clipPage.evaluate(() => navigator.clipboard.readText());
+    await clip.close();
+    const lines = copied.split("\n");
+    expect(lines[0] === `[분실] ${publicPost.title}`, `everytime text head: ${lines[0]}`);
+    expect(lines.some((l) => l.includes("인문캠퍼스")), "everytime text has no campus");
+    expect(lines.at(-1).endsWith(`/post/${publicPost.id}?type=lost&utm_source=everytime&utm_medium=share`), `everytime text link: ${lines.at(-1)}`);
+    expect(!copied.includes("비공개여야 할 본문") && !copied.includes(member.user.nickname), "everytime text leaks the body or the author");
+    return `public: og:title has the title, og:description only type·campus·brand (${og("description")}); temp-hidden post: 200 임시 숨김 notice, removed post: 404, both noindex with the title absent; share menu opens with 링크 복사·에브리타임용 공유; 에브리타임 text ${JSON.stringify(lines.slice(0, -1))} + utm link, no body/author`;
   });
 
   await check("link-preview-crawlers", "링크 미리보기 크롤러가 받는 HTML(쿠키·JS 없음, 메타 위치)", async () => {
