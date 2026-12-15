@@ -353,7 +353,7 @@ export function SearchFilterBar({ basePath, showTypeFilter = false, statusOption
 
       {imageError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-sm text-destructive">{imageError}</p>}
       {imagePending && <p role="status" className="text-sm text-muted-foreground">{t("common.searching")}</p>}
-      {file ? imageResult && <ImageSearchResults result={imageResult} board={Boolean(fixedType)} pending={imagePending} onPage={(page) => void runImage(new URLSearchParams(imageParams.current), page)} /> : children}
+      {file ? imageResult && <ImageSearchResults result={imageResult} board={Boolean(fixedType)} type={keywordBoardType} pending={imagePending} onPage={(page) => void runImage(new URLSearchParams(imageParams.current), page)} /> : children}
     </div>
     </SearchResultsToolbarContext.Provider>
   );

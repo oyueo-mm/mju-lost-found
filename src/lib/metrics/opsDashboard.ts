@@ -8,6 +8,8 @@ import { FUNNEL_PREFIX, type FunnelColumn } from "./postFunnelReport";
 import { loadReport, type Report, type ReportRange } from "./report";
 import { loadSearchDemand, type SearchDemandReport } from "./searchDemandReport";
 import type { TransitionReport } from "./transitions";
+import { ZERO_RESULT_PREFIX } from "./zeroResultCodes";
+import { zeroResultReportOf, type ZeroResultReport } from "./zeroResultReport";
 
 // Everything the 운영 통계 dashboard (/admin/stats, 일반 사용자 운영 통계 tab)
 // reads, in one parallel load: the period report (the same one the Excel /
@@ -31,6 +33,8 @@ export type OpsExtras = {
   // unclassifiedSince / excludedSince: first day ever recorded (any period). These counters start with the release
   // that added them, so a period before that day is 미측정, not 0.
   signIns: { member: number; internal: number; unclassified: number; unclassifiedSince: string | null; excludedSince: string | null } | null;
+  // 0건 검색 화면에서 누른 다음 행동 (S-1): fixed daily counts, no query, no person
+  zeroResult: ZeroResultReport | null;
 };
 export type OpsDashboard = {
   report: Report;
@@ -50,7 +54,7 @@ const dayText = (v: Date | null | undefined) => (v instanceof Date ? v.toISOStri
 const orNull = async <T>(task: Promise<T>): Promise<T | null> => task.catch(() => null);
 
 export async function loadOpsExtras(from: string, until: string): Promise<OpsExtras> {
-  const [returns, custodyFound, staffed, campus, signIns] = await Promise.all([
+  const [returns, custodyFound, staffed, campus, signIns, zeroResult] = await Promise.all([
     orNull(
       prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "PostReturn" WHERE "revoked_at" IS NULL AND ${kst("created_at")} >= ${from}::date AND ${kst("created_at")} < ${until}::date`.then((r) => num(r[0]?.n)),
     ),
@@ -95,8 +99,20 @@ export async function loadOpsExtras(from: string, until: string): Promise<OpsExt
         excludedSince: dayText(r[0]?.excluded_since),
       })),
     ),
+    orNull(loadZeroResult(from, until)),
   ]);
-  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns };
+  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns, zeroResult };
+}
+
+async function loadZeroResult(from: string, until: string): Promise<ZeroResultReport> {
+  const [rows, first] = await Promise.all([
+    prisma.metricDaily.findMany({
+      where: { metric: { startsWith: ZERO_RESULT_PREFIX }, day: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) } },
+      select: { metric: true, value: true },
+    }),
+    prisma.metricDaily.findFirst({ where: { metric: { startsWith: ZERO_RESULT_PREFIX } }, orderBy: { day: "asc" }, select: { day: true } }),
+  ]);
+  return zeroResultReportOf(rows, dayText(first?.day));
 }
 
 export async function loadOpsDashboard(range: ReportRange, today: string): Promise<OpsDashboard> {

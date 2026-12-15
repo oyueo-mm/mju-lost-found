@@ -472,7 +472,7 @@ export const mn: Dictionary = {
   "notification.deleteFailed": "Устгаж чадсангүй.",
 
   "keywordAlert.title": "Түлхүүр үгийн мэдэгдэл",
-  "keywordAlert.description": "Сонирхсон түлхүүр үгээ бүртгүүлбэл, нөхцөлд тохирсон шинэ нийтлэл гарах үед мэдэгдэнэ.",
+  "keywordAlert.description": "Сонирхсон түлхүүр үгээ бүртгүүлбэл, нөхцөлд тохирсон шинэ нийтлэл гарах үед мэдэгдэнэ.", "search.zero.title": "Одоогоор тохирох зүйл алга", "search.zero.description": "Эдгээр үгтэй шинэ нийтлэл гарвал танд мэдэгдэж болно.", "search.zero.alert": "Шинэ нийтлэлийн мэдэгдэл авах", "search.zero.lostPost": "Гээсэн эд зүйлийн нийтлэл оруулах", "keywordAlert.prefill.notice": "Таны хайсан үгийг бөглөсөн. Шалгаад мэдэгдэл нэмбэл тохирох нийтлэл гарахад мэдэгдэнэ.", "keywordAlert.prefill.empty": "Тохирох шинэ нийтлэл гарахад мэдэгдэл авах түлхүүр үгээ оруулна уу.",
   "keywordAlert.notifications.settingsLink": "Түлхүүр үгийн мэдэгдэл тохиргоо",
   "keywordAlert.form.keyword": "Үндсэн түлхүүр үг",
   "keywordAlert.form.keywordPlaceholder": "Жишээ: AirPods",

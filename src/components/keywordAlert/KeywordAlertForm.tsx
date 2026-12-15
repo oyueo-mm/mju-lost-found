@@ -13,6 +13,10 @@ import { campusLabelKey, categoryLabelKey } from "@/lib/i18n/labels";
 const FIELD_CLASS =
   "rounded-lg border border-border bg-transparent px-3.5 py-2.5 text-sm text-foreground disabled:opacity-60";
 
+// Starting values for a NEW alert only (0건 화면에서 넘어온 검색어, S-1) --
+// the person still reviews and saves them; an edit form ignores this.
+export type KeywordAlertFormPrefill = { keyword: string; postType: KeywordAlertPostTypeValue };
+
 export type KeywordAlertFormValues = {
   keyword: string;
   postType: KeywordAlertPostTypeValue;
@@ -21,10 +25,10 @@ export type KeywordAlertFormValues = {
   excludeKeywords: string[];
 };
 
-function toFormValues(alert?: KeywordAlertDTO): KeywordAlertFormValues {
+function toFormValues(alert?: KeywordAlertDTO, prefill?: KeywordAlertFormPrefill): KeywordAlertFormValues {
   return {
-    keyword: alert?.keyword ?? "",
-    postType: alert?.postType ?? "all",
+    keyword: alert?.keyword ?? prefill?.keyword ?? "",
+    postType: alert?.postType ?? prefill?.postType ?? "all",
     campuses: alert?.campuses ?? [],
     categories: alert?.categories ?? [],
     excludeKeywords: alert?.excludeKeywords ?? [],
@@ -82,17 +86,19 @@ function MultiToggleGroup({
 // 검증만 책임진다).
 export function KeywordAlertForm({
   initial,
+  prefill,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
   initial?: KeywordAlertDTO;
+  prefill?: KeywordAlertFormPrefill;
   submitLabel: string;
   onSubmit: (values: KeywordAlertFormValues) => Promise<{ error: string } | { ok: true }>;
   onCancel?: () => void;
 }) {
   const { t } = useI18n();
-  const [values, setValues] = useState<KeywordAlertFormValues>(() => toFormValues(initial));
+  const [values, setValues] = useState<KeywordAlertFormValues>(() => toFormValues(initial, initial ? undefined : prefill));
   const [excludeKeywordsText, setExcludeKeywordsText] = useState(() => (initial?.excludeKeywords ?? []).join(", "));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);

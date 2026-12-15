@@ -495,7 +495,7 @@ export const ko = {
 
   // ---------- 키워드 알림 ----------
   "keywordAlert.title": "키워드 알림",
-  "keywordAlert.description": "관심 있는 키워드를 등록하면, 조건에 맞는 새 글이 올라올 때 알려드려요.",
+  "keywordAlert.description": "관심 있는 키워드를 등록하면, 조건에 맞는 새 글이 올라올 때 알려드려요.", "search.zero.title": "찾는 물건이 아직 없어요", "search.zero.description": "같은 단어가 들어간 새 글이 올라오면 알려 드릴 수 있어요.", "search.zero.alert": "새 글 알림 받기", "search.zero.lostPost": "분실물 글 올리기", "keywordAlert.prefill.notice": "검색한 단어를 채워 두었어요. 확인한 뒤 알림을 추가하면 맞는 새 글이 올라올 때 알려 드려요.", "keywordAlert.prefill.empty": "알림 받을 키워드를 입력해 주세요. 맞는 새 글이 올라오면 알려 드려요.",
   "keywordAlert.notifications.settingsLink": "키워드 알림 설정",
   "keywordAlert.form.keyword": "대표 키워드",
   "keywordAlert.form.keywordPlaceholder": "예: 에어팟",

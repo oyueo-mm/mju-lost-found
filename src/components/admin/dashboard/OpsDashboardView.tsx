@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ApiStatsTable, type ApiStatRow } from "@/components/admin/ApiStatsTable";
 import { BarList, GroupedBarChart, Meter, StackedBarChart } from "@/components/admin/StatsCharts";
 import { biggestDropLine, FlowRows, FunnelChart, PairBars, RankList } from "@/components/admin/dashboard/charts";
+import { ZeroResultView } from "@/components/admin/dashboard/ZeroResultView";
 import { Area, Count, DeltaNote, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
@@ -701,6 +702,7 @@ export function OpsDashboardView({
             )}
           </Reveal>
         )}
+        <ZeroResultView report={extras.zeroResult} from={report.range.from} />
       </Area>
 
       {/* ---------------- 5. 게시글 등록·전환 ---------------- */}
