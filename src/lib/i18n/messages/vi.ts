@@ -666,7 +666,7 @@ export const vi: Dictionary = {
   "form.goToEdit": "Đến trang sửa bài đăng",
 
   "home.partners.title": "Hỗ trợ trong trường",
-  "home.partners.body": "Dựa trên sự hỗ trợ của Nhóm Hỗ trợ sinh viên và nhà nguyện trong việc quản lý đồ nhặt được và vận hành, cùng hướng dẫn sử dụng đã thống nhất với một số phòng bảo vệ",
+  "home.partners.body": "Dựa trên sự hỗ trợ của Nhóm Hỗ trợ sinh viên và nhà nguyện trong việc quản lý đồ nhặt được và vận hành, cùng hướng dẫn sử dụng đã trao đổi với một số phòng bảo vệ",
   "landing.searchHeadline": "명지대학교\n분실물 센터",
   "landing.registerLost": "Đăng đồ thất lạc",
   "landing.registerFound": "Đăng đồ nhặt được",
