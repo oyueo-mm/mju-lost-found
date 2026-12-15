@@ -589,21 +589,26 @@ const FILTERS = new Set(["head", "tail", "jq", "grep", "wc", "sort", "uniq", "cu
 
 // git add의 광범위 staging 인자: 전체(-A·--all·-u·--update, 긴 옵션 앞부분 포함), 작업 트리 루트(. ./ :/ *), 경로 매직(:(top) 등).
 export function isBroadAdd(x) {
-  if ([".", "./", ":/", ":/:", "*", ":"].includes(x) || /^:[(/]/.test(x)) return true;
+  // `:(literal)경로`는 글롭·매직 없이 이름 그대로인 경로 하나라 여기서는 넘기고, isBroadPathspec이 실존 파일인지 따로 본다.
+  if ([".", "./", ":/", ":/:", "*", ":"].includes(x) || (/^:[(/]/.test(x) && !x.startsWith(":(literal)"))) return true;
   if (/^--[a-z]/.test(x)) { const n = x.slice(2).split("=")[0]; return "all".startsWith(n) || "update".startsWith(n) || (n.length >= 4 && "no-ignore-removal".startsWith(n)); }
   if (/^-[A-Za-z]+$/.test(x)) for (const ch of x.slice(1)) { if (ch === "A" || ch === "u") return true; }
   return false;
 }
 // 파일 하나가 아니라 여러 파일을 고르는 경로 지정(2026-12-12 독립 검증): 경로 매직(:!x ·:^x ·:(top)),
 // 글롭(* ? [), 폴더(., ./., src/.., 저장소 절대 경로 등 실제로 폴더인 것). 소유자 규칙은 "파일을 이름으로" staging.
-export function isBroadPathspec(x, cwd) {
-  if (x.startsWith(":") || /[*?]/.test(x)) return true;
-  const p = P.resolve(cwd || process.cwd(), nativePath(x));
-  // 대괄호는 글롭일 수 있지만, Next.js 동적 라우트(`[id]`)처럼 그 이름 그대로 실존하는
-  // 일반 파일이면 이름으로 지정한 파일 하나다(2026-12-15 실운영 오탐). 실존 파일이 아니면 여전히 광범위로 본다.
-  if (/[[\]]/.test(x)) {
-    try { return !statSync(p).isFile(); } catch { return true; }
+// literal=true: git이 글롭·경로 매직 없이 이름 그대로만 해석한다(git --literal-pathspecs, 또는 `:(literal)` 접두).
+// 그때는 실존하는 일반 파일 하나(또는 삭제된 정확한 경로 하나)만 가리키므로 `[id]` 같은 Next.js 동적 라우트 파일도 허용한다.
+// literal이 아니면 git이 대괄호도 글롭(`[a-z]`)으로 해석해 다른 수정 파일까지 staging하므로(2026-12-15 독립 검증) 모두 광범위로 본다.
+export function isBroadPathspec(x, cwd, literal = false) {
+  let spec = x;
+  if (spec.startsWith(":(literal)")) { spec = spec.slice(":(literal)".length); literal = true; }
+  if (spec.startsWith(":")) return true;
+  const p = P.resolve(cwd || process.cwd(), nativePath(spec));
+  if (literal) {
+    try { return !statSync(p).isFile(); } catch { return false; }
   }
+  if (/[*?[\]]/.test(spec)) return true;
   try { return statSync(p).isDirectory(); } catch { return false; }
 }
 // git commit 의 위치 인자(경로 지정). 값을 받는 옵션의 값은 건너뛴다.
@@ -663,13 +668,14 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
     extra.push(classifyReaderOptions(base, a));
     if (base === "git") {
       let i = 0;
-      while (i < a.length && /^-/.test(a[i])) { if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++; i++; }
+      let literalSpecs = false; // git --literal-pathspecs: 글롭·경로 매직 없이 이름 그대로만
+      while (i < a.length && /^-/.test(a[i])) { if (a[i] === "--literal-pathspecs") literalSpecs = true; if (["-C", "-c", "--git-dir", "--work-tree", "--namespace"].includes(a[i])) i++; i++; }
       const sub = a[i];
       const rest = a.slice(i + 1);
       if (sub === "mv" || sub === "rm") for (const p of rest.filter((x) => !/^-/.test(x))) extra.push(classifyWriteTarget(p, ctx.cwd));
       // 광범위한 staging(2026-12-12 소유자 커밋 규칙): 변경 파일만 경로를 적어 staging한다. 비밀 파일·무관한 변경이 섞이는 것을 막는다.
-      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
-      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
+      if (sub === "add" && (rest.some(isBroadAdd) || addPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd, literalSpecs)))) extra.push(REPLACEABLE("광범위한 staging(git add -A·-u·.)은 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일 경로만 적어 `git add <파일>…` 또는 `mju-run commit -F <메시지 파일> -- <파일>…`(staging 확인·비밀값 검사 포함)"));
+      if (sub === "commit" && (commitStagesAll(rest) || commitPathspecs(rest).some((x) => isBroadPathspec(x, ctx.cwd, literalSpecs)))) extra.push(REPLACEABLE("git commit -a(추적 파일 전체 staging)는 쓰지 않는다(소유자 커밋 규칙)", "변경한 파일만 `git add <파일>…` 뒤 커밋하거나 `mju-run commit -F <메시지 파일> -- <파일>…`"));
       // git grep은 --untracked·--no-index·--no-exclude-standard 로 gitignore된 비밀 파일(.env)까지 읽는다(옵션 축약 포함). 내장 읽기 전용 허용에 맡기지 않는다.
       if (sub === "grep" && rest.some((x) => { if (!/^--[a-z]/.test(x)) return false; const n = x.split("=")[0]; return n.length >= 4 && ["--untracked", "--no-index", "--no-exclude-standard"].some((o) => o.startsWith(n)); })) extra.push(REPLACEABLE("git grep의 추적 밖 파일 검색 옵션(--untracked·--no-index·--no-exclude-standard)은 쓰지 않는다", "Grep 도구나 옵션 없는 git grep을 쓴다"));
       if (["diff", "log", "show", "format-patch"].includes(sub) && rest.some((x) => /^--output(=|$)|^-o/.test(x) || (sub === "format-patch" && /^--output-directory/.test(x)))) extra.push(REPLACEABLE("git 출력 파일 옵션(--output·-o)은 쓰지 않는다", "결과 파일이 필요하면 `> 파일` 리다이렉션(작업 루트 안)을 쓴다"));
@@ -1457,7 +1463,7 @@ function gitRun(c, args, branch) {
   let k = 0;
   while (k < args.length && args[k].startsWith("-")) {
     const a = args[k];
-    if (a === "--no-pager" || a === "-P") { k++; continue; }
+    if (a === "--no-pager" || a === "-P" || a === "--literal-pathspecs") { k++; continue; }
     if (a === "-C") { const d = args[k + 1]; if (d === undefined) return false; const abs = c.abs(d); if (checkRead(abs, "git -C")) return false; c.cwd = abs; k += 2; continue; }
     return false;
   }
@@ -1489,7 +1495,7 @@ function gitRun(c, args, branch) {
     case "add":
       o = P_({ s: "Auvn", sv: "", l: ["all", "update", "verbose", "dry-run", "intent-to-add", "ignore-removal", "no-all", "renormalize"], lo: [] });
       if (!o) return false;
-      for (const p of o.pos) { const a = c.abs(p); if (isSecretPath(a) || isSecretPath(realish(a))) return false; if (!inRoots(a)) return false; }
+      for (const p of o.pos) { const a = c.abs(p.replace(/^:\(literal\)/, "")); if (isSecretPath(a) || isSecretPath(realish(a))) return false; if (!inRoots(a)) return false; }
       return true;
     case "rm":
       o = P_({ s: "rqnf", l: ["cached", "quiet", "dry-run", "ignore-unmatch", "force", "sparse"] });
@@ -1710,7 +1716,7 @@ function mjuRunArgsOk(a, c) {
     const head = rest.slice(0, dd), files = rest.slice(dd + 1);
     if (!(head.length === 2 && (head[0] === "-F" || head[0] === "-m"))) return false;
     if (head[0] === "-F") c.reads.push([c.abs(head[1]), "mju-run commit -F"]);
-    for (const f of files) { if (isBroadAdd(f) || f.startsWith("-") || isBroadPathspec(f, c.cwd)) return false; c.reads.push([c.abs(f), "mju-run commit"]); }
+    for (const f of files) { if (isBroadAdd(f) || f.startsWith("-") || isBroadPathspec(f, c.cwd, true)) return false; c.reads.push([c.abs(f), "mju-run commit"]); }
     return true;
   }
   if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);

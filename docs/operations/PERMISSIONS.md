@@ -210,7 +210,7 @@ ASK일 때 확인 창 사유는 원시 명령이 아니라 한국어 카드다: 
 | Windows `mju-run steps`가 npm·npx·vercel 인자를 cmd.exe로 넘김 | 계획 판정에서 이 명령의 인자는 cmd 메타 글자 금지(`.cmd` 직접 지정도 금지), 실행기도 실행 직전 다시 확인 |
 | 대소문자 무시 파일 시스템(`.CLAUDE/`, `.NPMRC`, `agents.md`) | 보호·비밀 경로 비교를 모든 플랫폼에서 대소문자 무시로 |
 | Windows 이름 정규화(`.env.`, `'.env '`, `.env::$DATA`, `ENV~1`) | 구성 요소의 끝 점·공백·NTFS 스트림을 지운 이름으로 비교, 8.3 짧은 이름은 자동 허용하지 않음, Windows는 native realpath |
-| (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내). 단 `src/app/(main)/post/[id]/page.tsx`처럼 대괄호가 든 경로가 그 이름 그대로 실존하는 일반 파일이면 이름으로 지정한 파일 하나로 보아 허용(2026-12-15, 실존하지 않는 대괄호 경로·폴더는 계속 거부) |
+| (권고) `git add ':!x'`·`src/..`·폴더, `git commit -m x .` | 경로 매직·글롭·폴더 경로 지정은 광범위 staging으로 거부(대체 안내). git은 대괄호(`[a-z]`)도 글롭으로 해석하므로 `src/app/(main)/post/[id]/page.tsx` 같은 Next 동적 라우트 파일은 이름 그대로만 해석하는 형태(`git --literal-pathspecs add -- <파일>` 또는 `:(literal)<파일>`)이고 실존하는 일반 파일일 때만 허용(2026-12-15). 그 형태가 아니면 대괄호 경로는 계속 거부. `mju-run commit`은 내부적으로 `--literal-pathspecs`로 staging하므로 그대로 쓰면 된다. 커밋 전 비밀값 검사는 hunk 안의 `++ …`로 시작하는 추가 줄(diff에서 `+++ …`)도 검사한다 |
 | (권고) `git fetch origin a:refs/remotes/origin/vercel`로 로컬 참조 위조 → 설치기 병합 확인 우회 | fetch는 참조 이름만 허용(`src:dst`·`+` 불가). 설치기는 `ls-remote`로 원격의 실제 끝을 확인 |
 | (권고) Windows에서 `.claude/settings.local.json`의 allow 규칙 | 742ca14에서 `allowManagedPermissionRulesOnly: true`로 막았으나 PC 전체 프로젝트에 걸려, 후속(8-9)에서 가드의 파일 도구 판정(`settings.local.json` 쓰기 deny)으로 바꿨다 |
 
