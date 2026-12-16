@@ -61,6 +61,7 @@
 | S4-ET-ORIGINAL | 게시글 본문의 에브리타임 원본 글 URL을 '채팅하기' 옆 '에브리타임 원본 글' 테두리 버튼으로 표시(렌더 시에만 처리, DB 원문 불변, https·정확한 호스트 everytime.kr/www.everytime.kr·`/<게시판>/v/<글번호>` 경로만 허용, 본문에서는 URL 제거) | 구현·테스트 완료, PR 검토 중(Preview 반영 후 갱신). 파일: `src/lib/posts/everytimeLink.ts`, `EverytimeOriginalLink.tsx`, 상세 화면 `post/[id]/page.tsx` |
 | S4-ADMIN-DASH | 관리자 운영 통계 대시보드 전면 개편(8개 영역·2단계 목차·상태 구분)과 Preview 로그인 성공 0건 원인 조사 | 완료: PR #55·#59·#60 병합, Preview 반영·실데이터 확인, 권한별 화면·내보내기 일치 검사 통과(Production 미반영). 후속: 로컬 검증 스크립트의 임시 DB 표식 확인·합성 캡처 표시·검증 기록. 구조·정의·확장 지점·검증 기록: [admin-dashboard.md](operations/admin-dashboard.md), 공유 메뉴 검증 기록: [share-menu.md](operations/share-menu.md), 작업 기록 [S4-ADMIN-DASH](tasks/S4-ADMIN-DASH.json). R-1·S-2·C-1은 해당 영역에 붙인다 |
 | S4-BUNDLE1 | 권장 1차 묶음(측정 → 전환 → 공급·노출) | 병합: #61(R-1·S-2·C-1), #64(R-2 반환 경로), #67·#69(S-1), #68(R-3 상태 확인 알림), #70(M-2 알림 이형), #72(E-1 에브리타임 글 복사), #76(작업 기록), #77(R-2 끝난 주 단위), #71(G-1 구조화 데이터·G-2 `/guide`), #75(O-2 사진 가리기, 불투명 검정 채우기), #78(O-1 담당자 빠른 등록 A안: 보관 상태 이어받기·사진 우선·이전 글 초안 차단, AI 추론 없음). 2026-12-16 전부 `vercel` 병합 완료(Production 미반영). 남음: Preview 측정 확인, C-1 기록(출시 뒤 7일), O-1 이미지 추천(이용 데이터 확보 뒤 검토). 작업 기록 [S4-BUNDLE1](tasks/S4-BUNDLE1.json) |
+| S4-BUNDLE2-B | 2차 묶음 B(검색엔진 노출·GEO·서버 비용) | PR 검토 중: G-4 `/llms.txt`(Production만, Preview 404), G-3 게시글 색인 기준(진행 중·30일 이내·사진 없는 글만 허용, sitemap에 글 없음 유지), C-3 공개 페이지 요청의 접속 종류 합계(관리자 서버 상태 영역). 결정 기록 [seo-cost-bundle2.md](operations/seo-cost-bundle2.md). C-2 공개 목록 캐시는 묶음 A 병합 뒤(검색 화면 파일 겹침), 효과 측정은 C-1 기준선 뒤 |
 
 ## 백로그 (작은 개선·기술 부채)
 

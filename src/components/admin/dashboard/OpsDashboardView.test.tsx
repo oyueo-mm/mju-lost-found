@@ -23,7 +23,7 @@ async function render(patch: Record<string, unknown> = {}, { showAdminActivity =
   return renderToStaticMarkup(<OpsDashboardView data={data as never} periodLabel="기간" showAdminActivity={showAdminActivity} slots={slots} />);
 }
 const signIns = (over: Record<string, unknown> = {}) => ({
-  extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over }, zeroResult: null },
+  extras: { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: { member: 4, internal: 2, unclassified: 3, unclassifiedSince: "2026-11-01", excludedSince: "2026-11-01", ...over }, zeroResult: null, botTraffic: null },
 });
 
 // 반환 경로: the finished weeks of the default range (2026-11-16 ~ 2026-12-16, today 2026-12-15)
@@ -145,6 +145,20 @@ describe("운영 통계 대시보드", () => {
     const none = await render({ extras: { ...base, zeroResult: { since: null, alert: 0, alertCreated: 0, lostPost: 0 } } });
     expect(none).toContain("0회가 아니라 기록 없음");
     expect(none).not.toContain("data-zero-result-report");
+  });
+
+  it("공개 페이지 요청의 접속 종류: class counts with start day, 기록 없음 before any record", async () => {
+    const base = { returns: 0, custodyFound: 0, staffedInstitutions: 0, campus: [], signIns: null, zeroResult: null };
+    const counts = { ai: 10, search: 5, social: 0, tool: 0, other_bot: 0, unknown: 0, human: 85 };
+    const html = await render({ extras: { ...base, botTraffic: { since: "2026-12-01", counts, total: 100, bots: 15 } } });
+    expect(html).toContain("공개 페이지 요청의 접속 종류");
+    expect(html).toContain("data-bot-traffic-report");
+    expect(html).toContain("15.0%");
+    expect(html).not.toMatch(/Googlebot|GPTBot/);
+
+    const none = await render({ extras: { ...base, botTraffic: { since: null, counts, total: 0, bots: 0 } } });
+    expect(none).toContain("0건이 아니라 기록 없음");
+    expect(none).not.toContain("data-bot-traffic-report");
   });
 
   it("반환 코호트: a young cohort is 진행 중, few completion times are 표본 부족, and nothing is 0% by default", async () => {

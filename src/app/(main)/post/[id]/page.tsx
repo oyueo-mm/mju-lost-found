@@ -33,6 +33,7 @@ import { ChevronRightIcon, ImageOffIcon, EyeIcon } from "@/components/icons";
 import { ExpandableDescription } from "@/components/post/ExpandableDescription";
 import { EverytimeOriginalLink } from "@/components/post/EverytimeOriginalLink";
 import { splitEverytimeLink } from "@/lib/posts/everytimeLink";
+import { isPostIndexable } from "@/lib/posts/indexPolicy";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
@@ -125,6 +126,8 @@ export async function generateMetadata({
       description,
       alternates: { canonical: `/post/${id}?type=${type}` },
       openGraph: { type: "article", title, description, siteName: t("brand.name") },
+      // 단계 4 G-3: 완료·오래된·사진 글은 색인 제외(기준은 posts/indexPolicy.ts).
+      ...(isPostIndexable(row) ? {} : { robots: { index: false, follow: false } }),
     };
   } catch (error) {
     console.error("Failed to build post metadata", error);
