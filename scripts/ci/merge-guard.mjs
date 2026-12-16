@@ -23,6 +23,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { evaluate } from "./merge-readiness.mjs";
+import { auditWorkflow, WORKFLOW_DIR } from "./workflow-audit.mjs";
 
 /**
  * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
@@ -76,6 +77,145 @@ export const isolationOn = (value) => value === "on";
 
 export const TASK_RECORD = /^docs\/tasks\/[^/]+\.json$/;
 
+/**
+ * Irreversible data changes stay the owner's merge whatever else is true (2026-12-16 owner policy). Migrations are
+ * applied to the Preview DB by the Preview deploy and later, with the owner's approval, to Production: a migration that
+ * drops, rewrites or deletes data, changes DB privileges/RLS, or edits/removes an already-written migration must not
+ * merge on an agent's verification alone.
+ *
+ * Allow-list, not block-list (fail-closed, PR #81 verification): a new migration merges without the owner only when
+ * EVERY statement is one of the additive forms in ADDITIVE_SQL. Anything else (DROP in any spelling, UPDATE/DELETE/
+ * MERGE, RENAME, type changes, functions, triggers, DO blocks, GRANT/REVOKE/ROLE, RLS, ...) is the owner's. SQL that
+ * cannot be tokenized for sure (dollar quotes, unterminated strings or comments) is the owner's too.
+ */
+export const MIGRATION_SQL = /^prisma\/migrations\/.+\.sql$/;
+
+const IDENT = String.raw`(?:"I"|[A-Z_][A-Z0-9_$]*)(?:\."I"|\.[A-Z_][A-Z0-9_$]*)?`;
+/** Whole statements (normalized: comments removed, strings → '', quoted identifiers → "I", upper case, single spaces). */
+export const ADDITIVE_SQL = [
+  new RegExp(String.raw`^CREATE TABLE (IF NOT EXISTS )?${IDENT} \(`),
+  new RegExp(String.raw`^CREATE (UNIQUE )?INDEX (CONCURRENTLY )?(IF NOT EXISTS )?(${IDENT} )?ON (ONLY )?${IDENT}`),
+  new RegExp(String.raw`^CREATE TYPE ${IDENT} AS ENUM \(`),
+  new RegExp(String.raw`^ALTER TYPE ${IDENT} ADD VALUE (IF NOT EXISTS )?''( (BEFORE|AFTER) '')?$`),
+  /^(BEGIN|COMMIT|START TRANSACTION)$/,
+];
+/** One action of `ALTER TABLE <t> a, b, ...`: adding a column or constraint, relaxing NOT NULL, setting a default. */
+const ADDITIVE_ALTER_ACTION = [
+  /^ADD .+/,
+  new RegExp(String.raw`^ALTER (COLUMN )?${IDENT} (DROP NOT NULL|SET DEFAULT .+)$`),
+];
+const ALTER_TABLE = new RegExp(String.raw`^ALTER TABLE (IF EXISTS )?(ONLY )?${IDENT} (.+)$`);
+
+/**
+ * Pure. Normalized statements of a SQL text, or null when it cannot be read for sure. Strings become '' and quoted
+ * identifiers "I" so nothing inside them counts; `--` and `/* *\/` comments are dropped.
+ */
+export function sqlStatements(sql) {
+  let out = "", i = 0;
+  const s = String(sql ?? "");
+  while (i < s.length) {
+    const c = s[i], n = s[i + 1];
+    if (c === "-" && n === "-") { const e = s.indexOf("\n", i); i = e < 0 ? s.length : e; out += " "; continue; }
+    if (c === "/" && n === "*") { const e = s.indexOf("*/", i + 2); if (e < 0) return null; i = e + 2; out += " "; continue; }
+    if (c === "$" && /^\$[A-Za-z_0-9]*\$/.test(s.slice(i))) return null; // dollar-quoted body (functions, DO): not read
+    if (c === "'") {
+      const backslash = /[Ee]$/.test(s.slice(0, i)) && !/[A-Za-z0-9_]$/.test(s.slice(0, i - 1));
+      let j = i + 1;
+      for (;;) {
+        if (j >= s.length) return null;
+        if (backslash && s[j] === "\\") { j += 2; continue; }
+        if (s[j] === "'") { if (s[j + 1] === "'") { j += 2; continue; } break; }
+        j++;
+      }
+      out += "''"; i = j + 1; continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      for (;;) {
+        if (j >= s.length) return null;
+        if (s[j] === '"') { if (s[j + 1] === '"') { j += 2; continue; } break; }
+        j++;
+      }
+      out += '"I"'; i = j + 1; continue;
+    }
+    out += c; i++;
+  }
+  return out.split(";").map((t) => t.replace(/\s+/g, " ").trim().toUpperCase()).filter(Boolean);
+}
+
+/** Split on commas outside parentheses. */
+function topLevelParts(text) {
+  const parts = [];
+  let depth = 0, cur = "";
+  for (const c of text) {
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) { parts.push(cur.trim()); cur = ""; } else cur += c;
+  }
+  parts.push(cur.trim());
+  return parts;
+}
+
+/** Pure. True when the normalized statement only adds schema (see ADDITIVE_SQL). */
+export function isAdditiveStatement(st) {
+  if (ADDITIVE_SQL.some((re) => re.test(st))) return true;
+  const m = ALTER_TABLE.exec(st);
+  if (!m) return false;
+  return topLevelParts(m[3]).every((a) => ADDITIVE_ALTER_ACTION.some((re) => re.test(a)));
+}
+
+/** Pure. Reasons (data:...) for the migration files of a PR; [] when none is touched or all are additive. */
+export function irreversibleDataChanges(files) {
+  const out = [];
+  for (const f of files ?? []) {
+    const names = [f.filename, f.previous_filename].filter(Boolean);
+    const p = names.find((n) => MIGRATION_SQL.test(n));
+    if (!p) continue;
+    if (f.status !== "added" || (f.previous_filename && f.previous_filename !== f.filename)) { out.push(`data:migration-${f.status ?? "changed"}:${p}`); continue; }
+    if (typeof f.patch !== "string") { out.push(`data:migration-unreadable:${p}`); continue; }
+    const added = f.patch.split("\n").filter((l) => /^\+/.test(l) && !/^\+\+\+/.test(l)).map((l) => l.slice(1)).join("\n");
+    const statements = sqlStatements(added);
+    if (!statements) { out.push(`data:migration-unparsed:${p}`); continue; }
+    if (!statements.every(isAdditiveStatement)) out.push(`data:non-additive-sql:${p}`);
+  }
+  return out;
+}
+
+/** Read one file at a ref through the contents API: text, or null when absent. Other errors throw. */
+async function readAt(ghGetAsync, repo, path, ref) {
+  try {
+    const c = await ghGetAsync(`repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`);
+    return Buffer.from(String(c.content ?? ""), c.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+  } catch (e) {
+    if (/HTTP 404|Not Found/i.test(String(e?.stderr ?? e?.message ?? ""))) return null;
+    throw e;
+  }
+}
+
+/**
+ * Audit every .github/workflows file the PR touches (workflow-audit.mjs) at the merge base and the head. Returns
+ * reasons (empty = every touched workflow is mechanically harmless), or [] when the PR touches no workflow. Any read
+ * error is a reason (fail-closed).
+ */
+export async function loadWorkflowAudit(repo, pr, files, ghGetAsync) {
+  const touched = (files ?? []).filter((f) => [f.filename, f.previous_filename].some((p) => p && /^\.github\/workflows\//.test(p)));
+  if (!touched.length) return [];
+  try {
+    const cmp = await ghGetAsync(`repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
+    const mergeBase = cmp.merge_base_commit?.sha;
+    if (!/^[0-9a-f]{40}$/.test(mergeBase ?? "")) return ["workflow:unreadable:merge-base"];
+    const out = [];
+    for (const f of touched) {
+      const base = f.status === "added" ? null : await readAt(ghGetAsync, repo, f.previous_filename ?? f.filename, mergeBase);
+      const head = f.status === "removed" ? null : await readAt(ghGetAsync, repo, f.filename, pr.head.sha);
+      out.push(...auditWorkflow(f.filename, base, head, { status: f.status, previous: f.previous_filename }));
+    }
+    return out;
+  } catch {
+    return ["workflow:unreadable:api"];
+  }
+}
+
 const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
 
 /**
@@ -104,15 +244,7 @@ export function approvalChange(path, baseText, headText) {
 export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
   const paths = [...new Set((files ?? []).flatMap((f) => [f.filename, f.previous_filename]).filter((p) => p && TASK_RECORD.test(p)))];
   if (!paths.length) return [];
-  const read = async (path, ref) => {
-    try {
-      const c = await ghGetAsync(`repos/${repo}/contents/${path}?ref=${ref}`);
-      return Buffer.from(String(c.content ?? ""), c.encoding === "base64" ? "base64" : "utf8").toString("utf8");
-    } catch (e) {
-      if (/HTTP 404|Not Found/i.test(String(e?.stderr ?? e?.message ?? ""))) return null;
-      throw e;
-    }
-  };
+  const read = (path, ref) => readAt(ghGetAsync, repo, path, ref);
   try {
     const cmp = await ghGetAsync(`repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
     const mergeBase = cmp.merge_base_commit?.sha;
@@ -135,15 +267,20 @@ export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
  * `isolation` (MJU_PREVIEW_ISOLATION=on): high stops being a reason by itself; infrastructure paths, an incomplete
  * file list and an empty file list still are (fail-closed).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any }} opts
  */
-export function ownerMergeReasons(readiness, { author, files, approvals = null, isolation = false }) {
+export function ownerMergeReasons(readiness, { author, files, approvals = null, isolation = false, workflows = null }) {
   const reasons = [];
   const names = (files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+  // A workflow file counts as infrastructure unless the workflow audit (loadWorkflowAudit, read from the base and the
+  // head by vercel's code) found nothing that widens it. Without an audit result every workflow stays infrastructure.
+  const auditedOk = (p) => WORKFLOW_DIR.test(p) && Array.isArray(workflows) && !workflows.some((w) => String(w).endsWith(`:${p}`) || /:unreadable:/.test(String(w)));
+  if (Array.isArray(workflows)) reasons.push(...workflows);
+  reasons.push(...irreversibleDataChanges(files));
   if (readiness.risk === "high") {
     if (!isolation) reasons.push("high");
     else {
-      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)));
+      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)) && !auditedOk(p));
       const partial = !names.length || (readiness.riskReasons ?? []).some((r) => /개만 읽음/.test(String(r)));
       if (partial) reasons.push("high:file-list-incomplete");
       else if (infra.length) reasons.push(`high:infra:${infra[0]}${infra.length > 1 ? `+${infra.length - 1}` : ""}`);
@@ -164,10 +301,10 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null, 
 /**
  * Pure. `readiness` = merge-readiness.evaluate(...).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any }} opts
  */
-export function guardDecision(readiness, { author, files, approvals = null, isolation = false }) {
-  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation });
+export function guardDecision(readiness, { author, files, approvals = null, isolation = false, workflows = null }) {
+  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation, workflows });
   const codes = (list) => list.map((x) => x.code).join(",");
   let state, description;
   if (readiness.blockers.length) { state = "failure"; description = `차단: ${codes(readiness.blockers)}`; }
@@ -216,6 +353,22 @@ export async function readIsolation(repo, ghGetAsync, env = process.env) {
   } catch { return false; }
 }
 
+/**
+ * Stalled auto-merge (2026-12-16, PR #77): auto-merge was on, the guard had posted `success` for the head, `verify`
+ * was green and GitHub reported the PR `clean` -- and GitHub never merged it (no event, no error on the PR). GitHub
+ * re-checks auto-merge when a required status arrives, so the scheduled run re-evaluates exactly these PRs and posts a
+ * fresh `merge-guard` status (the same decision code: it can still say pending/failure and switch auto-merge off).
+ * Nothing here merges or switches auto-merge on. Candidates: open, not draft, base vercel, auto-merge on, and quiet for
+ * `minMinutes` (a PR that just changed is still being handled by the event-driven runs). Pure.
+ * @param {any[]} prs  `GET pulls?state=open` items @param {number} now @param {number} [minMinutes]
+ */
+export function stalledAutoMerge(prs, now, minMinutes = 20) {
+  return (prs ?? [])
+    .filter((p) => p?.state === "open" && !p.draft && p.base?.ref === "vercel" && p.auto_merge != null)
+    .filter((p) => (now - Date.parse(p.updated_at ?? "")) / 60000 >= minMinutes)
+    .map((p) => p.number);
+}
+
 export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
@@ -229,7 +382,8 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   if (pr.head?.repo?.full_name !== repo) return `#${n}: fork PR, no status written (required check stays missing: owner merge)`;
   const r = evaluate(loaded);
   const approvals = await loadApprovalChanges(repo, pr, files, ghGetAsync);
-  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation });
+  const workflows = await loadWorkflowAudit(repo, pr, files, ghGetAsync);
+  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation, workflows });
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;
@@ -248,17 +402,20 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const apply = args.includes("--apply") && switchOn;
   let numbers = [];
   if (val("--pr")) numbers = [Number(val("--pr"))];
-  else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
+  else if (args.includes("--stalled")) {
+    // scheduled re-check of PRs whose auto-merge GitHub left hanging (stalledAutoMerge)
+    numbers = stalledAutoMerge(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`), Date.now());
+  } else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
     const sha = val("--sha");
     const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
     numbers = (prs ?? []).filter((p) => p.state === "open" && p.head?.sha === sha && p.base?.ref === "vercel").map((p) => p.number);
-  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> [--apply] [--repo owner/name]"); process.exit(2); }
+  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
   const isolation = await readIsolation(repo, ghGetAsync);
   if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
   for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
-  if (!numbers.length) lines.push("no open PR for this commit");
+  if (!numbers.length) lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : "no open PR for this commit");
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### merge-guard", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));

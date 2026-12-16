@@ -1,0 +1,110 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "AUTOMERGE-EXPAND",
+  "goal": "검증을 통과한 PR이 위험도만으로 소유자 병합에 걸리지 않게 자동 병합 범위를 넓힌다. 소유자 병합은 병합 정책 자체·권한 확대·보안 정책 완화·비가역 데이터 변경·비용·Production만 남기고, 자동화가 자신의 검증·승인 조건을 바꿔 우회하지 못하게 보호한다. pull_request_target startup_failure를 함께 해결한다.",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "PR 자동 병합 범위 확대",
+  "branch": "claude/project-thread-4wcnq2",
+  "prs": [80],
+  "head": null,
+  "scope": {
+    "files": [
+      ".github/workflows/merge-guard.yml",
+      ".github/workflows/auto-merge.yml",
+      ".github/workflows/pr-events.yml",
+      ".github/workflows/ci.yml",
+      ".github/tools/setup/automerge-setup.mjs",
+      "scripts/ci/workflow-audit.mjs",
+      "scripts/ci/merge-executor.mjs",
+      "scripts/ci/merge-guard.mjs",
+      "scripts/ci/merge-watch.mjs",
+      "scripts/ci/merge-readiness.mjs",
+      "scripts/ci/merge-queue.mjs",
+      "scripts/ci/github-read.mjs",
+      "scripts/ci/github-write.mjs",
+      "scripts/ci/verification.mjs",
+      "scripts/ci/trusted-commit.sh",
+      "scripts/ci/mergeExecutor.test.ts",
+      "scripts/ci/workflowPolicy.test.ts",
+      "scripts/ci/previewIsolation.test.ts",
+      "docs/operations/AUTO-MERGE.md",
+      "docs/operations/DELIVERY-POLICY.md",
+      "AGENTS.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "병합 정책·워크플로 권한·자기 우회 방지를 다루는 고난도 보안 설계(get_session으로 확인)",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "npx vitest run scripts/ci/", "result": "pass" },
+    { "name": "bash scripts/ci/verify.sh --skip-install", "result": "pass" },
+    { "name": "GITHUB_ACTIONS=true node scripts/ci/merge-executor.mjs (실제 열린 PR 대상 dry run)", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "high 심층 독립 검증: b446599 fail 4건(ci.yml·pr-events.yml YAML ` #` 잘림, ci.yml 게이트 약화 감사 누락, 파괴적 SQL 차단 목록 누락) → 수정 커밋 재검증 대기",
+    "status": "pending"
+  },
+  "approvals": [],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "병합 정책 자체 변경이라 소유자 병합(독립 검증 뒤). PR #80을 포함하므로 함께 병합 처리됨"
+  },
+  "deploy": { "target": "none", "state": "not_applicable", "blocked_by": null },
+  "wait": {
+    "kind": "user_action",
+    "detail": "병합 뒤 소유자 1회 설정(AUTO-MERGE.md 9-7장)",
+    "action": "PR 병합 → 소유자 PC에서 node .github/tools/setup/automerge-setup.mjs --apply (GitHub App 생성·설치 2회 클릭, environment automerge, MJU_AUTOMERGE=on)"
+  },
+  "checkpoint": "구현·테스트·문서 완료. 전체 품질 게이트·PR 생성·독립 검증 요청 단계",
+  "remaining": [
+    "high 심층 독립 검증(MJU-FIND-VERIFY)",
+    "소유자 병합과 1회 설정",
+    "설정 뒤 첫 자동 병합 실행 결과(#77·#71) 확인, merge-test 실제 동작 실측",
+    "#77 auto-merge 정체 원인은 미확정(같은 조건의 #70·#72·#76·#79는 정상 병합)"
+  ],
+  "next_steps": ["독립 검증 결과 반영", "설정 뒤 실행기 요약으로 #71·#75·#77·#78 진행 확인"],
+  "decisions": [
+    {
+      "what": "pull_request_target을 쓰지 않고 pull_request(PR events, 권한 없음)·CI의 workflow_run으로 merge-guard를 깨움",
+      "why": "startup_failure 원인은 공개 저장소의 pull_request_target 기본 제한(실행 화면 주석으로 확인). Actions 정책 완화 없이 해결"
+    },
+    {
+      "what": "병합은 GitHub auto-merge 대신 auto-merge.yml 실행기가 environment automerge(vercel 브랜치만)의 GitHub App 토큰으로 HEAD SHA 고정 병합",
+      "why": "GITHUB_TOKEN 병합은 vercel push CI·Preview 배포를 깨우지 않음. App은 Ruleset bypass가 아니라 필수 검사 verify·merge-guard를 그대로 통과해야 함"
+    },
+    {
+      "what": "PR 최신화는 브랜치 갱신이 아니라 최신 vercel과의 merge-test(ci.yml workflow_dispatch) 통과로 대신",
+      "why": "claude/**·기타 브랜치 Ruleset이 관리자 외 갱신을 막음. bypass를 늘리지 않음"
+    },
+    {
+      "what": "보호 대상 외 워크플로 변경은 workflow-audit.mjs(이벤트·권한·시크릿·environment·액션 고정·PR 코드 체크아웃·CI 게이트 유지) 통과 시 high 검증 후 자동 병합",
+      "why": "권한 확대·보안 완화가 없는 워크플로 변경까지 소유자에게 묻지 않게. 실패 시 닫힘(fail closed)"
+    },
+    {
+      "what": "ci.yml은 보호 워크플로(소유자 병합), 다른 워크플로는 게이트 이름(verify·merge-test·merge-guard·동적 이름) 작업 금지",
+      "why": "ci.yml이 필수 검사 verify와 merge-test 자체라 if·shell·줄 삭제로 비우는 변경을 텍스트 감사로 다 막을 수 없음(독립 검증 지적). 같은 이름의 검사가 필수 검사를 대신할 수 있음"
+    },
+    {
+      "what": "마이그레이션은 허용 목록(CREATE TABLE/INDEX/ENUM, ADD VALUE, ALTER TABLE ADD·DROP NOT NULL·SET DEFAULT)만 자동, 읽지 못하면 소유자",
+      "why": "차단 목록은 DROP 철자 변형·UPDATE AS·ALTER ROLE 등을 놓침(독립 검증 지적). 기존 84개 중 49개가 추가형으로 판정"
+    },
+    {
+      "what": "merge-test 성공은 vercel ci.yml workflow_dispatch 실행일 때만 인정, 병합 직전 vercel 끝 재확인",
+      "why": "같은 이름 검사 위조 차단, 판정 뒤 base가 움직인 조합 병합 방지(독립 검증 권장)"
+    },
+    {
+      "what": "수정된 MJU-FIND-VERIFY 댓글은 통과로 치지 않고, 마이그레이션 수정·삭제·파괴적 SQL은 소유자 병합",
+      "why": "자동화가 자신의 검증 기록을 고쳐 우회하지 못하게, 비가역 데이터 변경은 소유자 판단"
+    }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-16T07:38:00Z"
+}

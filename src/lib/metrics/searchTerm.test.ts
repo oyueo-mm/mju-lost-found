@@ -31,6 +31,18 @@ describe("searchTermOf: only vocabulary words are kept", () => {
     expect(searchTermOf("검정지갑")).toMatchObject({ term: "검정 지갑", exact: true });
     expect(searchTermOf("에어팟프로케이스")).toMatchObject({ term: "에어팟 프로 케이스", exact: true });
     expect(searchTermOf("지갑을")).toMatchObject({ term: "지갑", exact: true });
+    expect(searchTermOf("지갑이요")).toMatchObject({ term: "지갑", exact: true });
+    expect(searchTermOf("가방이요")).toMatchObject({ term: "가방", exact: true });
+    // at most two particles, and the second only after a word of 2+ characters
+    expect(searchTermOf("지갑을을을")).toMatchObject({ term: null, exact: false });
+  });
+
+  it("does not let a one-character word absorb a name made of particles", () => {
+    for (const name of ["공나은", "공가은", "천가을", "공도은"]) {
+      const found = searchTermOf(`${name} 학생증`);
+      expect(found?.term).toBe("학생증");
+      expect(found?.exact).toBe(false);
+    }
     expect(searchTermOf("에어팟이랑 충전기")).toMatchObject({ term: "에어팟 충전기", exact: true });
     expect(searchTermOf("키가")).toMatchObject({ term: "키", exact: true });
   });

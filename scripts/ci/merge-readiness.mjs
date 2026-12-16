@@ -22,14 +22,27 @@ import { findVerification } from "./verification.mjs";
 export const REQUIRED_CHECK = "verify";
 export const BASE_BRANCH = "vercel";
 export const HOLD_LABELS = new Set(["do-not-merge", "hold", "blocked", "needs-owner", "wip"]);
+
+/**
+ * Pure. Prerequisite PR numbers named in a PR body: lines `Depends-on: #12, #13` or `선행 PR: #12` (case-insensitive,
+ * at the start of a line). The PR itself is ignored. At most 10.
+ * @param {string | null | undefined} body @param {number | null} [self]
+ */
+export function dependsOn(body, self = null) {
+  const out = new Set();
+  for (const m of String(body ?? "").matchAll(/^[ \t>*-]*(?:depends[- ]on|선행\s*PR|선행)\s*:\s*([^\n]+)$/gim)) {
+    for (const n of m[1].matchAll(/#(\d{1,6})\b/g)) if (Number(n[1]) !== self) out.add(Number(n[1]));
+  }
+  return [...out].slice(0, 10);
+}
 const rank = (r) => RISKS.indexOf(r);
 
 /**
  * Pure. Inputs are GitHub REST objects (see github-read.loadPr).
- * @param {{pr: any, files: any[], checkRuns: any[], comments: any[], inherited?: any, commentsComplete?: boolean}} input
+ * @param {{pr: any, files: any[], checkRuns: any[], comments: any[], inherited?: any, commentsComplete?: boolean, dependencies?: any[]}} input
  * @returns {any}
  */
-export function evaluate({ pr, files, checkRuns, comments, inherited = null, commentsComplete = true }) {
+export function evaluate({ pr, files, checkRuns, comments, inherited = null, commentsComplete = true, dependencies = [] }) {
   const blockers = [], waiting = [];
   const add = (list, code, text) => list.push({ code, text });
   const head = pr.head?.sha;
@@ -46,6 +59,14 @@ export function evaluate({ pr, files, checkRuns, comments, inherited = null, com
   for (const l of labels) if (HOLD_LABELS.has(l)) add(blockers, "hold-label", `보류 라벨: ${l}`);
   if (pr.mergeable_state === "dirty" || pr.mergeable === false) add(blockers, "conflict", `${BASE_BRANCH}와 충돌`);
   else if (pr.mergeable === null || pr.mergeable === undefined || pr.mergeable_state === "unknown") add(waiting, "mergeable-unknown", "GitHub가 병합 가능 여부를 계산 중");
+
+  // Prerequisite PRs (`Depends-on: #N` in the PR body, dependsOn()): merge only after every one of them merged.
+  for (const d of dependencies ?? []) {
+    if (d.merged) continue;
+    if (d.error) add(waiting, "dependency-unreadable", `선행 PR #${d.number} 상태를 읽지 못함`);
+    else if (d.state === "closed") add(blockers, "dependency-closed", `선행 PR #${d.number}이 병합되지 않고 닫힘`);
+    else add(waiting, "dependency-open", `선행 PR #${d.number} 병합 대기`);
+  }
 
   const ci = (checkRuns ?? []).filter((c) => c.name === REQUIRED_CHECK).sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
   if (!ci) add(waiting, "ci-missing", `현재 HEAD에 ${REQUIRED_CHECK} 검사 없음`);

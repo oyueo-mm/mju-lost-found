@@ -16,7 +16,7 @@
  * Repository: --repo owner/name, else $GITHUB_REPOSITORY, else oyueo-mm/mju-lost-found.
  */
 import { evaluate } from "./merge-readiness.mjs";
-import { automationArmed, guardDecision, loadApprovalChanges, readIsolation } from "./merge-guard.mjs";
+import { automationArmed, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { ghGetAsync, loadPr, mapPool, repoFromArgs } from "./github-read.mjs";
 import { planQueue, renderPlan, primaryCause, CAUSES } from "./merge-queue.mjs";
 import { appendFileSync } from "node:fs";
@@ -27,7 +27,7 @@ export async function loadOpen(repo) {
   const isolation = await readIsolation(repo, ghGetAsync);
   const loaded = await mapPool(open, 4, async (p) => {
     const l = await loadPr(repo, p.number);
-    return { ...l, approvals: await loadApprovalChanges(repo, l.pr, l.files, ghGetAsync) };
+    return { ...l, approvals: await loadApprovalChanges(repo, l.pr, l.files, ghGetAsync), workflows: await loadWorkflowAudit(repo, l.pr, l.files, ghGetAsync) };
   });
   const filesByPr = {};
   const results = loaded.map((l, i) => {
@@ -36,7 +36,7 @@ export async function loadOpen(repo) {
     r.author = open[i].user?.login ?? null;
     r.automation = /^automation\//.test(open[i].head?.ref ?? "");
     r.autoMerge = open[i].auto_merge != null;
-    r.guard = guardDecision(r, { author: r.author, files: l.files, approvals: l.approvals, isolation });
+    r.guard = guardDecision(r, { author: r.author, files: l.files, approvals: l.approvals, isolation, workflows: l.workflows });
     filesByPr[r.number] = (l.files ?? []).map((f) => f.filename);
     return r;
   });
@@ -69,7 +69,7 @@ async function enable(repo, numbers, apply) {
   for (const n of numbers) {
     const loaded = await loadPr(repo, n);
     const r = evaluate(loaded);
-    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync), isolation });
+    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync), isolation, workflows: await loadWorkflowAudit(repo, loaded.pr, loaded.files, ghGetAsync) });
     if (!d.autoEligible) { out.push(`#${n} not eligible: ${d.description}`); continue; }
     if (!apply || !arm.armed) { out.push(`#${n} eligible: would switch auto-merge on (dry run) — ${d.description}`); continue; }
     enableAutoMerge(repo, n);

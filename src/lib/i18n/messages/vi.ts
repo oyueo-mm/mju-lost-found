@@ -75,6 +75,7 @@ export const vi: Dictionary = {
   "footer.link.privacy": "Chính sách bảo mật",
   "footer.link.community": "Quy tắc cộng đồng",
   "footer.link.accountGuide": "Hướng dẫn tài khoản",
+  "footer.link.findGuide": "Cách tìm đồ thất lạc",
   "footer.link.feedback": "Góp ý cải thiện dịch vụ",
   "footer.link.organizationGuide": "Hướng dẫn dành cho tổ chức",
 
