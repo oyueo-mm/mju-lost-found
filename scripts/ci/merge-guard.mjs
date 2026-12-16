@@ -216,6 +216,22 @@ export async function readIsolation(repo, ghGetAsync, env = process.env) {
   } catch { return false; }
 }
 
+/**
+ * Stalled auto-merge (2026-12-16, PR #77): auto-merge was on, the guard had posted `success` for the head, `verify`
+ * was green and GitHub reported the PR `clean` -- and GitHub never merged it (no event, no error on the PR). GitHub
+ * re-checks auto-merge when a required status arrives, so the scheduled run re-evaluates exactly these PRs and posts a
+ * fresh `merge-guard` status (the same decision code: it can still say pending/failure and switch auto-merge off).
+ * Nothing here merges or switches auto-merge on. Candidates: open, not draft, base vercel, auto-merge on, and quiet for
+ * `minMinutes` (a PR that just changed is still being handled by the event-driven runs). Pure.
+ * @param {any[]} prs  `GET pulls?state=open` items @param {number} now @param {number} [minMinutes]
+ */
+export function stalledAutoMerge(prs, now, minMinutes = 20) {
+  return (prs ?? [])
+    .filter((p) => p?.state === "open" && !p.draft && p.base?.ref === "vercel" && p.auto_merge != null)
+    .filter((p) => (now - Date.parse(p.updated_at ?? "")) / 60000 >= minMinutes)
+    .map((p) => p.number);
+}
+
 export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
@@ -248,17 +264,20 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const apply = args.includes("--apply") && switchOn;
   let numbers = [];
   if (val("--pr")) numbers = [Number(val("--pr"))];
-  else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
+  else if (args.includes("--stalled")) {
+    // scheduled re-check of PRs whose auto-merge GitHub left hanging (stalledAutoMerge)
+    numbers = stalledAutoMerge(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`), Date.now());
+  } else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
     const sha = val("--sha");
     const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
     numbers = (prs ?? []).filter((p) => p.state === "open" && p.head?.sha === sha && p.base?.ref === "vercel").map((p) => p.number);
-  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> [--apply] [--repo owner/name]"); process.exit(2); }
+  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
   const isolation = await readIsolation(repo, ghGetAsync);
   if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
   for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
-  if (!numbers.length) lines.push("no open PR for this commit");
+  if (!numbers.length) lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : "no open PR for this commit");
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### merge-guard", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));

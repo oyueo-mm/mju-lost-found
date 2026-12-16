@@ -17,6 +17,7 @@
 #   workflow_run         CI finished
 #   issue_comment        a verification record was posted, edited or deleted by the OWNER (others' comments never
 #                        count and must not be able to cancel a running guard)
+#   schedule             re-check PRs whose auto-merge is on but GitHub has not merged them (--stalled)
 # Fork PRs are never written to (scripts/ci/merge-guard.mjs): the required status stays missing = owner merge.
 name: Merge guard
 
@@ -29,19 +30,24 @@ on:
     types: [completed]
   issue_comment:
     types: [created, edited, deleted]
+  # Stalled auto-merge (scripts/ci/merge-guard.mjs stalledAutoMerge): every 30 minutes, re-evaluate only the PRs whose
+  # auto-merge is on and that have been quiet for 20 minutes, and post a fresh status so GitHub re-checks them.
+  schedule:
+    - cron: "11,41 * * * *"
 
 permissions: {}
 
 # One group per PR for all three events, so the newest run (which re-reads the PR as it is now) wins and an older run
 # cannot overwrite a newer status. workflow_run of a fork PR has no PR list: it falls back to the SHA and writes nothing.
+# The scheduled re-check has its own group (github.event_name = schedule).
 concurrency:
-  group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+  group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || github.event_name }}
   cancel-in-progress: true
 
 jobs:
   guard:
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'pull_request_target' || github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
       github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, 'MJU-FIND-VERIFY'))
@@ -77,7 +83,9 @@ jobs:
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           if [ ! -f scripts/ci/merge-guard.mjs ]; then echo "vercel has no merge-guard.mjs yet: nothing to do"; exit 0; fi
-          if [ "$EVENT" = "workflow_run" ]; then
+          if [ "$EVENT" = "schedule" ]; then
+            node scripts/ci/merge-guard.mjs --stalled --apply
+          elif [ "$EVENT" = "workflow_run" ]; then
             node scripts/ci/merge-guard.mjs --sha "$RUN_SHA" --apply
           else
             node scripts/ci/merge-guard.mjs --pr "$PR_NUMBER" --apply

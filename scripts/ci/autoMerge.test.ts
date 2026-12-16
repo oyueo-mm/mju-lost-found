@@ -2,7 +2,7 @@
 // Pure functions only: no network, no gh.
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
-import { guardDecision, ownerMergeReasons, automationArmed } from "./merge-guard.mjs";
+import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge } from "./merge-guard.mjs";
 import { enableCandidates } from "./merge-watch.mjs";
 import { findVerification, parseVerification } from "./verification.mjs";
 import { judge, parseBump, compareVersions, actionPins } from "./dependabot-cleanup.mjs";
@@ -99,6 +99,29 @@ describe("merge-guard decision", () => {
   it("enable candidates skip PRs already on and PRs needing the owner", () => {
     const g = (autoEligible: boolean) => ({ autoEligible, owner: [] });
     expect(enableCandidates([{ number: 1, guard: g(true), autoMerge: false }, { number: 2, guard: g(true), autoMerge: true }, { number: 3, guard: g(false), autoMerge: false }])).toEqual([1]);
+  });
+});
+
+describe("stalled auto-merge re-check (scheduled merge-guard)", () => {
+  const now = Date.parse("2026-12-16T06:30:00Z");
+  const pr = (number: number, extra: object = {}) => ({
+    number, state: "open", draft: false, base: { ref: "vercel" }, auto_merge: { merge_method: "merge" }, updated_at: "2026-12-15T22:48:16Z", ...extra,
+  });
+  it("picks only open, non-draft vercel PRs with auto-merge on that have been quiet for 20 minutes", () => {
+    expect(stalledAutoMerge([
+      pr(77),
+      pr(1, { auto_merge: null }),
+      pr(2, { draft: true }),
+      pr(3, { base: { ref: "main" } }),
+      pr(4, { state: "closed" }),
+      pr(5, { updated_at: "2026-12-16T06:20:00Z" }),
+      pr(6, { updated_at: "2026-12-16T06:10:00Z" }),
+    ], now)).toEqual([77, 6]);
+  });
+  it("nothing for an empty or missing list, or an unreadable time", () => {
+    expect(stalledAutoMerge([], now)).toEqual([]);
+    expect(stalledAutoMerge(null as unknown as [], now)).toEqual([]);
+    expect(stalledAutoMerge([pr(7, { updated_at: undefined })], now)).toEqual([]);
   });
 });
 

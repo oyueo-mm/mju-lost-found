@@ -70,6 +70,8 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 - fail-closed: 새 커밋에는 상태가 없다 → 필수 검사 미충족. 포크 PR에는 쓰지 않는다 → 소유자 병합. GitHub가 병합 가능 여부를 늦게 계산하면 최대 3회(4초 간격) 다시 읽는다.
 - auto-merge가 켜진 PR이 더 이상 적격이 아니면 auto-merge를 끈다(GraphQL, Actions 안에서만). 소유자 우회 권한이 auto-merge에 적용되는지에 대한 GitHub 동작이 문서로 확인되지 않아(커뮤니티 보고만 있음) 필수 상태와 끄기를 함께 둔다.
 - 휴면: 저장소 변수 `MJU_MERGE_GUARD`가 `on`이 아니면 판정만 하고 작업 요약에 적는다.
+- **auto-merge 정체 재판정(2026-12-16)**: PR #77은 auto-merge 켜짐 → merge-guard `success`(현재 HEAD 검증) → `verify` 성공 → `mergeable_state=clean`까지 갖췄는데도 8시간 넘게 병합되지 않았다. PR 타임라인에는 `auto_merge_enabled`만 있었고 실패·해제 이벤트는 없었다. Ruleset(strict 아님, 필수 상태 `verify`·`merge-guard`, 필수 리뷰 0)과 커밋 작성자·서명은 같은 시각에 병합된 #70·#76과 같았다. 확인된 차이는 순서 하나다. #77은 auto-merge를 켠 다음 상태가 success로 바뀌었는데, 그 상태 이벤트 뒤에 GitHub가 병합을 시도하지 않았다. GitHub는 필수 상태가 들어올 때 auto-merge를 다시 확인하므로, `schedule`(30분마다) 실행이 `merge-guard.mjs --stalled --apply`로 auto-merge가 켜져 있고 20분 넘게 변화가 없는 열린 `vercel` PR만 골라 같은 판정 코드로 상태를 다시 올린다. 이 실행은 병합하지 않고 auto-merge를 켜지도 않는다. 판정이 달라졌으면 pending/failure를 달고 auto-merge를 끈다. 두 번 넘게 재판정한 뒤에도 남는 PR은 `merge-watch report`의 "N분 넘게 병합 가능한 채 대기" 목록에 남아 소유자 병합으로 넘어간다. 재판정으로 실제 병합이 일어나는지는 이 변경이 `vercel`에 들어간 뒤 첫 정체 사례에서 확인한다(미실측).
+- **알려진 결함(미해결, 2026-12-16 조회)**: `pull_request_target` 이벤트 실행은 2026-12-08부터 모두 `startup_failure`다(작업 0개). 그래서 새 커밋 직후의 판정·auto-merge 끄기는 실제로 CI 완료(`workflow_run`)나 검증 댓글(`issue_comment`) 때에만 일어난다. 새 HEAD에는 상태가 없어 필수 검사가 미충족이므로(fail-closed) 잘못 병합되지는 않는다. 다만 위 "새 HEAD를 CI 몇 분 전에 판정" 설명은 지금 동작과 다르다. 원인 조사는 Actions 설정(허용 액션·`pull_request_target` 정책) 조회가 필요해 소유자 몫이다.
 
 ### 3-4. auto-merge 켜기 (`merge-watch.mjs enable|drain --apply`)
 

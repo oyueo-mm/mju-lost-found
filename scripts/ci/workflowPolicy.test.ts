@@ -72,6 +72,13 @@ describe("workflow policy", () => {
     expect(t).toMatch(/workflows:\s*\[CI\]/);
   });
 
+  it("merge-guard: the schedule only re-checks stalled auto-merge (no other mode, no merge)", () => {
+    const t = code(workflows.find((w) => w.name === "merge-guard.yml")!.text);
+    expect(t).toMatch(/schedule:\s*\n\s*- cron:/);
+    const run = t.slice(t.indexOf('if [ "$EVENT" = "schedule" ]'));
+    expect(run.split("\n")[1].trim()).toBe("node scripts/ci/merge-guard.mjs --stalled --apply");
+  });
+
   it("only the three automation scripts import the write helpers", () => {
     const dir = join(process.cwd(), "scripts", "ci");
     const users = readdirSync(dir).filter((f) => /\.mjs$/.test(f) && f !== "github-write.mjs" && /github-write\.mjs/.test(readFileSync(join(dir, f), "utf8"))).sort();
