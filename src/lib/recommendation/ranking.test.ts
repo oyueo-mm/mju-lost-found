@@ -106,5 +106,7 @@ describe("adopted settings", () => {
     expect(RECOMMENDATION_PROXIMITY_WEIGHTS).toEqual(W);
     expect(RECOMMENDATION_RANKING_ID.startsWith(AI_SIMILARITY_SCALE_ID)).toBe(true);
     expect(RECOMMENDATION_RANKING_ID).not.toBe(AI_SIMILARITY_SCALE_ID);
+    // The minimum decides which candidates may be reordered, so it is part of the cached ranking's identity.
+    expect(RECOMMENDATION_RANKING_ID).toBe(`${AI_SIMILARITY_SCALE_ID}|m6:campus=-0.1:window=0.03/7:min=0.35`);
   });
 });

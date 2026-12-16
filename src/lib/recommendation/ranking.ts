@@ -51,10 +51,12 @@ export type ProximityWeights = {
 // 앱이 쓰는 값. null 이면 근접도 미적용(D3 순서 그대로).
 export const RECOMMENDATION_PROXIMITY_WEIGHTS: ProximityWeights | null = { differentCampus: -0.1, withinWindow: 0.03, windowDays: 7 };
 
-// 추천 캐시(MatchCandidateCache)에 적는 순위 계산 식별자. D3 척도나 근접도
-// 설정이 바뀌면 값이 달라져 이전 캐시 행은 읽을 때 자연히 무효(재계산)가 된다.
+// 추천 캐시(MatchCandidateCache)에 적는 순위 계산 식별자. D3 척도, 근접도
+// 설정, 재정렬 범위를 정하는 최소값이 바뀌면 값이 달라져 이전 캐시 행은 읽을
+// 때 자연히 무효(재계산)가 된다. 근접도를 끄면 저장 순위가 D3 순서 그대로라
+// 최소값은 읽을 때만 적용되므로(applyRecommendationMinimum) 식별자에 넣지 않는다.
 export const RECOMMENDATION_RANKING_ID = RECOMMENDATION_PROXIMITY_WEIGHTS
-  ? `${AI_SIMILARITY_SCALE_ID}|m6:campus=${RECOMMENDATION_PROXIMITY_WEIGHTS.differentCampus}:window=${RECOMMENDATION_PROXIMITY_WEIGHTS.withinWindow}/${RECOMMENDATION_PROXIMITY_WEIGHTS.windowDays}`
+  ? `${AI_SIMILARITY_SCALE_ID}|m6:campus=${RECOMMENDATION_PROXIMITY_WEIGHTS.differentCampus}:window=${RECOMMENDATION_PROXIMITY_WEIGHTS.withinWindow}/${RECOMMENDATION_PROXIMITY_WEIGHTS.windowDays}:min=${RECOMMENDATION_MIN_AI_SIMILARITY}`
   : AI_SIMILARITY_SCALE_ID;
 
 const DAY_MS = 86_400_000;
