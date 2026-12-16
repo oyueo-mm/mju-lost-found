@@ -2,12 +2,12 @@
   "schema": "mju-find-task-v1",
   "id": "S4-BUNDLE1",
   "goal": "단계 4 권장 1차 묶음(docs/SERVICE_IMPROVEMENT_CANDIDATES.md 5장)을 측정 → 전환 → 공급·노출 순서로 작은 PR로 구현한다. 측정 안 한 지표는 만들지 않고, 새 지표는 관리자 대시보드(PR #55 구조)에 통합하며, 개인정보 최소 수집을 지킨다. 단계 3 출시 브랜치(claude/release-stage3)와 섞지 않고 Production은 승인 전 금지.",
-  "status": "in_progress",
+  "status": "review",
   "priority": "P1",
   "risk": "high",
   "thread": "단계 4 1차 개선 묶음 구현",
   "branch": "claude/project-thread-uz3u8v-*",
-  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75, 76, 77, 78],
+  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75, 76, 77, 78, 79, 80],
   "head": null,
   "scope": {
     "files": [
@@ -47,26 +47,25 @@
     { "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,return-route,guide,share-metadata,photo-mask,quick-register,deferred-auth-draft", "result": "pass" }
   ],
   "verification": {
-    "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글)과 vercel 병합 head 승계 검증: #61·#64·#67·#68·#69·#70·#71·#72·#76·#77 pass. #75는 모자이크 복원 가능(fail) → 불투명 검정 채우기로 수정 후 pass, 최신 head 승계 대기. #78 심층 pass, 권고 테스트 커밋 승계 대기",
-    "status": "pending"
+    "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글)과 vercel 병합 head 승계 검증: #61·#64·#67·#68·#69·#70·#71·#72·#76·#77 pass. #75는 모자이크 복원 가능(fail) → 불투명 검정 채우기로 수정 후 pass, 병합 head bd73758 승계 pass. #78 심층 pass, 병합 head cf8a683 승계 pass. #80(merge-guard 정체 재판정) 2b272b7 pass",
+    "status": "passed",
+    "sha": "cf8a683d90ce432f6e7344ba5ed5a55f151c5b44"
   },
   "approvals": [],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "병합: #61·#64·#67·#68·#69·#70·#72·#73·#74·#76(에브리타임 #73·#74 포함). #77 auto-merge 등록. 소유자 병합 대기(high): #71(G-1·G-2), #75(O-2). #78(O-1)은 #75 위 Draft"
+    "state": "merged",
+    "blocked_by": null
   },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(하루 6회 상한). 측정 지표 Preview 확인은 인증된 Claude in Chrome 필요" },
-  "wait": { "kind": "user_action", "detail": "high PR은 소유자 병합 규칙", "action": "PR #71·#75 병합(하나를 병합하면 다른 하나는 localeParity 한 줄 재조정 뒤 승계 검증)" },
-  "checkpoint": "측정(R-1·S-2·C-1·R-2) → 전환(S-1·R-3·M-2) → 공급·노출(G-1·G-2·E-1·O-2·O-1) PR 모두 작성. 남은 것은 #71·#75 소유자 병합과 #78 base 전환",
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "자동 Preview 하루 6회 상한(2026-12-15 17:33~19:24Z 6회)으로 #71·#75·#77·#78 병합 뒤 배포가 건너뛰어짐. 상한이 풀린 뒤 다음 vercel 앱 변경 Push 때 마지막 Preview(4db1169) 이후 변경이 함께 배포됨. 측정 지표 Preview 확인은 인증된 Claude in Chrome 필요" },
+  "wait": { "kind": "user_action", "detail": "Preview 실사용 검증(인증 계정·실기기)", "action": "Preview 실사용 검증 18항목(관리자 지표 5, 학생 화면 7, 담당자 화면 4, 검색 엔진 2) — 목록은 소유자에게 전달함" },
+  "checkpoint": "측정(R-1·S-2·C-1·R-2) → 전환(S-1·R-3·M-2) → 공급·노출(G-1·G-2·E-1·O-2·O-1) 모두 vercel 병합(2026-12-16, #71·#75·#77·#78은 병합 실행기). Production 미반영",
   "remaining": [
-    "#75 병합 뒤 #78 base를 vercel로 바꾸고 최신 vercel 병합 → Draft 해제 → 승계 검증",
-    "localeParity 키 수: #71(+1)·#75(+8)·#78(+2)가 같은 줄을 바꿈. 병합 순서대로 남은 PR을 맞춤",
     "Preview에서 측정 지표(검색 성공 KPI, 반환 코호트, 반환 경로, 상태 확인 알림, 0건 화면 행동) 확인: 인증된 Claude in Chrome",
     "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)",
     "개인정보처리방침 반영 여부 판단: R-2 반환 경로 선택(익명 일별 합계), S-1·R-3 고정 이름 합계",
     "O-1 이미지 기반 카테고리 추천: 소유자 결정으로 보류. 실제 담당자 이용 데이터와 의견을 확보한 뒤 검토"
   ],
-  "next_steps": ["소유자 병합 결과에 따라 parity·충돌 조정", "#78 base 전환"],
+  "next_steps": ["Preview 배포 반영 확인", "Preview 실사용 검증(소유자)", "단계 4 다음 묶음은 소유자 선택(SERVICE_IMPROVEMENT_CANDIDATES.md 8장)"],
   "decisions": [
     {
       "what": "S-2 검색 성공을 검색 화면 보기 → 같은 탭 30분 안 첫 상세 보기(검색 1회당 최대 1번)로 정의하고 고정 이름 카운터 두 개만 추가",
@@ -110,5 +109,5 @@
     }
   ],
   "metrics": { "owner_questions": 1, "manual_interventions": 0 },
-  "updated_at": "2026-12-15T22:45:00Z"
+  "updated_at": "2026-12-16T11:50:00Z"
 }
