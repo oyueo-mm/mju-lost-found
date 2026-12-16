@@ -1,6 +1,7 @@
 // Preview smoke (scripts/e2e/preview-smoke.mjs): where the bypass key may go, and what counts as a failure.
 import { describe, expect, it } from "vitest";
-import { checkBase, extractKey, judge, isNoise, summarize, VIEWS, PAGES } from "./preview-smoke.mjs";
+import { readFileSync } from "node:fs";
+import { checkBase, extractKey, judge, isNoise, summarize, bypassCookies, newSmokeContext, VIEWS, PAGES } from "./preview-smoke.mjs";
 
 describe("checkBase", () => {
   it("sends the bypass key only to Preview hosts of mju-find-preview", () => {
@@ -31,6 +32,42 @@ describe("extractKey", () => {
     expect(extractKey({ protectionBypass: { "bad key!": { scope: "automation-bypass" } } })).toBeNull();
     expect(extractKey({})).toBeNull();
     expect(extractKey(null)).toBeNull();
+  });
+});
+
+describe("the key never enters the browser (2026-12-16 #115 verification B1)", () => {
+  const base = "https://mju-lost-found-preview.vercel.app";
+  const fakeBrowser = () => {
+    const seen = { options: [] as unknown[], cookies: [] as unknown[] };
+    const browser = {
+      newContext: async (o: unknown) => { seen.options.push(o); return { addCookies: async (c: unknown[]) => { seen.cookies.push(...c); } }; },
+    };
+    return { browser, seen };
+  };
+
+  it("keeps only Vercel bypass cookies with a plain token value", () => {
+    expect(bypassCookies([
+      "_vercel_jwt=eyJhbGciOi.J9-x_y; Path=/; Secure; HttpOnly; SameSite=Lax",
+      "other=1; Path=/",
+      "_vercel_jwt=bad value; Path=/",
+      "  _vercel_x=abc",
+    ])).toEqual([{ name: "_vercel_jwt", value: "eyJhbGciOi.J9-x_y" }, { name: "_vercel_x", value: "abc" }]);
+    expect(bypassCookies(undefined as unknown as string[])).toEqual([]);
+  });
+
+  it("context carries no header; cookies are host-only for the Preview base", async () => {
+    const { browser, seen } = fakeBrowser();
+    await newSmokeContext(browser, VIEWS[0], base, [{ name: "_vercel_jwt", value: "t" }]);
+    expect(seen.options[0]).not.toHaveProperty("extraHTTPHeaders");
+    expect(JSON.stringify(seen.options[0])).not.toMatch(/bypass/i);
+    expect(seen.cookies).toEqual([{ name: "_vercel_jwt", value: "t", url: base, secure: true, httpOnly: true, sameSite: "Lax" }]);
+    expect(seen.cookies[0]).not.toHaveProperty("domain");
+  });
+
+  it("the script sets no browser-wide header and routes nothing", () => {
+    const src = readFileSync(new URL("./preview-smoke.mjs", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(src).not.toMatch(/extraHTTPHeaders|setExtraHTTPHeaders|\.route\(/);
+    expect(src.match(/x-vercel-protection-bypass/g)).toHaveLength(1); // the single Node fetch to the checked host
   });
 });
 

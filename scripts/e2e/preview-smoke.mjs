@@ -10,9 +10,14 @@
  *   node scripts/e2e/preview-smoke.mjs --extract-key <vercel project json>   prints the automation bypass key, or nothing
  *
  * Runs at the end of deploy-preview.yml (owner switch MJU_PREVIEW_SMOKE=on) where the Vercel deployment-protection
- * bypass key is read with the Preview project's own token BEFORE Playwright is installed. The key goes ONLY to the
- * Preview hosts below and is never printed by the smoke run. Nothing is uploaded: this repository and its logs are
- * public and Preview pages show test posts, so the log carries statuses and counts, not page text or screenshots.
+ * bypass key is read with the Preview project's own token BEFORE Playwright is installed. The key never enters the
+ * browser: ONE Node request to the checked Preview host (/api/version, redirects not followed) sends it and asks Vercel
+ * for its bypass cookie; the version check and Chromium then use only that cookie, bound to the Preview host. A browser-wide header would ride on every
+ * request of the page, cross-origin images and scripts included (Supabase Storage fallback images; 2026-12-16
+ * verification of #115, reproduced with a local Chromium), and route-level headers follow redirects off the host.
+ * No cookie issued = FAIL without opening the browser. The key is never printed. Nothing is uploaded: this repository
+ * and its logs are public and Preview pages show test posts, so the log carries statuses and counts, not page text or
+ * screenshots.
  * Signed-in pages (Google OAuth) are out of scope: no real account session is placed in Actions. Exit 1 on a failure.
  * Playwright is resolved from PLAYWRIGHT_MODULE (a directory with node_modules/playwright) or the normal lookup.
  */
@@ -45,6 +50,32 @@ export function extractKey(project) {
   const entries = Object.entries(project?.protectionBypass ?? {});
   const hit = entries.find(([, v]) => v?.scope === "automation-bypass");
   return hit && /^[A-Za-z0-9]{16,64}$/.test(hit[0]) ? hit[0] : null;
+}
+
+/**
+ * Pure. Vercel's bypass cookies from the Set-Cookie lines of the keyed /api/version response: only `_vercel*` names
+ * with a plain token value. The browser gets these, bound to the Preview host, never the key itself.
+ */
+export function bypassCookies(setCookies) {
+  const out = [];
+  for (const line of setCookies ?? []) {
+    const m = /^\s*(_vercel[A-Za-z0-9_]*)=([A-Za-z0-9._~+/=-]{1,4096})\s*(?:;|$)/.exec(String(line));
+    if (m) out.push({ name: m[1], value: m[2] });
+  }
+  return out;
+}
+
+/** Pure. Playwright context options: never carries a header (no key, no cookie); cookies are added per host. */
+export function contextOptions(view) {
+  return { viewport: { width: view.width, height: view.height }, isMobile: view.mobile, hasTouch: view.mobile, colorScheme: view.scheme, locale: "ko-KR" };
+}
+
+/** A browser context for one view. Host-only cookies (url, no domain): Chromium sends them to `base` alone. */
+export async function newSmokeContext(browser, view, base, cookies) {
+  const context = await browser.newContext(contextOptions(view));
+  const secure = base.startsWith("https:");
+  if (cookies.length) await context.addCookies(cookies.map((c) => ({ ...c, url: base, secure, httpOnly: true, sameSite: "Lax" })));
+  return context;
 }
 
 /** Pure. One page×view result → failure reasons (empty = pass). Only counts and code-level messages, never page text. */
@@ -97,21 +128,33 @@ async function main() {
   if (expected && !/^[0-9a-f]{40}$/.test(expected)) throw new Error("--expect-sha must be 40 hex");
   const key = keyFile ? readFileSync(keyFile, "utf8").trim() : null;
   if (keyFile && !/^[A-Za-z0-9]{16,64}$/.test(key ?? "")) throw new Error("bypass key file is empty or malformed");
-  const headers = key ? { "x-vercel-protection-bypass": key, "x-vercel-set-bypass-cookie": "samesitenone" } : {};
+  // the only request that carries the key: Node → the checked Preview host, redirects not followed
+  const headers = key ? { "x-vercel-protection-bypass": key, "x-vercel-set-bypass-cookie": "true" } : {};
   if (shots) mkdirSync(shots, { recursive: true });
+
+  // Vercel may answer the cookie request with a redirect to the same URL: read Set-Cookie, never follow
+  const cookieRes = key ? await fetch(`${base}/api/version`, { headers, redirect: "manual" }) : null;
+  const cookies = cookieRes ? bypassCookies(cookieRes.headers.getSetCookie?.() ?? []) : [];
+  // the version check then uses the cookie alone, so it also proves the cookie opens the deployment
+  const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  const versionRes = await fetch(`${base}/api/version`, { headers: cookieHeader ? { cookie: cookieHeader } : {}, redirect: "manual" });
+  const versionBody = versionRes.ok ? await versionRes.json().catch(() => ({})) : {};
+  const version = { status: versionRes.status, gitSha: versionBody.gitSha ?? null, expected };
+  if (key && !cookies.length) {
+    const text = `### Preview smoke FAIL\n\n- bypass cookie request ${cookieRes?.status}: Vercel issued no bypass cookie, browser not opened (the key is never given to the browser)`;
+    console.log(text);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n");
+    process.exit(1);
+  }
 
   const require = createRequire(process.env.PLAYWRIGHT_MODULE ? join(process.env.PLAYWRIGHT_MODULE, "x.js") : import.meta.url);
   const { chromium } = require("playwright");
-
-  const versionRes = await fetch(`${base}/api/version`, { headers, redirect: "manual" });
-  const versionBody = versionRes.ok ? await versionRes.json().catch(() => ({})) : {};
-  const version = { status: versionRes.status, gitSha: versionBody.gitSha ?? null, expected };
 
   const browser = await chromium.launch();
   const results = [];
   try {
     for (const v of VIEWS) {
-      const context = await browser.newContext({ viewport: { width: v.width, height: v.height }, isMobile: v.mobile, hasTouch: v.mobile, colorScheme: v.scheme, locale: "ko-KR", extraHTTPHeaders: headers });
+      const context = await newSmokeContext(browser, v, base, cookies);
       for (const path of PAGES) {
         const page = await context.newPage();
         const pageErrors = [];

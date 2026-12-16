@@ -88,11 +88,12 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 
 대안(보호 워크플로 변경이라 high 독립 검증 뒤 소유자 병합): `deploy-preview.yml`의 배포 작업 끝에서, 방금 배포·커밋 확인을 마친 그 배포 URL을 `scripts/e2e/preview-smoke.mjs`가 Chromium으로 연다. 로그인 없는 화면 7개(홈·분실·습득·검색·안내·처리방침·약관)를 휴대폰 320·다크 390·데스크톱 1440에서 열어 상태 코드, 페이지 예외, 콘솔 오류 수, 가로 넘침, `/api/version` 커밋 일치를 확인한다.
 
-- 우회 키는 그 Preview 프로젝트 한정 토큰으로 프로젝트 정보에서 읽는다(기존 hosted 회귀 스크립트와 같은 원천). 키를 읽은 **뒤에** Playwright를 설치하고, 그 뒤 단계에는 시크릿을 주지 않는다. 키는 `mju-find-preview` 호스트에만 보낸다(`checkBase`).
+- 우회 키는 그 Preview 프로젝트 한정 토큰으로 프로젝트 정보에서 읽는다(기존 hosted 회귀 스크립트와 같은 원천). 키를 읽은 **뒤에** Playwright를 설치하고, 그 뒤 단계에는 시크릿을 환경 변수로 주지 않는다(키 파일은 디스크에 있고 마지막 단계가 지운다).
+- 키는 **브라우저에 넣지 않는다.** Node가 검사한 Preview 호스트(`checkBase`)의 `/api/version`에 한 번만 키와 `x-vercel-set-bypass-cookie`를 보내고(리디렉션 따라가지 않음), 받은 `_vercel*` 쿠키만 쓴다. `/api/version` 커밋 확인은 그 쿠키만으로 다시 요청하고(쿠키가 실제로 열리는지 함께 확인), Chromium에는 그 호스트 전용(`url` 지정, `domain` 없음)으로 넣는다. 처음 안(브라우저 전체 `extraHTTPHeaders`)은 다른 출처 하위 자원(Supabase 원본 이미지 대체 경로 등)에도 키를 붙였다(#115 독립 검증 B1, 로컬 Chromium 실측). 라우트별 헤더도 리디렉션을 따라가므로 쓰지 않는다. 고친 뒤 로컬 실측: 다른 출처 css·js·img와 같은 출처에서 바깥으로 302된 요청 5건 모두 헤더·쿠키 없음, 같은 출처 요청 3건은 쿠키만. 회귀 시험 `previewSmoke.test.ts`.
 - 배포는 이미 끝났으므로 확인 단계는 `continue-on-error`다(배포 기록이 실패로 바뀌지 않게). 실패는 `ops-brief.mjs`가 마지막 Deploy Preview 실행의 단계 결과로 찾는다(`preview-smoke-failed`).
 - 스크린샷·화면 글은 올리지 않는다. 공개 저장소라 Actions 로그·아티팩트를 누구나 볼 수 있고, Preview에는 테스트 게시글이 있다. 로그에는 상태와 개수만 남긴다. 눈으로 보는 화면 비교는 지금처럼 클라우드 세션의 로컬 에뮬레이션 캡처(`release-check.mjs`, 프로젝트 파일)로 한다.
 - 비용: 배포마다 21회 렌더(Vercel Active CPU, Production과 같은 계정 한도). 그래서 저장소 변수 `MJU_PREVIEW_SMOKE=on`을 소유자가 켜기 전에는 돌지 않는다. 첫 실행에서 오탐(외부 스크립트 콘솔 오류 등)을 보정한다.
-- 검증하지 못한 가정: 프로젝트 한정 토큰의 프로젝트 조회에 `protectionBypass`가 들어 있는지. 없으면 단계가 안내만 남기고 건너뛴다(소유자가 Vercel에서 Protection Bypass for Automation 생성).
+- 검증하지 못한 가정: 프로젝트 한정 토큰의 프로젝트 조회에 `protectionBypass`가 들어 있는지. 없으면 단계가 안내만 남기고 건너뛴다(소유자가 Vercel에서 Protection Bypass for Automation 생성). 또 하나, 키를 담은 API 요청에 Vercel이 우회 쿠키를 주는지. 주지 않으면 브라우저를 열지 않고 FAIL로 끝난다(키를 브라우저로 넘기는 쪽으로 물러서지 않는다).
 
 로그인한 화면(Google OAuth)은 이 방법으로도 대체하지 않는다(실제 계정 세션을 Actions에 두지 않는다).
 
