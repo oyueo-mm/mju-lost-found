@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AI_SIMILARITY_SCALE_ID, aiSimilarity } from "@/lib/ai/rankFusion";
+import { RECOMMENDATION_RANKING_ID } from "./ranking";
 
 const lostPost = { findMany: vi.fn() };
 const foundPost = { findMany: vi.fn() };
@@ -195,6 +196,60 @@ describe("findPostRecommendations", () => {
     expect(foundPost.findMany).not.toHaveBeenCalled();
   });
 
+  // M-6: the pool is ordered with the campus/date proximity adjustment; the
+  // displayed score stays plain D3.
+  it("orders a same-campus, same-week candidate above a slightly closer text match on the other campus, keeping D3 scores", async () => {
+    findSimilarPosts.mockResolvedValueOnce([
+      { id: 5, score: 0.8 },
+      { id: 6, score: 0.79 },
+    ]);
+    const context = { sourceCampus: "인문캠퍼스", sourceEventDate: "2026-12-01" };
+    findCandidateCosines.mockResolvedValueOnce([
+      { id: 5, text: 0.72, image: null, campus: "자연캠퍼스", eventDate: "2026-12-01", ...context },
+      { id: 6, text: 0.7, image: null, campus: "인문캠퍼스", eventDate: "2026-12-02", ...context },
+    ]);
+    foundPost.findMany.mockResolvedValueOnce([row({ id: 5 }), row({ id: 6 })]);
+
+    const result = await findPostRecommendations("lost", 1);
+
+    expect(d3(0.72, null)).toBeGreaterThan(d3(0.7, null));
+    expect(result.map((r) => r.id)).toEqual([6, 5]);
+    expect(result.map((r) => r.score)).toEqual([d3(0.7, null), d3(0.72, null)]);
+  });
+
+  it("still shows an other-campus candidate above the minimum when same-campus ones are all below it", async () => {
+    const ids = [5, 6, 7, 8, 9, 10];
+    findSimilarPosts.mockResolvedValueOnce(ids.map((id) => ({ id, score: 0.7 })));
+    const context = { sourceCampus: "인문캠퍼스", sourceEventDate: "2026-12-01" };
+    findCandidateCosines.mockResolvedValueOnce([
+      { id: 5, text: 0.63, image: null, campus: "자연캠퍼스", eventDate: "2026-12-01", ...context },
+      ...[6, 7, 8, 9, 10].map((id) => ({ id, text: 0.57, image: null, campus: "인문캠퍼스", eventDate: "2026-12-01", ...context })),
+    ]);
+    foundPost.findMany.mockResolvedValueOnce([row({ id: 5 })]);
+
+    const result = await findPostRecommendations("lost", 1);
+
+    expect(d3(0.57, null)).toBeLessThan(RECOMMENDATION_MIN_AI_SIMILARITY);
+    expect(result.map((r) => r.id)).toEqual([5]);
+  });
+
+  it("keeps the plain D3 order when campus and dates are unknown", async () => {
+    findSimilarPosts.mockResolvedValueOnce([
+      { id: 5, score: 0.8 },
+      { id: 6, score: 0.79 },
+    ]);
+    const unknown = { campus: null, eventDate: null, sourceCampus: null, sourceEventDate: null };
+    findCandidateCosines.mockResolvedValueOnce([
+      { id: 6, text: 0.7, image: null, ...unknown },
+      { id: 5, text: 0.72, image: null, ...unknown },
+    ]);
+    foundPost.findMany.mockResolvedValueOnce([row({ id: 5 }), row({ id: 6 })]);
+
+    const result = await findPostRecommendations("lost", 1);
+
+    expect(result.map((r) => r.id)).toEqual([5, 6]);
+  });
+
   it("drops a ranked candidate that no longer exists (deleted since ranking)", async () => {
     findSimilarPosts.mockResolvedValueOnce([{ id: 5, score: 0.8 }, { id: 6, score: 0.7 }]);
     findCandidateCosines.mockResolvedValueOnce([
@@ -215,7 +270,7 @@ describe("findPostRecommendations -- ranking cache", () => {
       id: 1,
       sourceType: "lost",
       sourcePostId: 1,
-      candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: 0.42 }] },
+      candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [{ id: 5, score: 0.42 }] },
       computedAt: new Date(),
     });
     foundPost.findMany.mockResolvedValueOnce([row({ id: 5, title: "최신 제목" })]);
@@ -246,7 +301,7 @@ describe("findPostRecommendations -- ranking cache", () => {
     expect(matchCandidateCache.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         update: expect.objectContaining({
-          candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: d3(0.74, null) }] },
+          candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [{ id: 5, score: d3(0.74, null) }] },
         }),
       }),
     );
@@ -265,7 +320,7 @@ describe("findPostRecommendations -- ranking cache", () => {
     expect(matchCandidateCache.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: d3(0.7, null) }, { id: 6, score: d3(0.5, null) }] },
+          candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [{ id: 5, score: d3(0.7, null) }, { id: 6, score: d3(0.5, null) }] },
         }),
       }),
     );
@@ -274,7 +329,7 @@ describe("findPostRecommendations -- ranking cache", () => {
       id: 1,
       sourceType: "lost",
       sourcePostId: 1,
-      candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: 0.53 }, { id: 6, score: 0.2 }] },
+      candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [{ id: 5, score: 0.53 }, { id: 6, score: 0.2 }] },
       computedAt: new Date(),
     });
     foundPost.findMany.mockResolvedValueOnce([row({ id: 5 })]);
@@ -299,6 +354,22 @@ describe("findPostRecommendations -- ranking cache", () => {
     expect(findSimilarPosts).toHaveBeenCalled();
   });
 
+  it("treats a D3-only row written before the M-6 ordering as a miss", async () => {
+    matchCandidateCache.findUnique.mockResolvedValueOnce({
+      id: 1,
+      sourceType: "lost",
+      sourcePostId: 1,
+      candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: 0.9 }] },
+      computedAt: new Date(),
+    });
+    findSimilarPosts.mockResolvedValueOnce([]);
+
+    await findPostRecommendations("lost", 1);
+
+    expect(RECOMMENDATION_RANKING_ID).not.toBe(AI_SIMILARITY_SCALE_ID);
+    expect(findSimilarPosts).toHaveBeenCalled();
+  });
+
   it("computes and writes the scale-tagged ranking to the cache on a cache miss", async () => {
     findSimilarPosts.mockResolvedValueOnce([{ id: 5, score: 0.87 }]);
     findCandidateCosines.mockResolvedValueOnce([{ id: 5, text: 0.74, image: null }]);
@@ -310,7 +381,7 @@ describe("findPostRecommendations -- ranking cache", () => {
       expect.objectContaining({
         where: { sourceType_sourcePostId: { sourceType: "lost", sourcePostId: 1 } },
         create: expect.objectContaining({
-          candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [{ id: 5, score: d3(0.74, null) }] },
+          candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [{ id: 5, score: d3(0.74, null) }] },
         }),
       }),
     );
@@ -323,7 +394,7 @@ describe("findPostRecommendations -- ranking cache", () => {
 
     expect(matchCandidateCache.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({ candidates: { scale: AI_SIMILARITY_SCALE_ID, ranking: [] } }),
+        create: expect.objectContaining({ candidates: { scale: RECOMMENDATION_RANKING_ID, ranking: [] } }),
       }),
     );
   });
