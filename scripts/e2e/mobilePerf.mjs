@@ -7,6 +7,8 @@
 // LCP: largest-contentful-paint 마지막 항목(첫 입력 전에 읽는다).
 // INP: event 타이밍(interactionId가 있는 항목)의 상호작용별 최대 지속 시간 중 최댓값.
 //      상호작용이 50개 미만이면 web-vitals도 최댓값을 INP로 쓴다. 값은 8ms 단위로 반올림된다.
+//      16ms 미만 event는 보고되지 않으므로 first-input(길이와 무관하게 보고)을 함께 넣어
+//      입력이 모두 빨라도 값이 null이 되지 않게 한다.
 //
 // 이 값은 에뮬레이션 수치다. 실제 저사양 휴대폰과 같지 않고, 같은 기계에서 화면끼리·
 // 릴리스끼리 비교하는 용도다(docs/operations/release-verification.md).
@@ -42,6 +44,17 @@ export function installPerfObservers() {
       }
     }).observe({ type: "event", durationThreshold: 16, buffered: true });
   } catch { /* unsupported: stays empty */ }
+  // "event" entries under 16ms are never reported, so a page whose every input
+  // is fast would have no INP at all. first-input is reported whatever its
+  // duration: it guarantees one value (the fast case reads as that value).
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const id = entry.interactionId || "first-input";
+        state.interactions[id] = Math.max(state.interactions[id] ?? 0, entry.duration);
+      }
+    }).observe({ type: "first-input", buffered: true });
+  } catch { /* unsupported: stays as is */ }
 }
 
 export function inpOf(interactions) {
