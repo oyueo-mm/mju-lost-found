@@ -13,6 +13,8 @@ import type { Coverage } from "@/lib/metrics/report";
 // lib/metrics/dayVisits.ts, the same report the export writes.
 
 const fmt = (n: number) => n.toLocaleString("ko-KR");
+// A horizontally scrolling table: focusable so a keyboard can scroll it on a narrow screen.
+const SCROLL_X = "relative overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary";
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 const dayLabel = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}(${DOW[new Date(`${day}T00:00:00Z`).getUTCDay()]})`;
 const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => `${h}시`);
@@ -21,7 +23,7 @@ const asCoverage = (s: CellStatus): Coverage => (s === "future" ? "full" : s);
 const sum = (...v: (number | null)[]) => (v.every((x) => x === null) ? null : v.reduce<number>((a, x) => a + (x ?? 0), 0));
 
 function Value({ v, unit, partial = false }: { v: number | null; unit: string; partial?: boolean }) {
-  if (v === null) return <span className="font-normal text-muted-foreground/70">미측정</span>;
+  if (v === null) return <span className="font-normal text-muted-foreground">미측정</span>;
   return (
     <>
       {fmt(v)}
@@ -138,7 +140,8 @@ export function DayVisitsView({ report }: { report: DayVisitReport }) {
 
       <div className="flex flex-col gap-2">
         <SubHeading basis={`${dayLabel(report.day)} 하루${report.isToday ? "(진행 중)" : ""}`}>로그인·비로그인 비교</SubHeading>
-        <div className="relative overflow-x-auto">
+        {/* tabIndex: 좁은 화면에서 가로로 넘치는 표를 키보드로도 스크롤(axe scrollable-region-focusable) */}
+        <div tabIndex={0} className={SCROLL_X}>
           <table className="w-full min-w-[26rem] text-right text-xs tabular-nums">
             <caption className="sr-only">로그인·비로그인 이용자 비교</caption>
             <thead className="text-muted-foreground">
@@ -206,7 +209,7 @@ export function DayVisitsView({ report }: { report: DayVisitReport }) {
         <SubHeading basis={report.basis === "hours" ? `오늘 0~${report.hours - 1}시와 어제 같은 시간` : `${dayLabel(report.day)}와 ${dayLabel(report.previous)}`}>
           이전 날짜와 비교
         </SubHeading>
-        <div className="relative overflow-x-auto">
+        <div tabIndex={0} className={SCROLL_X}>
           <table className="w-full min-w-[30rem] text-right text-xs tabular-nums">
             <caption className="sr-only">이전 날짜와 비교한 증감</caption>
             <thead className="text-muted-foreground">
@@ -245,7 +248,7 @@ export function DayVisitsView({ report }: { report: DayVisitReport }) {
       </div>
 
       <More label={`0~23시 표 (${dayLabel(report.day)})`}>
-        <div className="relative overflow-x-auto">
+        <div tabIndex={0} className={SCROLL_X}>
           <table className="w-full min-w-[34rem] text-right text-xs tabular-nums">
             <caption className="sr-only">시간대별 방문 표</caption>
             <thead>
@@ -411,7 +414,7 @@ export function MultiDayVisitsView({ report }: { report: MultiDayReport }) {
 
       <div className="flex flex-col gap-2">
         <SubHeading basis={`${n}일`}>날짜별 상세</SubHeading>
-        <div className="relative overflow-x-auto">
+        <div tabIndex={0} className={SCROLL_X}>
           <table className="w-full min-w-[44rem] text-right text-xs tabular-nums">
             <caption className="sr-only">고른 날짜별 방문 상세</caption>
             <thead className="text-muted-foreground">

@@ -64,7 +64,7 @@ export function PendingOrganizationRequestCard({ request }: PendingOrganizationR
         {request.scope && <span className="text-muted-foreground">{t("organization.scope")}: {request.scope}</span>}
         <span className="text-muted-foreground">{t("organization.email")}: {request.contactEmail}</span>
         <span className="whitespace-pre-wrap text-muted-foreground">{request.purpose}</span>
-        <span className="text-xs text-muted-foreground/70">{t("organization.requestDate", { date: formatDate(request.createdAt, locale) })}</span>
+        <span className="text-xs text-muted-foreground">{t("organization.requestDate", { date: formatDate(request.createdAt, locale) })}</span>
       </div>
 
       <p className="text-xs text-muted-foreground">

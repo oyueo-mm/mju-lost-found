@@ -67,7 +67,7 @@ const bucketLabel = (start: string, unit: Granularity) => {
 
 function SeriesTable({ report, columns }: { report: Report; columns: { label: string; values: (number | null)[] }[] }) {
   return (
-    <div className="overflow-x-auto">
+    <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
       <table className="w-full min-w-[640px] whitespace-nowrap text-right text-xs tabular-nums">
         <thead className="text-muted-foreground">
           <tr>
@@ -88,7 +88,7 @@ function SeriesTable({ report, columns }: { report: Report; columns: { label: st
                 <td className="py-1.5 pr-2 text-left text-foreground">{bucketLabel(bucketSpan(report.range, bucket).from, report.range.unit)}</td>
                 {columns.map((c) => (
                   <td key={c.label} className="py-1.5 pr-2">
-                    {c.values[i] === null ? <span className="text-muted-foreground/70">미측정</span> : c.values[i] === 0 ? <span className="text-muted-foreground/60">0</span> : fmt(c.values[i]!)}
+                    {c.values[i] === null ? <span className="text-muted-foreground">미측정</span> : c.values[i] === 0 ? <span className="text-muted-foreground">0</span> : fmt(c.values[i]!)}
                   </td>
                 ))}
               </tr>
@@ -458,7 +458,7 @@ export function OpsDashboardView({
             <>
               <FlowRows screens={transitions.screens.slice(0, 6)} />
               <Reveal label="모든 화면의 이동 표 보기">
-                <div className="overflow-x-auto">
+                <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                   <table className="w-full whitespace-nowrap text-xs tabular-nums">
                     <thead className="text-muted-foreground">
                       <tr>
@@ -527,7 +527,7 @@ export function OpsDashboardView({
               </div>
             </div>
             <div className="grid gap-6 md:grid-cols-2">
-              <div className="overflow-x-auto">
+              <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                 <table className="w-full min-w-[320px] whitespace-nowrap text-right text-xs tabular-nums">
                   <caption className="mb-1 text-left text-xs font-semibold text-foreground">기기별 체류 시간(추정)</caption>
                   <thead className="text-muted-foreground">
@@ -552,7 +552,7 @@ export function OpsDashboardView({
                   </tbody>
                 </table>
               </div>
-              <div className="overflow-x-auto">
+              <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                 <table className="w-full min-w-[360px] whitespace-nowrap text-right text-xs tabular-nums">
                   <caption className="mb-1 text-left text-xs font-semibold text-foreground">기기별 마지막 화면</caption>
                   <thead className="text-muted-foreground">
@@ -630,7 +630,7 @@ export function OpsDashboardView({
               note={`${search.since}부터 측정${search.termsFrom ? ` · 낱말 합계는 ${search.termsFrom}부터` : ""}`}
               help={<p><b>통합 검색</b>은 합계가 아니라 검색 화면에서 분실물·습득물을 함께 찾은 검색입니다. 분실물·습득물 게시판 안에서 한 검색은 각 게시판 검색으로 셉니다. 세 경로를 더한 값이 낱말 집계 검색 수입니다.</p>}
             >
-              <div className="overflow-x-auto">
+              <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                 <table className="w-full min-w-[480px] whitespace-nowrap text-xs tabular-nums">
                   <thead className="text-muted-foreground">
                     <tr>
@@ -698,7 +698,7 @@ export function OpsDashboardView({
               ] as const
             ).map(([caption, rows]) =>
               rows.length ? (
-                <div key={caption} className="overflow-x-auto">
+                <div key={caption} tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                   <table className="w-full whitespace-nowrap text-xs tabular-nums">
                     <caption className="mb-1 text-left text-xs font-semibold text-foreground">{caption}</caption>
                     <thead className="text-muted-foreground">
@@ -764,7 +764,7 @@ export function OpsDashboardView({
           </div>
           {funnelMeasured && (
             <Reveal label="퍼널 표로 보기">
-              <div className="overflow-x-auto">
+              <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
                 <table className="w-full whitespace-nowrap text-xs tabular-nums">
                   <thead className="text-muted-foreground">
                     <tr>

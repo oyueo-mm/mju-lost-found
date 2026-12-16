@@ -142,7 +142,8 @@ const SECTIONS: Section[] = [
           다만 이 설정이 모든 처리를 국내로 제한하지는 않습니다. Vercel은 미국 등 수탁처리 지역에서 운영·보안 업무를 처리할 수
           있고, Supabase는 EU 데이터센터의 로그 처리, 미국 등에서의 지원·운영, 전 세계 CDN의 파일 전송을 안내하고 있습니다.
         </p>
-        <ul className="mt-2 flex list-disc flex-col gap-2 pl-5">
+        {/* [&_a]:underline: 본문 속 링크를 색만이 아니라 밑줄로도 구분(WCAG 1.4.1, axe link-in-text-block) */}
+        <ul className="mt-2 flex list-disc flex-col gap-2 pl-5 [&_a]:underline [&_a]:underline-offset-2">
           <li>
             Vercel Inc. (<a href="mailto:privacy@vercel.com" className="text-primary hover:opacity-80">privacy@vercel.com</a>):
             서비스 요청 시 접속 정보와 서버가 처리하는 회원·콘텐츠 정보를 전송해 호스팅·서버 실행·정기 보유기간 정리·보안·오류 분석에 사용합니다.

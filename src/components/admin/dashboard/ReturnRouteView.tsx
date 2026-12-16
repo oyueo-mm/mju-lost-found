@@ -94,7 +94,7 @@ export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRo
           조회 기간 안에 끝난 주(월~일)가 없어 보이지 않습니다. 답한 사람을 짐작할 수 없도록 끝난 주 단위로만 합산합니다.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
           <table className="w-full min-w-[560px] whitespace-nowrap text-xs tabular-nums">
             <thead className="text-muted-foreground">
               <tr>

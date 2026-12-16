@@ -31,7 +31,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 | link-preview-crawlers | 쿠키·JS 없는 단순 GET(카카오톡 스크랩 UA, 일반 앱 UA): 200, `og:title`이 `<head>` 안에 있음(Next는 봇 목록 밖 UA에 메타를 `<body>`로 스트리밍할 수 있음), 본문이 메타에 없음. 에브리타임 크롤러 UA는 공개돼 있지 않아 일반 UA로 대신 확인 |
 | privacy-notice | 처리방침의 검색어 통계·정한 낱말·90일 고지, 시행일, 홈 변경 안내 |
 | mobile-perf | 모바일 성능 예산(단계 4 X-3, 아래 1-1) |
-| a11y | 단계 4 X-5. axe-core(WCAG 2.0~2.2 A·AA, 2.2 target-size 포함)로 공개 9개 화면 + 로그인 `/me`·`/me/keyword-alerts` × `mobile-390`·`dark-390`·`desktop-1440`. critical·serious는 실패, moderate·minor는 `a11y.json`에 기록만. 모션 줄이기로 실행(스크롤 등장 애니메이션의 투명 상태를 대비 위반으로 세지 않도록). 자동 검사는 문제의 일부만 찾으므로 화면 낭독기 확인은 3장 |
+| a11y | 단계 4 X-5. axe-core(WCAG 2.0~2.2 A·AA, 2.2 target-size 포함)로 공개 14개 화면(홈·분실·습득·검색·상세·안내·로그인·작성 2·보관·기관·처리방침·약관·운영정책) + 회원 8개(`/me`·알림 키워드·내 글·알림·채팅·의견·감사·댓글) + 관리자 9개(`/admin`, 통계 운영·회원·관리자·개발 탭, UTM, 게시글, 신고, 회원) × `mobile-390`·`dark-390`·`desktop-1440`(93개 화면). critical·serious는 실패, moderate·minor는 `a11y.json`에 기록만. 모션 줄이기로 실행(스크롤 등장 애니메이션의 투명 상태를 대비 위반으로 세지 않도록). 자동 검사는 문제의 일부만 찾으므로 화면 낭독기 확인은 3장 |
 
 ### 1-1. 모바일 성능 예산 (mobile-perf)
 

@@ -50,8 +50,8 @@ export type HourlyView = HourlyMetric | "all";
 const asCoverage = (s: CellStatus): Coverage => (s === "future" ? "full" : s);
 
 function valueText(value: number | null, status: CellStatus, unit: string): ReactNode {
-  if (status === "future") return <span className="text-muted-foreground/70">-</span>;
-  if (value === null || status === "none") return <span className="font-normal text-muted-foreground/70">미측정</span>;
+  if (status === "future") return <span className="text-muted-foreground">-</span>;
+  if (value === null || status === "none") return <span className="font-normal text-muted-foreground">미측정</span>;
   return (
     <>
       {fmt(value)}
@@ -122,7 +122,8 @@ function DayTable({ cells, metric }: { cells: HourlyCells; metric: HourlyMetric 
   const info = metricInfo(metric);
   const c = cells.metrics[metric];
   return (
-    <div className="overflow-x-auto">
+    // tabIndex: 좁은 화면에서 가로로 넘치는 표를 키보드로도 스크롤할 수 있게(axe scrollable-region-focusable)
+    <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
       <table className="w-full min-w-[30rem] text-right text-xs tabular-nums">
         <caption className="sr-only">{`${info.label} 날짜별 오전·오후 합계`}</caption>
         <thead className="text-muted-foreground">
@@ -223,7 +224,7 @@ function MetricSummary({ cells, metric }: { cells: HourlyCells; metric: HourlyMe
 // metrics read as one short line.
 function AllMetricsSummary({ cells }: { cells: HourlyCells }) {
   return (
-    <div className="overflow-x-auto">
+    <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
       <table className="w-full min-w-[28rem] text-right text-xs tabular-nums">
         <caption className="sr-only">고른 날짜의 지표별 요약</caption>
         <thead className="text-muted-foreground">

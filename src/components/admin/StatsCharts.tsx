@@ -654,7 +654,8 @@ export function HourHeatmap({
         </div>
       </figcaption>
       {/* relative: keeps the cells' sr-only (absolute) text inside the scroll box */}
-      <div className="relative overflow-x-auto rounded-lg border border-border">
+      {/* tabIndex: 좁은 화면에서 가로로 넘치는 표를 키보드로도 스크롤(axe scrollable-region-focusable) */}
+      <div tabIndex={0} className="relative overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-primary">
         <table className="w-full min-w-[46rem] border-separate border-spacing-0.5 text-center text-[10px] leading-none tabular-nums">
           <caption className="sr-only">{`${title} (단위: ${unit}). 행은 ${rowLabel}, 열은 0시부터 23시까지의 한국 시간`}</caption>
           <thead className="text-muted-foreground">
@@ -695,7 +696,7 @@ export function HourHeatmap({
                     <td
                       key={h}
                       title={label}
-                      className={`relative h-7 min-w-6 rounded-[3px] ${v === 0 ? "bg-muted text-muted-foreground/70" : "font-medium text-foreground"} ${s === "partial" ? "chart-hatch-on" : ""}`}
+                      className={`relative h-7 min-w-6 rounded-[3px] ${v === 0 ? "bg-muted text-muted-foreground" : "font-medium text-foreground"} ${s === "partial" ? "chart-hatch-on" : ""}`}
                       style={v > 0 ? { backgroundColor: `color-mix(in srgb, var(--chart-1) ${shade(v)}%, transparent)` } : undefined}
                     >
                       {formatTick(v, 1)}
