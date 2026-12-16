@@ -70,7 +70,8 @@
 ## 백로그 (작은 개선·기술 부채)
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
-- Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7) 검토: 워크플로 변경이라 high. 독립 검증 후 소유자 병합.
+- Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7)는 병합 없이 닫혔다(2026-12-16 확인). 워크플로의 액션은 커밋 SHA로 고정돼 있으며, 버전을 올리려면 워크플로 변경(high, 독립 검증 후 소유자 병합)으로 따로 진행한다.
+- ~~의존성 보안 경고~~: `npm audit --omit=dev` 9건 중 6건을 prisma 7.10.1·전이 의존성 갱신으로 해소(PR #119, 소유자 병합 대상). 남은 `effect`(high 3건)는 `@prisma/config`가 고정한 CLI 전용 의존성이라 상류 수정 대기.
 - 토큰 사용량 기준선: transcript를 얻을 수 있는 환경(로컬 CLI 등)에서 `token-usage.mjs`로 측정. 프로젝트 스레드는 transcript가 없어 미측정.
 - ~~`isCurrentlySuspended()`가 실제 시계를 읽는 구조~~: 시각 인자(`now`, 기본 현재 시각) 추가, 보유기간 정리(`runRetention(now)`)가 같은 시각으로 판단(2026-12-16).
 - 쓰지 않는 `imageEmbeddingDino` 컬럼·인덱스 제거(마이그레이션, 승인 필요).
