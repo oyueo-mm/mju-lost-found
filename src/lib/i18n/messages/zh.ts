@@ -8,7 +8,7 @@ export const zh: Dictionary = {
   "chatThread.pollingStatus": "正在重新连接实时聊天。在此期间会定期检查新消息。",
   "thanks.error.rateLimited": "请求过于频繁，请稍后重试。",
   "thanks.error.unavailable": "请求限制服务暂时不可用，请稍后重试。",
-  "search.unified.placeholder": "输入物品名称或描述情况",
+  "search.unified.placeholder": "输入物品名称或描述情况", "search.suggest.label": "搜索词建议",
   "search.sort.relevance": "相关度",
   "search.pagination.label": "搜索结果页",
   "search.unified.limited": "仅显示排名靠前的搜索候选结果。",

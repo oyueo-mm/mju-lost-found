@@ -8,7 +8,7 @@ export const en: Dictionary = {
   "form.deferred.notice": "Google sign-in is required when you submit. Your draft and photos are temporarily saved in this tab.",
   "form.deferred.storageFailed": "Your draft could not be saved in this browser. Check storage and privacy settings, then try again.",
   "chatThread.pollingStatus": "Reconnecting to live chat. New messages are checked periodically in the meantime.",
-  "search.unified.placeholder": "Search by item name or describe what happened",
+  "search.unified.placeholder": "Search by item name or describe what happened", "search.suggest.label": "Suggested search words",
   "search.sort.relevance": "Relevance",
   "search.pagination.label": "Search result pages",
   "search.unified.limited": "Results are limited to the top search candidates.",

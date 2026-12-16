@@ -691,6 +691,34 @@ try {
     return "relax button ≥44px, no overflow (320·다크 390·1440); campus removed, words kept";
   });
 
+  // 단계 4 S-3: typing shows representative vocabulary words; choosing one fills
+  // the search box. Nothing is stored (no request carries the typed text).
+  await check("search-suggest", "검색어 자동 완성(허용 어휘 대표 낱말), 320/다크 390/1440", async () => {
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      const requests = [];
+      page.on("request", (r) => requests.push(r.url()));
+      await page.goto(BASE + "/search", { waitUntil: "networkidle" });
+      const input = page.locator("input[name=q]");
+      await input.click();
+      await input.pressSequentially("검정 지", { delay: 60 });
+      const list = page.locator("[role=listbox] [role=option]");
+      await list.first().waitFor({ timeout: 15000 });
+      const texts = await list.allInnerTexts();
+      expect(texts.includes("지갑"), `${profile}: expected 지갑 in ${JSON.stringify(texts)}`);
+      for (const option of await list.all()) expect(((await option.boundingBox())?.height ?? 0) >= 44, `${profile} option under 44px`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      await shot(page, `${profile}-search-suggest`);
+      await list.filter({ hasText: /^지갑$/ }).first().click();
+      expect((await input.inputValue()) === "검정 지갑 ", `${profile}: input "${await input.inputValue()}"`);
+      expect(!requests.some((u) => u.includes(encodeURIComponent("검정")) && !u.includes("/search")), `${profile}: typed text appeared in a request`);
+      await ctx.close();
+    }
+    return "자동 완성 ≥44px, no overflow (320·다크 390·1440); 선택 시 입력 채움, 입력 문구가 요청에 실리지 않음";
+  });
+
   // 단계 4 G-1·G-2: the home JSON-LD names the operator team and site search, and
   // /guide opens without signing in, with every internal link answering.
   await check("guide", "분실물 찾는 법 안내(/guide)와 홈 구조화 데이터, 320/다크 390/1440", async () => {
