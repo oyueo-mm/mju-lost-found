@@ -451,7 +451,7 @@ const readdirSyncSafe = (d) => { try { return readdirSyncFs(d); } catch { return
 // 배포 워크플로인지 알 수 없어 가드가 확인 창으로 보낸다. 이 하위 명령은 실행을 먼저 읽어 이 저장소의 ci.yml이 claude/* 브랜치에서
 // 실패·취소된 경우만, 시도 3회 이하(제한된 재시도)일 때 실패한 잡만 다시 돌린다. 배포·병합·다른 워크플로는 거부한다.
 export const CI_RERUN_MAX_ATTEMPT = 3;
-export function ciRerunRefusal(run, repo) {
+export function ciRerunRefusal(run, repo, branchHead) {
   if (!run || typeof run !== "object") return "실행 정보를 읽지 못했다";
   if (!repo || run.repository?.full_name !== repo) return `이 저장소(${repo || "알 수 없음"})의 실행이 아니다`;
   if (run.head_repository?.full_name && run.head_repository.full_name !== repo) return "포크에서 온 실행은 다시 돌리지 않는다";
@@ -460,6 +460,8 @@ export function ciRerunRefusal(run, repo) {
   if (run.status !== "completed") return `끝난 실행만 다시 돌린다(현재 ${run.status})`;
   if (!["failure", "cancelled", "timed_out"].includes(run.conclusion)) return `실패·취소·시간 초과만 다시 돌린다(현재 ${run.conclusion})`;
   if (!(Number(run.run_attempt) >= 1) || Number(run.run_attempt) >= CI_RERUN_MAX_ATTEMPT) return `재시도 한도(${CI_RERUN_MAX_ATTEMPT}회 시도) 도달: 원인을 고친 뒤 새 커밋으로 돌린다`;
+  // #96 독립 재검증 비차단: 옛 커밋의 실행을 다시 돌리면 같은 concurrency group(cancel-in-progress)의 최신 head 실행이 취소될 수 있다.
+  if (!/^[0-9a-f]{40}$/.test(String(branchHead ?? "")) || run.head_sha !== branchHead) return `브랜치의 현재 커밋(${String(branchHead ?? "알 수 없음").slice(0, 12)}) 실행만 다시 돌린다(이 실행은 ${String(run.head_sha ?? "").slice(0, 12)})`;
   return null;
 }
 export function repoFromRemoteUrl(url) {
@@ -473,7 +475,12 @@ function cmdCiRerun(args) {
   const g = run(["gh", "api", `repos/${repo}/actions/runs/${args[0]}`], { cwd });
   if (g.code !== 0) { show(g.err); die(3, "실행 정보를 읽지 못했다"); }
   let info = null; try { info = JSON.parse(g.out); } catch { /* 아래에서 거부 */ }
-  const why = ciRerunRefusal(info, repo);
+  let branchHead = null;
+  if (info && typeof info.head_branch === "string" && /^claude\/[A-Za-z0-9._\/-]+$/.test(info.head_branch)) {
+    const b = run(["gh", "api", `repos/${repo}/branches/${info.head_branch.split("/").map(encodeURIComponent).join("/")}`, "--jq", ".commit.sha"], { cwd });
+    if (b.code === 0) branchHead = b.out.trim();
+  }
+  const why = ciRerunRefusal(info, repo, branchHead);
   if (why) die(6, `다시 돌리지 않는다: ${why}`);
   const p = run(["gh", "api", "-X", "POST", `repos/${repo}/actions/runs/${args[0]}/rerun-failed-jobs`], { cwd });
   if (p.code !== 0) { show(p.err); process.exit(p.code); }

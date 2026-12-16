@@ -345,10 +345,11 @@ describe("mju-run audit", () => {
 
 describe("mju-run ci-rerun", () => {
   const repo = "oyueo-mm/mju-lost-found";
-  const ok = { repository: { full_name: repo }, head_repository: { full_name: repo }, path: ".github/workflows/ci.yml", head_branch: "claude/x", status: "completed", conclusion: "failure", run_attempt: 1 };
+  const head = "a".repeat(40);
+  const ok = { repository: { full_name: repo }, head_repository: { full_name: repo }, path: ".github/workflows/ci.yml", head_branch: "claude/x", status: "completed", conclusion: "failure", run_attempt: 1, head_sha: head };
   it("re-runs only this repository's failed CI on a claude/* branch, within the retry limit", () => {
-    expect(ciRerunRefusal(ok, repo)).toBeNull();
-    expect(ciRerunRefusal({ ...ok, conclusion: "cancelled", run_attempt: 2 }, repo)).toBeNull();
+    expect(ciRerunRefusal(ok, repo, head)).toBeNull();
+    expect(ciRerunRefusal({ ...ok, conclusion: "cancelled", run_attempt: 2 }, repo, head)).toBeNull();
     for (const bad of [
       { ...ok, path: ".github/workflows/deploy-preview.yml" },
       { ...ok, path: ".github/workflows/deploy-production.yml" },
@@ -362,7 +363,10 @@ describe("mju-run ci-rerun", () => {
       { ...ok, repository: { full_name: "someone/fork" } },
       { ...ok, head_repository: { full_name: "someone/fork" } },
       null,
-    ]) expect(ciRerunRefusal(bad, repo), JSON.stringify(bad)).not.toBeNull();
+    ]) expect(ciRerunRefusal(bad, repo, head), JSON.stringify(bad)).not.toBeNull();
+    // 옛 커밋의 실행(같은 concurrency group의 최신 실행을 취소할 수 있음)과 브랜치 끝을 모를 때는 거부
+    expect(ciRerunRefusal({ ...ok, head_sha: "b".repeat(40) }, repo, head)).not.toBeNull();
+    expect(ciRerunRefusal(ok, repo, null)).not.toBeNull();
     expect(repoFromRemoteUrl("https://github.com/oyueo-mm/mju-lost-found.git")).toBe(repo);
   });
   it("refuses a malformed run number before any network call", () => {

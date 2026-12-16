@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir, sessionBrief } from "./managed/permission-guard.mjs";
+import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir, sessionBrief, _setRootsForTest, _setTempRootsForTest } from "./managed/permission-guard.mjs";
 
 // 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
@@ -461,7 +461,7 @@ describe("routine commands found in real threads", () => {
     symlinkSync(join(w, ".claude"), join(w, "tmp/linkdir"));
     const dw = (cmd: string) => decide(cmd, { ...ctx, cwd: w });
     // 보호 경로에 닿지 않는 정리: 확인 창을 내지 않는다(자동 허용도 아님: 권한 규칙·auto 분류기가 정함)
-    for (const cmd of ["rm -f tmp/*.log", "rm -f tmp/*.none", `rm -f ${w}/tmp/?.log`, "rm -rf tmp/[ab].log"]) expect(dw(cmd).decision, cmd).toBeNull();
+    for (const cmd of ["rm -f tmp/*.log", "rm -f tmp/*.none", `rm -f ${w}/tmp/?.log`, "rm -rf tmp/[ab].log"]) expect(["allow", null], cmd).toContain(dw(cmd).decision); // 시스템 임시 폴더 안이라 rm 허용 목록(allow)이 될 수 있다
     // 보호·정책 경로에 닿거나 판정할 수 없으면 그대로 확인·거부
     for (const cmd of [
       "rm -rf tmp/link*", // 링크가 .claude를 가리킴
@@ -584,5 +584,64 @@ describe("session start brief", () => {
   it("the hook prints nothing at session start when there is no installed trust record (cloud)", () => {
     const out = execFileSync(process.execPath, ["scripts/cloud/managed/permission-guard.mjs"], { input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd }), encoding: "utf8" });
     expect(out.trim()).toBe("");
+  });
+});
+
+// #96 후속(2026-12-16, 독립 재검증 비차단 1·3·기존 결함): 격리된 시험 저장소에서만 링크·삭제 대상을 만든다.
+describe("temporary file cleanup and links (isolated repo)", () => {
+  const setup = () => {
+    const r = mkdtempSync(join(tmpdir(), "mju-guard-rm-"));
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: r, stdio: "ignore" });
+    git("init", "-q", "-b", "claude/t");
+    for (const d of ["src", "tmp/run-1", "tmp/links", ".claude", "prisma/migrations/20250101000000_init", "coverage", "docs"]) mkdirSync(join(r, d), { recursive: true });
+    writeFileSync(join(r, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(join(r, "docs/x.md"), "x\n");
+    writeFileSync(join(r, "tmp/a.log"), "");
+    writeFileSync(join(r, "tmp/kept.txt"), "tracked\n");
+    writeFileSync(join(r, "tmp/run-1/out.json"), "{}");
+    writeFileSync(join(r, "coverage/lcov.info"), "");
+    writeFileSync(join(r, ".claude/settings.json"), "{}");
+    writeFileSync(join(r, "untracked.txt"), "work in progress\n");
+    git("add", "src/a.ts", "docs/x.md", "tmp/kept.txt", ".claude/settings.json");
+    git("commit", "-q", "-m", "init");
+    // 링크: 저장소 안 다른 폴더, 매달린 링크(대상이 보호 경로)
+    symlinkSync("../src", join(r, "tmp/srclink"));
+    symlinkSync("../../.claude/new.json", join(r, "tmp/links/c.log"));
+    symlinkSync("../../.env.new", join(r, "tmp/links/e.log"));
+    symlinkSync("../../prisma/migrations/20991231000000_x/migration.sql", join(r, "tmp/links/m.sql"));
+    return r;
+  };
+  const run = (r: string, cmd: string) => {
+    _setRootsForTest([r]);
+    _setTempRootsForTest(["/nonexistent-mju-temp-root"]);
+    try { return decide(cmd, { branch: "claude/t", cwd: r }).decision; } finally { _setRootsForTest(null); _setTempRootsForTest(null); }
+  };
+  it("lets rm clean untracked files in the repo's fixed temporary folders without a prompt", () => {
+    const r = setup();
+    for (const cmd of ["rm -f tmp/a.log", "rm -f tmp/*.log", "rm -rf tmp/run-1", "rm -rf tmp/run-*", "rm -rf coverage", "rm -f tmp/a.log tmp/run-1/out.json", "rm -rf tmp/srclink"]) expect(run(r, cmd), cmd).toBe("allow");
+  });
+  it("does not auto-allow rm of tracked files, ordinary folders, untracked work, or through a link with a trailing slash", () => {
+    const r = setup();
+    for (const cmd of [
+      "rm -rf tmp", // 추적 파일 tmp/kept.txt가 있음
+      "rm -f tmp/kept.txt",
+      "rm -f src/a.ts",
+      "rm -rf docs",
+      "rm -f untracked.txt",
+      "rm -rf tmp/srclink/", // 끝의 `/`: rm이 링크를 따라 src 내용을 지움
+      "rm -rf tmp/srclink/*",
+      "rm -f tmp/../src/a.ts",
+      "rm -rf .claude",
+      "rm -rf prisma/migrations/20250101000000_init",
+    ]) expect(run(r, cmd), cmd).not.toBe("allow");
+  });
+  it("judges a write through a dangling link by the place the link points to", () => {
+    const r = setup();
+    for (const cmd of ["echo x > tmp/links/c.log", "echo x > tmp/links/e.log", "touch tmp/links/c.log", "echo x >> tmp/links/m.sql", "cp src/a.ts tmp/links/c.log"]) expect(run(r, cmd), cmd).not.toBe("allow");
+    expect(run(r, "echo x > tmp/ok.txt")).toBe("allow");
+  });
+  it("asks when a wildcard reaches a folder that holds protected paths", () => {
+    const r = setup();
+    for (const cmd of ["rm -rf pris*", "rm -rf *"]) expect(run(r, cmd), cmd).toBe("ask");
   });
 });
