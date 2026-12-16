@@ -1,6 +1,15 @@
 import type { Dictionary } from "../translate";
 
 export const fr: Dictionary = {
+  "keywordAlert.form.period": "Durée de l'alerte",
+  "keywordAlert.form.periodHint": "L'alerte s'arrête à la fin de la période, pour ne plus en recevoir après avoir retrouvé l'objet.",
+  "keywordAlert.period.keep": "Garder la période actuelle",
+  "keywordAlert.period.none": "Sans fin",
+  "keywordAlert.period.1w": "1 semaine",
+  "keywordAlert.period.2w": "2 semaines",
+  "keywordAlert.period.1m": "1 mois",
+  "keywordAlert.list.until": "Jusqu'au {date}",
+  "keywordAlert.list.expired": "Période terminée · alertes en pause",
   "form.deferred.back": "Revenir au brouillon",
   "form.deferred.notice": "La connexion Google est requise pour publier. Le brouillon et les photos sont conservés temporairement dans cet onglet.",
   "form.deferred.storageFailed": "Impossible de conserver le brouillon. Vérifiez le stockage et les paramètres de confidentialité puis réessayez.",

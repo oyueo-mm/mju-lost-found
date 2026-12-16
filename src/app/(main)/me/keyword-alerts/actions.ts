@@ -24,6 +24,7 @@ export async function createKeywordAlertAction(input: {
   campuses: string[];
   categories: string[];
   excludeKeywords: string[];
+  period?: string;
 }, source?: unknown): Promise<KeywordAlertActionState> {
   const user = await requireReadyUser("mypost", "/me/keyword-alerts");
 
@@ -45,7 +46,7 @@ export async function createKeywordAlertAction(input: {
 
 export async function updateKeywordAlertAction(
   id: number,
-  input: { keyword: string; postType: string; campuses: string[]; categories: string[]; excludeKeywords: string[] },
+  input: { keyword: string; postType: string; campuses: string[]; categories: string[]; excludeKeywords: string[]; period?: string },
 ): Promise<KeywordAlertActionState> {
   const user = await requireReadyUser("mypost", "/me/keyword-alerts");
 

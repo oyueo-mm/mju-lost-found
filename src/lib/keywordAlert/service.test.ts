@@ -47,6 +47,7 @@ function alertRow(overrides: Partial<Record<string, unknown>> = {}) {
     campuses: [],
     categories: [],
     excludeKeywords: [],
+    activeUntil: null,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -59,6 +60,7 @@ const input: CreateKeywordAlertInput = {
   campuses: [],
   categories: [],
   excludeKeywords: [],
+  period: "keep",
 };
 
 beforeEach(() => {
@@ -84,10 +86,29 @@ describe("listKeywordAlerts", () => {
         campuses: [],
         categories: [],
         excludeKeywords: [],
+        activeUntil: null,
+        expired: false,
         createdAt: now,
         updatedAt: now,
       },
     ]);
+  });
+
+  // M-3 알림 기간
+  it("reports the end date and whether it has passed (KST, the end day itself still counts)", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T15:30:00Z") }); // 12-17 KST
+    keywordAlert.findMany.mockResolvedValueOnce([
+      alertRow({ id: 1, activeUntil: new Date("2026-12-17T00:00:00.000Z") }),
+      alertRow({ id: 2, activeUntil: new Date("2026-12-16T00:00:00.000Z") }),
+    ]);
+
+    const result = await listKeywordAlerts(user);
+
+    expect(result.map((a) => [a.activeUntil, a.expired])).toEqual([
+      ["2026-12-17", false],
+      ["2026-12-16", true],
+    ]);
+    vi.useRealTimers();
   });
 });
 
@@ -106,9 +127,23 @@ describe("createKeywordAlert", () => {
         campuses: [],
         categories: [],
         excludeKeywords: [],
+        activeUntil: null,
       },
     });
     expect(result).toEqual({ kind: "ok", data: expect.objectContaining({ id: 10 }) });
+  });
+
+  it("stores the chosen period as a KST end date computed on the server", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T15:30:00Z") }); // 12-17 KST
+    keywordAlert.count.mockResolvedValueOnce(0);
+    keywordAlert.create.mockResolvedValueOnce(alertRow());
+
+    await createKeywordAlert(user, { ...input, period: "1w" });
+
+    expect(keywordAlert.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ activeUntil: new Date("2026-12-24T00:00:00.000Z") }),
+    });
+    vi.useRealTimers();
   });
 
   it("rejects once the caller is at the per-user cap", async () => {
@@ -133,6 +168,19 @@ describe("updateKeywordAlert", () => {
       data: expect.objectContaining({ keyword: "핸드폰" }),
     });
     expect(result).toEqual({ kind: "ok", data: expect.objectContaining({ keyword: "핸드폰" }) });
+    // "keep": the end date is left untouched
+    expect(keywordAlert.update.mock.calls[0][0].data.activeUntil).toBeUndefined();
+  });
+
+  it("clears or replaces the end date when another period is chosen", async () => {
+    keywordAlert.findUnique.mockResolvedValue(alertRow({ activeUntil: new Date("2026-12-20T00:00:00.000Z") }));
+    keywordAlert.update.mockResolvedValue(alertRow());
+
+    await updateKeywordAlert(user, 10, { ...input, period: "none" });
+    await updateKeywordAlert(user, 10, { ...input, period: "1m" });
+
+    expect(keywordAlert.update.mock.calls[0][0].data.activeUntil).toBeNull();
+    expect(keywordAlert.update.mock.calls[1][0].data.activeUntil).toBeInstanceOf(Date);
   });
 
   it("returns not_found for a nonexistent alert", async () => {
