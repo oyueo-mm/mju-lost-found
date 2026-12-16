@@ -48,7 +48,7 @@
     { "name": "R-4: node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/items/longterm-localdb-check.mts", "result": "pass" },
     { "name": "O-4: vitest custodyLabel·label page + Playwright 라벨 캡처(320·390·다크·인쇄, 넘침 없음)", "result": "pass" }
   ],
-  "verification": { "scope": "#95 medium·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증", "status": "passed" },
+  "verification": { "scope": "#95 medium·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증", "status": "pending" },
   "approvals": [
     { "item": "M-3 키워드 알림 기간 컬럼의 Production 마이그레이션", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
