@@ -50,6 +50,21 @@ describe("accent contrast adaptation", () => {
     }
   });
 
+  it("keeps every preset readable as text on its own --primary-muted tint (X-5)", () => {
+    const blend = (accent: string, surface: string) => {
+      const a = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
+      const s = [1, 3, 5].map((i) => parseInt(surface.slice(i, i + 2), 16));
+      return "#" + a.map((x, i) => Math.round(x * 0.14 + s[i] * 0.86).toString(16).padStart(2, "0")).join("");
+    };
+    for (const color of ACCENT_COLORS) {
+      const vars = accentSchemeVars(color.swatch, 4.5);
+      expect(vars["--primary-muted"]).toBe(`rgba(${[1, 3, 5].map((i) => parseInt(color.swatch.slice(i, i + 2), 16)).join(", ")}, 0.14)`);
+      expect(ratio(vars["--accent-l"], blend(color.swatch, "#f6f8fa")), color.value).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars["--accent-l"], blend(color.swatch, "#ffffff")), color.value).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(vars["--accent-d"], blend(color.swatch, "#1c1f27")), color.value).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("leaves an already readable color unchanged and applies a stricter target for high contrast", () => {
     expect(accentSchemeVars("#002968", 4.5)["--accent-l"]).toBe("#002968");
     expect(ratio(accentSchemeVars("#7c3aed", 7)["--accent-l"], "#f6f8fa")).toBeGreaterThanOrEqual(7);

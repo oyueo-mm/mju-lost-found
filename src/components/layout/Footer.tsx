@@ -28,8 +28,10 @@ import { DEVELOPER_EMAIL, DEVELOPER_MAILTO, SUPPORT_EMAIL, SUPPORT_MAILTO } from
 // that component), so whatever is at the very bottom of a fully-scrolled
 // page needs its own clearance from it -- exactly the same reasoning
 // (main)/layout.tsx's own `<main>` already uses `pb-20 md:pb-0` for.
+// X-5(접근성 점검): 링크 높이를 24px 이상으로 두어 WCAG 2.2 target-size
+// (2.5.8)를 만족한다. 이전 16px 줄 높이에 6px 간격으로는 미달이었다.
 const FOOTER_LINK_CLASS =
-  "text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+  "inline-flex min-h-6 w-fit items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
 // Footer 구조 개선 Phase: 예전에는 링크 6개짜리 "바로가기" nav 하나와
 // 6개짜리 "도움말" nav 하나, 이렇게 라벨 없는 두 묶음이 나란히 있었다 --
@@ -134,7 +136,7 @@ export async function Footer() {
           {FOOTER_SECTIONS.map((section) => (
             <div key={section.titleKey} className="hidden flex-col gap-2.5 md:flex">
               <h3 className="text-xs font-semibold text-foreground">{t(section.titleKey)}</h3>
-              <nav aria-label={t(section.titleKey)} className="flex flex-col gap-1.5 text-xs">
+              <nav aria-label={t(section.titleKey)} className="flex flex-col gap-0.5 text-xs">
                 {section.links.map((link) => (
                   <Link key={link.href} href={link.href} prefetch={false} className={FOOTER_LINK_CLASS}>
                     {t(link.labelKey)}

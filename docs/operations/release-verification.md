@@ -31,6 +31,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 | link-preview-crawlers | 쿠키·JS 없는 단순 GET(카카오톡 스크랩 UA, 일반 앱 UA): 200, `og:title`이 `<head>` 안에 있음(Next는 봇 목록 밖 UA에 메타를 `<body>`로 스트리밍할 수 있음), 본문이 메타에 없음. 에브리타임 크롤러 UA는 공개돼 있지 않아 일반 UA로 대신 확인 |
 | privacy-notice | 처리방침의 검색어 통계·정한 낱말·90일 고지, 시행일, 홈 변경 안내 |
 | mobile-perf | 모바일 성능 예산(단계 4 X-3, 아래 1-1) |
+| a11y | 단계 4 X-5. axe-core(WCAG 2.0~2.2 A·AA, 2.2 target-size 포함)로 공개 9개 화면 + 로그인 `/me`·`/me/keyword-alerts` × `mobile-390`·`dark-390`·`desktop-1440`. critical·serious는 실패, moderate·minor는 `a11y.json`에 기록만. 모션 줄이기로 실행(스크롤 등장 애니메이션의 투명 상태를 대비 위반으로 세지 않도록). 자동 검사는 문제의 일부만 찾으므로 화면 낭독기 확인은 3장 |
 
 ### 1-1. 모바일 성능 예산 (mobile-perf)
 
@@ -57,6 +58,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 - Android Chrome 실기기(선택): 같은 흐름.
 - Preview 관리자 계정으로 통계 운영 탭(320/390 실제 화면).
 - 카카오톡·에브리타임에 공개 글 링크를 붙였을 때 미리보기(외부 서비스의 실제 크롤러).
+- 화면 낭독기(iOS VoiceOver, Android TalkBack) 실제 흐름: 홈 → 검색 → 게시글 → 작성. 자동 `a11y` 검사로 대신할 수 없다(미확인이면 미확인으로 기록).
 
 ## 4. 2026-12-13 단계 3 결과 요약
 
