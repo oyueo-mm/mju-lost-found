@@ -70,6 +70,10 @@ describe("workflow policy", () => {
     expect(t).not.toMatch(/npm (ci|install)|verify\.sh|ref:\s*\$\{\{|refs\/pull\//);
     expect(t).toMatch(/persist-credentials:\s*false/);
     expect(apply.split("\n").filter((l) => /^\s+run:/.test(l)).map((l) => l.trim())).toEqual(["run: node scripts/ci/merge-executor.mjs --apply"]);
+    // woken by vercel's push CI after any merge (the schedule is unreliable here, measured 2026-12-16), and the job
+    // stays inside the App token's 60-minute life
+    expect(apply).toContain("(github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel')");
+    expect(Number(/timeout-minutes: (\d+)/.exec(apply)?.[1])).toBeLessThanOrEqual(60);
   });
 
   it("ci.yml merge-test: own check name, own concurrency group, same-repository heads only, no cache saved", () => {
