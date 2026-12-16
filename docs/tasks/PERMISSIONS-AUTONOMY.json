@@ -23,7 +23,9 @@
       "scripts/cloud/permissionGuard.test.ts",
       "scripts/cloud/mjuRun.test.ts",
       "scripts/cloud/managedSettings.test.ts",
-      "docs/operations/PERMISSIONS.md"
+      "docs/operations/PERMISSIONS.md",
+      "scripts/db/local-test-db.mjs",
+      "scripts/db/localTestDb.test.ts"
     ]
   },
   "depends_on": [
@@ -90,7 +92,7 @@
   },
   "checkpoint": "2026-12-16: 원인 실측(PC 설치본 5cd66e1이 vercel보다 뒤처져 엄격 모드가 모든 호출을 확인으로, 재설치는 PS 5.1 BOM 오류로 실패 PR #84; 클라우드는 구버전 가드·새 마이그레이션 폴더 ask·파이프 뒤 ; 파서 결함). 가드·감사·doctor·관리 설정 구현, 단위 테스트 통과",
   "remaining": [
-    "high 독립 검증",
+    "high 재검증(9cf89b8 fail blockers=2: local-test-db psql 접속 대상, migration-new 링크 → 반영 완료, 두 부분 재검증)",
     "소유자 병합",
     "PC: PR #84 병합 뒤 git pull + install-managed.ps1 -Apply, 이 PR 병합 뒤 한 번 더",
     "클라우드: Setup script 로더 갱신 뒤 새 스레드에서 mju-run doctor·audit 실측"

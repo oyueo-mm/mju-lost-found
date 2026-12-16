@@ -1,7 +1,7 @@
 // mju-run(명령 실행 하네스) 회귀: 명시 staging·비밀값 검사·강제 없는 Push·단계 실행·종료 코드 보존.
 // 실제 git으로 임시 저장소와 로컬 bare 원격을 만들어 돌린다(네트워크·비밀값 없음).
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, existsSync, symlinkSync, linkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -287,6 +287,24 @@ describe("mju-run migration-new", () => {
     const r3 = mju(w.work, "migration-new", "x", "-F", "tmp/m2.sql", "--replace", "20260101000000_init");
     expect(r3.code).toBe(6);
     expect(readFileSync(join(mig(), "20260101000000_init/migration.sql"), "utf8")).toBe("CREATE TABLE a (id int);\n");
+  });
+  // 독립 검증 B2: --replace가 링크를 따라 .claude/settings.json 등을 덮었다.
+  it("never writes through a symlink or hard link (file or folder)", () => {
+    mkdirSync(join(w.work, ".claude"));
+    const settings = join(w.work, ".claude/settings.json");
+    writeFileSync(settings, "{}\n");
+    // 파일 링크
+    mkdirSync(join(mig(), "20991231000000_x"));
+    symlinkSync("../../../.claude/settings.json", join(mig(), "20991231000000_x/migration.sql"));
+    expect(mju(w.work, "migration-new", "x", "-F", "tmp/m.sql", "--replace", "20991231000000_x").code).toBe(6);
+    // 하드 링크
+    mkdirSync(join(mig(), "20991231000001_y"));
+    linkSync(settings, join(mig(), "20991231000001_y/migration.sql"));
+    expect(mju(w.work, "migration-new", "y", "-F", "tmp/m.sql", "--replace", "20991231000001_y").code).toBe(6);
+    // 폴더 링크
+    symlinkSync(join(w.work, ".claude"), join(mig(), "20991231000002_z"));
+    expect(mju(w.work, "migration-new", "z", "-F", "tmp/m.sql", "--replace", "20991231000002_z").code).toBe(6);
+    expect(readFileSync(settings, "utf8")).toBe("{}\n");
   });
   it("warns about non-additive SQL and refuses bad names, secrets and secret files", () => {
     writeFileSync(join(w.work, "tmp/drop.sql"), "ALTER TABLE a DROP COLUMN b;\n");

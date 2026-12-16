@@ -275,9 +275,9 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 항목 | 내용 |
 |---|---|
 | 파서 | `a \| b; c` 판정. 진짜 빈 명령(`ls \| ; ls`, `ls && ; ls`)은 계속 무판정 |
-| 자율 워크플로 실행 | `gh api …/dispatches`: `auto-merge.yml`(ref vercel), `ci.yml`(ref vercel·`claude/*`, 입력 없음), `deploy-preview.yml`(ref vercel, 입력 `alias`∈true/false·`csp_mode`∈report-only/off만). 같은 키 중복·`--input`·`@파일`·다른 호스트·다른 저장소·다른 브랜치·다른 입력은 확인, Production·롤백 워크플로는 거부 그대로. `deploy-preview.yml`은 워크플로 자체가 vercel·소유자 실행만 받는다 |
-| 새 마이그레이션 | 아직 없는 `prisma/migrations/<14자리>_<소문자·숫자·_>` 폴더 만들기만 허용(부모가 git 최상위의 실제 `prisma/migrations`일 때). 기존 폴더·하위 폴더·셸 쓰기·`Edit(/prisma/migrations/**)` 확인은 그대로. 파일 작성은 `mju-run migration-new <이름> -F <SQL>`(새 폴더 하나와 `migration.sql`만, 비밀값 검사, 기존·vercel에 병합된 마이그레이션은 바꾸지 않음, 추가형이 아닌 문장 경고, DB에 적용하지 않음) |
-| 일상 명령 | `sleep N`(600초 이하), `node scripts/db/local-test-db.mjs url\|up\|reset\|run [--reset] -- <node\|npm\|npx\|psql>`(안쪽 명령도 다시 판정, psql은 접속 대상 인자·`\` 메타 명령·`-f`·psqlrc 없이 로컬 DB만) |
+| 자율 워크플로 실행 | `gh api …/dispatches`: `auto-merge.yml`(ref vercel), `ci.yml`(ref `claude/*`만, 입력 없음. vercel 수동 실행은 같은 concurrency의 push CI를 취소해 자동 Preview·릴리스 게이트를 막으므로 확인 그대로), `deploy-preview.yml`(ref vercel, 입력 `alias`∈true/false·`csp_mode`∈report-only/off만). 같은 키 중복·`--input`·`@파일`·다른 호스트·다른 저장소·다른 브랜치·다른 입력은 확인, Production·롤백 워크플로는 거부 그대로. `deploy-preview.yml`은 워크플로 자체가 vercel·소유자 실행만 받는다 |
+| 새 마이그레이션 | 아직 없는 `prisma/migrations/<14자리>_<소문자·숫자·_>` 폴더 만들기만 허용(부모가 git 최상위의 실제 `prisma/migrations`일 때). 기존 폴더·하위 폴더·셸 쓰기·`Edit(/prisma/migrations/**)` 확인은 그대로. 파일 작성은 `mju-run migration-new <이름> -F <SQL>`(새 폴더 하나와 `migration.sql`만, 비밀값 검사, 기존·vercel에 병합된 마이그레이션은 바꾸지 않음, 추가형이 아닌 문장 경고, DB에 적용하지 않음). 링크를 따라 쓰지 않는다: 폴더·파일이 심볼릭 링크이거나 하드 링크(nlink≠1)면 거부, `O_NOFOLLOW`로 연 뒤 다시 확인, 새 폴더는 `recursive` 없이 하나만 만든다(독립 검증 B2: `--replace`가 링크를 따라 `.claude/settings.json`을 덮었다). 가드의 새 폴더 판정도 매달린 링크를 "있음"으로 본다 |
+| 일상 명령 | `sleep N`(600초 이하), `node scripts/db/local-test-db.mjs url\|up\|reset\|run [--reset] -- <node\|npm\|npx\|psql>`(안쪽 명령도 다시 판정). psql은 접속 대상 인자·`\` 메타 명령·`-f`·psqlrc·파일/프로그램/다른 서버에 닿는 SQL(`COPY`·`PROGRAM`·`lo_import`·`pg_read_file`·`dblink` 등) 없이만 허용하고, 그 밖의 DB 클라이언트 형태는 단독 psql처럼 확인. 실행기는 상속 `PG*`·`PSQLRC`를 모두 지우고 `PGHOST=127.0.0.1`·`PGPORT` 등으로 이 로컬 서버를 지정한다(독립 검증 B1: psql은 `DATABASE_URL`을 읽지 않아 기본 소켓·상속 `PGHOSTADDR`로 갔다) |
 | 정책 불일치(엄격 모드) | 설치된 가드 자신의 판정(deny·ask·allow·rewrite)은 그대로 쓴다. 읽기·검색 도구는 가드 판정(비밀 파일 거부)만, 일반 파일 쓰기는 그대로, 보호 경로(`.claude`·`.github`·`.git`·`prisma/migrations`·`.env`·설정) 쓰기와 **설치된 가드가 판정하지 않은 셸 명령만** 확인. 확인 카드에 원인 진단(설치 커밋, 흔한 원인, `mju-run doctor`)을 싣는다 |
 | 자동 진단 | `mju-run doctor [--offline] [--json]`: 설치본(클라우드 `/opt/mju`, PC 관리 폴더 `installed.json`·`trusted.json`)·작업 폴더·`origin/vercel`·원격 끝의 정책 파일 해시를 비교해 원인(설치본 뒤처짐·직접 수정 의심·BOM 없는 설치기·Setup script 고정 커밋)과 할 일을 출력. 종료 0 정상, 10 설치본 뒤처짐, 11 직접 수정 의심. 진단·읽기는 자동이고, 설치(UAC·환경 변경 승인)는 소유자 조작이다 |
 | 감사 기록 | 10-4 |
@@ -289,8 +289,8 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 |---|---|
 | 기록하는 것 | 관리 설정이 같은 고정 가드를 PreToolUse(판정·근거·다시 쓴 명령·불일치 파일), PostToolUse·PostToolUseFailure(셸 결과: 종료 코드·중단 여부·출력 길이, 출력 내용은 남기지 않음), PermissionRequest(사람에게 간 확인 창), PermissionDenied(auto 분류기 거부와 사유)에 등록한다. 한 이벤트 한 줄(JSONL, `audit-YYYY-MM-DD.jsonl`) |
 | 위치 | PC `%LOCALAPPDATA%\mju-guard\audit`, 클라우드 `/var/log/mju-guard`(쓸 수 없으면 `~/.local/state/mju-guard`). 시험은 `MJU_GUARD_AUDIT_DIR` |
-| 개인정보·비밀값 | 명령·경로의 토큰·키·DB URL·`*_SECRET=` 형태를 가리고 400자로 자른다. 도구 출력은 남기지 않는다 |
-| 위변조 | 줄마다 앞 줄의 SHA-256(`prev`)과 자기 내용의 SHA-256(`h`). `mju-run audit --verify`가 중간 수정·삭제를 찾는다. 이 폴더(`mju-guard`)의 셸 쓰기·삭제와 파일 도구 쓰기는 가드 deny, 읽기(cat·tail·grep·jq 등)는 허용 |
+| 개인정보·비밀값 | 명령·경로의 토큰·키·DB URL·`*_SECRET=` 형태와, 형식을 모르는 값도 `--token`·`--password`·`Bearer`·`Authorization: token` 뒤라면 가리고 400자로 자른다. 도구 출력은 남기지 않는다 |
+| 위변조 | 줄마다 앞 줄의 SHA-256(`prev`)과 자기 내용의 SHA-256(`h`). `mju-run audit --verify`가 중간 수정·삭제를 찾는다. 이 폴더(`mju-guard`)의 셸 쓰기·삭제와 파일 도구 쓰기는 가드 deny다. 읽기 명령(cat·tail·grep·jq 등)은 거부하지 않을 뿐 작업 루트 밖이라 가드 무판정(규칙·분류기)이고, 확인 없이 보는 방법은 `mju-run audit`이다 |
 | 응답 | PreToolUse 밖의 이벤트에는 아무것도 출력하지 않는다(PermissionRequest 훅의 출력은 확인 창에 대신 답할 수 있으므로 기록만). 기록 실패는 판정에 영향이 없다. PC에서는 등록 프로젝트(`projects.json`) 밖의 세션을 기록하지 않는다 |
 | 한계 | 같은 사용자 권한의 다른 프로그램은 파일 전체를 지울 수 있다(해시 연결은 중간 변경만 드러냄). 클라우드 컨테이너가 끝나면 기록도 사라진다. 판정 근거는 가드의 것이고 분류기의 내부 추론은 Claude Code가 주는 거부 사유만 남는다 |
 

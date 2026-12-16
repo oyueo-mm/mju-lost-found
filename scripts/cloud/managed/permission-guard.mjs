@@ -17,7 +17,7 @@
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { realpathSync, existsSync, statSync, lstatSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -264,7 +264,9 @@ const refIs = (allowed) => (r) => typeof r === "string" && allowed(r.replace(/^r
 const isClaudeRef = (b) => /^claude\/[A-Za-z0-9._\/-]+$/.test(b) && !b.includes("..") && !b.endsWith("/") && !b.endsWith(".lock");
 export const ROUTINE_DISPATCHES = {
   "auto-merge.yml": { ref: refIs((b) => b === "vercel"), inputs: {} },
-  "ci.yml": { ref: refIs((b) => b === "vercel" || isClaudeRef(b)), inputs: {} },
+  // vercel은 제외: ci.yml의 concurrency(ci-<ref>, cancel-in-progress)가 vercel push CI를 취소하고, 자동 Preview·릴리스 게이트는
+  // push CI 성공만 인정해 그 커밋이 막힌다(독립 검증 N1). vercel은 push CI가 이미 돈다.
+  "ci.yml": { ref: refIs((b) => isClaudeRef(b)), inputs: {} },
   "deploy-preview.yml": { ref: refIs((b) => b === "vercel"), inputs: { alias: ["true", "false"], csp_mode: ["report-only", "off"] } },
 };
 function dispatchOk(endpoint, fields) {
@@ -449,6 +451,12 @@ export function classifyScript(script, args) {
   if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
+  // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
+  if (s === "scripts/db/local-test-db.mjs" && args[0] === "run") {
+    const k = args.indexOf("--");
+    const inner = k < 0 ? null : args[k + 1];
+    if (inner && DB_CLIENTS.has(inner.split("/").pop())) return inner === "psql" && psqlLocalOk(args.slice(k + 2)) ? NONE : D("ask", "로컬 테스트 DB 밖으로 접속할 수 있는 DB 클라이언트 실행은 확인이 필요하다");
+  }
   if (s === "scripts/deployments/record.mjs") return D("ask", "배포 이력 기록은 운영 DB 쓰기다");
   if (s === ".github/tools/setup/delivery-setup.mjs") {
     if (args.some((a) => ["--apply", "first-preview", "restore"].includes(a))) return D("deny", "GitHub 보호 설정 적용은 소유자 터미널에서 한다");
@@ -1092,7 +1100,8 @@ export function isNewMigrationDir(abs) {
   try {
     const dir = P.dirname(abs);
     if (!MIGRATION_DIR_RE.test(P.basename(abs))) return false;
-    if (existsSync(abs)) return false;
+    // lstat: 매달린 링크도 "있음"으로 본다(existsSync는 링크를 따라가 매달린 링크를 없다고 본다, 독립 검증 N2)
+    try { lstatSync(abs); return false; } catch (e) { if (e?.code !== "ENOENT") return false; }
     const realDir = realpathSync(dir);
     if (cparts(realDir).slice(-2).join("/") !== "prisma/migrations") return false;
     const root = realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: realDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim());
@@ -1776,19 +1785,22 @@ function localDbArgsOk(a, c) {
   if (sub === "url" || sub === "reset") return rest.length === 0;
   if (sub === "up") return dash < 0;
   if (sub !== "run" || !inner.length) return false;
-  if (inner[0] === "psql") return psqlLocalOk(inner.slice(1), c);
+  if (inner[0] === "psql") return psqlLocalOk(inner.slice(1));
   if (!["node", "npm", "npx"].includes(inner[0])) return false;
   try { return runCommand(c, inner, () => null); } catch { return false; }
 }
-// local-test-db run 안의 psql: 접속 대상 인자 없음(실행기가 넘긴 로컬 주소만), 메타 명령(\! 셸 실행 등)·파일 실행·psqlrc 없음.
-function psqlLocalOk(args, c) {
+// local-test-db run 안의 psql: 접속 대상 인자 없음(실행기가 PGHOST·PGPORT 등으로 로컬 서버를 지정하고 상속 PG*는 모두 지운다,
+// 2026-12-16 독립 검증 B1), 메타 명령(\! 셸 실행 등)·파일 실행·psqlrc 없음.
+const PSQL_SQL_RISKY = /\b(copy|program|lo_import|lo_export|lo_from_bytea|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_file_write|dblink\w*|postgres_fdw|create\s+server|create\s+extension|alter\s+system|set\s+role|load)\b/i;
+function psqlLocalOk(args) {
   if (process.env.PSQLRC || existsSync(P.join(homedir(), ".psqlrc"))) return false;
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
     if (["-A", "-t", "-At", "-tA", "-X", "-q", "--no-align", "--tuples-only", "--no-psqlrc", "--quiet"].includes(x)) continue;
     if (x === "-v" || x === "--set") { const v = args[++k]; if (v !== "ON_ERROR_STOP=1") return false; continue; }
     if (x === "-v" + "ON_ERROR_STOP=1" || x === "--set=ON_ERROR_STOP=1") continue;
-    if (x === "-c" || x === "--command") { const q = args[++k]; if (typeof q !== "string" || q.includes("\\")) return false; continue; }
+    // 파일·프로그램·다른 서버에 닿는 SQL(COPY … TO/FROM·PROGRAM, 대용량 객체 파일 함수, 서버 파일 함수, dblink·fdw)은 받지 않는다.
+    if (x === "-c" || x === "--command") { const q = args[++k]; if (typeof q !== "string" || q.includes("\\") || PSQL_SQL_RISKY.test(q)) return false; continue; }
     return false;
   }
   return true;
@@ -2727,6 +2739,8 @@ const AUDIT_SECRET = [/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,
 export function auditRedact(s, max = 400) {
   let t = String(s ?? "");
   for (const re of AUDIT_SECRET) t = t.replace(re, (m, p1) => (typeof p1 === "string" && /[:=]\s*$/.test(p1) ? `${p1}<REDACTED>` : "<REDACTED>"));
+  // 형식을 모르는 토큰도 자리로 가린다: `--token <값>`·`--token=<값>`·`Bearer <값>`·`Authorization: token <값>`(독립 검증 N4)
+  t = t.replace(/(--(?:token|password|secret|api-key)(?:=|\s+)|\b(?:Bearer|token|Basic)\s+)(["']?)[^\s"']{8,}/gi, "$1$2<REDACTED>");
   return t.length > max ? `${t.slice(0, max)}…(+${t.length - max})` : t;
 }
 export function auditDir() {

@@ -20,7 +20,7 @@
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, statSync, lstatSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, openSync, fstatSync, ftruncateSync, writeSync, closeSync, constants as fsConst } from "node:fs";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -403,31 +403,47 @@ function cmdMigrationNew(args) {
   if (hits.length) { err("mju-run: SQL에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of hits.slice(0, 10)) err(`  ${h.line}행 ${h.kind}`); process.exit(4); }
   const migDir = join(top, "prisma", "migrations");
   if (!existsSync(migDir) || realpathSync(migDir) !== join(realpathSync(top), "prisma", "migrations")) die(3, "prisma/migrations 폴더가 저장소 안의 실제 폴더가 아니다");
+  if (lstatSync(migDir).isSymbolicLink()) die(3, "prisma/migrations가 링크다");
   const existing = (readdirSyncSafe(migDir)).filter((d) => guard.MIGRATION_DIR_RE.test(d)).sort();
   let dirName;
+  // 링크·하드 링크를 따라 다른 파일(.claude/settings.json, 관리 정책 등)에 쓰지 않는다(2026-12-16 독립 검증 B2):
+  // 폴더는 링크가 아닌 실제 폴더, migration.sql은 링크가 아니고 다른 이름과 공유하지 않는(nlink 1) 일반 파일이어야 하고,
+  // 쓰기는 O_NOFOLLOW로 열어 연 뒤에도 다시 확인한다.
+  const realMig = realpathSync(migDir);
+  const lst = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw e; } };
   if (replace) {
     if (!existing.includes(replace)) die(3, `없는 마이그레이션: ${replace}`);
     const relSql = `prisma/migrations/${replace}/migration.sql`;
     if (git(["cat-file", "-e", `origin/vercel:${relSql}`], top).code === 0) die(6, `vercel에 이미 병합된 마이그레이션은 바꾸지 않는다(기존 마이그레이션 수정은 소유자 승인): ${replace}`);
+    const d = lst(join(migDir, replace));
+    if (!d || d.isSymbolicLink() || !d.isDirectory() || realpathSync(join(migDir, replace)) !== join(realMig, replace)) die(6, `마이그레이션 폴더가 실제 폴더가 아니다(링크 등): ${replace}`);
     const others = readdirSyncSafe(join(migDir, replace)).filter((f) => f !== "migration.sql");
     if (others.length) die(3, `폴더에 migration.sql 밖의 파일이 있다: ${others.join(", ")}`);
+    const f = lst(join(migDir, replace, "migration.sql"));
+    if (f && (f.isSymbolicLink() || !f.isFile() || f.nlink !== 1)) die(6, `migration.sql이 일반 파일이 아니다(링크·하드 링크): ${replace}`);
     dirName = replace;
   } else {
     const newest = existing.length ? existing[existing.length - 1].slice(0, 14) : "0";
     let ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     if (ts <= newest) ts = String(BigInt(newest) + 1n).padStart(14, "0");
     dirName = `${ts}_${name}`;
-    if (existsSync(join(migDir, dirName))) die(3, `이미 있다: ${dirName}`);
+    if (lst(join(migDir, dirName))) die(3, `이미 있다: ${dirName}`);
+    mkdirSync(join(migDir, dirName)); // 하나만, recursive 아님: 그 사이 생긴 이름(링크 포함)이면 EEXIST로 실패
   }
   const target = join(migDir, dirName, "migration.sql");
-  mkdirSyncP(join(migDir, dirName));
-  writeFileSyncP(target, sql.endsWith("\n") ? sql : `${sql}\n`);
+  if (realpathSync(join(migDir, dirName)) !== join(realMig, dirName)) die(6, `마이그레이션 폴더가 prisma/migrations 밖을 가리킨다: ${dirName}`);
+  const NOFOLLOW = fsConst.O_NOFOLLOW ?? 0;
+  const fd = openSync(target, fsConst.O_WRONLY | fsConst.O_CREAT | (replace ? 0 : fsConst.O_EXCL) | NOFOLLOW, 0o644); // 자르기는 확인 뒤에
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1) die(6, "migration.sql이 일반 파일이 아니다(하드 링크)");
+    if (replace) ftruncateSync(fd, 0);
+    writeSync(fd, sql.endsWith("\n") ? sql : `${sql}\n`);
+  } finally { closeSync(fd); }
   out(`${replace ? "replaced" : "created"} prisma/migrations/${dirName}/migration.sql`);
   if (NON_ADDITIVE.test(sql)) out("주의: 추가형이 아닌 문장(DROP·RENAME·타입 변경·DELETE·UPDATE·GRANT 등)이 있다. 이 마이그레이션 PR은 소유자 병합 대상이다(AGENTS.md 병합 규칙)");
 }
 const readdirSyncSafe = (d) => { try { return readdirSyncFs(d); } catch { return []; } };
-const mkdirSyncP = (d) => mkdirSync(d, { recursive: true });
-const writeFileSyncP = (f, s) => writeFileSync(f, s);
 
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();

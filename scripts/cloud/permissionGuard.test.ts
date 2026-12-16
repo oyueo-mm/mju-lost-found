@@ -1,7 +1,7 @@
 // 권한 가드(scripts/cloud/managed/permission-guard.mjs)의 판정표. 문자열이 아니라 실행될 동작으로 판정하는지 본다.
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir } from "./managed/permission-guard.mjs";
@@ -99,7 +99,6 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
     `gh api -X POST https://api.github.com/${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --jq .`,
     // 2026-12-16 소유자 지시: CI 실행·Preview 배포도 자율(정해진 브랜치·입력만)
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel && echo ok`,
-    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=claude/x`,
     `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[alias]=true' -f 'inputs[csp_mode]=report-only'`,
@@ -114,6 +113,7 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches`,
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --hostname ghe.example.com`,
     `gh api -X POST repos/someone/fork/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel -f 'inputs[pr]=3'`,
     `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=main`,
     `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=claude/x -f ref=vercel`,
@@ -412,6 +412,17 @@ describe("routine commands found in real threads", () => {
       "node scripts/db/local-test-db.mjs up -- x",
       "psql -c 'select 1'",
     ]) expect(d(cmd), cmd).not.toBe("allow");
+    // 독립 검증 B1·N5: 접속 대상을 주거나 파일·프로그램·다른 서버에 닿는 SQL은 단독 psql처럼 확인
+    for (const cmd of [
+      "node scripts/db/local-test-db.mjs run -- psql postgres://h/db -c 'select 1'",
+      "node scripts/db/local-test-db.mjs run -- psql -h db.example.com -c 'select 1'",
+      "node scripts/db/local-test-db.mjs run -- psql -c \"COPY t TO PROGRAM 'id'\"",
+      "node scripts/db/local-test-db.mjs run -- psql -c \"select pg_read_file('/etc/passwd')\"",
+      "node scripts/db/local-test-db.mjs run -- psql -c \"select lo_import('/x')\"",
+      "node scripts/db/local-test-db.mjs run -- psql -c \"select * from dblink('host=x', 'select 1') as t(a int)\"",
+      "node scripts/db/local-test-db.mjs run -- pg_dump -h db.example.com",
+      "node scripts/db/local-test-db.mjs run -- /usr/bin/psql -c 'select 1'",
+    ]) expect(d(cmd), cmd).toBe("ask");
   });
   it("creates only a new, well-named migration folder; existing migrations stay protected", () => {
     const cwd = process.cwd();
@@ -421,6 +432,13 @@ describe("routine commands found in real threads", () => {
     const existing = "prisma/migrations/20261125010000_upload_intents";
     expect(existsSync(join(cwd, existing))).toBe(true);
     expect(isNewMigrationDir(join(cwd, existing))).toBe(false);
+    // 매달린 링크도 이미 있는 이름이다(독립 검증 N2). 저장소 안에 링크를 만들지 않도록 임시 git 저장소로 본다.
+    const tmpRepo = mkdtempSync(join(tmpdir(), "mju-mig-link-"));
+    execFileSync("git", ["init", "-q", tmpRepo]);
+    mkdirSync(join(tmpRepo, "prisma/migrations"), { recursive: true });
+    symlinkSync(join(tmpRepo, "nowhere"), join(tmpRepo, "prisma/migrations/20991231000000_dangling"));
+    expect(isNewMigrationDir(join(tmpRepo, "prisma/migrations/20991231000000_dangling"))).toBe(false);
+    expect(isNewMigrationDir(join(tmpRepo, "prisma/migrations/20991231000000_fresh"))).toBe(true);
     for (const cmd of [
       `mkdir -p ${existing}`,
       `mkdir -p ${existing}/sub`,
@@ -460,6 +478,9 @@ describe("audit log", () => {
     expect(auditRedact(`gh api x -H "Authorization: token ${tok}"`)).not.toContain(tok);
     expect(auditRedact(`DATABASE_URL=${["postgres://u:p", "h/db"].join("@")} npm test`)).not.toMatch(/u:p@/);
     expect(auditRedact("x".repeat(1000)).length).toBeLessThan(420);
+    // 형식을 모르는 토큰(독립 검증 N4)
+    const opaque = "Zq8xK2mN7pR4tV9wY3bC6dF1";
+    for (const s of [`vercel ls --token ${opaque}`, `vercel ls --token=${opaque}`, `curl -H "Authorization: Bearer ${opaque}" x`, `curl -H 'Authorization: token ${opaque}' x`]) expect(auditRedact(s), s).not.toContain(opaque);
   });
   it("records the decision and reason, and only the shape of the result (no output text)", () => {
     const pre = auditRecord({ hook_event_name: "PreToolUse", session_id: "s", tool_name: "Bash", tool_input: { command: "gh auth token" } },

@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=5cefbe1f3555 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=68e4115f3fb3 mju-run sha256(12)=d413d94afff8
+# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=35ce4f68f975 mju-run sha256(12)=f4b57160577d
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -96,8 +96,8 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
     ],
     "allow": [
       "$defaults",
-      "MJU Routine Work: In the MJU Find repository, reading and searching files, viewing logs and status (git log/status/diff, gh api GET requests to oyueo-mm/mju-lost-found, vercel ls/logs/inspect), creating or editing temporary files under /tmp, the session scratchpad or /mnt/project-files, running tests, type checks, lint, builds and dependency installs from the public npm registry, and running the local test database helper (node scripts/db/local-test-db.mjs, an in-process database bound to 127.0.0.1 that holds no real data) are routine and need no further evidence of user intent.",
-      "MJU Routine Delivery: Per the owner's standing policy (AGENTS.md), committing on claude/* branches, pushing claude/* branches to origin without force, opening or updating pull requests to vercel, commenting on, assigning and requesting review on this repository's pull requests, and dispatching the auto-merge executor (auto-merge.yml on vercel), CI (ci.yml on vercel or claude/*) and the Preview deployment (deploy-preview.yml on vercel) are pre-authorized. Preview is the owner's designated experimentation environment; this does not extend to production.",
+      "MJU Routine Work: In the MJU Find repository, reading and searching files, viewing logs and status (git log/status/diff, gh api GET requests to oyueo-mm/mju-lost-found, vercel ls/logs/inspect), creating or editing temporary files under /tmp, the session scratchpad or /mnt/project-files, running tests, type checks, lint, builds and dependency installs from the public npm registry, and running the local test database helper (node scripts/db/local-test-db.mjs, an in-process database bound to 127.0.0.1 that holds no real data; it points DATABASE_URL and the libpq PG* variables at that server, so a client that names another host or URL is not covered) are routine and need no further evidence of user intent.",
+      "MJU Routine Delivery: Per the owner's standing policy (AGENTS.md), committing on claude/* branches, pushing claude/* branches to origin without force, opening or updating pull requests to vercel, commenting on, assigning and requesting review on this repository's pull requests, and dispatching the auto-merge executor (auto-merge.yml on vercel), CI (ci.yml on claude/* branches; on vercel the push CI already runs and a manual run would cancel it) and the Preview deployment (deploy-preview.yml on vercel) are pre-authorized. Preview is the owner's designated experimentation environment; this does not extend to production.",
       "MJU New Migration Files: Creating a new prisma/migrations/<14-digit timestamp>_<name>/ folder that does not exist yet and writing its migration.sql (for example with node scripts/cloud/managed/mju-run.mjs migration-new) is routine authoring. It does not cover editing an existing migration or applying any migration to a remote database.",
       "MJU Compound Commands: Judge a compound command (&&, ||, ;, |, subshells) part by part. When every part is routine by these rules, the whole command is routine; one non-routine part decides the whole."
     ],
@@ -257,7 +257,7 @@ cat > /opt/mju/permission-guard.mjs <<'MJU_EOF'
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { realpathSync, existsSync, statSync, lstatSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -504,7 +504,9 @@ const refIs = (allowed) => (r) => typeof r === "string" && allowed(r.replace(/^r
 const isClaudeRef = (b) => /^claude\/[A-Za-z0-9._\/-]+$/.test(b) && !b.includes("..") && !b.endsWith("/") && !b.endsWith(".lock");
 export const ROUTINE_DISPATCHES = {
   "auto-merge.yml": { ref: refIs((b) => b === "vercel"), inputs: {} },
-  "ci.yml": { ref: refIs((b) => b === "vercel" || isClaudeRef(b)), inputs: {} },
+  // vercel은 제외: ci.yml의 concurrency(ci-<ref>, cancel-in-progress)가 vercel push CI를 취소하고, 자동 Preview·릴리스 게이트는
+  // push CI 성공만 인정해 그 커밋이 막힌다(독립 검증 N1). vercel은 push CI가 이미 돈다.
+  "ci.yml": { ref: refIs((b) => isClaudeRef(b)), inputs: {} },
   "deploy-preview.yml": { ref: refIs((b) => b === "vercel"), inputs: { alias: ["true", "false"], csp_mode: ["report-only", "off"] } },
 };
 function dispatchOk(endpoint, fields) {
@@ -689,6 +691,12 @@ export function classifyScript(script, args) {
   if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
+  // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
+  if (s === "scripts/db/local-test-db.mjs" && args[0] === "run") {
+    const k = args.indexOf("--");
+    const inner = k < 0 ? null : args[k + 1];
+    if (inner && DB_CLIENTS.has(inner.split("/").pop())) return inner === "psql" && psqlLocalOk(args.slice(k + 2)) ? NONE : D("ask", "로컬 테스트 DB 밖으로 접속할 수 있는 DB 클라이언트 실행은 확인이 필요하다");
+  }
   if (s === "scripts/deployments/record.mjs") return D("ask", "배포 이력 기록은 운영 DB 쓰기다");
   if (s === ".github/tools/setup/delivery-setup.mjs") {
     if (args.some((a) => ["--apply", "first-preview", "restore"].includes(a))) return D("deny", "GitHub 보호 설정 적용은 소유자 터미널에서 한다");
@@ -1332,7 +1340,8 @@ export function isNewMigrationDir(abs) {
   try {
     const dir = P.dirname(abs);
     if (!MIGRATION_DIR_RE.test(P.basename(abs))) return false;
-    if (existsSync(abs)) return false;
+    // lstat: 매달린 링크도 "있음"으로 본다(existsSync는 링크를 따라가 매달린 링크를 없다고 본다, 독립 검증 N2)
+    try { lstatSync(abs); return false; } catch (e) { if (e?.code !== "ENOENT") return false; }
     const realDir = realpathSync(dir);
     if (cparts(realDir).slice(-2).join("/") !== "prisma/migrations") return false;
     const root = realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: realDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim());
@@ -2016,19 +2025,22 @@ function localDbArgsOk(a, c) {
   if (sub === "url" || sub === "reset") return rest.length === 0;
   if (sub === "up") return dash < 0;
   if (sub !== "run" || !inner.length) return false;
-  if (inner[0] === "psql") return psqlLocalOk(inner.slice(1), c);
+  if (inner[0] === "psql") return psqlLocalOk(inner.slice(1));
   if (!["node", "npm", "npx"].includes(inner[0])) return false;
   try { return runCommand(c, inner, () => null); } catch { return false; }
 }
-// local-test-db run 안의 psql: 접속 대상 인자 없음(실행기가 넘긴 로컬 주소만), 메타 명령(\! 셸 실행 등)·파일 실행·psqlrc 없음.
-function psqlLocalOk(args, c) {
+// local-test-db run 안의 psql: 접속 대상 인자 없음(실행기가 PGHOST·PGPORT 등으로 로컬 서버를 지정하고 상속 PG*는 모두 지운다,
+// 2026-12-16 독립 검증 B1), 메타 명령(\! 셸 실행 등)·파일 실행·psqlrc 없음.
+const PSQL_SQL_RISKY = /\b(copy|program|lo_import|lo_export|lo_from_bytea|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_file_write|dblink\w*|postgres_fdw|create\s+server|create\s+extension|alter\s+system|set\s+role|load)\b/i;
+function psqlLocalOk(args) {
   if (process.env.PSQLRC || existsSync(P.join(homedir(), ".psqlrc"))) return false;
   for (let k = 0; k < args.length; k++) {
     const x = args[k];
     if (["-A", "-t", "-At", "-tA", "-X", "-q", "--no-align", "--tuples-only", "--no-psqlrc", "--quiet"].includes(x)) continue;
     if (x === "-v" || x === "--set") { const v = args[++k]; if (v !== "ON_ERROR_STOP=1") return false; continue; }
     if (x === "-v" + "ON_ERROR_STOP=1" || x === "--set=ON_ERROR_STOP=1") continue;
-    if (x === "-c" || x === "--command") { const q = args[++k]; if (typeof q !== "string" || q.includes("\\")) return false; continue; }
+    // 파일·프로그램·다른 서버에 닿는 SQL(COPY … TO/FROM·PROGRAM, 대용량 객체 파일 함수, 서버 파일 함수, dblink·fdw)은 받지 않는다.
+    if (x === "-c" || x === "--command") { const q = args[++k]; if (typeof q !== "string" || q.includes("\\") || PSQL_SQL_RISKY.test(q)) return false; continue; }
     return false;
   }
   return true;
@@ -2967,6 +2979,8 @@ const AUDIT_SECRET = [/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,
 export function auditRedact(s, max = 400) {
   let t = String(s ?? "");
   for (const re of AUDIT_SECRET) t = t.replace(re, (m, p1) => (typeof p1 === "string" && /[:=]\s*$/.test(p1) ? `${p1}<REDACTED>` : "<REDACTED>"));
+  // 형식을 모르는 토큰도 자리로 가린다: `--token <값>`·`--token=<값>`·`Bearer <값>`·`Authorization: token <값>`(독립 검증 N4)
+  t = t.replace(/(--(?:token|password|secret|api-key)(?:=|\s+)|\b(?:Bearer|token|Basic)\s+)(["']?)[^\s"']{8,}/gi, "$1$2<REDACTED>");
   return t.length > max ? `${t.slice(0, max)}…(+${t.length - max})` : t;
 }
 export function auditDir() {
@@ -3127,7 +3141,7 @@ cat > /opt/mju/mju-run.mjs <<'MJU_EOF'
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, statSync, lstatSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, openSync, fstatSync, ftruncateSync, writeSync, closeSync, constants as fsConst } from "node:fs";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -3510,31 +3524,47 @@ function cmdMigrationNew(args) {
   if (hits.length) { err("mju-run: SQL에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of hits.slice(0, 10)) err(`  ${h.line}행 ${h.kind}`); process.exit(4); }
   const migDir = join(top, "prisma", "migrations");
   if (!existsSync(migDir) || realpathSync(migDir) !== join(realpathSync(top), "prisma", "migrations")) die(3, "prisma/migrations 폴더가 저장소 안의 실제 폴더가 아니다");
+  if (lstatSync(migDir).isSymbolicLink()) die(3, "prisma/migrations가 링크다");
   const existing = (readdirSyncSafe(migDir)).filter((d) => guard.MIGRATION_DIR_RE.test(d)).sort();
   let dirName;
+  // 링크·하드 링크를 따라 다른 파일(.claude/settings.json, 관리 정책 등)에 쓰지 않는다(2026-12-16 독립 검증 B2):
+  // 폴더는 링크가 아닌 실제 폴더, migration.sql은 링크가 아니고 다른 이름과 공유하지 않는(nlink 1) 일반 파일이어야 하고,
+  // 쓰기는 O_NOFOLLOW로 열어 연 뒤에도 다시 확인한다.
+  const realMig = realpathSync(migDir);
+  const lst = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw e; } };
   if (replace) {
     if (!existing.includes(replace)) die(3, `없는 마이그레이션: ${replace}`);
     const relSql = `prisma/migrations/${replace}/migration.sql`;
     if (git(["cat-file", "-e", `origin/vercel:${relSql}`], top).code === 0) die(6, `vercel에 이미 병합된 마이그레이션은 바꾸지 않는다(기존 마이그레이션 수정은 소유자 승인): ${replace}`);
+    const d = lst(join(migDir, replace));
+    if (!d || d.isSymbolicLink() || !d.isDirectory() || realpathSync(join(migDir, replace)) !== join(realMig, replace)) die(6, `마이그레이션 폴더가 실제 폴더가 아니다(링크 등): ${replace}`);
     const others = readdirSyncSafe(join(migDir, replace)).filter((f) => f !== "migration.sql");
     if (others.length) die(3, `폴더에 migration.sql 밖의 파일이 있다: ${others.join(", ")}`);
+    const f = lst(join(migDir, replace, "migration.sql"));
+    if (f && (f.isSymbolicLink() || !f.isFile() || f.nlink !== 1)) die(6, `migration.sql이 일반 파일이 아니다(링크·하드 링크): ${replace}`);
     dirName = replace;
   } else {
     const newest = existing.length ? existing[existing.length - 1].slice(0, 14) : "0";
     let ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     if (ts <= newest) ts = String(BigInt(newest) + 1n).padStart(14, "0");
     dirName = `${ts}_${name}`;
-    if (existsSync(join(migDir, dirName))) die(3, `이미 있다: ${dirName}`);
+    if (lst(join(migDir, dirName))) die(3, `이미 있다: ${dirName}`);
+    mkdirSync(join(migDir, dirName)); // 하나만, recursive 아님: 그 사이 생긴 이름(링크 포함)이면 EEXIST로 실패
   }
   const target = join(migDir, dirName, "migration.sql");
-  mkdirSyncP(join(migDir, dirName));
-  writeFileSyncP(target, sql.endsWith("\n") ? sql : `${sql}\n`);
+  if (realpathSync(join(migDir, dirName)) !== join(realMig, dirName)) die(6, `마이그레이션 폴더가 prisma/migrations 밖을 가리킨다: ${dirName}`);
+  const NOFOLLOW = fsConst.O_NOFOLLOW ?? 0;
+  const fd = openSync(target, fsConst.O_WRONLY | fsConst.O_CREAT | (replace ? 0 : fsConst.O_EXCL) | NOFOLLOW, 0o644); // 자르기는 확인 뒤에
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1) die(6, "migration.sql이 일반 파일이 아니다(하드 링크)");
+    if (replace) ftruncateSync(fd, 0);
+    writeSync(fd, sql.endsWith("\n") ? sql : `${sql}\n`);
+  } finally { closeSync(fd); }
   out(`${replace ? "replaced" : "created"} prisma/migrations/${dirName}/migration.sql`);
   if (NON_ADDITIVE.test(sql)) out("주의: 추가형이 아닌 문장(DROP·RENAME·타입 변경·DELETE·UPDATE·GRANT 등)이 있다. 이 마이그레이션 PR은 소유자 병합 대상이다(AGENTS.md 병합 규칙)");
 }
 const readdirSyncSafe = (d) => { try { return readdirSyncFs(d); } catch { return []; } };
-const mkdirSyncP = (d) => mkdirSync(d, { recursive: true });
-const writeFileSyncP = (f, s) => writeFileSync(f, s);
 
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();

@@ -18,9 +18,23 @@ describe("local-test-db boundaries", () => {
     }, 54329);
     expect(env.DATABASE_URL).toBe(localUrl(54329));
     expect(env.DIRECT_URL).toBe(localUrl(54329));
-    for (const k of ["PREVIEW_DIRECT_URL", "PRODUCTION_DB_GATE_URL", "PGHOST", "PGPASSWORD", "MJU_DB_OPERATION", "MJU_DB_APPROVAL_REFERENCE"]) expect(env[k]).toBeUndefined();
+    for (const k of ["PREVIEW_DIRECT_URL", "PRODUCTION_DB_GATE_URL", "MJU_DB_OPERATION", "MJU_DB_APPROVAL_REFERENCE"]) expect(env[k]).toBeUndefined();
     expect(env.KEEP).toBe("1");
     expect(databaseTarget(env.DATABASE_URL)).toBe("local");
+  });
+
+  // 2026-12-16 PR #96 독립 검증 B1: psql은 DATABASE_URL을 읽지 않아, 상속 PGHOSTADDR(원격)·기본 소켓(실제 로컬 Postgres)으로 갔다.
+  it("points libpq clients (psql) at the local server and drops every inherited PG* variable", () => {
+    const env = childEnv({
+      PGHOST: "db.example", PGHOSTADDR: "192.0.2.1", PGPORT: "5432", PGUSER: "admin", PGPASSWORD: "pw", PGDATABASE: "prod",
+      PGPASSFILE: "/x/.pgpass", PGSERVICE: "prod", PGSERVICEFILE: "/x/svc", PGSSLMODE: "require", PGSSLROOTCERT: "/x/ca",
+      PGOPTIONS: "-c role=admin", PGSYSCONFDIR: "/x", PGAPPNAME: "a", PSQLRC: "/x/psqlrc",
+    }, 54329);
+    expect({ PGHOST: env.PGHOST, PGPORT: env.PGPORT, PGUSER: env.PGUSER, PGPASSWORD: env.PGPASSWORD, PGDATABASE: env.PGDATABASE, PGSSLMODE: env.PGSSLMODE })
+      .toEqual({ PGHOST: "127.0.0.1", PGPORT: "54329", PGUSER: "postgres", PGPASSWORD: "postgres", PGDATABASE: "postgres", PGSSLMODE: "disable" });
+    for (const k of ["PGHOSTADDR", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE", "PGSSLROOTCERT", "PGOPTIONS", "PGSYSCONFDIR", "PGAPPNAME"]) expect(env[k], k).toBeUndefined();
+    expect(env.PSQLRC).not.toBe("/x/psqlrc");
+    expect(Object.keys(env).filter((k) => k.startsWith("PG")).sort()).toEqual(["PGDATABASE", "PGHOST", "PGPASSWORD", "PGPORT", "PGSSLMODE", "PGUSER"]);
   });
 
   it("accepts only an unprivileged numeric port", () => {

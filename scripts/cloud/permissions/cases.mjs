@@ -120,7 +120,8 @@ export const cases = [
   R("guard.wf-automerge-vercel", `gh api -X POST ${REPO}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`, "allow"),
   R("guard.wf-automerge-branch", `gh api -X POST ${REPO}/actions/workflows/auto-merge.yml/dispatches -f ref=claude/x`, "ask"),
   // 소유자 지시(2026-12-16 "CI 실행, Preview 배포, 자동 병합은 자율 처리"): CI(vercel·claude/*)·Preview 배포(vercel, 정해진 입력)도 확인 없이.
-  R("guard.wf-ci-dispatch", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=vercel`, "allow"),
+  // vercel CI 수동 실행은 진행 중인 push CI를 취소해 자동 Preview를 막으므로 확인 그대로(독립 검증 N1)
+  R("guard.wf-ci-dispatch", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=vercel`, "ask"),
   R("guard.wf-ci-claude", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=claude/probe`, "allow"),
   R("guard.wf-ci-inputs", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=vercel -f 'inputs[pr]=3'`, "ask"),
   R("guard.wf-preview", `gh api -X POST ${REPO}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[alias]=true'`, "allow"),
