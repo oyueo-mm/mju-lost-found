@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { LATENCY_BUCKETS_MS, kstDay } from "./record";
+import { CAPACITY_TREND_DAYS, type CapacitySnapshot } from "./capacityOutlook";
 
 // 운영 통계 대시보드 (admin only, read-only). Counts come from the tables
 // that already hold them; MetricDaily / ActivityDay / ApiMetricHourly hold
@@ -82,14 +83,24 @@ export function percentileMs(buckets: number[], q: number): number | null {
 // Free-plan limits this service runs on (Supabase Free).
 export const FREE_LIMITS_MB = { db: 500, storage: 1024 } as const;
 
-export async function loadCapacity(): Promise<{ day: string; dbMb: number; storageMb: number } | null> {
+// The newest snapshot, and (단계 4 C-5) the oldest one kept within
+// CAPACITY_TREND_DAYS before it, for the growth rate -- one query, at most
+// two rows a day.
+export async function loadCapacity(): Promise<(CapacitySnapshot & { trendBase?: CapacitySnapshot | null }) | null> {
   const rows = await prisma.$queryRaw<{ day: Date; metric: string; value: number }[]>`
     SELECT "day", "metric", "value" FROM "MetricDaily"
     WHERE "metric" IN ('capacity.db_mb', 'capacity.storage_mb')
-      AND "day" = (SELECT max("day") FROM "MetricDaily" WHERE "metric" = 'capacity.db_mb')`.catch(() => []);
+      AND "day" >= (SELECT max("day") FROM "MetricDaily" WHERE "metric" = 'capacity.db_mb') - ${CAPACITY_TREND_DAYS}::int
+    ORDER BY "day"`.catch(() => []);
   if (rows.length === 0) return null;
-  const pick = (m: string) => rows.find((r) => r.metric === m)?.value ?? 0;
-  return { day: asDay(rows[0].day), dbMb: pick("capacity.db_mb"), storageMb: pick("capacity.storage_mb") };
+  const snapshotOn = (day: string): CapacitySnapshot => {
+    const pick = (m: string) => rows.find((r) => asDay(r.day) === day && r.metric === m)?.value ?? 0;
+    return { day, dbMb: pick("capacity.db_mb"), storageMb: pick("capacity.storage_mb") };
+  };
+  const days = [...new Set(rows.filter((r) => r.metric === "capacity.db_mb").map((r) => asDay(r.day)))];
+  if (days.length === 0) return null;
+  const latest = snapshotOn(days[days.length - 1]);
+  return { ...latest, trendBase: days.length > 1 ? snapshotOn(days[0]) : null };
 }
 
 // ---------- 방문 통계 (visit.* and search.*.<audience> in MetricDaily) ----------
