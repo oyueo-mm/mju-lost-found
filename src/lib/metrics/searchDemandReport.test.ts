@@ -67,6 +67,24 @@ describe("loadSearchDemand", () => {
     expect(terms.metric).toEqual({ startsWith: "audience_v3.search.term.v1." });
   });
 
+  it("keeps the admin top 50 by default and lets a caller lift the cap (S-4: found words behind 50 lost ones)", async () => {
+    db.findFirst.mockResolvedValue({ day: new Date("2026-12-01T00:00:00Z") });
+    // 50 lost-board misses of 9 each (vocabulary word + one short number) outrank one found-board miss of 3
+    const lostTerms = Array.from({ length: 50 }, (_, i) => `지갑 ${i + 1}`);
+    const rows = lostTerms.flatMap((t) => [
+      { metric: `audience_v3.search.term.v1.lost.n.${t}`, _sum: { value: 9 } },
+      { metric: `audience_v3.search.term.v1.lost.z.${t}`, _sum: { value: 9 } },
+    ]);
+    rows.push({ metric: "audience_v3.search.term.v1.found.n.텀블러", _sum: { value: 3 } }, { metric: "audience_v3.search.term.v1.found.z.텀블러", _sum: { value: 3 } });
+    db.groupBy.mockImplementation(async ({ where }) => (where.metric.startsWith.includes("search.term") ? rows : []));
+    const capped = await loadSearchDemand("2026-12-10", "2026-12-17", "2026-12-16");
+    expect(capped.unmet).toHaveLength(50);
+    expect(capped.unmet.every((t) => t.board === "lost")).toBe(true);
+    const all = await loadSearchDemand("2026-12-10", "2026-12-17", "2026-12-16", { limit: Number.POSITIVE_INFINITY });
+    expect(all.unmet.some((t) => t.board === "found" && t.term === "텀블러")).toBe(true);
+    expect(all.unmet.length).toBeGreaterThan(capped.unmet.length);
+  });
+
   it("is not measured before collection or when the DB is unreachable", async () => {
     db.findFirst.mockResolvedValue(null);
     expect((await loadSearchDemand("2026-12-01", "2026-12-12", "2026-12-11")).since).toBeNull();

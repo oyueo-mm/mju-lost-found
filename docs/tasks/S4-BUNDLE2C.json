@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "S4-BUNDLE2C",
   "goal": "단계 4 2차 묶음 C(매칭 정확도·기관 담당자 운영)를 M-1 → M-6 → M-3 → R-4 → O-4 순서로 작은 PR로 구현한다. 순위 변경은 M-1 전후 비교로만 채택, 마이그레이션은 추가형만, AI 추론 신규 도입 없음, Production은 승인 전 금지.",
-  "status": "in_progress",
+  "status": "blocked",
   "priority": "P2",
   "risk": "high",
   "thread": "매칭 정확도·담당자 운영 개선",
@@ -48,17 +48,17 @@
     { "name": "R-4: node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/items/longterm-localdb-check.mts", "result": "pass" },
     { "name": "O-4: vitest custodyLabel·label page + Playwright 라벨 캡처(320·390·다크·인쇄, 넘침 없음)", "result": "pass" }
   ],
-  "verification": { "scope": "#95 medium·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증", "status": "pending" },
+  "verification": { "scope": "#95 high·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증(전부 pass, sha는 마지막 #100)", "status": "passed", "sha": "0741d2e21b8938eb2fc54cf12a6c0e5dffbf6a60" },
   "approvals": [
     { "item": "M-3 키워드 알림 기간 컬럼의 Production 마이그레이션", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "waiting", "blocked_by": "#95·#97·#98 병합됨. #99·#100 검증 pass, 병합 실행기 대기" },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(M-3은 Preview DB 마이그레이션 포함)" },
-  "wait": { "kind": "ci", "detail": "#99·#100 검증 pass, 병합 실행기 대기" },
-  "checkpoint": "묶음 C 5개 항목 구현 완료. #95(M-6)·#97(M-3)·#98(R-4) 병합, #99(O-4)·#100(RANKING_ID에 min, 문서) 검증 pass.",
-  "remaining": ["#99·#100 병합", "보관 장소 입력란에 이름·연락처를 적지 말라는 안내(#99 검증 비차단 권고)", "Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
-  "next_steps": ["PR 이벤트 대기", "담당자 지정(O-3) 뒤 R-4 기본 14일·O-4 라벨 크기 의견 반영"],
+  "merge": { "state": "merged", "blocked_by": "#95·#97·#98·#99·#100 모두 병합" },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "자동 Preview(M-3은 Preview DB 마이그레이션 포함). Production은 출시 승인 전 금지" },
+  "wait": { "kind": "user_action", "action": "출시 시점에 M-3 Production 마이그레이션과 Production 배포를 승인", "detail":"출시 시점의 M-3 Production 마이그레이션·Production 배포 승인, 담당자 지정(O-3) 뒤 R-4 기본 일수·O-4 라벨 실물 확인" },
+  "checkpoint": "묶음 C 5개 항목 구현·검증·병합 완료(#95·#97·#98·#99·#100). 보관 장소 입력란 개인정보 안내는 #101에 포함돼 병합.",
+  "remaining": ["Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인(출시 시)", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
+  "next_steps": ["출시 승인 대기", "담당자 지정(O-3) 뒤 R-4 기본 14일·O-4 라벨 크기 의견 반영"],
   "decisions": [
     { "what": "M-1은 DB 없이 seed 정의와 ground truth를 이어 249개를 재구성하고 앱과 같은 순위 함수를 부른다", "why": "클라우드 세션은 Preview DB 접근이 없고, 같은 함수를 써야 평가 숫자가 화면 순위와 같다. 재현 기준선이 Preview 실측 R@5와 일치" },
     { "what": "M-6은 다른 캠퍼스 −0.1 + 7일 내 습득 +0.03만 채택(풀 5 유지), 최소값 이상 후보끼리만 재정렬, 풀 확대·같은 장소 가점·습득일 선행 감점 제외", "why": "후보 표가 평탄해 가장 작은 가중치를 골랐고, 풀 확대·같은 장소는 효과 0, 습득일 선행 감점은 분실을 늦게 알아챈 실제 이용에서 정답을 밀어낼 위험. 최소값 미만 재정렬은 보일 추천을 지움(독립 검증 지적)" },
@@ -69,5 +69,5 @@
     { "what": "O-4 라벨 62×40mm, 글 번호·분류(목록 라벨만)·날짜·캠퍼스·기관·보관 장소·Production QR만, 제목·설명·발견 장소는 조회하지 않음", "why": "학생증 이름 등 자유 입력의 개인정보가 보관함 앞에 노출되지 않게. 라벨 크기는 실물 확인 전 가정" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-16T19:15:00Z"
+  "updated_at": "2026-12-16T19:41:00Z"
 }

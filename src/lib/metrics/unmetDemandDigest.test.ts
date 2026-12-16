@@ -69,7 +69,7 @@ describe("loadUnmetDemandDigest", () => {
     loadSearchDemand.mockResolvedValueOnce(report([term("found", "우산", 3)]));
     // 2026-12-16 23:30 KST
     const digest = await loadUnmetDemandDigest(new Date("2026-12-16T14:30:00Z"));
-    expect(loadSearchDemand).toHaveBeenCalledWith("2026-12-10", "2026-12-17", "2026-12-16");
+    expect(loadSearchDemand).toHaveBeenCalledWith("2026-12-10", "2026-12-17", "2026-12-16", { limit: Number.POSITIVE_INFINITY });
     expect(digest.items).toEqual([{ term: "우산", zero: 3 }]);
   });
 });

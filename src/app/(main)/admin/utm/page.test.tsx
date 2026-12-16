@@ -11,7 +11,8 @@ vi.mock("@/lib/posts/weeklyFoundDigest", async (importOriginal) => ({
 }));
 const emptyDigest = { from: "2026-12-10", to: "2026-12-16", total: 0, campuses: [] };
 const { default: Page } = await import("./page");
-beforeEach(() => loadWeeklyFoundDigest.mockResolvedValue(emptyDigest));
+// braces: a function returned from beforeEach would run as its teardown
+beforeEach(() => { loadWeeklyFoundDigest.mockResolvedValue(emptyDigest); });
 afterEach(() => vi.clearAllMocks());
 
 it("uses the promotion permission and shared builder without granting statistics access", async () => {
@@ -36,7 +37,7 @@ it("shows the weekly found digest with counts and the fixed campaign link only",
   });
   const html = renderToStaticMarkup(await Page());
   expect(html).toContain("주간 습득물 요약 글");
-  expect(html).toContain("이번 주 새 습득물 3건 (12/10~12/16)");
+  expect(html).toContain("이번 주 새로 올라와 보관 중인 습득물 3건 (12/10~12/16)");
   expect(html).toContain("인문캠퍼스 3건: 지갑 2, 전자기기 1");
   expect(html).toContain("utm_source=everytime&amp;utm_medium=weekly&amp;utm_campaign=weekly_found");
 });
@@ -44,7 +45,16 @@ it("shows the weekly found digest with counts and the fixed campaign link only",
 it("still offers the digest text when no found items were posted this week", async () => {
   requirePermission.mockResolvedValue({ id: 1, isAdmin: false, adminPermissions: ["promotion.manage"] });
   loadWeeklyFoundDigest.mockResolvedValue(emptyDigest);
-  expect(renderToStaticMarkup(await Page())).toContain("이번 주에는 새로 올라온 습득물이 없어요.");
+  expect(renderToStaticMarkup(await Page())).toContain("이번 주에는 새로 올라와 보관 중인 습득물이 없어요.");
+});
+
+it("keeps the link builder when the digest cannot be loaded", async () => {
+  requirePermission.mockResolvedValue({ id: 1, isAdmin: false, adminPermissions: ["promotion.manage"] });
+  loadWeeklyFoundDigest.mockRejectedValue(new Error("db offline"));
+  const html = renderToStaticMarkup(await Page());
+  expect(html).toContain('data-builder="shared"');
+  expect(html).toContain("data-weekly-digest-error");
+  expect(html).not.toContain("data-weekly-digest=");
 });
 
 it("links back to statistics only with its separate permission", async () => {

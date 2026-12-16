@@ -11,6 +11,7 @@ import { ReturnCohortView } from "@/components/admin/dashboard/ReturnCohortView"
 import { StatusCheckView } from "@/components/admin/dashboard/StatusCheckView";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
+import { capacityOutlook, outlookLine } from "@/lib/metrics/capacityOutlook";
 import { deltaOf, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
 import { DURATION_BUCKETS, DURATION_LABELS, PAGES_BUCKETS, PAGES_LABELS } from "@/lib/metrics/flow";
 import type { OpsDashboard } from "@/lib/metrics/opsDashboard";
@@ -215,10 +216,15 @@ export function OpsDashboardView({
   const zeroRate = rateOf(demandMeasured ? demand.zero : null, demandMeasured ? demand.searches : null);
   if (zeroRate.kind === "rate" && zeroRate.value >= 0.3) insights.push(`검색 ${fmt(demand.searches)}회 중 ${percent(zeroRate.value)}가 결과 0건이었습니다.`);
   if (apiSummary.errorRate !== null && apiSummary.errorRate >= 0.01 && apiSummary.count >= 100) insights.push(`API 오류율(5xx) ${percent(apiSummary.errorRate, 1)} — 서버 상태에서 경로별로 확인하세요.`);
-  if (report.capacity) {
-    const db = report.capacity.dbMb / FREE_LIMITS_MB.db;
-    const st = report.capacity.storageMb / FREE_LIMITS_MB.storage;
-    if (Math.max(db, st) >= 0.6) insights.push(`저장 용량: DB ${percent(db)} · 사진 ${percent(st)} 사용(무료 한도 기준, 60%부터 주의).`);
+  const capacity = report.capacity ? capacityOutlook(report.capacity, report.capacity.trendBase ?? null, FREE_LIMITS_MB) : null;
+  if (capacity) {
+    const { db, storage: st } = capacity;
+    const levels = [db.level, st.level];
+    if (levels.includes("plan")) insights.push(`저장 용량: DB ${percent(db.ratio)} · 사진 ${percent(st.ratio)} — 유료 전환 검토 기준(70%)에 닿았습니다(운영 문서 13장, 소유자 승인 사항).`);
+    else if (levels.includes("soon")) {
+      const days = Math.min(...[db.daysToPlan, st.daysToPlan].filter((d): d is number => d !== null));
+      insights.push(`저장 용량: 지금 속도면 약 ${fmt(days)}일 뒤 무료 한도의 70%(유료 전환 검토 기준)에 닿습니다.`);
+    } else if (levels.includes("watch")) insights.push(`저장 용량: DB ${percent(db.ratio)} · 사진 ${percent(st.ratio)} 사용(무료 한도 기준, 60%부터 주의).`);
   }
   if (flow.issues.length) insights.push(`체류·이탈 집계에 불일치 ${flow.issues.length}건이 있습니다(사용자 행동 영역 참고).`);
 
@@ -856,7 +862,7 @@ export function OpsDashboardView({
           <ul>
             <li>시간 단위로 저장된 기록을 조회 기간(KST)만큼 합산합니다(최근 90일 보관). 서버 인스턴스마다 모아 기록하므로 인스턴스 종료 직전 값은 빠질 수 있습니다.</li>
             <li>p50/p95는 구간 상한값, 오류율은 5xx 응답 비율이며, 비고는 각 API 코드에서 확인한 역할입니다.</li>
-            <li>저장 용량은 매일 새벽 정리 작업 때 기록하며 조회 기간과 관계없습니다. 60%부터 주의, 80%부터 정리나 요금제 검토가 필요합니다.</li>
+            <li>저장 용량은 매일 새벽 정리 작업 때 기록하며 조회 기간과 관계없습니다. 60%부터 주의, 70%에서 유료 전환을 검토합니다(운영 문서 13장, 소유자 승인 사항). 막대는 80%부터 빨간색입니다. 추이는 최근 30일 기록(7일 이상)으로 하루 증가량과 70%까지 남은 일수를 계산합니다.</li>
             <li>함수 실행 시간(Active CPU)·콜드 스타트는 이 화면에서 수집하지 않습니다. 기준선은 Vercel 사용량 화면에서 기록하고, 지표가 생기면 이 영역에 추가합니다.</li>
           </ul>
         }
@@ -875,10 +881,16 @@ export function OpsDashboardView({
           </KpiGrid>
         )}
         <Group title="저장 용량 (Supabase Free 한도 기준)" note={report.capacity ? `${report.capacity.day} 기준` : undefined}>
-          {report.capacity ? (
+          {report.capacity && capacity ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Meter label="데이터베이스" used={report.capacity.dbMb} limit={FREE_LIMITS_MB.db} unit="MB" />
-              <Meter label="사진 저장소" used={report.capacity.storageMb} limit={FREE_LIMITS_MB.storage} unit="MB" />
+              <div className="flex flex-col gap-1.5" data-capacity="db">
+                <Meter label="데이터베이스" used={report.capacity.dbMb} limit={FREE_LIMITS_MB.db} unit="MB" />
+                <p className="text-xs text-muted-foreground">{outlookLine(capacity.db)}</p>
+              </div>
+              <div className="flex flex-col gap-1.5" data-capacity="storage">
+                <Meter label="사진 저장소" used={report.capacity.storageMb} limit={FREE_LIMITS_MB.storage} unit="MB" />
+                <p className="text-xs text-muted-foreground">{outlookLine(capacity.storage)}</p>
+              </div>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">아직 기록이 없습니다(매일 새벽 정리 작업 때 기록).</p>

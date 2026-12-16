@@ -506,6 +506,7 @@ export const ko = {
   "notification.deleteFailed": "삭제하지 못했습니다.",
 
   // ---------- 키워드 알림 ----------
+  "arrival.everytime.title": "에브리타임에서 오셨나요?", "arrival.everytime.body": "찾는 물건을 먼저 검색해 보세요. 아직 없으면 키워드 알림을 걸어 두면 맞는 새 글이 올라올 때 알려 드려요.", "arrival.everytime.search": "물건 검색하기", "arrival.everytime.alert": "키워드 알림 받기", "arrival.everytime.close": "안내 닫기",
   "keywordAlert.title": "키워드 알림",
   "keywordAlert.description": "관심 있는 키워드를 등록하면, 조건에 맞는 새 글이 올라올 때 알려드려요.", "search.zero.title": "찾는 물건이 아직 없어요", "search.zero.description": "같은 단어가 들어간 새 글이 올라오면 알려 드릴 수 있어요.", "search.zero.alert": "새 글 알림 받기", "search.zero.lostPost": "분실물 글 올리기", "search.zero.relax.title": "조건을 풀어서 다시 찾아볼까요?", "search.zero.relax.category": "분류 조건 빼고 보기", "search.zero.relax.campus": "캠퍼스 조건 빼고 보기", "search.zero.relax.period": "기간 조건 빼고 보기", "keywordAlert.prefill.notice": "검색한 단어를 채워 두었어요. 확인한 뒤 알림을 추가하면 맞는 새 글이 올라올 때 알려 드려요.", "keywordAlert.prefill.empty": "알림 받을 키워드를 물건 이름처럼 한두 단어로 입력해 주세요. 맞는 새 글이 올라오면 알려 드려요.",
   "keywordAlert.notifications.settingsLink": "키워드 알림 설정",

@@ -61,6 +61,25 @@ describe("운영 통계 대시보드", () => {
     expect(html).not.toContain("100.0%");
   });
 
+  it("저장 용량 추이 (C-5): daily growth, days until the 70% plan line, and an early note when it is near", async () => {
+    const base = await loadOpsDashboard(range, "2026-12-15");
+    const at = (capacity: unknown) => renderToStaticMarkup(
+      <OpsDashboardView data={{ ...base, report: { ...base.report, capacity } } as never} periodLabel="기간" showAdminActivity slots={slots} />,
+    );
+    // DB 200MB (+5MB a day over 10 days) → 350MB (70% of 500MB) in 30 days
+    const soon = at({ day: "2026-12-15", dbMb: 200, storageMb: 300, trendBase: { day: "2026-12-05", dbMb: 150, storageMb: 300 } });
+    expect(soon).toContain("최근 10일 +50.0MB(하루 5.00MB) · 이 속도면 70%까지 약 30일.");
+    expect(soon).toContain("늘지 않고 있어 70% 도달 예상 없음.");
+    expect(soon).toContain("약 30일 뒤 무료 한도의 70%(유료 전환 검토 기준)에 닿습니다.");
+    const reached = at({ day: "2026-12-15", dbMb: 360, storageMb: 300, trendBase: null });
+    expect(reached).toContain("유료 전환 검토 기준(70%)에 닿았습니다(운영 문서 13장, 소유자 승인 사항)");
+    expect(reached).toContain("추이: 기록이 7일 이상 쌓이면 계산합니다.");
+    const calm = at({ day: "2026-12-15", dbMb: 20, storageMb: 30 });
+    expect(calm).not.toContain("유료 전환 검토 기준");
+    expect(calm).not.toContain("사용(무료 한도 기준, 60%부터 주의)");
+    expect(at({ day: "2026-12-15", dbMb: 310, storageMb: 30 })).toContain("사용(무료 한도 기준, 60%부터 주의)");
+  });
+
   it("does not make up a return rate, and keeps completion apart from returns", async () => {
     const html = await render();
     expect(html).toContain("실제 반환(주인이 물건을 받은 것)은 확인하지 않습니다");

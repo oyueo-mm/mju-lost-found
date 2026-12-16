@@ -24,8 +24,13 @@
   `CRON_SECRET`(보유기간 정리 cron 인증, 환경별로 다른 값, Sensitive). Vercel Cron이 매일 03:00(KST) 무렵
   `GET /api/admin/settings`(CRON_SECRET 인증)을 호출해 탈퇴 계정의 보유기간이 지난 데이터를 정리한다(Production에서만 자동 실행).
   키가 없으면 정리는 실행되지 않는다(503). 실행 결과는 Vercel 로그의 `retention run` 줄에서 확인한다.
-- 로컬에서 각 DB에 붙을 때는 로컬 전용 파일을 쓴다: Production은 `.env`, Preview는 `.env.preview.local`.
+- 로컬에서 각 DB에 붙을 때는 로컬 전용 파일을 쓴다: Preview는 `.env.preview.local`, Production은
+  `.env.operations-production`을 승인 실행기(`npm run operations:production`, 승인 참조 필요)로만 읽는다. 기본 `.env`에는
+  운영 비밀을 두지 않는다([DB 접근 보호](operations/database-safety.md) "승인된 운영 작업").
   스크립트는 대상 파일을 명시해서 실행한다(예: `npx tsx --env-file=.env.preview.local ...`).
+  승인 실행기는 저장소의 `.mjs` 운영 도구만 실행한다. 아래의 `.ts` 도구(`npx tsx …`)를 Production에 쓰려면
+  별도로 검토한 실행 경로가 먼저 필요하다(2026-12-16 문서 정리: 이전의 `--env-file=.env` Production 예시는 접근 보호
+  도입(2026-11-10) 전 방식이라 현재는 DB 접근 보호가 거부한다).
   **어느 DB를 가리키는지 확인하지 않고 쓰기 작업을 하지 않는다.** 운영 스크립트는 대상 프로젝트를 검사하고
   다르면 실행을 거부하도록 만든다.
 
@@ -79,8 +84,9 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
   PostgreSQL. Windows는 MSYS2 `mingw-w64-ucrt-x86_64-postgresql` + pgvector 소스 빌드로 준비했다.
 - 백업 (원본은 읽기만 한다. `--expect`에 Supabase 프로젝트 ref를 주면 다른 DB를 가리킬 때 실행을 거부한다):
   ```
-  PG_BIN=<pg_dump 폴더> node --env-file=.env scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
+  PG_BIN=<pg_dump 폴더> npm run operations:production -- --confirm-production --approval-reference <승인 참조> -- scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
   ```
+  (자동 백업 실행기의 실제 명령은 아래 "매일 백업" 항목. 위는 수동 1회 실행 형식이며 승인 참조가 필요하다.)
   결과: DB 전체/앱 스키마 덤프, 테이블별 행 수와 적용된 migration 목록, Storage 전체 파일과 SHA-256, `SHA256SUMS`.
 - 복원 검증 (빈 로컬 DB에만 동작한다. migration 리허설도 함께 할 수 있다):
   ```
@@ -167,7 +173,8 @@ egister-backup.ps1
   (UI 표시만으로 권한이 생기지 않는다).
 - **첫 관리자 지정** (관리자가 한 명도 없을 때만 동작):
   1. 운영자가 Production에서 Google 로그인 → 개인정보·약관 동의 → 닉네임 등록을 마친다.
-  2. dry run: `npx tsx --env-file=.env scripts/grantFirstAdmin.ts --email <운영자 이메일>`
+  2. dry run: `npx tsx scripts/grantFirstAdmin.ts --email <운영자 이메일>` (Production 접속 정보는 위 1장의 승인 경로로만.
+     `.ts` 도구는 승인 실행기 대상이 아니라 별도 검토한 실행 경로가 필요하다. Production에는 관리자가 이미 있어 현재 쓸 일이 없다)
   3. 대상 확인 후 적용: 같은 명령에 `--apply --confirm-production` 추가
   - 관리자가 이미 있으면 스크립트가 거부한다. 영구적인 우회 수단이 아니다.
 - **이후 관리자 추가**: 앱의 관리자 화면에서 권한 부여 제안을 만들고 다른 관리자가 승인한다(AdminActionProposal).
@@ -217,7 +224,8 @@ egister-backup.ps1
 - 화면에서는 `next/image`의 `unoptimized`로 표시한다(`/_next/image` 공용 캐시에 남지 않게).
 - **bucket 생성/확인** (새 Supabase 프로젝트를 만들 때도 같은 방법):
   1. dry run: `npx tsx --env-file=.env.preview.local scripts/ensureChatImagesBucket.ts`
-  2. 생성: 같은 명령에 `--apply` (Production은 `--env-file=.env ... --apply --confirm-production`)
+  2. 생성: 같은 명령에 `--apply` (Production은 `--apply --confirm-production`을 더하고, 접속 정보는 1장의 승인 경로로만 —
+     `.ts` 도구라 별도 검토한 실행 경로가 먼저 필요하다)
   - 이미 있으면 설정만 검사한다(비공개, 10MB, 이미지 타입). 다르면 실패로 끝나고 기존 bucket은 바꾸지 않는다.
 - storage RLS 정책은 두지 않는다. 비공개 bucket은 service role(서버)만 접근하고, 업로드는 서버가 발급한 signed upload URL로만 한다.
 - **신고 증거 사진 `report-evidence`** (릴리스 C, M-1):
@@ -233,7 +241,8 @@ egister-backup.ps1
   - 생성: `scripts/ensureChatImagesBucket.ts --bucket report-evidence` (dry run → `--apply`, Production은 `--confirm-production` 추가).
     **마이그레이션 `20261121000000_report_snapshot` 배포 전에** 만든다(없으면 사진 복사만 `failed`로 기록됨).
 - **고아 채팅 이미지 점검** (업로드만 하고 전송하지 않은 파일, Storage 삭제 실패):
-  `npx tsx --env-file=.env scripts/reportChatImageOrphans.ts` — 읽기 전용. 24시간 넘게 어떤 메시지도 참조하지 않는 파일과,
+  `npx tsx --env-file=.env.preview.local scripts/reportChatImageOrphans.ts`(Preview) — 읽기 전용. Production은 1장의 승인 경로로만
+  (`.ts` 도구라 별도 검토한 실행 경로 필요). 24시간 넘게 어떤 메시지도 참조하지 않는 파일과,
   메시지가 가리키는데 실제로는 없는 파일을 보고한다. 자동 삭제는 하지 않는다. 지워야 하면 보고서의 path를 확인한 뒤 그 path만 삭제한다.
 
 ## 9. 데이터 삭제 시 주의사항
