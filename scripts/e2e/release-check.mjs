@@ -2,7 +2,8 @@
 // Release E2E check (단계 3 출시 전 검증에서 만듦, 이후 출시에 재사용).
 //
 //   npm run build
-//   node scripts/e2e/release-check.mjs [--only <id,...>] [--browser chromium|webkit]
+//   node scripts/e2e/release-check.mjs [--only <id,...>] [--browser chromium|webkit] [--perf-strict]
+//   (--perf-strict: mobile-perf fails when a screen is over the LCP/INP budget)
 //   (WebKit needs its browser build and system libraries: see the procedure doc)
 //   (it re-runs itself inside `scripts/db/local-test-db.mjs run --reset`)
 // Procedure, hosted-Preview and real-device steps: docs/operations/release-verification.md
@@ -33,6 +34,7 @@ import "../db/install-guard.mjs";
 import { pgConfig } from "../db/pgConfig.mjs";
 import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
 import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
+import * as perf from "./mobilePerf.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 // Entry point: re-run itself inside a fresh local test database (enough socket
@@ -868,6 +870,50 @@ try {
     const names = (await db.query(`SELECT DISTINCT "metric" FROM "MetricDaily" WHERE "metric" LIKE 'return.route.%'`)).rows.map((r) => r.metric);
     expect(names.every((n) => /^return\.route\.v1\.(lost|found)\.(chat|desk|direct|other)\.(member|internal)$/.test(n)), `unexpected names ${names.join(", ")}`);
     return `${seen.join(", ")}: question after 찾음, inside the screen, 5 buttons >= 44px, answered by ${BROWSER === "webkit" ? "WebKit" : "Chromium"} touch/click; MetricDaily ${names.join(", ")} = ${total}`;
+  });
+
+  // 단계 4 X-3: mobile LCP·INP per main screen under Lighthouse-like mobile throttling
+  // (scripts/e2e/mobilePerf.mjs). Chromium only: throttling and the LCP/event-timing
+  // entries come from Chromium. Over budget fails only with --perf-strict; otherwise
+  // the numbers and the over-budget count are recorded for release-to-release comparison.
+  if (BROWSER === "webkit") {
+    if (!only || only.has("mobile-perf")) record("mobile-perf", "모바일 LCP·INP 성능 예산(주요 화면 6개, 저사양 감속)", "skip", "Chromium 전용(CPU·네트워크 감속과 LCP·event 타이밍)");
+  } else await check("mobile-perf", "모바일 LCP·INP 성능 예산(주요 화면 6개, 저사양 감속)", async () => {
+    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["lost-new", "/lost/new"]];
+    const rows = [];
+    for (const [name, path] of pages) {
+      const ctx = await context("mobile-390");
+      await ctx.addInitScript(perf.installPerfObservers);
+      const page = await ctx.newPage();
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: perf.PERF_THROTTLE.latencyMs, downloadThroughput: perf.PERF_THROTTLE.downloadBytesPerSec, uploadThroughput: perf.PERF_THROTTLE.uploadBytesPerSec });
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: perf.PERF_THROTTLE.cpuRate });
+      const res = await page.goto(BASE + path, { waitUntil: "load", timeout: 120_000 });
+      expect(res && res.status() < 400, `${path} status ${res?.status()}`);
+      await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => {});
+      // LCP stops at the first input: read it before interacting.
+      const lcp = await page.evaluate(() => window.__mjuPerf?.lcp ?? null);
+      // Typical first interaction: tap the first visible text box and type, else move focus.
+      const box = page.locator('input[type="search"]:visible, input[type="text"]:visible, textarea:visible').first();
+      if (await box.count()) {
+        await box.tap();
+        // ASCII keys: each one is a keydown interaction (Hangul would be inserted as text, no key events).
+        await page.keyboard.type("wallet", { delay: 120 });
+      } else {
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+      }
+      await page.waitForTimeout(1500);
+      const state = await page.evaluate(() => window.__mjuPerf ?? null);
+      rows.push({ name, lcp, inp: perf.inpOf(state?.interactions), interactions: Object.keys(state?.interactions ?? {}).length, lcpElement: state?.lcpElement ?? null });
+      await ctx.close();
+    }
+    writeFileSync(join(OUT, "mobile-perf.json"), JSON.stringify({ budget: perf.PERF_BUDGET, throttle: perf.PERF_THROTTLE, rows }, null, 2));
+    const verdict = perf.judgePerf(rows);
+    expect(verdict.unmeasured.length === 0, `not measured: ${verdict.unmeasured.join(", ")}`);
+    if (process.argv.includes("--perf-strict")) expect(verdict.over.length === 0, `over budget: ${verdict.over.join(", ")} -- ${verdict.summary}`);
+    return verdict.summary;
   });
 } finally {
   await browser.close().catch(() => {});
