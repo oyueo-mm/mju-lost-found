@@ -84,7 +84,7 @@ export default async function SearchPage({
         {results.items.length === 0 ? (
           <div className="flex flex-col gap-4">
             <EmptyState title={t("search.empty.title")} description={t("search.empty.description")} />
-            <ZeroResultActions q={searchWords} type={query.type} />
+            <ZeroResultActions q={searchWords} type={query.type} basePath="/search" params={raw} />
           </div>
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>

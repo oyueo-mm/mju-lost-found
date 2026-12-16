@@ -18,6 +18,7 @@ import { DEFAULT_LIMIT, DEFAULT_PAGE, FOUND_STATUSES, listQuerySchema } from "@/
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
 import { getTranslator } from "@/lib/i18n/server";
 import { statusLabelKey } from "@/lib/i18n/labels";
+import { NO_IMAGE_INDEX_ROBOTS } from "@/lib/posts/indexPolicy";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -26,6 +27,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `${t("board.found.title")} | ${t("brand.name")}`,
     alternates: { canonical: "/found" },
+    // 단계 4 G-3: 목록의 사진이 이미지 검색에 노출되지 않게 한다(Preview는 layout에서 noindex).
+    ...(process.env.VERCEL_ENV === "production" ? { robots: NO_IMAGE_INDEX_ROBOTS } : {}),
   };
 }
 
@@ -134,7 +137,7 @@ export default async function FoundListPage({
                 )
               }
             />
-            <ZeroResultActions q={raw.q} type="found" />
+            <ZeroResultActions q={raw.q} type="found" basePath="/found" params={raw} />
           </div>
         ) : (
           <div className={BOARD_RESULTS_GRID_CLASS}>

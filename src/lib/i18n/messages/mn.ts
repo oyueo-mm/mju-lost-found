@@ -8,7 +8,7 @@ export const mn: Dictionary = {
   "chatThread.pollingStatus": "Шууд чатад дахин холбогдож байна. Энэ хооронд шинэ мессежийг тогтмол шалгана.",
   "thanks.error.rateLimited": "Хэт олон хүсэлт илгээлээ. Түр хүлээгээд дахин оролдоно уу.",
   "thanks.error.unavailable": "Хүсэлтийн хязгаарын үйлчилгээ түр боломжгүй байна. Дараа дахин оролдоно уу.",
-  "search.unified.placeholder": "Эд зүйлийн нэр эсвэл нөхцөл байдлыг оруулна уу",
+  "search.unified.placeholder": "Эд зүйлийн нэр эсвэл нөхцөл байдлыг оруулна уу", "search.suggest.label": "Хайлтын үгийн санал",
   "search.sort.relevance": "Хамаарлаар",
   "search.pagination.label": "Хайлтын үр дүнгийн хуудас",
   "search.unified.limited": "Хайлтын дээд эрэмбийн үр дүнг харуулж байна.",
@@ -484,7 +484,7 @@ export const mn: Dictionary = {
   "notification.deleteFailed": "Устгаж чадсангүй.",
 
   "keywordAlert.title": "Түлхүүр үгийн мэдэгдэл",
-  "keywordAlert.description": "Сонирхсон түлхүүр үгээ бүртгүүлбэл, нөхцөлд тохирсон шинэ нийтлэл гарах үед мэдэгдэнэ.", "search.zero.title": "Одоогоор тохирох зүйл алга", "search.zero.description": "Эдгээр үгтэй шинэ нийтлэл гарвал танд мэдэгдэж болно.", "search.zero.alert": "Шинэ нийтлэлийн мэдэгдэл авах", "search.zero.lostPost": "Гээсэн эд зүйлийн нийтлэл оруулах", "keywordAlert.prefill.notice": "Таны хайсан үгийг бөглөсөн. Шалгаад мэдэгдэл нэмбэл тохирох нийтлэл гарахад мэдэгдэнэ.", "keywordAlert.prefill.empty": "Түлхүүр үгээ эд зүйлийн нэр шиг нэг хоёр үгээр оруулна уу. Тохирох шинэ нийтлэл гарахад мэдэгдэнэ.",
+  "keywordAlert.description": "Сонирхсон түлхүүр үгээ бүртгүүлбэл, нөхцөлд тохирсон шинэ нийтлэл гарах үед мэдэгдэнэ.", "search.zero.title": "Одоогоор тохирох зүйл алга", "search.zero.description": "Эдгээр үгтэй шинэ нийтлэл гарвал танд мэдэгдэж болно.", "search.zero.alert": "Шинэ нийтлэлийн мэдэгдэл авах", "search.zero.lostPost": "Гээсэн эд зүйлийн нийтлэл оруулах", "search.zero.relax.title": "Шүүлтүүрийг багасгаад дахин хайх уу?", "search.zero.relax.category": "Ангилалгүйгээр хайх", "search.zero.relax.campus": "Кампусгүйгээр хайх", "search.zero.relax.period": "Хугацаагүйгээр хайх", "keywordAlert.prefill.notice": "Таны хайсан үгийг бөглөсөн. Шалгаад мэдэгдэл нэмбэл тохирох нийтлэл гарахад мэдэгдэнэ.", "keywordAlert.prefill.empty": "Түлхүүр үгээ эд зүйлийн нэр шиг нэг хоёр үгээр оруулна уу. Тохирох шинэ нийтлэл гарахад мэдэгдэнэ.",
   "keywordAlert.notifications.settingsLink": "Түлхүүр үгийн мэдэгдэл тохиргоо",
   "keywordAlert.form.keyword": "Үндсэн түлхүүр үг",
   "keywordAlert.form.keywordPlaceholder": "Жишээ: AirPods", "keywordAlert.form.keywordHint": "Нэг эд зүйлийн нэр бичвэл ижил зүйлийн өөр нэрийг ч хайна (ж: 에어팟·AirPods, 핸드폰·휴대폰).",

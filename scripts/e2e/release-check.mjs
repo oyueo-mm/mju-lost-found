@@ -667,6 +667,58 @@ try {
     return `buttons ≥44px, no overflow (320·다크 390·1440); 알림 link prefilled "${words}" (습득물) and saved; MetricDaily ${JSON.stringify(got)}; no metric holds the words`;
   });
 
+  // 단계 4 S-5: a 0건 search with a campus filter offers the same search without it.
+  await check("zero-result-relax", "0건 조건 완화 버튼(캠퍼스 해제), 320/다크 390/1440", async () => {
+    const words = `${marker.slice(-6)} 없는물건`;
+    const path = `/found?q=${encodeURIComponent(words)}&campus=${encodeURIComponent("자연캠퍼스")}`;
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+      const box = page.locator("[data-zero-result-relax]");
+      await box.waitFor({ timeout: 15000 });
+      const links = await box.locator("a").all();
+      expect(links.length === 1, `${profile}: expected one relax button, got ${links.length}`);
+      expect(((await links[0].boundingBox())?.height ?? 0) >= 44, `${profile} relax button under 44px`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      if (profile === "mobile-320") await shot(page, `${profile}-zero-result-relax`);
+      await links[0].click();
+      await page.waitForURL((u) => !u.search.includes("campus"), { timeout: 15000 });
+      expect(new URL(page.url()).searchParams.get("q") === words, `${profile}: search words lost after relaxing`);
+      await ctx.close();
+    }
+    return "relax button ≥44px, no overflow (320·다크 390·1440); campus removed, words kept";
+  });
+
+  // 단계 4 S-3: typing shows representative vocabulary words; choosing one fills
+  // the search box. Nothing is stored (no request carries the typed text).
+  await check("search-suggest", "검색어 자동 완성(허용 어휘 대표 낱말), 320/다크 390/1440", async () => {
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      const requests = [];
+      page.on("request", (r) => requests.push(r.url()));
+      await page.goto(BASE + "/search", { waitUntil: "networkidle" });
+      const input = page.locator("input[name=q]");
+      await input.click();
+      await input.pressSequentially("검정 지", { delay: 60 });
+      const list = page.locator("[role=listbox] [role=option]");
+      await list.first().waitFor({ timeout: 15000 });
+      const texts = await list.allInnerTexts();
+      expect(texts.includes("지갑"), `${profile}: expected 지갑 in ${JSON.stringify(texts)}`);
+      for (const option of await list.all()) expect(((await option.boundingBox())?.height ?? 0) >= 44, `${profile} option under 44px`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      await shot(page, `${profile}-search-suggest`);
+      await list.filter({ hasText: /^지갑$/ }).first().click();
+      expect((await input.inputValue()) === "검정 지갑 ", `${profile}: input "${await input.inputValue()}"`);
+      expect(!requests.some((u) => u.includes(encodeURIComponent("검정")) && !u.includes("/search")), `${profile}: typed text appeared in a request`);
+      await ctx.close();
+    }
+    return "자동 완성 ≥44px, no overflow (320·다크 390·1440); 선택 시 입력 채움, 입력 문구가 요청에 실리지 않음";
+  });
+
   // 단계 4 G-1·G-2: the home JSON-LD names the operator team and site search, and
   // /guide opens without signing in, with every internal link answering.
   await check("guide", "분실물 찾는 법 안내(/guide)와 홈 구조화 데이터, 320/다크 390/1440", async () => {
@@ -703,6 +755,39 @@ try {
     return `/guide 200 with no overflow or console errors (320·다크 390·1440); links ${statuses.map(([h, s]) => `${h}=${s}`).join(", ")}; home JSON-LD publisher + SearchAction; footer link`;
   });
 
+  // 단계 4 X-4: on a phone the post's main action is always reachable: either its own
+  // button is on screen or the fixed bar shows it (never both), and md+ has no bar.
+  await check("post-sticky-action", "상세 하단 고정 행동 버튼(스크롤로 사라지면 표시), 320/다크 390/1440", async () => {
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      await page.goto(`${BASE}/post/${publicPost.id}?type=lost`, { waitUntil: "networkidle" });
+      const main = page.locator("#post-main-action");
+      expect((await main.count()) === 1, `${profile}: main action missing`);
+      const bar = page.locator("[data-post-sticky-action]");
+      if (profile === "desktop-1440") {
+        expect((await bar.count()) === 0 || !(await bar.isVisible()), "desktop shows the fixed bar");
+      } else {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(500);
+        const mainVisible = await main.evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+        const barVisible = (await bar.count()) > 0 && (await bar.isVisible());
+        expect(mainVisible !== barVisible, `${profile}: main action visible=${mainVisible}, fixed bar visible=${barVisible}`);
+        if (barVisible) {
+          const box = await bar.boundingBox();
+          const nav = await page.locator("nav[aria-label]").last().boundingBox();
+          expect(box.height >= 44, `${profile} bar ${box.height}px`);
+          expect(!nav || box.y + box.height <= nav.y + 1, `${profile}: bar overlaps the tab bar`);
+        }
+        const over = await overflow(page);
+        expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+        await shot(page, `${profile}-post-sticky-action`);
+      }
+      await ctx.close();
+    }
+    return "main action or fixed bar (exactly one) on 320·다크 390, no bar on 1440, bar clear of the tab bar, no overflow";
+  });
+
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();
@@ -714,6 +799,35 @@ try {
     const bar = await page.locator("[data-privacy-notice-bar]").count();
     await ctx.close();
     return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
+  });
+
+  // 단계 4 U-2: right after the first keyword alert, an iPhone-like browser (which
+  // can always show the install instructions) sees the install card once; a second
+  // alert shows none, and nothing is stored on the server.
+  await check("alert-install-offer", "키워드 알림 생성 직후 설치 안내 1회, 320/다크 390", async () => {
+    for (const profile of ["mobile-320", "dark-390"]) {
+      const ctx = await context(profile, member.token, { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
+      const page = await ctx.newPage();
+      await page.goto(`${BASE}/me/keyword-alerts`, { waitUntil: "networkidle" });
+      const form = page.locator("form").filter({ has: page.getByRole("button", { name: "추가하기", exact: true }) });
+      const add = async (word) => {
+        await form.locator("input[type=text]").first().fill(word);
+        await form.getByRole("button", { name: "추가하기", exact: true }).tap();
+      };
+      const card = page.getByText("앱처럼 설치하기", { exact: true });
+      expect((await card.count()) === 0, `${profile}: install card shown before any alert`);
+      await add(`${marker.slice(-6)}설치${profile.length}`);
+      await card.waitFor({ timeout: 15000 });
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      await shot(page, `${profile}-alert-install-offer`);
+      await page.getByRole("button", { name: "앱 설치 안내 닫기" }).tap();
+      await add(`${marker.slice(-6)}두번째${profile.length}`);
+      await page.waitForTimeout(1500);
+      expect((await card.count()) === 0, `${profile}: install card offered a second time`);
+      await ctx.close();
+    }
+    return "설치 안내가 첫 알림 직후에만(320·다크 390), 닫은 뒤 두 번째 알림에는 없음";
   });
 
   await check("return-route", "반환 경로 선택 질문: 완료 직후 1회, 터치로 답, 고정 이름 일별 합계만(320·다크·1440)", async () => {

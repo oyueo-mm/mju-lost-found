@@ -15,11 +15,31 @@ export const INDEXABLE_MAX_AGE_DAYS = 30;
 
 const CLOSED_STATUSES = new Set(["찾음", "완료", "FOUND", "COMPLETED"]);
 
+// 5. (후속 보완) 학생증·신분증·카드류 글은 사진이 없어도 색인하지 않는다. 제목·본문에
+//    이름이나 학번이 적힐 수 있어 30일 동안 검색에 남는 위험을 막는다. 대분류 card_id,
+//    예전 분류 "카드"가 대상이다. 지갑·기타 분류는 제목만으로 신원이 드러날 가능성이
+//    낮아 이번에는 막지 않는다.
+// 6. 색인되는 목록 페이지(/lost, /found)와 글 상세는 noimageindex를 붙여 이미지 검색에
+//    사진이 노출되지 않게 한다(NO_IMAGE_INDEX_ROBOTS).
+const IDENTITY_CATEGORY_CODES = new Set(["card_id"]);
+const IDENTITY_LEGACY_CATEGORIES = new Set(["카드"]);
+
+export const NO_IMAGE_INDEX_ROBOTS = { index: true, follow: true, noimageindex: true } as const;
+
 export function isPostIndexable(
-  post: { status: string; createdAt: Date; imageUrl: string | null; images?: unknown[] },
+  post: {
+    status: string;
+    createdAt: Date;
+    imageUrl: string | null;
+    images?: unknown[];
+    categoryCode?: string | null;
+    category?: string;
+  },
   now: Date = new Date(),
 ): boolean {
   if (CLOSED_STATUSES.has(post.status)) return false;
+  if (post.categoryCode && IDENTITY_CATEGORY_CODES.has(post.categoryCode)) return false;
+  if (post.category && IDENTITY_LEGACY_CATEGORIES.has(post.category)) return false;
   if (post.imageUrl || (post.images && post.images.length > 0)) return false;
   const ageMs = now.getTime() - post.createdAt.getTime();
   return ageMs <= INDEXABLE_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;

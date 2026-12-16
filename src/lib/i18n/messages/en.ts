@@ -8,7 +8,7 @@ export const en: Dictionary = {
   "form.deferred.notice": "Google sign-in is required when you submit. Your draft and photos are temporarily saved in this tab.",
   "form.deferred.storageFailed": "Your draft could not be saved in this browser. Check storage and privacy settings, then try again.",
   "chatThread.pollingStatus": "Reconnecting to live chat. New messages are checked periodically in the meantime.",
-  "search.unified.placeholder": "Search by item name or describe what happened",
+  "search.unified.placeholder": "Search by item name or describe what happened", "search.suggest.label": "Suggested search words",
   "search.sort.relevance": "Relevance",
   "search.pagination.label": "Search result pages",
   "search.unified.limited": "Results are limited to the top search candidates.",
@@ -482,7 +482,7 @@ export const en: Dictionary = {
   "notification.deleteFailed": "Could not delete it.",
 
   "keywordAlert.title": "Keyword alerts",
-  "keywordAlert.description": "Register keywords you care about, and we'll notify you when a new post matching your conditions is posted.", "search.zero.title": "Nothing matches yet", "search.zero.description": "We can let you know when a new post with these words is added.", "search.zero.alert": "Get alerts for new posts", "search.zero.lostPost": "Post a lost item", "keywordAlert.prefill.notice": "We've filled in your search words. Check them and add the alert to be notified when a matching post appears.", "keywordAlert.prefill.empty": "Enter a short keyword, such as the item's name in a word or two. We'll let you know when a matching new post appears.",
+  "keywordAlert.description": "Register keywords you care about, and we'll notify you when a new post matching your conditions is posted.", "search.zero.title": "Nothing matches yet", "search.zero.description": "We can let you know when a new post with these words is added.", "search.zero.alert": "Get alerts for new posts", "search.zero.lostPost": "Post a lost item", "search.zero.relax.title": "Try again with fewer filters?", "search.zero.relax.category": "Search without the category", "search.zero.relax.campus": "Search without the campus", "search.zero.relax.period": "Search without the period", "keywordAlert.prefill.notice": "We've filled in your search words. Check them and add the alert to be notified when a matching post appears.", "keywordAlert.prefill.empty": "Enter a short keyword, such as the item's name in a word or two. We'll let you know when a matching new post appears.",
   "keywordAlert.notifications.settingsLink": "Keyword alert settings",
   "keywordAlert.form.keyword": "Main keyword",
   "keywordAlert.form.keywordPlaceholder": "e.g. AirPods", "keywordAlert.form.keywordHint": "Use one item name and we also look for its other names (e.g. 에어팟·AirPods, 핸드폰·휴대폰).",

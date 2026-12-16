@@ -13,7 +13,7 @@ export const ko = {
   "form.deferred.notice": "게시글 등록 시 Google 로그인이 필요해요. 작성 내용과 사진은 이 탭에 임시 보관됩니다.",
   "form.deferred.storageFailed": "이 브라우저에 작성 내용을 보관할 수 없어요. 저장 공간·개인정보 보호 설정을 확인한 뒤 다시 시도해주세요.",
   "chatThread.pollingStatus": "실시간 연결을 다시 시도하고 있습니다. 그동안 새 메시지를 주기적으로 확인합니다.",
-  "search.unified.placeholder": "물건 이름이나 상황을 입력하세요",
+  "search.unified.placeholder": "물건 이름이나 상황을 입력하세요", "search.suggest.label": "검색어 추천",
   "search.sort.relevance": "관련도순",
   "search.pagination.label": "검색 결과 페이지",
   "search.unified.limited": "상위 검색 후보 내 결과입니다.",
@@ -507,7 +507,7 @@ export const ko = {
 
   // ---------- 키워드 알림 ----------
   "keywordAlert.title": "키워드 알림",
-  "keywordAlert.description": "관심 있는 키워드를 등록하면, 조건에 맞는 새 글이 올라올 때 알려드려요.", "search.zero.title": "찾는 물건이 아직 없어요", "search.zero.description": "같은 단어가 들어간 새 글이 올라오면 알려 드릴 수 있어요.", "search.zero.alert": "새 글 알림 받기", "search.zero.lostPost": "분실물 글 올리기", "keywordAlert.prefill.notice": "검색한 단어를 채워 두었어요. 확인한 뒤 알림을 추가하면 맞는 새 글이 올라올 때 알려 드려요.", "keywordAlert.prefill.empty": "알림 받을 키워드를 물건 이름처럼 한두 단어로 입력해 주세요. 맞는 새 글이 올라오면 알려 드려요.",
+  "keywordAlert.description": "관심 있는 키워드를 등록하면, 조건에 맞는 새 글이 올라올 때 알려드려요.", "search.zero.title": "찾는 물건이 아직 없어요", "search.zero.description": "같은 단어가 들어간 새 글이 올라오면 알려 드릴 수 있어요.", "search.zero.alert": "새 글 알림 받기", "search.zero.lostPost": "분실물 글 올리기", "search.zero.relax.title": "조건을 풀어서 다시 찾아볼까요?", "search.zero.relax.category": "분류 조건 빼고 보기", "search.zero.relax.campus": "캠퍼스 조건 빼고 보기", "search.zero.relax.period": "기간 조건 빼고 보기", "keywordAlert.prefill.notice": "검색한 단어를 채워 두었어요. 확인한 뒤 알림을 추가하면 맞는 새 글이 올라올 때 알려 드려요.", "keywordAlert.prefill.empty": "알림 받을 키워드를 물건 이름처럼 한두 단어로 입력해 주세요. 맞는 새 글이 올라오면 알려 드려요.",
   "keywordAlert.notifications.settingsLink": "키워드 알림 설정",
   "keywordAlert.form.keyword": "대표 키워드",
   "keywordAlert.form.keywordPlaceholder": "예: 에어팟", "keywordAlert.form.keywordHint": "물건 이름 하나로 적으면 같은 물건의 다른 이름(예: 에어팟·AirPods, 핸드폰·휴대폰)도 함께 찾아요.",

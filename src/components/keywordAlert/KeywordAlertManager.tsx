@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -11,6 +11,8 @@ import {
 import type { KeywordAlertDTO } from "@/lib/keywordAlert/service";
 import type { KeywordAlertPrefill } from "@/lib/keywordAlert/prefill";
 import { statsOptedOut } from "@/lib/metrics/zeroResultClient";
+import { offerInstallAfterAlert, syncInstallPromptFromBrowser } from "@/lib/pwa/installPrompt";
+import { InstallAppPrompt } from "@/components/settings/InstallAppPrompt";
 import { KeywordAlertForm, type KeywordAlertFormValues } from "./KeywordAlertForm";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PenIcon, XIcon } from "@/components/icons";
@@ -93,6 +95,11 @@ export function KeywordAlertManager({ alerts, prefill = null }: { alerts: Keywor
   const [listError, setListError] = useState<string | null>(null);
   // only the first alert made after arriving from a 0건 screen counts as one
   const [fromZero, setFromZero] = useState(prefill?.fromZero === true);
+  const [offerInstall, setOfferInstall] = useState(false);
+  // read the browser's install state now so the card knows what to offer later
+  useEffect(() => {
+    syncInstallPromptFromBrowser();
+  }, []);
 
   async function handleCreate(values: KeywordAlertFormValues) {
     // "zero": this form was opened from a 0건 search screen -- counted once
@@ -100,6 +107,8 @@ export function KeywordAlertManager({ alerts, prefill = null }: { alerts: Keywor
     const result = await createKeywordAlertAction(values, fromZero && !statsOptedOut() ? "zero" : undefined);
     if ("ok" in result) {
       setFromZero(false);
+      // U-2: right after the first alert, once, the install card (phones only)
+      if (offerInstallAfterAlert()) setOfferInstall(true);
       router.refresh();
     }
     return result;
@@ -139,6 +148,7 @@ export function KeywordAlertManager({ alerts, prefill = null }: { alerts: Keywor
         submitLabel={t("keywordAlert.form.submit")}
         onSubmit={handleCreate}
       />
+      {offerInstall && <InstallAppPrompt />}
 
       <div className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-foreground">{t("keywordAlert.list.title")}</h2>

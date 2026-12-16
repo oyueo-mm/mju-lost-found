@@ -8,7 +8,7 @@ export const vi: Dictionary = {
   "chatThread.pollingStatus": "Đang kết nối lại với trò chuyện trực tiếp. Trong lúc chờ, tin nhắn mới được kiểm tra định kỳ.",
   "thanks.error.rateLimited": "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
   "thanks.error.unavailable": "Dịch vụ giới hạn yêu cầu tạm thời không khả dụng. Vui lòng thử lại sau.",
-  "search.unified.placeholder": "Nhập tên đồ vật hoặc mô tả tình huống",
+  "search.unified.placeholder": "Nhập tên đồ vật hoặc mô tả tình huống", "search.suggest.label": "Gợi ý từ khóa tìm kiếm",
   "search.sort.relevance": "Liên quan",
   "search.pagination.label": "Trang kết quả tìm kiếm",
   "search.unified.limited": "Chỉ hiển thị các ứng viên tìm kiếm hàng đầu.",
@@ -482,7 +482,7 @@ export const vi: Dictionary = {
   "notification.deleteFailed": "Không xoá được.",
 
   "keywordAlert.title": "Thông báo từ khoá",
-  "keywordAlert.description": "Đăng ký từ khoá bạn quan tâm, chúng tôi sẽ thông báo khi có bài đăng mới phù hợp điều kiện.", "search.zero.title": "Chưa có kết quả phù hợp", "search.zero.description": "Chúng tôi có thể báo cho bạn khi có bài đăng mới chứa các từ này.", "search.zero.alert": "Nhận thông báo bài mới", "search.zero.lostPost": "Đăng tin đồ thất lạc", "keywordAlert.prefill.notice": "Đã điền sẵn từ bạn tìm. Hãy kiểm tra rồi thêm thông báo để được báo khi có bài phù hợp.", "keywordAlert.prefill.empty": "Hãy nhập từ khoá ngắn, như tên đồ vật trong một hai từ. Chúng tôi sẽ báo khi có bài đăng mới phù hợp.",
+  "keywordAlert.description": "Đăng ký từ khoá bạn quan tâm, chúng tôi sẽ thông báo khi có bài đăng mới phù hợp điều kiện.", "search.zero.title": "Chưa có kết quả phù hợp", "search.zero.description": "Chúng tôi có thể báo cho bạn khi có bài đăng mới chứa các từ này.", "search.zero.alert": "Nhận thông báo bài mới", "search.zero.lostPost": "Đăng tin đồ thất lạc", "search.zero.relax.title": "Thử lại với ít bộ lọc hơn?", "search.zero.relax.category": "Tìm không theo danh mục", "search.zero.relax.campus": "Tìm không theo cơ sở", "search.zero.relax.period": "Tìm không theo thời gian", "keywordAlert.prefill.notice": "Đã điền sẵn từ bạn tìm. Hãy kiểm tra rồi thêm thông báo để được báo khi có bài phù hợp.", "keywordAlert.prefill.empty": "Hãy nhập từ khoá ngắn, như tên đồ vật trong một hai từ. Chúng tôi sẽ báo khi có bài đăng mới phù hợp.",
   "keywordAlert.notifications.settingsLink": "Cài đặt thông báo từ khoá",
   "keywordAlert.form.keyword": "Từ khoá chính",
   "keywordAlert.form.keywordPlaceholder": "Ví dụ: AirPods", "keywordAlert.form.keywordHint": "Nếu chỉ ghi một tên đồ vật, chúng tôi cũng tìm các tên gọi khác của nó (ví dụ 에어팟·AirPods, 핸드폰·휴대폰).",
