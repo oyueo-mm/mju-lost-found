@@ -113,6 +113,10 @@ type PostFormProps = {
   // 보관 상태 > 기관에 맡김: registered 관리 기관 (name + campus), fetched
   // server-side on the found pages -- suggestions only.
   custodyInstitutions?: readonly CustodyInstitution[];
+  // 사진 먼저 (단계 4 X-1): set by found/new from the request's User-Agent /
+  // Sec-CH-UA-Mobile (a phone or tablet, which has a camera at hand). Decided on
+  // the server so the order never jumps after hydration.
+  photoFirstDevice?: boolean;
 };
 
 const DATE_FIELD = { lost: "lostDate", found: "foundDate" } as const;
@@ -191,7 +195,7 @@ function KnownToggle({
   );
 }
 
-export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [] }: PostFormProps) {
+export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false }: PostFormProps) {
   // null: not answered yet -- a new found post must pick one (no default is
   // assumed); an older post without custody info keeps none until changed.
   const initialCustody: CustodyInput | null = initialValues?.custody ? custodyInputOf(initialValues.custody) : null;
@@ -935,7 +939,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // by someone who can post for an organization starts from its photos --
   // the quickest thing to take at a desk -- with the masking reminder next
   // to them. Everything else keeps its order; nothing is skipped.
-  const photoFirst = type === "found" && postId === undefined && (nextDefaults !== null || myOrganizations.length > 0);
+  // 사진 먼저 (단계 4 X-1): the same order for anyone registering a found item
+  // from a phone or tablet -- camera → photo → the rest (photoFirstDevice).
+  const photoFirst = type === "found" && postId === undefined && (nextDefaults !== null || myOrganizations.length > 0 || photoFirstDevice);
   const photoSection = (
     <section className="flex flex-col gap-4 rounded-card border border-border bg-card p-5" data-photo-section>
       <h2 className="text-sm font-semibold text-foreground">
