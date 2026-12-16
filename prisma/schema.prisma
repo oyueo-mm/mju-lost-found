@@ -1409,6 +1409,9 @@ model KeywordAlert {
   // 제외 키워드 -- 제목/본문에 이 중 하나라도 있으면 대표 키워드가
   // 일치하더라도 알리지 않는다(keywordAlert/matcher.ts 참고).
   excludeKeywords String[]             @default([]) @map("exclude_keywords")
+  // M-3 알림 기간: 알림을 받는 마지막 날(KST 날짜, 그날 포함). null = 끝
+  // 없음(기존 알림 전부). 지난 알림은 지우지 않고 matcher.ts가 건너뛴다.
+  activeUntil     DateTime?            @map("active_until") @db.Date
   createdAt       DateTime             @default(now()) @map("created_at")
   updatedAt       DateTime             @updatedAt @map("updated_at")
 

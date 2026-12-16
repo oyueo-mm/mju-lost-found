@@ -1,6 +1,15 @@
 import type { Dictionary } from "../translate";
 
 export const ja: Dictionary = {
+  "keywordAlert.form.period": "通知期間",
+  "keywordAlert.form.periodHint": "期間が終わると通知が止まります。見つかった後も通知が届き続けるのを防げます。",
+  "keywordAlert.period.keep": "今の期間のまま",
+  "keywordAlert.period.none": "ずっと受け取る",
+  "keywordAlert.period.1w": "1週間",
+  "keywordAlert.period.2w": "2週間",
+  "keywordAlert.period.1m": "1か月",
+  "keywordAlert.list.until": "{date}まで",
+  "keywordAlert.list.expired": "期間終了・通知停止中",
   "form.deferred.back": "作成中の投稿に戻る",
   "form.deferred.notice": "投稿時にGoogleログインが必要です。入力内容と写真はこのタブに一時保存されます。",
   "form.deferred.storageFailed": "このブラウザに下書きを保存できません。ストレージとプライバシー設定を確認してください。",

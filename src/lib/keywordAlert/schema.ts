@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CAMPUSES, CATEGORIES } from "@/lib/posts/schema";
-import { EXCLUDE_KEYWORD_MAX_LENGTH, KEYWORD_MAX_LENGTH, KEYWORD_MIN_LENGTH, MAX_EXCLUDE_KEYWORDS_PER_ALERT } from "./config";
+import { EXCLUDE_KEYWORD_MAX_LENGTH, KEYWORD_ALERT_PERIODS, KEYWORD_MAX_LENGTH, KEYWORD_MIN_LENGTH, MAX_EXCLUDE_KEYWORDS_PER_ALERT } from "./config";
 
 // 키워드 알림 Phase: "글 종류" 조건의 3가지 값 -- LostPost/FoundPost.status가
 // 아니라 어느 게시판(글 종류) 글인지를 가리킨다. posts/schema.ts의
@@ -30,6 +30,8 @@ export const createKeywordAlertSchema = z.object({
   campuses: campusList.default([]),
   categories: categoryList.default([]),
   excludeKeywords: z.array(keywordField(EXCLUDE_KEYWORD_MAX_LENGTH)).max(MAX_EXCLUDE_KEYWORDS_PER_ALERT).default([]),
+  // M-3 알림 기간. 빠지면 "keep"(수정: 그대로, 생성: 계속 받기) -- 이전 클라이언트도 그대로 동작한다.
+  period: z.enum(KEYWORD_ALERT_PERIODS).default("keep"),
 });
 export type CreateKeywordAlertInput = z.infer<typeof createKeywordAlertSchema>;
 

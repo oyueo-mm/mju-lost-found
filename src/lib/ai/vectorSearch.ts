@@ -344,23 +344,49 @@ export type CandidateCosines = { id: number; text: number | null; image: number 
 // findSimilarPostsByImage() (so eligibility filters were applied there);
 // this only fills in *both* signals for every pooled candidate, including
 // the one a candidate didn't make the other signal's top-K for.
+//
+// M-6: the same single query also returns each side's campus and KST
+// 분실/습득 날짜 ("YYYY-MM-DD": the DATE column, else the instant's KST
+// date, else null) so recommendation/ranking.ts can apply its proximity
+// order adjustment without another round trip. Every row repeats the
+// source's two values.
+export type CandidateCosinesWithContext = CandidateCosines & {
+  campus: string | null;
+  eventDate: string | null;
+  sourceCampus: string | null;
+  sourceEventDate: string | null;
+};
+
+function kstEventDateSql(alias: "c" | "s", dateColumn: "lost_date" | "found_date", atColumn: "lost_at" | "found_at") {
+  return Prisma.raw(
+    `to_char(COALESCE(${alias}.${dateColumn}, ((${alias}.${atColumn} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Seoul')::date), 'YYYY-MM-DD')`,
+  );
+}
+
 export async function findCandidateCosines(
   sourceType: PostType,
   sourcePostId: number,
   candidateIds: number[],
-): Promise<CandidateCosines[]> {
+): Promise<CandidateCosinesWithContext[]> {
   if (candidateIds.length === 0) return [];
   const sourceTable = sourceType === "lost" ? Prisma.raw(`"LostPost"`) : Prisma.raw(`"FoundPost"`);
   const candidateTable = sourceType === "lost" ? Prisma.raw(`"FoundPost"`) : Prisma.raw(`"LostPost"`);
+  const sourceDate = sourceType === "lost" ? kstEventDateSql("s", "lost_date", "lost_at") : kstEventDateSql("s", "found_date", "found_at");
+  const candidateDate = sourceType === "lost" ? kstEventDateSql("c", "found_date", "found_at") : kstEventDateSql("c", "lost_date", "lost_at");
+  const sourceEventColumns = sourceType === "lost" ? Prisma.raw("lost_date, lost_at") : Prisma.raw("found_date, found_at");
 
-  return prisma.$queryRaw<CandidateCosines[]>(Prisma.sql`
+  return prisma.$queryRaw<CandidateCosinesWithContext[]>(Prisma.sql`
     SELECT c.id AS id,
            CASE WHEN c.embedding IS NOT NULL AND s.embedding IS NOT NULL
                 THEN 1 - (c.embedding <=> s.embedding) END AS text,
            CASE WHEN c."imageEmbedding" IS NOT NULL AND s."imageEmbedding" IS NOT NULL
-                THEN 1 - (c."imageEmbedding" <=> s."imageEmbedding") END AS image
+                THEN 1 - (c."imageEmbedding" <=> s."imageEmbedding") END AS image,
+           c.campus AS campus,
+           ${candidateDate} AS "eventDate",
+           s.campus AS "sourceCampus",
+           ${sourceDate} AS "sourceEventDate"
     FROM ${candidateTable} c,
-         (SELECT embedding, "imageEmbedding" FROM ${sourceTable} WHERE id = ${sourcePostId}) s
+         (SELECT embedding, "imageEmbedding", campus, ${sourceEventColumns} FROM ${sourceTable} WHERE id = ${sourcePostId}) s
     WHERE c.id IN (${Prisma.join(candidateIds)})
   `);
 }

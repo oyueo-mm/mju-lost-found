@@ -1,0 +1,57 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S4-BUNDLE2C",
+  "goal": "단계 4 2차 묶음 C(매칭 정확도·기관 담당자 운영)를 M-1 → M-6 → M-3 → R-4 → O-4 순서로 작은 PR로 구현한다. 순위 변경은 M-1 전후 비교로만 채택, 마이그레이션은 추가형만, AI 추론 신규 도입 없음, Production은 승인 전 금지.",
+  "status": "in_progress",
+  "priority": "P2",
+  "risk": "medium",
+  "thread": "매칭 정확도·담당자 운영 개선",
+  "branch": "claude/project-thread-3xm048",
+  "prs": [95],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/ai-eval-seed/offline/",
+      "src/lib/recommendation/ranking.ts",
+      "src/lib/recommendation/service.ts",
+      "src/lib/ai/vectorSearch.ts",
+      "docs/ai-eval-seed/offline-m1-m6.md",
+      "src/lib/keywordAlert/",
+      "src/components/keywordAlert/",
+      "src/lib/i18n/messages/*.ts",
+      "src/lib/i18n/messages/localeParity.test.ts"
+    ]
+  },
+  "depends_on": ["S4-BUNDLE1"],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "순위 가중치 채택 판단과 추가형 마이그레이션(M-3)이 있어 코디네이터가 지정",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "npx tsx scripts/ai-eval-seed/offline/benchmark.ts (M-1 기준선·M-6 전후)", "result": "pass" },
+    { "name": "node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/ai-eval-seed/offline/localdb-check.mts", "result": "pass" },
+    { "name": "npx vitest run src/lib/recommendation scripts/ai-eval-seed/offline", "result": "pass" }
+  ],
+  "verification": { "scope": "M-1·M-6 PR 대상 SHA 독립 검증(medium: 순위 변경)", "status": "pending" },
+  "approvals": [
+    { "item": "M-3 키워드 알림 기간 컬럼의 Production 마이그레이션", "state": "pending" },
+    { "item": "Production 배포", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "PR 생성·CI·독립 검증" },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
+  "wait": null,
+  "checkpoint": "M-1 오프라인 평가(Preview 기준선 R@5 재현)와 M-6 근접도 순위(Top-1 0.813→0.830, MRR 0.877→0.888, 나빠진 쌍 0) 구현·로컬 DB SQL 확인. PR #95 첫 판 검증 fail(최소값 미만 후보가 표시 후보를 밀어냄) → 표시 후보끼리만 재정렬로 수정.",
+  "remaining": ["M-1·M-6 PR 검증·병합", "M-3 키워드 알림 기간", "R-4 장기 보관 목록·경찰 이관 안내", "O-4 보관 라벨 인쇄", "handover·ROADMAP 갱신"],
+  "next_steps": ["M-1·M-6 PR 생성", "M-3 브랜치 시작"],
+  "decisions": [
+    { "what": "M-1은 DB 없이 seed 정의와 ground truth를 이어 249개를 재구성하고 앱과 같은 순위 함수를 부른다", "why": "클라우드 세션은 Preview DB 접근이 없고, 같은 함수를 써야 평가 숫자가 화면 순위와 같다. 재현 기준선이 Preview 실측 R@5와 일치" },
+    { "what": "M-6은 다른 캠퍼스 −0.1 + 7일 내 습득 +0.03만 채택(풀 5 유지), 최소값 이상 후보끼리만 재정렬, 풀 확대·같은 장소 가점·습득일 선행 감점 제외", "why": "후보 표가 평탄해 가장 작은 가중치를 골랐고, 풀 확대·같은 장소는 효과 0, 습득일 선행 감점은 분실을 늦게 알아챈 실제 이용에서 정답을 밀어낼 위험. 최소값 미만 재정렬은 보일 추천을 지움(독립 검증 지적)" },
+    { "what": "근접도 값은 findCandidateCosines 같은 쿼리에서 함께 읽는다", "why": "추가 DB 왕복 없이(서버 비용 C-1) 캐시 미스 때만 계산" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
+  "updated_at": "2026-12-16T15:20:00Z"
+}

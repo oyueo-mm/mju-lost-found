@@ -3,6 +3,8 @@ import { ACTIVE_RECIPIENT_WHERE } from "@/lib/notification/recipients";
 import { NotificationType, Prisma, type KeywordAlertPostType } from "@/generated/prisma/client";
 import type { PostType } from "@/lib/posts/schema";
 import { matchesAlertKeyword } from "./synonyms";
+import { kstToday } from "./config";
+import { dateOnlyToDb } from "@/lib/posts/eventDate";
 
 // 키워드 알림 Phase: 새 LostPost/FoundPost가 커밋된 *뒤에* 호출되는
 // best-effort 매칭 -- posts/aiService.ts의 createLostPost/createFoundPost가
@@ -85,6 +87,8 @@ export async function notifyKeywordAlertSubscribers(postType: PostType, post: Ma
         userId: { not: post.userId },
         postType: { in: POST_TYPE_FILTER[postType] },
         user: ACTIVE_RECIPIENT_WHERE,
+        // M-3 알림 기간: 끝 날짜가 없거나 오늘(KST) 이후인 알림만.
+        OR: [{ activeUntil: null }, { activeUntil: { gte: dateOnlyToDb(kstToday()) } }],
       },
     });
     if (alerts.length === 0) return;
