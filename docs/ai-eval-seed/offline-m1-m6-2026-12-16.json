@@ -1,0 +1,1318 @@
+{
+  "benchmark": {
+    "lostPosts": 94,
+    "foundPosts": 155,
+    "total": 249,
+    "withImage": 84,
+    "pairs": 56,
+    "hardNegatives": 87,
+    "noMatch": 50,
+    "indexedPosts": 249
+  },
+  "results": [
+    {
+      "variant": {
+        "name": "baseline(D3)",
+        "poolK": 5,
+        "weights": null
+      },
+      "overall": {
+        "n": 112,
+        "top1": 0.813,
+        "recall3": 0.938,
+        "recall5": 0.955,
+        "mrr": 0.877
+      },
+      "lostToFound": {
+        "n": 56,
+        "top1": 0.768,
+        "recall3": 0.929,
+        "recall5": 0.946,
+        "mrr": 0.849
+      },
+      "foundToLost": {
+        "n": 56,
+        "top1": 0.857,
+        "recall3": 0.946,
+        "recall5": 0.964,
+        "mrr": 0.905
+      },
+      "byBatch": {
+        "batch0-demo": {
+          "n": 8,
+          "top1": 0.875,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 0.917
+        },
+        "batch1-extra": {
+          "n": 12,
+          "top1": 0.667,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 0.833
+        },
+        "batch2": {
+          "n": 32,
+          "top1": 0.75,
+          "recall3": 0.875,
+          "recall5": 0.906,
+          "mrr": 0.819
+        },
+        "batch3": {
+          "n": 60,
+          "top1": 0.867,
+          "recall3": 0.95,
+          "recall5": 0.967,
+          "mrr": 0.912
+        }
+      },
+      "byDifficulty": {
+        "easy": {
+          "n": 26,
+          "top1": 1,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 1
+        },
+        "hard": {
+          "n": 38,
+          "top1": 0.737,
+          "recall3": 0.895,
+          "recall5": 0.921,
+          "mrr": 0.821
+        },
+        "medium": {
+          "n": 48,
+          "top1": 0.771,
+          "recall3": 0.938,
+          "recall5": 0.958,
+          "mrr": 0.855
+        }
+      },
+      "confuserAboveAnswer": {
+        "lists": 68,
+        "above": 15,
+        "rate": 0.221
+      },
+      "shownRecall": 0.929,
+      "noMatchShownRate": 0.48,
+      "ranks": [
+        {
+          "pairId": "P08",
+          "direction": "lost_to_found",
+          "rank": 3
+        },
+        {
+          "pairId": "P08",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P17",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P17",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P11",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P11",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P05",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P05",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P09",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P09",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "P14",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P14",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P15",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P15",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "P20",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P20",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P28",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P28",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P06",
+          "direction": "lost_to_found",
+          "rank": 5
+        },
+        {
+          "pairId": "P06",
+          "direction": "found_to_lost",
+          "rank": null
+        },
+        {
+          "pairId": "P13",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P13",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P22",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P22",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P25",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P25",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P26",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P26",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P27",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "P27",
+          "direction": "found_to_lost",
+          "rank": null
+        },
+        {
+          "pairId": "P29",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P29",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P30",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P30",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q02",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q02",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q03",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q03",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q04",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "Q04",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q05",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q05",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "Q06",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q06",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q07",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q07",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q08",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q08",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "R01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R02",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R02",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R03",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R03",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R04",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R04",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R05",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R05",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R06",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R06",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R07",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R07",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R08",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R08",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R09",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R09",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R10",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R10",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R11",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R11",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R12",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R12",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R13",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R13",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R14",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "R14",
+          "direction": "found_to_lost",
+          "rank": 5
+        },
+        {
+          "pairId": "R15",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R15",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R16",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R16",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R17",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "R17",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "R18",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R18",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R19",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R19",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R20",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R20",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R21",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R21",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R22",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R22",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R23",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R23",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R24",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R24",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R25",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R25",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R26",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R26",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R27",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R27",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R28",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R28",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R29",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R29",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R30",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R30",
+          "direction": "found_to_lost",
+          "rank": 1
+        }
+      ]
+    },
+    {
+      "variant": {
+        "name": "current-app",
+        "poolK": 10,
+        "weights": {
+          "differentCampus": -0.1,
+          "withinWindow": 0.03,
+          "windowDays": 7
+        }
+      },
+      "overall": {
+        "n": 112,
+        "top1": 0.839,
+        "recall3": 0.964,
+        "recall5": 0.964,
+        "mrr": 0.9
+      },
+      "lostToFound": {
+        "n": 56,
+        "top1": 0.786,
+        "recall3": 0.946,
+        "recall5": 0.946,
+        "mrr": 0.866
+      },
+      "foundToLost": {
+        "n": 56,
+        "top1": 0.893,
+        "recall3": 0.982,
+        "recall5": 0.982,
+        "mrr": 0.935
+      },
+      "byBatch": {
+        "batch0-demo": {
+          "n": 8,
+          "top1": 0.875,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 0.938
+        },
+        "batch1-extra": {
+          "n": 12,
+          "top1": 0.667,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 0.833
+        },
+        "batch2": {
+          "n": 32,
+          "top1": 0.844,
+          "recall3": 0.938,
+          "recall5": 0.938,
+          "mrr": 0.891
+        },
+        "batch3": {
+          "n": 60,
+          "top1": 0.867,
+          "recall3": 0.967,
+          "recall5": 0.967,
+          "mrr": 0.914
+        }
+      },
+      "byDifficulty": {
+        "easy": {
+          "n": 26,
+          "top1": 1,
+          "recall3": 1,
+          "recall5": 1,
+          "mrr": 1
+        },
+        "hard": {
+          "n": 38,
+          "top1": 0.816,
+          "recall3": 0.947,
+          "recall5": 0.947,
+          "mrr": 0.882
+        },
+        "medium": {
+          "n": 48,
+          "top1": 0.771,
+          "recall3": 0.958,
+          "recall5": 0.958,
+          "mrr": 0.861
+        }
+      },
+      "confuserAboveAnswer": {
+        "lists": 68,
+        "above": 15,
+        "rate": 0.221
+      },
+      "shownRecall": 0.929,
+      "noMatchShownRate": 0.48,
+      "ranks": [
+        {
+          "pairId": "P08",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P08",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P17",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P17",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P11",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P11",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P05",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P05",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P09",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P09",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "P14",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P14",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P15",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P15",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "P20",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P20",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P28",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P28",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P06",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P06",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "P13",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P13",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P22",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P22",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P25",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P25",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P26",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P26",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P27",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "P27",
+          "direction": "found_to_lost",
+          "rank": null
+        },
+        {
+          "pairId": "P29",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "P29",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "P30",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "P30",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q02",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q02",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q03",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q03",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q04",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "Q04",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q05",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q05",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q06",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q06",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q07",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q07",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "Q08",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "Q08",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R01",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R01",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R02",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R02",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R03",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R03",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R04",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R04",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R05",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R05",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R06",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R06",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R07",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R07",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R08",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R08",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R09",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R09",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R10",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R10",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R11",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R11",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R12",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R12",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R13",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R13",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R14",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "R14",
+          "direction": "found_to_lost",
+          "rank": 3
+        },
+        {
+          "pairId": "R15",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R15",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R16",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R16",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R17",
+          "direction": "lost_to_found",
+          "rank": null
+        },
+        {
+          "pairId": "R17",
+          "direction": "found_to_lost",
+          "rank": 2
+        },
+        {
+          "pairId": "R18",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R18",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R19",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R19",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R20",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R20",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R21",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R21",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R22",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R22",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R23",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R23",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R24",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R24",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R25",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R25",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R26",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R26",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R27",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R27",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R28",
+          "direction": "lost_to_found",
+          "rank": 2
+        },
+        {
+          "pairId": "R28",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R29",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R29",
+          "direction": "found_to_lost",
+          "rank": 1
+        },
+        {
+          "pairId": "R30",
+          "direction": "lost_to_found",
+          "rank": 1
+        },
+        {
+          "pairId": "R30",
+          "direction": "found_to_lost",
+          "rank": 1
+        }
+      ]
+    }
+  ]
+}

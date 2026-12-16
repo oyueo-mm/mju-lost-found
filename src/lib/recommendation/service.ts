@@ -5,7 +5,16 @@ import {
   findSimilarPosts,
   findSimilarPostsByImage,
 } from "@/lib/ai/vectorSearch";
-import { AI_SIMILARITY_SCALE_ID, candidatePool, rankByAiSimilarity, type RankedCandidate } from "@/lib/ai/rankFusion";
+import { candidatePool, type RankedCandidate } from "@/lib/ai/rankFusion";
+import {
+  applyRecommendationMinimum,
+  rankRecommendationCandidates,
+  RECOMMENDATION_MIN_AI_SIMILARITY,
+  RECOMMENDATION_POOL_K,
+  RECOMMENDATION_PROXIMITY_WEIGHTS,
+  RECOMMENDATION_RANKING_ID,
+  RECOMMENDATION_TOP_K,
+} from "./ranking";
 import { AUTHOR_SELECT, PUBLIC_POST_WHERE, POST_ORGANIZATION_SELECT, toFoundPostDTO, toLostPostDTO, type PostDTO } from "@/lib/posts/service";
 import type { PostType } from "@/lib/posts/schema";
 
@@ -18,7 +27,7 @@ import type { PostType } from "@/lib/posts/schema";
 // only. Reuses findSimilarPosts()/findSimilarPostsByImage() (the exact same
 // pgvector queries the Match domain's candidate search already ran)
 // unchanged -- no AI model or ranking algorithm changed by this phase.
-const TOP_K = 5;
+const TOP_K = RECOMMENDATION_TOP_K;
 
 // Only {id, score} is cached, never the hydrated post row -- so a cached
 // ranking can never show a stale title/status, or a since-deleted post: the
@@ -39,13 +48,17 @@ const TOP_K = 5;
 // the old relative-score rows are invalidated lazily and safely -- no bulk
 // delete or migration, and still correct if an old instance writes an
 // old-shape row during a rolling deploy.
+//
+// M-6: `scale` now holds RECOMMENDATION_RANKING_ID -- the D3 scale id plus
+// the proximity/pool settings -- so a ranking ordered by an older rule is a
+// miss too and is recomputed lazily the same way.
 type CachedRanking = { scale: string; ranking: RankedCandidate[] };
 
 function isCurrentScaleRanking(value: unknown): value is CachedRanking {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const { scale, ranking } = value as Partial<CachedRanking>;
   return (
-    scale === AI_SIMILARITY_SCALE_ID &&
+    scale === RECOMMENDATION_RANKING_ID &&
     Array.isArray(ranking) &&
     ranking.every((v) => typeof v === "object" && v !== null && typeof v.id === "number" && typeof v.score === "number")
   );
@@ -64,7 +77,7 @@ async function writeCachedRanking(
   sourcePostId: number,
   ranking: RankedCandidate[],
 ): Promise<void> {
-  const candidates: CachedRanking = { scale: AI_SIMILARITY_SCALE_ID, ranking };
+  const candidates: CachedRanking = { scale: RECOMMENDATION_RANKING_ID, ranking };
   await prisma.matchCandidateCache.upsert({
     where: { sourceType_sourcePostId: { sourceType, sourcePostId } },
     create: { sourceType, sourcePostId, candidates },
@@ -96,9 +109,15 @@ export async function invalidateRecommendationCache(sourceType: PostType, source
 // Exported without the cache write so the offline benchmark
 // (scripts/ai-eval-seed/evaluate.ts) can measure this exact ranking
 // without writing to MatchCandidateCache.
+//
+// M-6: each signal's pool is RECOMMENDATION_POOL_K (wider than the TOP_K
+// shown) and the pool is ordered by rankRecommendationCandidates() -- D3
+// plus a small campus/date proximity adjustment, scores still plain D3.
+// The offline benchmark (scripts/ai-eval-seed/offline/) runs the same
+// function on the 249-post set.
 export async function computeRecommendationRanking(sourceType: PostType, sourceId: number): Promise<RankedCandidate[]> {
   const [textRanked, imageRanked] = await Promise.all([
-    findSimilarPosts(sourceType, sourceId, TOP_K).catch((error) => {
+    findSimilarPosts(sourceType, sourceId, RECOMMENDATION_POOL_K).catch((error) => {
       // Expected, not exceptional -- see findSimilarPosts()'s own comment:
       // a post can legitimately have no text embedding yet. Any other
       // error is a real failure and should still surface.
@@ -107,31 +126,28 @@ export async function computeRecommendationRanking(sourceType: PostType, sourceI
     }),
     // findSimilarPostsByImage() never throws for a missing source
     // imageEmbedding (most posts have no image) -- it just returns [].
-    findSimilarPostsByImage(sourceType, sourceId, TOP_K),
+    findSimilarPostsByImage(sourceType, sourceId, RECOMMENDATION_POOL_K),
   ]);
 
   const pool = candidatePool(textRanked, imageRanked);
   if (pool.length === 0) return [];
-  return rankByAiSimilarity(await findCandidateCosines(sourceType, sourceId, pool)).slice(0, TOP_K);
+  const rows = await findCandidateCosines(sourceType, sourceId, pool);
+  // Every row repeats the source's campus/date (see findCandidateCosines).
+  // A missing value (null) simply adds no proximity adjustment.
+  const source = { campus: rows[0]?.sourceCampus ?? null, eventDate: rows[0]?.sourceEventDate ?? null };
+  const candidates = rows.map(({ id, text, image, campus, eventDate }) => ({
+    id,
+    text,
+    image,
+    context: { campus: campus ?? null, eventDate: eventDate ?? null },
+  }));
+  return rankRecommendationCandidates(sourceType, source, candidates, RECOMMENDATION_PROXIMITY_WEIGHTS, TOP_K);
 }
 
-// 추천 최소 AI 유사도 Phase: a candidate below this D3 score is not shown as
-// a recommendation, and a source whose candidates are all below it gets
-// the ordinary "추천 없음" empty state (SimilarPostsSection's
-// recommend.empty.*). Measured on the 249-post Preview benchmark
-// (docs/ai-eval-seed/baseline-d3-249-2026-09-29.md): 0.35 hid the whole list
-// for 52% of the no-match posts while dropping 2.8% of correct answers
-// that were in the top K. Recommendation-only -- AI 검색's scores sit on a
-// lower range (query vs. post cosines run lower than post vs. post), so
-// this value must not be reused there.
-//
-// Applied when reading, not when caching: MatchCandidateCache keeps the
-// full D3 ranking, so changing this value needs no cache invalidation.
-export const RECOMMENDATION_MIN_AI_SIMILARITY = 0.35;
-
-export function applyRecommendationMinimum(ranking: RankedCandidate[]): RankedCandidate[] {
-  return ranking.filter((candidate) => candidate.score >= RECOMMENDATION_MIN_AI_SIMILARITY);
-}
+// The minimum and its filter live in ./ranking (no DB import) so the
+// offline benchmark can apply the exact same rule; re-exported here for
+// existing callers.
+export { applyRecommendationMinimum, RECOMMENDATION_MIN_AI_SIMILARITY };
 
 // LostPost -> FoundPost recommendations, FoundPost -> LostPost -- same
 // cross-board convention every AI-ranking feature in this app already uses
