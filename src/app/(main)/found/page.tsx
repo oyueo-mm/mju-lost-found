@@ -10,7 +10,7 @@ import { ZeroResultActions } from "@/components/search/ZeroResultActions";
 import { LinkButton } from "@/components/ui/Button";
 import { BoardHeader } from "@/components/search/BoardHeader";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
-import { searchPosts } from "@/lib/posts/service";
+import { searchPostsCached } from "@/lib/posts/listCache";
 import { recordDaily } from "@/lib/metrics/record";
 import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
@@ -74,7 +74,7 @@ export default async function FoundListPage({
     posts =
       needsSearchApi(mode, searchWords)
         ? null
-        : await searchPosts(query);
+        : await searchPostsCached(query); // 단계 4 C-2: 검색어·기간 없는 목록만 20초 메모리 캐시
   } catch (error) {
     console.error("Failed to load found posts", error);
     return (
