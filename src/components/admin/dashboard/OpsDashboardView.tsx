@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ApiStatsTable, type ApiStatRow } from "@/components/admin/ApiStatsTable";
 import { BarList, GroupedBarChart, Meter, StackedBarChart } from "@/components/admin/StatsCharts";
 import { biggestDropLine, FlowRows, FunnelChart, PairBars, RankList } from "@/components/admin/dashboard/charts";
+import { BotTrafficView } from "@/components/admin/dashboard/BotTrafficView";
 import { ZeroResultView } from "@/components/admin/dashboard/ZeroResultView";
 import { Area, Count, DeltaNote, fmt, Group, Kpi, KpiGrid, Note, RateValue, Reveal, State } from "@/components/admin/dashboard/primitives";
 import { ReturnRouteView } from "@/components/admin/dashboard/ReturnRouteView";
@@ -889,6 +890,7 @@ export function OpsDashboardView({
             <InternalTimingTable rows={report.timings.filter((r) => isInternalRoute(r.route))} />
           </Reveal>
         </Group>
+        <BotTrafficView report={extras.botTraffic} from={report.range.from} />
       </Area>
 
       {/* ---------------- 8. 상세 데이터·내보내기 ---------------- */}

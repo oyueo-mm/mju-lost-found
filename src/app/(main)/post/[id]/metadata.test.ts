@@ -18,7 +18,7 @@ vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn() }));
 import { generateMetadata } from "./page";
 
 const call = (id: string, type?: string) => generateMetadata({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ type }) });
-const post = (over: Record<string, unknown> = {}) => ({ id: 7, title: "검정 지갑", campus: "인문캠퍼스", tempHiddenAt: null, removedAt: null, ...over });
+const post = (over: Record<string, unknown> = {}) => ({ id: 7, title: "검정 지갑", campus: "인문캠퍼스", status: "보관 중", createdAt: new Date(), imageUrl: null, tempHiddenAt: null, removedAt: null, ...over });
 
 afterEach(() => vi.clearAllMocks());
 
@@ -38,6 +38,20 @@ describe("post page generateMetadata", () => {
     expect(meta.title).toContain("검정 지갑");
     expect(meta.openGraph).toMatchObject({ type: "article" });
     expect(JSON.stringify(meta)).not.toMatch(/author|nickname|imageUrl|description":"[^"]*지갑/);
+    expect(meta.robots).toBeUndefined();
+  });
+
+  // 단계 4 G-3: 완료·오래된·사진 글은 미리보기는 만들되 색인은 막는다.
+  it.each([
+    { status: "완료" },
+    { createdAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) },
+    { imageUrl: "/uploads/a.jpg" },
+  ])("keeps a closed, old or photo post out of the index (%o)", async (over) => {
+    publicPageAdmitted.mockResolvedValue(true);
+    getFoundPost.mockResolvedValue(post(over));
+    const meta = await call("7", "found");
+    expect(meta.title).toContain("검정 지갑");
+    expect(meta.robots).toEqual({ index: false, follow: false });
   });
 
   it.each([{ tempHiddenAt: new Date() }, { removedAt: new Date() }])("hides the existence of a hidden or removed post (%o)", async (over) => {

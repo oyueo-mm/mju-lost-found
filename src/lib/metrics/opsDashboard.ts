@@ -13,6 +13,8 @@ import { loadSearchDemand, type SearchDemandReport } from "./searchDemandReport"
 import type { TransitionReport } from "./transitions";
 import { STATUS_CHECK_RELATED_TYPES } from "@/lib/posts/statusCheckCodes";
 import { statusCheckPosts, statusCheckReportOf, type StatusCheckReport } from "./statusCheckReport";
+import { BOT_TRAFFIC_PREFIX } from "./botTraffic";
+import { botTrafficReportOf, type BotTrafficReport } from "./botTrafficReport";
 import { ZERO_RESULT_PREFIX } from "./zeroResultCodes";
 import { zeroResultReportOf, type ZeroResultReport } from "./zeroResultReport";
 
@@ -42,6 +44,8 @@ export type OpsExtras = {
   returnRoutes: ReturnRouteReport | null;
   // 0건 검색 화면에서 누른 다음 행동 (S-1): fixed daily counts, no query, no person
   zeroResult: ZeroResultReport | null;
+  // 공개 페이지 서버 요청의 봇 분류 합계 (C-3): fixed class counts, no user agent text
+  botTraffic: BotTrafficReport | null;
 };
 export type OpsDashboard = {
   report: Report;
@@ -65,7 +69,7 @@ const orNull = async <T>(task: Promise<T>): Promise<T | null> => task.catch(() =
 
 // today: KST day, for the 반환 경로 table's finished-weeks window
 export async function loadOpsExtras(from: string, until: string, today: string): Promise<OpsExtras> {
-  const [returns, custodyFound, staffed, campus, signIns, returnRoutes, zeroResult] = await Promise.all([
+  const [returns, custodyFound, staffed, campus, signIns, returnRoutes, zeroResult, botTraffic] = await Promise.all([
     orNull(
       prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "PostReturn" WHERE "revoked_at" IS NULL AND ${kst("created_at")} >= ${from}::date AND ${kst("created_at")} < ${until}::date`.then((r) => num(r[0]?.n)),
     ),
@@ -131,8 +135,20 @@ export async function loadOpsExtras(from: string, until: string, today: string):
       })(),
     ),
     orNull(loadZeroResult(from, until)),
+    orNull(loadBotTraffic(from, until)),
   ]);
-  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns, returnRoutes, zeroResult };
+  return { returns, custodyFound, staffedInstitutions: staffed, campus, signIns, returnRoutes, zeroResult, botTraffic };
+}
+
+async function loadBotTraffic(from: string, until: string): Promise<BotTrafficReport> {
+  const [rows, first] = await Promise.all([
+    prisma.metricDaily.findMany({
+      where: { metric: { startsWith: BOT_TRAFFIC_PREFIX }, day: { gte: new Date(`${from}T00:00:00Z`), lt: new Date(`${until}T00:00:00Z`) } },
+      select: { metric: true, value: true },
+    }),
+    prisma.metricDaily.findFirst({ where: { metric: { startsWith: BOT_TRAFFIC_PREFIX } }, orderBy: { day: "asc" }, select: { day: true } }),
+  ]);
+  return botTrafficReportOf(rows, dayText(first?.day));
 }
 
 async function loadZeroResult(from: string, until: string): Promise<ZeroResultReport> {
