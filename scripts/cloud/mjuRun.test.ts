@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { redact, scanAddedLines } from "./managed/mju-run.mjs";
+import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl } from "./managed/mju-run.mjs";
 import { writeAudit } from "./managed/permission-guard.mjs";
 
 const RUN = join(process.cwd(), "scripts/cloud/managed/mju-run.mjs");
@@ -340,5 +340,34 @@ describe("mju-run audit", () => {
     writeFileSync(f, readFileSync(f, "utf8").replace("python3 x.py", "python3 y.py"));
     expect(JSON.parse(mju(root, "audit", "--dir", root, "--json", "--verify").out).integrity).not.toBe("ok");
     expect(existsSync(f)).toBe(true);
+  });
+});
+
+describe("mju-run ci-rerun", () => {
+  const repo = "oyueo-mm/mju-lost-found";
+  const ok = { repository: { full_name: repo }, head_repository: { full_name: repo }, path: ".github/workflows/ci.yml", head_branch: "claude/x", status: "completed", conclusion: "failure", run_attempt: 1 };
+  it("re-runs only this repository's failed CI on a claude/* branch, within the retry limit", () => {
+    expect(ciRerunRefusal(ok, repo)).toBeNull();
+    expect(ciRerunRefusal({ ...ok, conclusion: "cancelled", run_attempt: 2 }, repo)).toBeNull();
+    for (const bad of [
+      { ...ok, path: ".github/workflows/deploy-preview.yml" },
+      { ...ok, path: ".github/workflows/deploy-production.yml" },
+      { ...ok, path: ".github/workflows/auto-merge.yml" },
+      { ...ok, head_branch: "vercel" },
+      { ...ok, head_branch: "production" },
+      { ...ok, head_branch: "claude/../vercel" },
+      { ...ok, status: "in_progress" },
+      { ...ok, conclusion: "success" },
+      { ...ok, run_attempt: 3 },
+      { ...ok, repository: { full_name: "someone/fork" } },
+      { ...ok, head_repository: { full_name: "someone/fork" } },
+      null,
+    ]) expect(ciRerunRefusal(bad, repo), JSON.stringify(bad)).not.toBeNull();
+    expect(repoFromRemoteUrl("https://github.com/oyueo-mm/mju-lost-found.git")).toBe(repo);
+  });
+  it("refuses a malformed run number before any network call", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-run-rerun-"));
+    roots.push(root);
+    for (const a of [[], ["12a"], ["1", "2"]]) expect(mju(root, "ci-rerun", ...a).code).toBe(2);
   });
 });

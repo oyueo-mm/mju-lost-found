@@ -71,7 +71,9 @@ describe("managed settings", () => {
     // PC 전체에 적용되는 관리 설정에는 규칙·플래그를 두지 않는다. MJU 규칙은 저장소 .claude/settings.json(프로젝트 범위)에 있고,
     // 가드는 설치 폴더의 projects.json에 등록된 MJU 저장소 세션에서만 판정한다(다른 프로젝트에는 판정 없음).
     expect(Object.keys(win)).toEqual(["hooks"]);
-    expect(Object.keys(win.hooks)).toEqual(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"]);
+    expect(Object.keys(win.hooks)).toEqual(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied", "SessionStart"]);
+    // 세션 시작 브리핑(2026-12-16): 정책 불일치일 때만 진단 문구를 낸다(판정 없음)
+    expect(win.hooks.SessionStart[0].matcher).toBe("startup|resume");
     expect(win.hooks.PreToolUse).toHaveLength(1);
     expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob");
     // 감사 훅도 같은 설치 가드만 실행한다(가드는 등록 프로젝트 밖에서는 기록하지 않고, PreToolUse 밖에서는 출력하지 않는다).

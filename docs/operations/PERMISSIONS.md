@@ -281,6 +281,9 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 일상 명령 | `sleep N`(600초 이하), `node scripts/db/local-test-db.mjs url\|up\|reset\|run [--reset] -- <node\|npm\|npx\|psql>`(안쪽 명령도 다시 판정). psql은 접속 대상 인자·`\` 메타 명령·`-f`·psqlrc·파일/프로그램/다른 서버에 닿는 SQL(`COPY`·`PROGRAM`·`lo_import`·`pg_read_file`·`dblink` 등) 없이만 허용하고, 그 밖의 DB 클라이언트 형태는 단독 psql처럼 확인. 실행기는 상속 `PG*`·`PSQLRC`를 모두 지우고 `PGHOST=127.0.0.1`·`PGPORT` 등으로 이 로컬 서버를 지정한다(독립 검증 B1: psql은 `DATABASE_URL`을 읽지 않아 기본 소켓·상속 `PGHOSTADDR`로 갔다) |
 | 정책 불일치(엄격 모드) | 설치된 가드 자신의 판정(deny·ask·allow·rewrite)은 그대로 쓴다. 읽기·검색 도구는 가드 판정(비밀 파일 거부)만, 일반 파일 쓰기는 그대로, 보호 경로(`.claude`·`.github`·`.git`·`prisma/migrations`·`.env`·설정) 쓰기와 **설치된 가드가 판정하지 않은 셸 명령만** 확인. 확인 카드에 원인 진단(설치 커밋, 흔한 원인, `mju-run doctor`)을 싣는다 |
 | 자동 진단 | `mju-run doctor [--offline] [--json]`: 설치본(클라우드 `/opt/mju`, PC 관리 폴더 `installed.json`·`trusted.json`)·작업 폴더·`origin/vercel`·원격 끝의 정책 파일 해시를 비교해 원인(설치본 뒤처짐·직접 수정 의심·BOM 없는 설치기·Setup script 고정 커밋)과 할 일을 출력. 종료 0 정상, 10 설치본 뒤처짐, 11 직접 수정 의심. 진단·읽기는 자동이고, 설치(UAC·환경 변경 승인)는 소유자 조작이다 |
+| 와일드카드 쓰기·삭제(10-7) | `rm -f tmp/*.log` 같은 임시 파일 정리를 `*` 글자가 아니라 지금 펼친 실제 대상(bash 규칙, 점 파일 제외)과 그 링크 대상, 패턴 글자로 판정. 모두 보호·정책 경로 밖이면 판정 없음(권한 규칙·auto 분류기가 정함, 자동 허용 아님). 보호 경로에 닿거나(링크로 `.claude`를 가리키는 경우 포함) 중괄호·작업 폴더 불명·200개 초과면 확인, `/opt/mju`·`mju-guard`는 거부 그대로 |
+| CI 재실행(10-7) | `mju-run ci-rerun <실행 번호>`: 실행을 읽어 이 저장소 `ci.yml`이 `claude/*` 브랜치에서 실패·취소·시간 초과로 끝났고 시도 3회 미만일 때만 실패한 잡을 다시 돌린다(포크·다른 워크플로·vercel·배포는 거부). `gh api …/rerun-failed-jobs` 직접 호출은 대상 워크플로를 알 수 없어 확인 그대로이고, 그 카드가 이 대체 방법을 안내한다 |
+| 세션 시작 진단(10-7) | 클라우드 `session-init.sh`가 `MJU-INIT … policy=latest\|behind(<파일>)\|unknown`을 낸다(vercel의 `env-setup.sh` 머리말 해시와 설치 파일 해시 비교, 저장소 코드 실행 없음). PC는 같은 고정 가드가 `SessionStart`에서 불일치일 때만 원인·영향·소유자 조작 한 가지를 에이전트 문맥에 넣는다(판정은 바꾸지 않음) |
 | 감사 기록 | 10-4 |
 | 원인별 반복 집계 | `mju-run audit [--since 24h\|7d] [--json] [--verify]`: 사람에게 간 확인 창(PermissionRequest)을 바로 앞 가드 판정과 이어 원인별로 묶고 2건 이상은 `[반복]`으로 표시. 반복 원인이 다음 정책 PR의 대상이다(같은 원인으로 승인을 반복하지 않게) |
 
@@ -307,6 +310,23 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 ### 10-6. 소유자 조작(한 번)과 남은 한계
 
-- PC: PR #84(설치기 BOM) 병합 뒤 `git pull --ff-only origin vercel` → `install-managed.ps1 -Apply`(UAC 1회). 이 PR 병합 뒤 한 번 더(같은 명령). 설치 뒤 `mju-run doctor`가 0이면 엄격 모드가 풀린다. 이 PR의 가드가 설치된 뒤에는 다음 병합으로 다시 불일치가 생겨도 읽기·검색·허용 목록 명령은 확인 없이 진행된다(지금 PC에 설치된 옛 가드에는 적용되지 않으므로 이번 한 번은 설치가 필요하다).
+- PC: PR #84(설치기 BOM)는 2026-12-16 병합(vercel `97ccfd3`)되어 소유자가 Windows PowerShell 5.1로 재설치했다(설치 커밋 `97ccfd3d2197`, 자체 점검 10건 통과). 이 PR 병합 뒤 한 번 더 `cd C:\proj_claude\mju-lost-found-vercel; git pull --ff-only origin vercel; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud\windows\install-managed.ps1 -Apply`(UAC 1회). 설치 뒤 `mju-run doctor`가 0이면 엄격 모드가 풀린다. 이 PR의 가드가 설치된 뒤에는 다음 병합으로 다시 불일치가 생겨도 읽기·검색·허용 목록 명령은 확인 없이 진행된다(지금 PC에 설치된 옛 가드에는 적용되지 않으므로 이번 한 번은 설치가 필요하다).
 - 클라우드: 이 PR 병합 뒤 `node scripts/cloud/bootstrap.mjs loader` 출력으로 환경 Setup script 갱신(환경 변경 승인 1회), 새 세션부터 적용.
 - 남은 한계: PC 설치본은 병합될 때마다 소유자 UAC가 필요하다(관리자 폴더가 에이전트로부터 정책을 지키는 근거라 자동 갱신하지 않는다). 자동 갱신 예약 작업은 소유자 결정 사항이다. auto 분류기의 판정은 모델 판단이라 결정적이지 않다(고정 계층이 경계를 지킨다). `deploy-preview.yml` 수동 실행은 워크플로 설계상 하루 상한(`MJU_AUTO_PREVIEW_DAILY_MAX`)을 적용하지 않고(소유자 실행 경로), 에이전트의 `gh` 인증도 소유자 계정이다. 동시 실행은 `concurrency`로 하나씩이지만 횟수 제한은 없으므로, Preview 빌드 비용이 문제가 되면 수동 실행에도 상한을 적용하는 워크플로 변경(소유자 병합)이 필요하다.
+
+### 10-7. YachtLab(oyueo-mm/YachtLab)과 구조 비교 (2026-12-16)
+
+소유자 질문: "YachtLab은 자율 개발·자동 병합이 매끄러운데 MJU는 사소한 명령에도 승인을 묻는다." 두 저장소의 권한·실행 구조를 코드 기준으로 비교했다(YachtLab `harness/policy.json`, `scripts/harness/hook.mjs`·`engine.mjs`, `.claude/settings.json`, `docs/operations/HARNESS-ENGINEERING-1.md`, `scripts/ci/stall-watch.mjs`·`merge-rearm.mjs`).
+
+| 관점 | YachtLab | MJU(이 PR 뒤) | 판단 |
+|---|---|---|---|
+| 명령 시점 게이트 | 프로젝트 클라우드 스레드는 저장소 `.claude/settings.json`의 훅·권한 규칙을 불러오지 않는다(문서 근거). 사실상 auto 분류기만 판단하고, 훅은 CLI·Remote Control의 추가 방어선 | 환경 Setup script가 관리 설정(`/etc/claude-code`)과 고정 가드를 설치해 프로젝트 스레드에서도 가드가 돈다. PC도 관리 설치본 | **승인 체감 차이의 첫째 원인.** MJU는 운영 DB·Production·시크릿 경계를 명령 시점에도 지키려고 의도적으로 강제한다. 유지하되, 가드가 확인(ask)을 내는 범위를 소유자 경계로 좁히는 것이 해법(10-2) |
+| 판정 방식 | 차단 목록 정규식(`commandRules`): block→거부, `ask_owner`(강제 Push·main Push·비밀값 출력·보안 설정·Production·파괴 SQL 등)→확인, 나머지는 판정 없음(분류기) | 위험 층(deny·ask) → 엄격 허용 목록(allow) → 나머지 판정 없음(분류기). 같은 3단 구조이고, 허용은 동작·대상(경로 실제 위치, 옵션 의미)으로 판정 | 구조는 같다. 차이는 MJU 위험 층의 ask 중 소유자 경계가 아닌 것이었다: 와일드카드 쓰기 전부, CI 재실행, 새 마이그레이션 폴더, 파이프 뒤 `;` 등. 이 PR에서 실제 대상 판정·전용 실행기로 바꿈 |
+| 정책 불일치 | 훅이 작업 트리에서 실행되므로 불일치 개념이 없다(대신 작업 트리 변조에 무방비) | 관리 설치본이 작업 트리 정책과 다르면 엄격 모드(이전에는 모든 호출을 확인으로 바꿔 읽기까지 막음) | **둘째 원인.** 작업 트리 훅 방식은 PR #42 독립 검증에서 우회가 확인되어 채택하지 않는다. 대신 불일치 중에도 읽기·검색·설치본 판정을 유지(10-3)하고, 시작 때 원인을 알린다(세션 시작 진단) |
+| 시작 브리핑 | `harness-start`(start.mjs): 원칙·진행 작업·열린 사건을 시작·압축 직후 출력 | `MJU-INIT`(Node·의존성·생성물·설치 해시), 작업 기록 `task-state.mjs resume` | 재사용: 정책 최신 여부(`policy=`)와 PC 불일치 진단을 시작 출력에 추가 |
+| 강제 위치 | 병합 단계(CI·`merge-readiness`·OWNER 승인 표식 `YACHTLAB-OWNER-APPROVAL`) | 병합 단계(`merge-guard` 필수 상태, 소유자 병합 경로) + 명령 시점 가드 + Environments 승인 | MJU가 한 겹 더 강하다. 병합 단계 강제는 이미 같은 방식(포트된 `merge-queue.mjs`)이라 추가 재사용 없음 |
+| 자동 병합 | 병합 담당이 채팅 세션 → 턴이 끝나면 멈춤 → `send_later` 주·백업 예약 쌍(`merge-rearm`)과 `stall-watch`로 보완 | GitHub Actions 실행기(`auto-merge.yml`, App 토큰, workflow_run·schedule·dispatch)라 세션과 무관. `merge-guard --stalled`가 걸린 자동 병합을 다시 판정 | MJU 방식이 더 견고해 예약 쌍은 재사용하지 않는다. 정체 원인 분류(검증 대기·작성자 수정·CI 정지)를 알리는 `stall-watch check` 형태는 후속 후보(`scripts/ci`라 별도 소유자 병합 PR) |
+| 권한 확대 요청 | `permission-request.mjs`(구체 호스트·기간·영향·복구·시도한 대체 경로 양식) | 소유자 조작은 작업 기록 `user_action`으로 취합 | 원칙은 같고(AGENTS.md 보고 정책) 새 도구는 만들지 않는다 |
+| 사건 기록 | `incident.mjs add`로 불필요 승인·반복 실패를 기록하고 규칙·시험으로 막음 | 감사 기록(10-4) + `mju-run audit`가 사람에게 간 확인 창을 원인별로 묶고 반복을 표시 | MJU는 수동 기록 대신 실제 확인 창에서 자동 집계한다. 반복 원인이 다음 정책 PR의 대상 |
+
+결론: YachtLab이 매끄러운 이유는 판단을 더 잘해서가 아니라 **프로젝트 스레드에 명령 시점 게이트가 없기 때문**이다. MJU는 그 게이트를 보안 경계로 유지하면서, 게이트가 소유자 경계가 아닌 일에 확인을 내던 곳(불일치 중 일괄 확인, 와일드카드 정리, CI 실행·재실행, 새 마이그레이션, 파서 결함)을 동작·대상 기준 판정과 검사하는 실행기(`mju-run`)로 바꿨다. 분류기(Operation 모델)에는 일상 허용·소유자 경계 규칙(`autoMode`)을 주되, 고정 가드의 deny·ask는 분류기보다 먼저 적용되어 넘을 수 없다(10-2).

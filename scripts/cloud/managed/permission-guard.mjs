@@ -229,7 +229,7 @@ const OWNER_ONLY_ENDPOINTS = [
 ];
 const ASK_ENDPOINTS = [
   [/\/actions\/workflows\/[^/]+\/(dispatches|enable|disable)$|^repos\/[^/]+\/[^/]+\/dispatches$/, "워크플로 실행·설정은 확인이 필요하다"],
-  [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음)"],
+  [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음). claude/* CI 실패 재실행은 `mju-run ci-rerun <실행 번호>`로 확인 없이 한다"],
   [/\/ccr\/auto_merge$/, "자동 병합은 merge-watch.mjs enable(적격 검사 포함)로 켠다"],
   [/\/git\/refs\//, "원격 참조 변경은 확인이 필요하다"],
   [/^graphql$/, "GraphQL 변경 요청은 확인이 필요하다"],
@@ -486,7 +486,33 @@ const PROTECTED_PATHS = [
   [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, "환경 변수 파일"],
 ];
 const GLOB = /[*?[{]/;
-export function classifyWriteTarget(target, cwd) {
+// 와일드카드 쓰기·삭제(임시 파일 정리 `rm -f tmp/*.log` 등)는 `*` 글자가 아니라 실제 대상으로 판정한다(2026-12-16, YachtLab 비교
+// "단어가 아니라 동작과 대상"): bash 규칙(점 파일 제외)으로 지금 펼친 대상 하나하나와 그 실제 경로(링크를 따라간 곳), 그리고 패턴
+// 글자 자체가 정책·보호 경로가 아니면 판정하지 않는다(NONE: 권한 규칙·auto 분류기가 정함, 자동 허용이 아님). 중괄호, 작업 폴더를
+// 모를 때, 대상이 200개를 넘으면 기존대로 확인한다. 펼친 대상이 없으면 bash가 패턴 글자를 그대로 넘기므로 글자로 판정한다.
+const GLOB_WRITE_MAX = 200;
+function classifyGlobWrite(target, cwd) {
+  const ask = D("ask", "와일드카드 대상 쓰기는 확인이 필요하다");
+  if (target.includes("{") || (!cwd && !target.startsWith("/"))) return ask;
+  const literal = classifyWriteTarget(target.replace(/[*?[\]\\]/g, ""), cwd, true);
+  if (literal.decision === "deny" || literal.decision === "ask") return literal;
+  if ([...POLICY_PATHS, ...PROTECTED_PATHS.map(([re]) => re)].some((re) => re.test(target))) return ask;
+  let hits;
+  try { hits = expandGlob(target, cwd); } catch { return ask; }
+  if (!hits) return NONE;
+  if (hits.length > GLOB_WRITE_MAX) return ask;
+  for (const h of hits) {
+    const abs = posix.normalize(h.startsWith("/") ? h : posix.join(cwd, h));
+    let real = abs;
+    try { real = realpathSync(nativePath(abs)).split(nodePath.sep).join("/"); } catch { /* 없음: 글자로 판정 */ }
+    for (const p of new Set([abs, real])) {
+      const r = classifyWriteTarget(p, cwd, true);
+      if (r.decision === "deny" || r.decision === "ask") return D(r.decision, `${r.reason} (와일드카드가 ${h} 를 가리킴)`);
+    }
+  }
+  return NONE;
+}
+export function classifyWriteTarget(target, cwd, literal = false) {
   if (!target || target === "/dev/null" || /^\/dev\/(stdout|stderr|fd\/\d+)$/.test(target)) return NONE;
   if (target.includes("$") || target.startsWith("~")) {
     // 변수·홈 경로는 펼친 값을 알 수 없다: 보호 경로 이름이 보이면 확인한다.
@@ -496,7 +522,7 @@ export function classifyWriteTarget(target, cwd) {
   }
   const abs = posix.normalize(cwd && !target.startsWith("/") ? posix.join(cwd, target) : target);
   const rel = posix.normalize(target);
-  if (GLOB.test(target)) return D("ask", "와일드카드 대상 쓰기는 확인이 필요하다");
+  if (!literal && GLOB.test(target)) return classifyGlobWrite(target, cwd);
   if (isNewMigrationDir(nodePath.resolve(nativePath(cwd || process.cwd()), nativePath(target)))) return NONE;
   if (POLICY_PATHS.some((re) => re.test(abs) || re.test(rel))) return D("deny", "관리 설정·권한 가드는 바꾸지 않는다");
   for (const [re, what] of PROTECTED_PATHS) if (re.test(abs) || re.test(rel)) return D("ask", `${what} 파일 쓰기는 확인이 필요하다`);
@@ -1840,6 +1866,8 @@ function mjuRunArgsOk(a, c) {
   if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);
   // 2026-12-16: 진단·감사 요약(읽기 전용), 새 마이그레이션 파일 만들기(실행기가 새 폴더·이 브랜치 마이그레이션만 쓰고 비밀값 검사)
   if (sub === "doctor") return rest.every((x) => x === "--offline" || x === "--json");
+  // CI 재실행: 실행기가 실행을 읽어 이 저장소 ci.yml·claude/*·실패·시도 3회 미만만 다시 돌린다(배포 워크플로 거부).
+  if (sub === "ci-rerun") return rest.length === 1 && /^\d{1,15}$/.test(rest[0]);
   if (sub === "audit") {
     for (let k = 0; k < rest.length; k++) {
       const x = rest[k];
@@ -2718,8 +2746,17 @@ export function driftDecision(req, res, drift) {
   return strictAsk(drift, target);
 }
 
+export function sessionBrief(req, trustPath = GUARD_DIR && nodePath.join(GUARD_DIR, "trusted.json")) {
+  const drift = (() => { try { return policyDrift(req, trustPath); } catch { return null; } })();
+  if (!drift) return null;
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `MJU-GUARD 정책 불일치: ${driftDiagnosis(drift, trustPath)}. 영향: 설치본이 판정하지 않은 셸 명령과 보호 경로 쓰기만 확인 창이 되고, 읽기·검색·설치본 허용 명령·일반 파일 편집은 그대로 진행된다. 할 일: mju-run doctor로 원인을 확인하고, 설치 갱신(소유자 PC: git pull --ff-only origin vercel 뒤 install-managed.ps1 -Apply, UAC 1회)이 필요하면 다른 소유자 조작과 묶어 한 번에 요청한다` } };
+}
+
 export function hookResponse(req) {
   if (!req || !inProjectScope(req)) return null;
+  // 세션 시작 브리핑(2026-12-16, YachtLab harness-start 재사용): 정책 불일치를 첫 확인 창이 아니라 시작 때 에이전트에게 알려,
+  // 원인 진단·소유자 조작을 한 번에 묶게 한다. 불일치가 없으면 아무것도 내지 않는다. 판정은 바꾸지 않는다.
+  if (req.hook_event_name === "SessionStart") return sessionBrief(req);
   if (req.hook_event_name && req.hook_event_name !== "PreToolUse") return null; // 감사 기록 전용 이벤트(main에서 기록)
   const tool = req.tool_name;
   if (!FILE_TOOLS.has(tool) && !SEARCH_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;

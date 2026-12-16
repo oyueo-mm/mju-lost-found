@@ -59,6 +59,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/Program Files/ClaudeCode/mju/permission-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

@@ -98,7 +98,9 @@
     "클라우드: Setup script 로더 갱신 뒤 새 스레드에서 mju-run doctor·audit 실측"
   ],
   "next_steps": [
-    "실제 환경에서 mju-run audit로 반복 원인 집계 → 남은 반복 원인만 다음 정책 PR"
+    "#96 차이(32a0ab1..head) 독립 재검증 → 소유자 병합",
+    "병합 뒤 PC install-managed.ps1 -Apply·클라우드 Setup script 갱신 → mju-run doctor 0, harness --installed, mju-run audit로 실제 확인 창 원인 집계",
+    "후속: 정체 원인 알림(merge-watch longWaits 기반, scripts/ci 소유자 병합 PR)"
   ],
   "decisions": [
     {
@@ -120,6 +122,14 @@
     {
       "what": "PC 설치본 자동 갱신은 하지 않음",
       "why": "관리자 폴더가 에이전트로부터 정책을 지키는 근거. 예약 작업 자동 갱신은 소유자 결정"
+    },
+    {
+      "what": "YachtLab 비교: 명령 시점 가드는 유지, 소유자 경계가 아닌 확인만 동작·대상 판정과 실행기로 바꿈",
+      "why": "YachtLab의 매끄러움은 프로젝트 스레드에 훅이 없어서다. 작업 트리 훅은 PR #42 검증에서 우회가 확인됨. 와일드카드 쓰기는 실제 대상 판정, CI 재실행은 mju-run ci-rerun, 불일치는 세션 시작 진단(PERMISSIONS.md 10-7)"
+    },
+    {
+      "what": "정체 원인 알림(stall-watch 형태)은 #96에 넣지 않고 후속 PR",
+      "why": "scripts/ci 변경은 별도 소유자 병합 경로이고 #96(최우선) 병합을 늦추지 않기 위해. MJU 자동 병합은 Actions 실행기라 세션 정지 문제가 없음"
     }
   ],
   "metrics": {
@@ -127,5 +137,5 @@
     "manual_interventions": 0,
     "usage": "five_hour allowed(get_session)"
   },
-  "updated_at": "2026-12-16T18:20:00Z"
+  "updated_at": "2026-12-16T19:30:00Z"
 }

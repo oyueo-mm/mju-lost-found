@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir } from "./managed/permission-guard.mjs";
+import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir, sessionBrief } from "./managed/permission-guard.mjs";
 
 // 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
@@ -449,6 +449,39 @@ describe("routine commands found in real threads", () => {
       `echo x >> ${existing}/migration.sql`,
     ]) expect(d(cmd), cmd).toBe("ask");
   });
+  // 2026-12-16 YachtLab 비교: 임시 파일 정리처럼 와일드카드로 지우는 명령은 `*` 글자가 아니라 지금 가리키는 실제 대상으로 판정한다.
+  it("judges a wildcard delete by the files it reaches, not by the `*` (temporary file cleanup)", () => {
+    const w = mkdtempSync(join(tmpdir(), "mju-guard-glob-"));
+    mkdirSync(join(w, "tmp"));
+    mkdirSync(join(w, ".claude"));
+    mkdirSync(join(w, "prisma/migrations/20250101000000_init"), { recursive: true });
+    writeFileSync(join(w, "tmp/a.log"), "");
+    writeFileSync(join(w, "tmp/b.log"), "");
+    writeFileSync(join(w, ".claude/settings.json"), "{}");
+    symlinkSync(join(w, ".claude"), join(w, "tmp/linkdir"));
+    const dw = (cmd: string) => decide(cmd, { ...ctx, cwd: w });
+    // 보호 경로에 닿지 않는 정리: 확인 창을 내지 않는다(자동 허용도 아님: 권한 규칙·auto 분류기가 정함)
+    for (const cmd of ["rm -f tmp/*.log", "rm -f tmp/*.none", `rm -f ${w}/tmp/?.log`, "rm -rf tmp/[ab].log"]) expect(dw(cmd).decision, cmd).toBeNull();
+    // 보호·정책 경로에 닿거나 판정할 수 없으면 그대로 확인·거부
+    for (const cmd of [
+      "rm -rf tmp/link*", // 링크가 .claude를 가리킴
+      "rm -f .cl*/settings.json",
+      "rm -f .claude/*",
+      "rm -rf prisma/migrations/2025*",
+      "rm -f .github/workflows/*.yml",
+      "rm -f .env*",
+      "rm -f {a,b}.log",
+    ]) expect(dw(cmd).decision, cmd).toBe("ask");
+    expect(dw("rm -f /opt/mju/*").decision).toBe("deny");
+    // 작업 폴더를 모르면(cd 대상이 변수) 펼칠 수 없어 확인한다
+    expect(decide("cd $X && rm -f tmp/*.log", { ...ctx, cwd: w }).decision).toBe("ask");
+  });
+  it("lets CI re-runs go through mju-run ci-rerun, while a raw re-run of any run stays a question", () => {
+    expect(d("node scripts/cloud/managed/mju-run.mjs ci-rerun 1234567")).toBe("allow");
+    expect(d("mju-run ci-rerun 1234567")).toBe("allow");
+    for (const cmd of ["mju-run ci-rerun 12a", "mju-run ci-rerun 1 2", "mju-run ci-rerun"]) expect(d(cmd), cmd).not.toBe("allow");
+    expect(d(`gh api -X POST ${R}/actions/runs/5/rerun-failed-jobs`)).toBe("ask");
+  });
   it("lets mju-run doctor / audit / migration-new run without a prompt", () => {
     for (const cmd of [
       "node scripts/cloud/managed/mju-run.mjs doctor",
@@ -530,5 +563,26 @@ describe("policy drift (installed guard older than the working copy)", () => {
     const r = driftDecision({ tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd }, null, ".claude/settings.json");
     expect(ask(r)).toBe("ask");
     expect(r?.hookSpecificOutput?.permissionDecisionReason).toMatch(/mju-run doctor/);
+  });
+});
+
+// 2026-12-16 YachtLab 비교(harness-start 재사용): 정책 불일치를 첫 확인 창이 아니라 세션 시작 때 알린다. 판정은 바꾸지 않는다.
+describe("session start brief", () => {
+  const cwd = process.cwd();
+  it("says nothing when the installed policy matches, and names the cause and the one owner step when it does not", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mju-guard-trust-"));
+    const trust = join(dir, "trusted.json");
+    const req = { hook_event_name: "SessionStart", source: "startup", cwd };
+    expect(sessionBrief(req, join(dir, "none.json"))).toBeNull();
+    writeFileSync(trust, JSON.stringify({ commit: "97ccfd3d2197aaaa", files: { "AGENTS.md": "0".repeat(64) } }));
+    const r = sessionBrief(req, trust);
+    expect(r?.hookSpecificOutput?.hookEventName).toBe("SessionStart");
+    expect(r?.hookSpecificOutput?.additionalContext).toMatch(/97ccfd3d2197.*AGENTS\.md/);
+    expect(r?.hookSpecificOutput?.additionalContext).toMatch(/install-managed\.ps1 -Apply/);
+    expect(JSON.stringify(r)).not.toMatch(/permissionDecision/);
+  });
+  it("the hook prints nothing at session start when there is no installed trust record (cloud)", () => {
+    const out = execFileSync(process.execPath, ["scripts/cloud/managed/permission-guard.mjs"], { input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd }), encoding: "utf8" });
+    expect(out.trim()).toBe("");
   });
 });

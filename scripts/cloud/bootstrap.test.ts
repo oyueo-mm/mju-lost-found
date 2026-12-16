@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildLoader, headerHashes, status } from "./bootstrap.mjs";
+import { INSTALLED, buildLoader, headerHashes, status } from "./bootstrap.mjs";
 
 const SRC = process.cwd();
 const roots: string[] = [];
@@ -79,5 +79,17 @@ describe("bootstrap status", () => {
     expect(status({ remote: w.bare, cwd: w.work, installed }).state).toBe("latest");
     writeFileSync(installed["permission-guard"], "// old\n");
     expect(status({ remote: w.bare, cwd: w.work, installed }).state).toBe("update");
+  });
+});
+
+// 2026-12-16: 세션 시작 때 정책 불일치를 드러내는 session-init 7단계가 bootstrap status와 같은 파일·같은 기준을 쓰는지.
+describe("session-init policy line", () => {
+  it("checks every installed file that bootstrap status checks, against the vercel env-setup header", () => {
+    const init = readFileSync(join(SRC, "scripts/cloud/managed/session-init.sh"), "utf8");
+    for (const [k, p] of Object.entries(INSTALLED)) expect(init, k).toContain(`${k}:${p}`);
+    expect(init).toContain("git show origin/vercel:scripts/cloud/env-setup.sh");
+    expect(init).toMatch(/policy=latest/);
+    expect(init).toMatch(/policy=behind\(/);
+    expect(Object.keys(headerHashes(readFileSync(join(SRC, "scripts/cloud/env-setup.sh"), "utf8"))).sort()).toEqual(Object.keys(INSTALLED).sort());
   });
 });

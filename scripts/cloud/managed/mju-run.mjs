@@ -17,6 +17,7 @@
 //   mju-run doctor [--offline] [--json]          정책 불일치·설치 상태 진단(읽기 전용). 0 정상, 10 설치본 뒤처짐, 11 정책 파일 직접 수정 의심
 //   mju-run audit [--since 24h|7d] [--json] [--verify]   감사 기록 요약: 사람에게 간 확인 창을 원인별로 묶고 반복 원인 표시
 //   mju-run migration-new <이름> -F <SQL 파일> [--replace <폴더>]   새 마이그레이션 폴더·파일만 만든다(기존 수정 불가, DB 적용 안 함)
+//   mju-run ci-rerun <실행 번호>   이 저장소 ci.yml의 claude/* 실패 실행만, 시도 3회 미만일 때 실패한 잡 재실행(배포·병합 워크플로 거부)
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
@@ -445,6 +446,40 @@ function cmdMigrationNew(args) {
 }
 const readdirSyncSafe = (d) => { try { return readdirSyncFs(d); } catch { return []; } };
 
+// ── ci-rerun ─────────────────────────────────────────────────────────────────────────────────────────────
+// 2026-12-16(YachtLab 비교·소유자 지시 "CI 실행은 자율"): `gh api … /actions/runs/<id>/rerun-failed-jobs`는 실행 번호만으로는
+// 배포 워크플로인지 알 수 없어 가드가 확인 창으로 보낸다. 이 하위 명령은 실행을 먼저 읽어 이 저장소의 ci.yml이 claude/* 브랜치에서
+// 실패·취소된 경우만, 시도 3회 이하(제한된 재시도)일 때 실패한 잡만 다시 돌린다. 배포·병합·다른 워크플로는 거부한다.
+export const CI_RERUN_MAX_ATTEMPT = 3;
+export function ciRerunRefusal(run, repo) {
+  if (!run || typeof run !== "object") return "실행 정보를 읽지 못했다";
+  if (!repo || run.repository?.full_name !== repo) return `이 저장소(${repo || "알 수 없음"})의 실행이 아니다`;
+  if (run.head_repository?.full_name && run.head_repository.full_name !== repo) return "포크에서 온 실행은 다시 돌리지 않는다";
+  if (run.path !== ".github/workflows/ci.yml") return `CI 워크플로(ci.yml)만 다시 돌린다: ${run.path ?? "경로 없음"}`;
+  if (typeof run.head_branch !== "string" || !/^claude\/[A-Za-z0-9._\/-]+$/.test(run.head_branch) || run.head_branch.includes("..")) return `claude/* 브랜치 실행만 다시 돌린다: ${run.head_branch ?? "브랜치 없음"}`;
+  if (run.status !== "completed") return `끝난 실행만 다시 돌린다(현재 ${run.status})`;
+  if (!["failure", "cancelled", "timed_out"].includes(run.conclusion)) return `실패·취소·시간 초과만 다시 돌린다(현재 ${run.conclusion})`;
+  if (!(Number(run.run_attempt) >= 1) || Number(run.run_attempt) >= CI_RERUN_MAX_ATTEMPT) return `재시도 한도(${CI_RERUN_MAX_ATTEMPT}회 시도) 도달: 원인을 고친 뒤 새 커밋으로 돌린다`;
+  return null;
+}
+export function repoFromRemoteUrl(url) {
+  const m = /[/:]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(\.git)?\/?$/.exec(String(url).trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+function cmdCiRerun(args) {
+  if (args.length !== 1 || !/^\d{1,15}$/.test(args[0])) die(2, "사용법: mju-run ci-rerun <실행 번호>");
+  const cwd = process.cwd();
+  const repo = repoFromRemoteUrl(REMOTE);
+  const g = run(["gh", "api", `repos/${repo}/actions/runs/${args[0]}`], { cwd });
+  if (g.code !== 0) { show(g.err); die(3, "실행 정보를 읽지 못했다"); }
+  let info = null; try { info = JSON.parse(g.out); } catch { /* 아래에서 거부 */ }
+  const why = ciRerunRefusal(info, repo);
+  if (why) die(6, `다시 돌리지 않는다: ${why}`);
+  const p = run(["gh", "api", "-X", "POST", `repos/${repo}/actions/runs/${args[0]}/rerun-failed-jobs`], { cwd });
+  if (p.code !== 0) { show(p.err); process.exit(p.code); }
+  out(`ci-rerun ok run=${args[0]} branch=${info.head_branch} attempt=${Number(info.run_attempt) + 1}`);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -456,6 +491,7 @@ if (isMain) {
     case "doctor": await cmdDoctor(args); break;
     case "audit": cmdAudit(args); break;
     case "migration-new": cmdMigrationNew(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new (파일 머리말 참고)");
+    case "ci-rerun": cmdCiRerun(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun (파일 머리말 참고)");
   }
 }
