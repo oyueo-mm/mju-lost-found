@@ -31,7 +31,7 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 | 파일 쓰기 | `cp` `mv` `mkdir` `touch` `chmod +x`, `echo`·`printf`·heredoc 리다이렉션(작업 루트 안, 보호 경로 밖) | 보호 경로 쓰기, 쓰기 명령의 글롭 | 관리 설정·가드 파일 |
 | 테스트·빌드·의존성 | `npm test` `npm run lint/build/test/download-model/operations:validate` `npm ci` `npm install <레지스트리 패키지>` `npx vitest/eslint/tsc/next typegen·build/prisma generate·validate·format/playwright test` `bash scripts/ci/verify.sh` | 알 수 없는 도구 옵션, `npm` 다른 스크립트 | |
 | Git | 조회 하위 명령(옵션 목록 안), add·commit·switch·checkout -b·restore --staged·stash·merge·cherry-pick·fetch/pull `origin`·ls-remote, `git push origin <claude/*>`(`HEAD:claude/*`, `-u`, `--dry-run`) | 전역 옵션 `-c`·`--git-dir`, `--upload-pack`·`--receive-pack`, 강제·삭제·태그 Push, 축약 옵션 | `vercel`·`main`으로 Push(`heads/vercel` 포함) |
-| GitHub | `gh api` 조회(GET), 이 저장소의 PR 생성(base `vercel`, head `claude/*`)·수정·댓글·담당자·리뷰 요청·Draft 전환, `gh run/pr/issue view·list` | 그 밖의 쓰기, 알 수 없는 플래그 | PR 병합·리뷰 승인 API, 배포 승인, Environments·Ruleset·보호 규칙·시크릿·변수·협업자·Actions 권한 변경, Production 배포·롤백 워크플로 실행, `gh auth token` |
+| GitHub | `gh api` 조회(GET), 이 저장소의 PR 생성(base `vercel`, head `claude/*`)·수정·댓글·담당자·리뷰 요청·Draft 전환, `gh run/pr/issue view·list`, 자동 병합 실행기 실행 `gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`(이 저장소·이 파일·ref `vercel` 정확 일치, 다른 입력·`--input`·`--hostname` 없음. 소유자 지시 2026-12-16) | 그 밖의 쓰기(다른 워크플로·다른 ref의 실행, `gh workflow run`, 워크플로 enable·disable 포함), 알 수 없는 플래그 | PR 병합·리뷰 승인 API, 배포 승인, Environments·Ruleset·보호 규칙·시크릿·변수·협업자·Actions 권한 변경, Production 배포·롤백 워크플로 실행, `gh auth token` |
 | 배포·DB | `vercel ls/inspect/logs/env ls/whoami`, 옵션 없는 `vercel api·curl <경로>`, `node scripts/deployments/rollback.mjs … --dry-run`, `delivery-setup.mjs`(dry-run), 저장소 도구 스크립트(`node scripts/ci/…` 등, 실제 경로가 저장소 최상위의 그 파일일 때) | `deploy.mjs production`, `rollback.mjs`, `vercel --prod/promote/rollback/env add`, `prisma migrate deploy/reset`, `db push`, `psql`, `node` 옵션(`--eval` `--import`) | `vercel env pull`, `vercel pull`, `delivery-setup.mjs --apply` |
 
 예외: 정책 파일 자체(`/etc/claude-code`, `/opt/mju`)를 지키는 `Bash(*/etc/claude-code*)`·`Bash(*/opt/mju*)`만 경로 문자열로 막는다. 이 파일은 Read 도구로 읽는다.
@@ -100,7 +100,7 @@ Claude Code는 deny → ask → allow 순서로 규칙을 평가하고, 훅의 a
 
 정상 도구로 같은 일을 할 수 있는 명령은 ask 대신 **deny + 사유에 대체 방법**을 낸다(가드 `REPLACEABLE`). 에이전트는 거부 사유를 읽고 바로 Edit·Write·Read·Grep 도구나 나눈 단일 명령으로 이어간다. 대상은 2장 표의 "대체 가능 명령"이다. 이 변경은 기존 판정을 엄격하게만 바꾼다(ask → deny). allow가 늘어난 사례는 없다.
 
-그대로 ask인 것(실제 승인 대상): 강제·삭제·태그 Push, 보호 경로(`.github` `.claude` `.git` `prisma/migrations` `.env*`) 쓰기(`>|` 포함), 워크플로 실행·재실행, 배포·롤백, DB 작업, 인증 변경. 관리 설정의 ask 규칙도 그대로다.
+그대로 ask인 것(실제 승인 대상): 강제·삭제·태그 Push, 보호 경로(`.github` `.claude` `.git` `prisma/migrations` `.env*`) 쓰기(`>|` 포함), 워크플로 실행·재실행(자동 병합 실행기의 `vercel` 실행만 예외, 1장 표), 배포·롤백, DB 작업, 인증 변경. 관리 설정의 ask 규칙도 그대로다.
 
 회귀: `permissionGuard.test.ts`의 "replaceable commands" 묶음(실제 멈춘 명령 포함), `cases.mjs` 17절(`stall.*`). 실제 CLI 하네스(manual·auto) 통과.
 

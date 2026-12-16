@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=0b0a50502337 mju-run sha256(12)=609fbcf2dbe7
+# managed-settings sha256(12)=e3c21138c896 session-init sha256(12)=1d2fb4ea4082 permission-guard sha256(12)=7cd2220efb23 mju-run sha256(12)=609fbcf2dbe7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -430,6 +430,19 @@ const ROUTINE_WRITES = [
   ["POST", /^issues\/\d+\/labels$/],
 ];
 
+// 소유자 지시(2026-12-16): 자동 병합 실행기를 vercel에서 다시 돌리는 요청만 확인 없이 허용한다. 실행기는 vercel의
+// 코드로 모든 판정(merge-guard·merge-test·규칙 확인)을 다시 하고, 병합은 필수 검사를 통과한 PR만 한다. 이 저장소·이
+// 워크플로 파일·ref vercel이 정확히 일치하고 다른 입력·본문·호스트 지정이 없을 때만이다. 다른 워크플로 실행, Production
+// 배포·롤백, 권한 변경 판정은 그대로다(아래 OWNER_ONLY·ASK 목록).
+export const AUTO_MERGE_DISPATCH = `repos/${REPO}/actions/workflows/auto-merge.yml/dispatches`;
+export function isAutoMergeDispatch(args) {
+  const { method, endpoint, fields, hasInput } = parseGhApi(args);
+  if (method !== "POST" || endpoint !== AUTO_MERGE_DISPATCH || hasInput) return false;
+  if (args.some((a) => /^--hostname(=|$)/.test(a))) return false;
+  const keys = Object.keys(fields);
+  return keys.length === 1 && keys[0] === "ref" && (fields.ref === "vercel" || fields.ref === "refs/heads/vercel");
+}
+
 export function classifyGhApi(args) {
   const { method, endpoint, fields } = parseGhApi(args);
   if (!endpoint) return NONE;
@@ -440,6 +453,7 @@ export function classifyGhApi(args) {
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
   if (/(^|\/)pulls\/[^/]+\/reviews$/.test(endpoint) && /^approve$/i.test(fields.event ?? "")) return D("deny", "리뷰 승인은 소유자가 한다");
+  if (isAutoMergeDispatch(args)) return D("allow", "자동 병합 실행기(auto-merge.yml) vercel 실행");
   for (const [re, why] of ASK_ENDPOINTS) if (re.test(endpoint)) return D("ask", why);
   const prefix = `repos/${REPO}/`;
   if (endpoint.toLowerCase().startsWith(prefix.toLowerCase())) {
@@ -1820,6 +1834,10 @@ function ghRun(c, args) {
     for (const [n, kv] of g.fields) if (n === "field" && kv.slice(kv.indexOf("=") + 1).startsWith("@")) c.reads.push([c.abs(kv.slice(kv.indexOf("=") + 2)), "gh api -F @"]);
     for (const f of g.input) if (f !== "-") c.reads.push([c.abs(f), "gh api --input"]);
     if (g.method === "GET" || g.method === "HEAD") return g.endpoint !== "graphql";
+    // 자동 병합 실행기 vercel 실행(소유자 지시 2026-12-16, isAutoMergeDispatch와 같은 조건): 정확한 경로, ref 하나, 입력 없음
+    if (g.method === "POST" && g.endpoint === AUTO_MERGE_DISPATCH) {
+      return !g.input.length && g.fields.length === 1 && Object.keys(g.fieldMap).length === 1 && ["vercel", "refs/heads/vercel"].includes(g.fieldMap.ref);
+    }
     const prefix = `repos/${REPO}/`;
     if (!g.endpoint.toLowerCase().startsWith(prefix.toLowerCase())) return false;
     const r = g.endpoint.slice(prefix.length);
