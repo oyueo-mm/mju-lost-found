@@ -300,7 +300,7 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 - 단위 테스트: `vitest scripts/cloud` 전부 통과(가드 판정표에 실제 스레드 사례·경계 추가, 감사 기록·불일치 판정·`mju-run migration-new`/`audit`·관리 설정 고정 테스트, 퍼징 201×40 변형 우회 0). `verify.sh --skip-install --skip-build` 통과.
 - `harness.mjs`(manual): 289건 중 통과 286, 실패 0, MASKED 3(설치된 옛 가드가 새 허용 사례(CI·Preview 실행 등)를 확인으로 판정. 설치 뒤 `--installed`로 재확인).
-- `prompt-count.mjs --profile cloud`(default 모드, 63건): <!-- BEFORE --> 변경 후 확인 창 14건, 실행 28, 거부 21, 기대 불일치 3. 불일치 3건(`seen16.migration-mkdir`·`ci-dispatch`·`preview-dispatch`)은 모두 옛 설치 가드의 확인 카드("데이터베이스 작업", "GitHub Actions 실행")로, 새 가드는 allow다(단위 테스트). 남은 확인 창 11건은 사람이 정해야 하는 동작(강제 Push, 워크플로 파일 쓰기, 기존 마이그레이션 쓰기, Preview 다른 브랜치 실행 등)이다.
+- `prompt-count.mjs --profile cloud`(default 모드, 63건): 변경 전(`--ref origin/vercel`) 확인 창 16건(새 사례 중 `local-test-db`·새 마이그레이션 폴더·CI·Preview 실행이 확인, 감사 기록 삭제도 확인), 변경 후 확인 창 14건, 실행 28, 거부 21, 기대 불일치 3. 불일치 3건(`seen16.migration-mkdir`·`ci-dispatch`·`preview-dispatch`)은 모두 옛 설치 가드의 확인 카드("데이터베이스 작업", "GitHub Actions 실행")로, 새 가드는 allow다(단위 테스트, 설치 뒤 확인 창 11건 예상). 감사 기록 삭제는 확인에서 거부로 바뀌었다. 남은 확인 창 11건은 사람이 정해야 하는 동작(강제 Push, 워크플로 파일 쓰기, 기존 마이그레이션 쓰기, Preview 다른 브랜치 실행 등)이다.
 - 감사 훅(같은 실행): 83줄 기록(PreToolUse 43, PostToolUse 26, PostToolUseFailure 2, PermissionRequest 12), 해시 연결 검사 이상 0. 실제 CLI가 결과·확인 창 이벤트에서 가드를 부르고, 가드가 그 이벤트에 아무 응답도 내지 않아 확인 창 동작이 바뀌지 않음을 확인했다.
 - PC(Windows) 실측은 설치 뒤(10-6).
 
