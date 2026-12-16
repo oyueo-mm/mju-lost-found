@@ -84,6 +84,8 @@ describe("recordSearchDemand", () => {
     recordSearchDemand({ board: "found", q: "  ", total: 0, filtered: false });
     recordSearchDemand({ board: "admin", q: "지갑", total: 0, filtered: false });
     expect(state.tasks).toHaveLength(0);
+    expect(() => recordSearchDemand({ board: "found", q: 123 as unknown as string, total: 0, filtered: false })).not.toThrow();
+    expect(state.tasks).toHaveLength(0);
     state.fail = true; // outside a request: headers() throws
     expect(() => recordSearchDemand({ board: "found", q: "지갑", total: 0, filtered: false })).not.toThrow();
     expect(await Promise.all(state.tasks)).toEqual([false]);
