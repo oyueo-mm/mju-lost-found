@@ -32,6 +32,7 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 | privacy-notice | 처리방침의 검색어 통계·정한 낱말·90일 고지, 시행일, 홈 변경 안내 |
 | mobile-perf | 모바일 성능 예산(단계 4 X-3, 아래 1-1) |
 | a11y | 단계 4 X-5. axe-core(WCAG 2.0~2.2 A·AA, 2.2 target-size 포함)로 공개 9개 화면 + 로그인 `/me`·`/me/keyword-alerts` × `mobile-390`·`dark-390`·`desktop-1440`. critical·serious는 실패, moderate·minor는 `a11y.json`에 기록만. 모션 줄이기로 실행(스크롤 등장 애니메이션의 투명 상태를 대비 위반으로 세지 않도록). 자동 검사는 문제의 일부만 찾으므로 화면 낭독기 확인은 3장 |
+| everytime-arrival | 단계 4 E-3. 에브리타임 유입(UTM `everytime`·`et` 또는 에브리타임 referrer)일 때만 홈·분실물·습득물 첫 화면에 "검색·알림 받기" 안내, 다른 유입·직접 방문은 없음. 320·다크 390·1440, 버튼 44px. 인앱 브라우저가 referrer를 지우면 UTM 없는 유입은 잡히지 않는다 |
 
 ### 1-1. 모바일 성능 예산 (mobile-perf)
 
