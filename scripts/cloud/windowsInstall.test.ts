@@ -42,7 +42,8 @@ const install = (w: { work: string; bare: string; target: string }, ...a: string
 };
 const read = (p: string) => readFileSync(p, "utf8");
 
-describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", () => {
+// pwsh 를 여러 번 띄우는 시험이라 기본 5초로는 모자란다(2026-12-16 클라우드 실측 5~20초).
+describe.skipIf(!PWSH)("install-managed.ps1 (pwsh)", { timeout: 120_000 }, () => {
   it("dry-run writes nothing; with no commit it uses the remote's latest vercel", () => {
     const w = repo();
     const r = install(w);
