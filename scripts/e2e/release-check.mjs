@@ -716,6 +716,35 @@ try {
     return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
   });
 
+  // 단계 4 U-2: right after the first keyword alert, an iPhone-like browser (which
+  // can always show the install instructions) sees the install card once; a second
+  // alert shows none, and nothing is stored on the server.
+  await check("alert-install-offer", "키워드 알림 생성 직후 설치 안내 1회, 320/다크 390", async () => {
+    for (const profile of ["mobile-320", "dark-390"]) {
+      const ctx = await context(profile, member.token, { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
+      const page = await ctx.newPage();
+      await page.goto(`${BASE}/me/keyword-alerts`, { waitUntil: "networkidle" });
+      const form = page.locator("form").filter({ has: page.getByRole("button", { name: "추가하기", exact: true }) });
+      const add = async (word) => {
+        await form.locator("input[type=text]").first().fill(word);
+        await form.getByRole("button", { name: "추가하기", exact: true }).tap();
+      };
+      const card = page.getByText("앱처럼 설치하기", { exact: true });
+      expect((await card.count()) === 0, `${profile}: install card shown before any alert`);
+      await add(`${marker.slice(-6)}설치${profile.length}`);
+      await card.waitFor({ timeout: 15000 });
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      await shot(page, `${profile}-alert-install-offer`);
+      await page.getByRole("button", { name: "앱 설치 안내 닫기" }).tap();
+      await add(`${marker.slice(-6)}두번째${profile.length}`);
+      await page.waitForTimeout(1500);
+      expect((await card.count()) === 0, `${profile}: install card offered a second time`);
+      await ctx.close();
+    }
+    return "설치 안내가 첫 알림 직후에만(320·다크 390), 닫은 뒤 두 번째 알림에는 없음";
+  });
+
   await check("return-route", "반환 경로 선택 질문: 완료 직후 1회, 터치로 답, 고정 이름 일별 합계만(320·다크·1440)", async () => {
     const seen = [];
     for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
