@@ -1,0 +1,31 @@
+# PR events relay (docs/operations/AUTO-MERGE.md 9장). Does nothing by itself: its only job is to exist as a run, so
+# that merge-guard.yml (workflow_run, vercel's copy, no PR code) re-judges the PR when it gets a label, leaves or enters
+# Draft, changes its base or switches auto-merge on.
+#
+# Why not pull_request_target: GitHub blocks that event on public repositories by default ("GitHub restricts
+# `pull_request_target` on public repositories by default", every merge-guard run with it since 2026-12-08 ended in
+# startup_failure). Opting out needs an Actions policy that relaxes a GitHub security default; this relay needs none.
+#
+# Trust: this file runs from the PR (pull_request), so a PR may change or disable it. That changes nothing a PR could
+# use: the relay has no permissions, no secrets and writes nothing; merge-guard posts the required status from vercel's
+# code, a new head has no status until merge-guard judged it (fail-closed), and a PR that changes this file touches a
+# protected workflow (scripts/ci/workflow-audit.mjs) and is the owner's to merge.
+name: PR events
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, ready_for_review, converted_to_draft, edited, auto_merge_enabled]
+    branches: [vercel]
+
+permissions: {}
+
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Relay to merge-guard (workflow_run)
+        env:
+          ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "PR #${PR_NUMBER} ${ACTION}: merge-guard re-judges it from vercel's code"

@@ -4,6 +4,8 @@
 
 이 문서의 코드는 **권한 변경 없이** 들어간다. 쓰기 동작은 모두 저장소 변수로 꺼져 있고(휴면), 소유자가 5장의 초기 설정 스크립트를 한 번 실행하면 켜진다. 2026-12-08 소유자 승인: 구현 방향 동의, PR #6~#10을 하나의 통합 PR로 정리, 설정은 단일 스크립트로, 협업자 제외와 `preview` 승인 제거는 보류.
 
+> 2026-12-16: 자동 병합 범위 확대와 병합 실행기(9장). 소유자 승인은 병합 정책 자체·권한 확대·보안 정책 완화·비가역 데이터 변경·비용·Production 배포에만 남고, 병합은 GitHub auto-merge 대신 `auto-merge.yml`이 최신 `vercel`과의 merge-test 뒤 직접 한다(소유자 1회 설정 뒤). `pull_request_target` startup_failure는 원인(공개 저장소 기본 차단) 확인 후 `workflow_run` 중계로 해결(3-3).
+>
 > 2026-12-12: Preview 분리([PREVIEW-ISOLATION.md](PREVIEW-ISOLATION.md))가 적용돼 `MJU_PREVIEW_ISOLATION=on`이면 merge-guard는 high **앱** 변경도 high 독립 검증과 함께 자동 병합 대상으로 본다. 인프라·정책 파일(`INFRA_PATHS`, `OWNER_MERGE_PATHS`), 불완전한 파일 목록, 외부 작성자, 작업 기록 승인 변경은 계속 소유자 병합이다. 스위치가 없으면 아래 규칙 그대로다.
 
 ## 1. 요약
@@ -70,8 +72,8 @@ vercel Push → CI → (CI 성공) Deploy Preview: 앱 변경 있음 + 일일 �
 - fail-closed: 새 커밋에는 상태가 없다 → 필수 검사 미충족. 포크 PR에는 쓰지 않는다 → 소유자 병합. GitHub가 병합 가능 여부를 늦게 계산하면 최대 3회(4초 간격) 다시 읽는다.
 - auto-merge가 켜진 PR이 더 이상 적격이 아니면 auto-merge를 끈다(GraphQL, Actions 안에서만). 소유자 우회 권한이 auto-merge에 적용되는지에 대한 GitHub 동작이 문서로 확인되지 않아(커뮤니티 보고만 있음) 필수 상태와 끄기를 함께 둔다.
 - 휴면: 저장소 변수 `MJU_MERGE_GUARD`가 `on`이 아니면 판정만 하고 작업 요약에 적는다.
-- **auto-merge 정체 재판정(2026-12-16)**: PR #77은 auto-merge 켜짐 → merge-guard `success`(현재 HEAD 검증) → `verify` 성공 → `mergeable_state=clean`까지 갖췄는데도 8시간 넘게 병합되지 않았다. PR 타임라인에는 `auto_merge_enabled`만 있었고 실패·해제 이벤트는 없었다. Ruleset(strict 아님, 필수 상태 `verify`·`merge-guard`, 필수 리뷰 0)과 커밋 작성자·서명은 같은 시각에 병합된 #70·#76과 같았다. 확인된 차이는 순서 하나다. #77은 auto-merge를 켠 다음 상태가 success로 바뀌었는데, 그 상태 이벤트 뒤에 GitHub가 병합을 시도하지 않았다. GitHub는 필수 상태가 들어올 때 auto-merge를 다시 확인하므로, `schedule`(30분마다) 실행이 `merge-guard.mjs --stalled --apply`로 auto-merge가 켜져 있고 20분 넘게 변화가 없는 열린 `vercel` PR만 골라 같은 판정 코드로 상태를 다시 올린다. 이 실행은 병합하지 않고 auto-merge를 켜지도 않는다. 판정이 달라졌으면 pending/failure를 달고 auto-merge를 끈다. 두 번 넘게 재판정한 뒤에도 남는 PR은 `merge-watch report`의 "N분 넘게 병합 가능한 채 대기" 목록에 남아 소유자 병합으로 넘어간다. 재판정으로 실제 병합이 일어나는지는 이 변경이 `vercel`에 들어간 뒤 첫 정체 사례에서 확인한다(미실측).
-- **알려진 결함(미해결, 2026-12-16 조회)**: `pull_request_target` 이벤트 실행은 2026-12-08부터 모두 `startup_failure`다(작업 0개). 그래서 새 커밋 직후의 판정·auto-merge 끄기는 실제로 CI 완료(`workflow_run`)나 검증 댓글(`issue_comment`) 때에만 일어난다. 새 HEAD에는 상태가 없어 필수 검사가 미충족이므로(fail-closed) 잘못 병합되지는 않는다. 다만 위 "새 HEAD를 CI 몇 분 전에 판정" 설명은 지금 동작과 다르다. 원인 조사는 Actions 설정(허용 액션·`pull_request_target` 정책) 조회가 필요해 소유자 몫이다.
+- **auto-merge 정체 재판정(2026-12-16)**: PR #77은 auto-merge 켜짐 → merge-guard `success`(현재 HEAD 검증) → `verify` 성공 → `mergeable_state=clean`까지 갖췄는데도 8시간 넘게 병합되지 않았다. PR 타임라인에는 `auto_merge_enabled`만 있었고 실패·해제 이벤트는 없었다. Ruleset(strict 아님, 필수 상태 `verify`·`merge-guard`, 필수 리뷰 0)과 커밋 작성자·서명은 같은 시각에 병합된 #70·#76과 같았다. **원인은 확정하지 못했다.** #72·#76·#79·#70도 "auto-merge 켜짐 → 상태 success" 순서였는데 수 초 안에 병합됐으므로 순서만으로는 설명되지 않는다(2026-12-16 타임라인 조회). 그래서 9장의 실행기가 GitHub auto-merge에 기대지 않고 직접 병합하며, 아래 재판정은 실행기가 꺼져 있을 때의 보조 수단으로 남긴다. `schedule`(30분마다) 실행이 `merge-guard.mjs --stalled --apply`로 auto-merge가 켜져 있고 20분 넘게 변화가 없는 열린 `vercel` PR만 골라 같은 판정 코드로 상태를 다시 올린다. 이 실행은 병합하지 않고 auto-merge를 켜지도 않는다. 판정이 달라졌으면 pending/failure를 달고 auto-merge를 끈다. 두 번 넘게 재판정한 뒤에도 남는 PR은 `merge-watch report`의 "N분 넘게 병합 가능한 채 대기" 목록에 남아 소유자 병합으로 넘어간다. 재판정으로 실제 병합이 일어나는지는 이 변경이 `vercel`에 들어간 뒤 첫 정체 사례에서 확인한다(미실측).
+- **`pull_request_target` startup_failure(2026-12-16 원인 확인·해결)**: 이 이벤트의 실행 160건이 처음(2026-12-08)부터 모두 `startup_failure`였다(작업 0개). 실행 화면의 주석: "GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy." GitHub 문서 "Securely using pull_request_target"의 기본 정책(공개 저장소에서 이 이벤트를 막음)이다. 정책을 완화하지 않고, PR 이벤트를 `workflow_run`으로 받도록 바꿨다: CI가 요청될 때(`requested`, 새 HEAD·열기·다시 열기)와 끝날 때, 그리고 권한 없는 중계 워크플로 `pr-events.yml`(라벨·Draft·대상 브랜치·auto-merge 켜기)이 끝날 때. `workflow_run`은 항상 `vercel`의 워크플로 파일로 실행되므로 신뢰 경계는 그대로다. 그동안 잘못 병합된 일은 없다(새 HEAD에는 상태가 없어 필수 검사 미충족).
 
 ### 3-4. auto-merge 켜기 (`merge-watch.mjs enable|drain --apply`)
 
@@ -212,3 +214,87 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 1. 통합 PR 병합(독립 검증 통과 뒤).
 2. 소유자 터미널에서 `node .github/tools/setup/delivery-setup.mjs --apply --first-preview` 한 번(중간 y/N 확인 2~3번). 2026-12-08 실행에서 GitHub 설정은 적용됐고 Vercel 토큰 발급(CLI 로그인)만 403으로 실패했다. 남은 것: 대시보드에서 프로젝트 한정 토큰 발급 → `node .github/tools/setup/delivery-setup.mjs resume-preview`(Windows는 PowerShell 또는 Windows Terminal에서, 토큰 숨김 입력에 TTY 필요).
 3. claude.ai/code → 환경 "MJU Find" → Setup script에 `scripts/cloud/env-setup.sh` 전체 붙여 넣기(프로젝트 파일 `cloud-setup/env-setup.sh`와 같은 파일).
+
+## 9. 자동 병합 범위 확대와 병합 실행기 (2026-12-16 소유자 정책)
+
+소유자 지시(2026-12-16): 검증을 모두 통과했는데 위험도가 높다는 이유만으로 소유자 병합을 요구하지 않는다. 일반 기능·UI/UX·버그·SEO/GEO·성능·테스트·문서는 필수 CI와 검증 통과 시, 개인정보·인증·보안은 강화된 독립 검증과 회귀 테스트 통과 시, 워크플로는 권한 확대·보안 정책 완화·병합 정책 변경이 없을 때 강화된 검증 뒤 자동 병합한다. **소유자 승인은 자동 병합 정책 자체의 변경, 권한 확대, 보안 정책 완화, 비가역적 데이터 변경, 비용 발생, Production 배포에만** 남긴다. 자동화 주체가 자기 검증 결과나 승인 조건을 바꿔 우회하지 못해야 한다.
+
+### 9-1. 누가 병합하나
+
+| 변경 | 자동 병합 조건 | 근거 코드 |
+| --- | --- | --- |
+| 문서·테스트·스타일(low) | 현재 HEAD `verify` 성공 | `pr-risk.mjs` |
+| 일반 기능·UI/UX·버그·SEO/GEO·성능(medium) | + 현재 HEAD의 medium 이상 독립 검증 기록 | `merge-readiness.mjs` |
+| 개인정보·인증·보안·관리자·DB 스키마(high 앱 변경) | + **high** 독립 검증(심층, 회귀 범위 포함) + `MJU_PREVIEW_ISOLATION=on`(2026-12-12 적용됨) | `merge-guard.mjs` `ownerMergeReasons` |
+| GitHub Actions 워크플로(보호 대상 외, 예: `ci.yml`, 새 워크플로) | + `workflow-audit.mjs` 통과(아래) + high 검증 | `workflow-audit.mjs`, `loadWorkflowAudit` |
+| 모든 자동 병합 PR 공통 | 최신 `vercel`과의 merge-test 통과(9-3), 선행 PR 병합(9-4), 작성자 `oyueo-mm`, 같은 저장소 브랜치 | `merge-executor.mjs` |
+
+**소유자 병합(그대로 유지):**
+
+- 병합 정책 자체: `OWNER_MERGE_PATHS`(AGENTS.md, CLAUDE.md, CI_CD.md, DELIVERY-POLICY·AUTO-MERGE·PREVIEW-ISOLATION 등), `scripts/ci/`, 보호 워크플로(`merge-guard.yml`, `auto-merge.yml`, `pr-events.yml`, `deploy-preview.yml`, `deploy-production.yml`, `rollback-production.yml`, `dependabot-cleanup.yml`).
+- 권한 확대: `.claude/`, `scripts/cloud|dev|context/`, 워크플로의 새 쓰기 권한·시크릿·환경·self-hosted 러너·특권 트리거(`pull_request_target`, `workflow_run`, `issue_comment`, `schedule` 등)·`actions/*` 밖 새 액션·고정 SHA 아닌 액션·PR 코드 체크아웃.
+- 보안 정책 완화: `ci.yml`의 `verify` 게이트·merge-test 안전장치 제거, `continue-on-error` 추가, `next.config.ts`·`vercel.json`(보안 헤더·CSP). 앱 코드의 보안 변경(`src/proxy.ts`, `src/lib/security/` 등)은 high 앱 변경이라 high 검증으로 자동 병합 대상이다.
+- 비가역 데이터 변경: 이미 있는 마이그레이션의 수정·삭제·이름 변경, 새 마이그레이션의 파괴적 SQL(`DROP`, `TRUNCATE`, `DELETE FROM`, `UPDATE … SET`, 열 타입 변경·이름 변경, `SET NOT NULL`, `GRANT`/`REVOKE`, RLS·정책, `SECURITY DEFINER`), `scripts/db|backup/`. 추가형 마이그레이션(`CREATE TABLE`, `ADD COLUMN`, 인덱스)은 high 검증으로 자동 병합.
+- 비용·공급망: `package.json`·lockfile(의존성은 소유자 PC의 Production 배포 `npm ci`까지 이어진다), `vercel.json`(크론·함수 설정), Vercel 배포 도구.
+- Production 배포: `production` 브랜치 릴리스 PR과 배포·롤백 워크플로(종전대로).
+- 작성자가 `oyueo-mm`가 아닌 PR(Dependabot 포함), 작업 기록 `approvals` 변경.
+
+### 9-2. 흐름
+
+```text
+PR Push → CI requested(workflow_run) → merge-guard: 새 HEAD pending, auto-merge 끔
+CI 완료 / 검증 기록 댓글 / 라벨·Draft·대상 변경(pr-events.yml) → merge-guard 재판정 → 상태 success|pending|failure
+merge-guard 완료(성공) · 30분 schedule · merge-test 완료 → auto-merge.yml(병합 실행기, 한 번에 하나)
+  1. 쌓인 PR의 대상 브랜치가 vercel에 다 들어갔으면 대상 → vercel
+  2. 충돌·검증 지연(60분)·merge-test 실패는 HEAD마다 댓글 1회(작성 스레드가 PR을 구독 중)
+  3. 취소·시간 초과된 첫 CI 시도는 한 번 재실행(실패는 재실행하지 않음)
+  4. 병합 대기열(merge-queue 순서)의 첫 success PR: 최신이면 병합, 뒤처졌으면 merge-test → 통과 뒤 병합
+     병합은 평가한 HEAD SHA로 고정(PUT merge sha=…), 실행당 최대 3건, 병합 뒤 다시 읽고 다음 PR merge-test
+병합(App 토큰) → vercel push CI → Deploy Preview(앱 변경·일일 상한 3회) — 기존과 같음
+```
+
+### 9-3. 병합 직전 최신 base 확인 (merge-test)
+
+`vercel` Ruleset은 최신 브랜치를 요구하지 않는다(strict 아님). 실행기는 대신 직접 확인한다.
+
+- PR HEAD가 현재 `vercel` 끝을 이미 포함하면(뒤처짐 0) CI가 검사한 트리가 곧 병합 결과이므로 바로 병합한다.
+- 뒤처졌으면 `ci.yml`을 `vercel`에서 merge-test 모드로 실행한다(`workflow_dispatch`, `pr`·`head` 입력). 그 실행은 HEAD를 현재 `vercel` 끝에 로컬로 병합해 같은 품질 게이트(`verify.sh`, 빌드 포함)를 돈다. 검사 이름은 `merge-test #<PR> head=<SHA>`이고 `vercel` 커밋에 붙는다. 실행기는 **그 HEAD와 그 vercel 끝** 조합이 통과했을 때만 병합한다. 사이에 `vercel`이 움직이면 새 조합으로 다시 시험한다.
+- PR 자체 변경이 바뀌면(새 커밋) 기존 규칙대로 검증 기록이 낡고 재검증이 필요하다. `vercel`만 병합한 커밋은 PR diff가 같을 때 기록을 승계한다(`inheritedRecord`).
+- merge-test 안전장치: HEAD가 이 저장소 브랜치 끝인지 확인(포크 코드 금지), 캐시 저장 안 함(기본 브랜치 캐시 오염 방지), 별도 동시성 그룹(`vercel` push CI를 취소하지 않음), 시크릿 없음·읽기 토큰. `trusted-commit.sh`는 merge-test 실행을 커밋 자체의 CI로 세지 않는다(`event=push`만).
+- 브랜치 갱신(update-branch)은 쓰지 않는다. `claude/*`·기타 브랜치 잠금 Ruleset이 관리자만 Push를 허용하고, App에 우회 권한을 주지 않기 위해서다.
+
+### 9-4. 선행 PR·쌓인 PR·충돌·CI
+
+- 선행 PR: PR 본문에 `Depends-on: #75`(또는 `선행 PR: #75`) 줄을 쓰면 그 PR이 병합될 때까지 `dependency-open` 대기, 병합 없이 닫히면 `dependency-closed` 차단.
+- 쌓인 PR(대상이 다른 PR 브랜치): 그 브랜치 끝이 `vercel`에 모두 들어가면 실행기가 대상을 `vercel`로 바꾼다. Draft 해제는 하지 않는다(Draft는 "아직 아님" 신호). 쌓을 때는 Draft 대신 `Depends-on:`을 권장.
+- 충돌 해결은 기계가 하지 않는다. 실행기가 HEAD마다 한 번 댓글을 달고, PR을 구독한 작성 스레드가 `vercel`을 병합해 해결한다.
+- CI: 취소·시간 초과된 첫 시도만 재실행한다. 테스트 실패는 재실행으로 덮지 않는다.
+
+### 9-5. 자기 우회 방지
+
+- 판정·병합 코드는 항상 `vercel`의 사본으로 실행된다(`workflow_run`·`schedule`·`workflow_dispatch`). PR 코드는 merge-guard·실행기 작업에서 실행되지 않는다(체크아웃은 `vercel`, npm 설치 없음).
+- 판정 규칙(`scripts/ci/`)·보호 워크플로·정책 문서를 바꾸는 PR은 소유자 병합이다. 에이전트가 규칙을 완화하는 PR을 만들어도 스스로 병합되지 않는다.
+- 검증 기록은 OWNER 작성 댓글만, **수정된 기록은 통과로 치지 않는다**(`result=edited` 차단, 새 기록 필요). fail을 수정해 숨기면 이전 pass도 되살아나지 않는다.
+- 실행기는 GitHub에 올라간 `merge-guard` 상태가 success이고 자신이 다시 내린 판정도 success일 때만, 평가한 HEAD SHA로 고정해 병합한다. GitHub Ruleset이 PR + `verify` + `merge-guard`를 계속 강제하고, 실행기는 그 규칙이 꺼져 있으면 병합하지 않는다(`rulesInForce`).
+- App은 Ruleset 우회 주체가 아니다. 키는 환경 `automerge`(배포 브랜치 `vercel`만)에만 있어 다른 브랜치의 워크플로는 읽을 수 없다. 토큰 권한은 contents·pull_requests·workflows 쓰기뿐이다.
+- 중지 스위치: 저장소 변수 `MJU_AUTOMERGE`를 `on` 외 값으로(`automerge-setup.mjs off`). 에이전트는 저장소 변수를 바꾸지 않는다.
+- 한계: 모든 에이전트 세션이 소유자 계정으로 댓글을 쓰므로 "다른 세션이 검증했다"는 것은 기계가 증명하지 못한다(1장 결정과 같음). 기계적으로 우회할 수 없는 것은 CI·merge-test·워크플로 감사·비가역 데이터 판정·정책 경로이고, 독립 검증은 절차(별도 스레드)로 지킨다. 기록 댓글 삭제는 감지하지 못한다(삭제된 fail 뒤의 이전 pass가 되살아날 수 있음).
+
+### 9-6. 기존 설정과의 관계
+
+- Ruleset: 바꾸지 않는다. `vercel`(PR + `verify` + `merge-guard`, 승인 0, Admin은 PR 병합 시 우회), 브랜치·태그 잠금, `production` 모두 그대로. 새 우회 주체 없음.
+- Actions 권한: 저장소의 `pull_request_target` 기본 차단 정책을 풀지 않는다. 새 쓰기 권한은 `auto-merge.yml`의 `apply` 작업(`actions: write` = merge-test 실행·재실행, `pull-requests: write` = 댓글)뿐이다.
+- Preview 배포 보호: 바뀌지 않는다. App 병합은 일반 Push처럼 `vercel` push CI를 시작하고, Deploy Preview는 종전 조건(push CI 성공, 앱 변경, 일일 상한, `preview` 환경)으로만 배포한다. merge-test는 `workflow_dispatch`라 Preview를 만들지 않는다.
+- Vercel 사용량: 병합 수가 늘어도 Preview는 하루 3회 상한(`MJU_AUTO_PREVIEW_DAILY_MAX`)과 앱 변경 조건으로 묶여 있다. merge-test·실행기·중계는 GitHub Actions(공개 저장소, 무료)만 쓴다.
+
+### 9-7. 소유자 1회 설정 (`.github/tools/setup/automerge-setup.mjs`)
+
+1. 이 변경 PR 병합(병합 정책 변경이라 소유자 병합).
+2. 소유자 PC에서 `node .github/tools/setup/automerge-setup.mjs --apply`: 브라우저에서 "Create GitHub App" → "Only select repositories: mju-lost-found" → "Install" 두 번 클릭, 나머지(설치 범위·권한 확인, 환경 `automerge`, 비밀 키, client id)는 도구가 하고 마지막에 `MJU_AUTOMERGE=on`을 y/N으로 묻는다.
+3. 수동으로 할 경우(도구 대신): GitHub → Settings → Developer settings → GitHub Apps → New(웹훅 끔, 권한 Contents·Pull requests·Workflows Read and write, Metadata Read, "Only on this account") → 비공개 키 생성 → Install(이 저장소만) → 저장소 Settings → Environments → New `automerge`(Deployment branches: Selected, `vercel`) → 비밀 `MJU_AUTOMERGE_APP_KEY`(PEM 전체), 변수 `MJU_AUTOMERGE_CLIENT_ID`(App의 Client ID) → 저장소 Settings → Secrets and variables → Actions → Variables → `MJU_AUTOMERGE=on`.
+
+### 9-8. 미실측·남은 위험
+
+- GitHub가 `GITHUB_TOKEN`으로 시작한 merge-test 실행의 완료를 `workflow_run`으로 넘겨주는지 확인하지 않았다. 넘겨주지 않으면 실행기는 30분 schedule에서 결과를 읽는다(병합이 최대 30분 늦어질 뿐).
+- `workflow_run` `requested` 이벤트로 새 HEAD를 몇 초 안에 pending 처리하는 동작, 중계 워크플로 경로, App 병합 뒤 Preview 연쇄는 이 PR 병합 뒤 첫 PR에서 확인한다.
+- 병합과 merge-test 사이에 소유자가 손으로 다른 PR을 병합하면 실행기는 다음 실행에서 새 `vercel` 끝으로 다시 시험한다. merge-test 확인과 병합 API 호출 사이 몇 초의 경합은 남는다.

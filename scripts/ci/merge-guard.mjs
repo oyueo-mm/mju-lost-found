@@ -23,6 +23,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { evaluate } from "./merge-readiness.mjs";
+import { auditWorkflow, WORKFLOW_DIR } from "./workflow-audit.mjs";
 
 /**
  * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
@@ -76,6 +77,65 @@ export const isolationOn = (value) => value === "on";
 
 export const TASK_RECORD = /^docs\/tasks\/[^/]+\.json$/;
 
+/**
+ * Irreversible data changes stay the owner's merge whatever else is true (2026-12-16 owner policy). Migrations are
+ * applied to the Preview DB by the Preview deploy and later, with the owner's approval, to Production: a migration that
+ * drops, rewrites or deletes data, changes DB privileges/RLS, or edits/removes an already-written migration must not
+ * merge on an agent's verification alone. Additive SQL (CREATE TABLE/INDEX, ADD COLUMN) is not listed.
+ */
+export const MIGRATION_SQL = /^prisma\/migrations\/.+\.sql$/;
+export const DESTRUCTIVE_SQL = /\b(DROP\s+(TABLE|COLUMN|INDEX|SCHEMA|TYPE|VIEW|MATERIALIZED|FUNCTION|TRIGGER|POLICY|CONSTRAINT|EXTENSION|DEFAULT|NOT\s+NULL)|TRUNCATE|DELETE\s+FROM|UPDATE\s+["\w.]+\s+SET|ALTER\s+COLUMN\s+["\w]+\s+(SET\s+DATA\s+)?TYPE|RENAME\s+(COLUMN|TO|CONSTRAINT)|SET\s+NOT\s+NULL|GRANT|REVOKE|ROW\s+LEVEL\s+SECURITY|CREATE\s+POLICY|ALTER\s+POLICY|SECURITY\s+DEFINER|OWNER\s+TO)\b/i;
+
+/** Pure. Reasons (data:...) for the migration files of a PR; [] when none is touched or all are additive. */
+export function irreversibleDataChanges(files) {
+  const out = [];
+  for (const f of files ?? []) {
+    const names = [f.filename, f.previous_filename].filter(Boolean);
+    const p = names.find((n) => MIGRATION_SQL.test(n));
+    if (!p) continue;
+    if (f.status !== "added" || (f.previous_filename && f.previous_filename !== f.filename)) { out.push(`data:migration-${f.status ?? "changed"}:${p}`); continue; }
+    if (typeof f.patch !== "string") { out.push(`data:migration-unreadable:${p}`); continue; }
+    const added = f.patch.split("\n").filter((l) => /^\+/.test(l) && !/^\+\+\+/.test(l)).map((l) => l.slice(1).replace(/--.*$/, ""));
+    if (added.some((l) => DESTRUCTIVE_SQL.test(l))) out.push(`data:destructive-sql:${p}`);
+  }
+  return out;
+}
+
+/** Read one file at a ref through the contents API: text, or null when absent. Other errors throw. */
+async function readAt(ghGetAsync, repo, path, ref) {
+  try {
+    const c = await ghGetAsync(`repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`);
+    return Buffer.from(String(c.content ?? ""), c.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+  } catch (e) {
+    if (/HTTP 404|Not Found/i.test(String(e?.stderr ?? e?.message ?? ""))) return null;
+    throw e;
+  }
+}
+
+/**
+ * Audit every .github/workflows file the PR touches (workflow-audit.mjs) at the merge base and the head. Returns
+ * reasons (empty = every touched workflow is mechanically harmless), or [] when the PR touches no workflow. Any read
+ * error is a reason (fail-closed).
+ */
+export async function loadWorkflowAudit(repo, pr, files, ghGetAsync) {
+  const touched = (files ?? []).filter((f) => [f.filename, f.previous_filename].some((p) => p && /^\.github\/workflows\//.test(p)));
+  if (!touched.length) return [];
+  try {
+    const cmp = await ghGetAsync(`repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
+    const mergeBase = cmp.merge_base_commit?.sha;
+    if (!/^[0-9a-f]{40}$/.test(mergeBase ?? "")) return ["workflow:unreadable:merge-base"];
+    const out = [];
+    for (const f of touched) {
+      const base = f.status === "added" ? null : await readAt(ghGetAsync, repo, f.previous_filename ?? f.filename, mergeBase);
+      const head = f.status === "removed" ? null : await readAt(ghGetAsync, repo, f.filename, pr.head.sha);
+      out.push(...auditWorkflow(f.filename, base, head, { status: f.status, previous: f.previous_filename }));
+    }
+    return out;
+  } catch {
+    return ["workflow:unreadable:api"];
+  }
+}
+
 const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v));
 
 /**
@@ -104,15 +164,7 @@ export function approvalChange(path, baseText, headText) {
 export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
   const paths = [...new Set((files ?? []).flatMap((f) => [f.filename, f.previous_filename]).filter((p) => p && TASK_RECORD.test(p)))];
   if (!paths.length) return [];
-  const read = async (path, ref) => {
-    try {
-      const c = await ghGetAsync(`repos/${repo}/contents/${path}?ref=${ref}`);
-      return Buffer.from(String(c.content ?? ""), c.encoding === "base64" ? "base64" : "utf8").toString("utf8");
-    } catch (e) {
-      if (/HTTP 404|Not Found/i.test(String(e?.stderr ?? e?.message ?? ""))) return null;
-      throw e;
-    }
-  };
+  const read = (path, ref) => readAt(ghGetAsync, repo, path, ref);
   try {
     const cmp = await ghGetAsync(`repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
     const mergeBase = cmp.merge_base_commit?.sha;
@@ -135,15 +187,20 @@ export async function loadApprovalChanges(repo, pr, files, ghGetAsync) {
  * `isolation` (MJU_PREVIEW_ISOLATION=on): high stops being a reason by itself; infrastructure paths, an incomplete
  * file list and an empty file list still are (fail-closed).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any }} opts
  */
-export function ownerMergeReasons(readiness, { author, files, approvals = null, isolation = false }) {
+export function ownerMergeReasons(readiness, { author, files, approvals = null, isolation = false, workflows = null }) {
   const reasons = [];
   const names = (files ?? []).flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+  // A workflow file counts as infrastructure unless the workflow audit (loadWorkflowAudit, read from the base and the
+  // head by vercel's code) found nothing that widens it. Without an audit result every workflow stays infrastructure.
+  const auditedOk = (p) => WORKFLOW_DIR.test(p) && Array.isArray(workflows) && !workflows.some((w) => String(w).endsWith(`:${p}`) || /:unreadable:/.test(String(w)));
+  if (Array.isArray(workflows)) reasons.push(...workflows);
+  reasons.push(...irreversibleDataChanges(files));
   if (readiness.risk === "high") {
     if (!isolation) reasons.push("high");
     else {
-      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)));
+      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)) && !auditedOk(p));
       const partial = !names.length || (readiness.riskReasons ?? []).some((r) => /개만 읽음/.test(String(r)));
       if (partial) reasons.push("high:file-list-incomplete");
       else if (infra.length) reasons.push(`high:infra:${infra[0]}${infra.length > 1 ? `+${infra.length - 1}` : ""}`);
@@ -164,10 +221,10 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null, 
 /**
  * Pure. `readiness` = merge-readiness.evaluate(...).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean }} opts
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any }} opts
  */
-export function guardDecision(readiness, { author, files, approvals = null, isolation = false }) {
-  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation });
+export function guardDecision(readiness, { author, files, approvals = null, isolation = false, workflows = null }) {
+  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation, workflows });
   const codes = (list) => list.map((x) => x.code).join(",");
   let state, description;
   if (readiness.blockers.length) { state = "failure"; description = `차단: ${codes(readiness.blockers)}`; }
@@ -245,7 +302,8 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   if (pr.head?.repo?.full_name !== repo) return `#${n}: fork PR, no status written (required check stays missing: owner merge)`;
   const r = evaluate(loaded);
   const approvals = await loadApprovalChanges(repo, pr, files, ghGetAsync);
-  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation });
+  const workflows = await loadWorkflowAudit(repo, pr, files, ghGetAsync);
+  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation, workflows });
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;

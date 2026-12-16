@@ -18,9 +18,45 @@ describe("workflow policy", () => {
     for (const u of uses) expect(u).toMatch(/@[0-9a-f]{40}$/);
   });
 
-  it("pull_request_target only in merge-guard.yml", () => {
+  it("no workflow uses pull_request_target (GitHub blocks it on public repositories by default; PR events reach merge-guard through the relay)", () => {
     const users = workflows.filter((w) => /pull_request_target/.test(code(w.text))).map((w) => w.name);
-    expect(users).toEqual(["merge-guard.yml"]);
+    expect(users).toEqual([]);
+  });
+
+  it("pr-events.yml is a relay: no permissions, no secrets, no checkout, writes nothing", () => {
+    const t = code(workflows.find((w) => w.name === "pr-events.yml")!.text);
+    expect(t).toMatch(/^permissions: \{\}$/m);
+    expect(t).not.toMatch(/secrets\.|uses:|github\.token|GH_TOKEN/);
+    expect(t).toMatch(/^name: PR events$/m);
+  });
+
+  it("auto-merge.yml: the App key only in the dormant, owner-gated apply job with environment automerge", () => {
+    const t = code(workflows.find((w) => w.name === "auto-merge.yml")!.text);
+    const apply = t.slice(t.indexOf("\n  apply:"));
+    const plan = t.slice(t.indexOf("\n  plan:"), t.indexOf("\n  apply:"));
+    expect(apply).toMatch(/environment: automerge/);
+    expect(apply).toMatch(/vars\.MJU_AUTOMERGE == 'on'/);
+    expect(apply).toMatch(/github\.triggering_actor == github\.repository_owner/);
+    expect(plan).toMatch(/vars\.MJU_AUTOMERGE != 'on'/);
+    expect(plan).not.toMatch(/secrets\.|environment:|write/);
+    expect([...t.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1])).toEqual(["MJU_AUTOMERGE_APP_KEY"]);
+    expect(t).not.toMatch(/npm (ci|install)|verify\.sh|ref:\s*\$\{\{|refs\/pull\//);
+    expect(t).toMatch(/persist-credentials:\s*false/);
+    expect(apply.split("\n").filter((l) => /^\s+run:/.test(l)).map((l) => l.trim())).toEqual(["run: node scripts/ci/merge-executor.mjs --apply"]);
+  });
+
+  it("ci.yml merge-test: own check name, own concurrency group, same-repository heads only, no cache saved", () => {
+    const t = code(workflows.find((w) => w.name === "ci.yml")!.text);
+    expect(t).toContain("name: ${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}");
+    expect(t).toContain("(inputs.pr && format('merge-test-{0}', inputs.pr))");
+    expect(t).toMatch(/git ls-remote --heads origin \| awk '\{print \$1\}' \| grep -qx "\$HEAD_SHA"/);
+    expect(t).toContain("cache: ${{ inputs.pr == '' && 'npm' || '' }}");
+    expect(t).toMatch(/- uses: actions\/cache@[0-9a-f]{40}[^\n]*\n\s+if: inputs\.pr == ''/);
+    expect(t).not.toMatch(/secrets\./);
+  });
+
+  it("trusted-commit.sh counts only the push CI run of a commit (a merge-test on the tip tested tip + PR)", () => {
+    expect(readFileSync(join(process.cwd(), "scripts", "ci", "trusted-commit.sh"), "utf8")).toMatch(/runs\?head_sha=\$\{GITHUB_SHA\}&status=success&event=push/);
   });
 
   it("merge-guard.yml never runs PR code and uses no secrets", () => {
@@ -58,7 +94,7 @@ describe("workflow policy", () => {
     expect(cond).toBe("needs.gate.outputs.deploy == 'true' && (github.triggering_actor == github.repository_owner || (github.event_name == 'workflow_run' && github.run_attempt == 1))");
   });
 
-  it("no workflow turns auto-merge on or merges", () => {
+  it("no workflow turns auto-merge on or merges by itself (merges only inside merge-executor.mjs)", () => {
     for (const w of workflows) expect(code(w.text)).not.toMatch(/enablePullRequestAutoMerge|merge-watch\.mjs (enable|drain)|pulls\/[^\s]*\/merge(\s|$)/);
   });
 
@@ -68,8 +104,10 @@ describe("workflow policy", () => {
     for (const k of ["github.event.pull_request.number", "github.event.issue.number", "github.event.workflow_run.pull_requests[0].number"]) expect(group).toContain(k);
     expect(t).toMatch(/cancel-in-progress:\s*true/);
     expect(t).toMatch(/author_association == 'OWNER'/);
-    expect(t).toMatch(/pull_request_target:\s*\n\s*types:[^\n]*\n\s*branches:\s*\[vercel\]/);
-    expect(t).toMatch(/workflows:\s*\[CI\]/);
+    expect(t).toMatch(/workflows:\s*\[CI, PR events\]\s*\n\s*types:\s*\[requested, completed\]/);
+    // job-level: a run whose `if` skips the job never enters the group (cannot cancel a running guard)
+    expect(t).toMatch(/\n {2}guard:\n {4}concurrency:/);
+    expect(t).not.toMatch(/^concurrency:/m);
   });
 
   it("merge-guard: the schedule only re-checks stalled auto-merge (no other mode, no merge)", () => {
@@ -82,6 +120,6 @@ describe("workflow policy", () => {
   it("only the three automation scripts import the write helpers", () => {
     const dir = join(process.cwd(), "scripts", "ci");
     const users = readdirSync(dir).filter((f) => /\.mjs$/.test(f) && f !== "github-write.mjs" && /github-write\.mjs/.test(readFileSync(join(dir, f), "utf8"))).sort();
-    expect(users).toEqual(["dependabot-cleanup.mjs", "merge-guard.mjs", "merge-watch.mjs"]);
+    expect(users).toEqual(["dependabot-cleanup.mjs", "merge-executor.mjs", "merge-guard.mjs", "merge-watch.mjs"]);
   });
 });

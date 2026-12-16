@@ -6,9 +6,9 @@
 
 | YachtLab | MJU Find |
 | --- | --- |
-| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | 같은 방식이되 **소유자가 [AUTO-MERGE.md](AUTO-MERGE.md) 5장을 적용한 뒤에만**(도구가 설정을 확인하고 그 전에는 거부). low·medium이고 작성자가 `oyueo-mm`이며 정책 파일이 아닌 PR만. high·정책·외부 작성자 PR은 소유자 병합. 에이전트는 병합 API·리뷰 승인을 쓰지 않는다 |
+| 검증 완료 즉시 자동 병합(`merge-watch enable`, `drain --apply`) | 2026-12-16부터 [AUTO-MERGE.md](AUTO-MERGE.md) 9장: low·medium·high 앱 변경·감사 통과 워크플로는 검증 뒤 병합 실행기가 병합(소유자 1회 설정 뒤, 그 전엔 `merge-watch enable`). 병합 정책 자체·권한 확대·보안 정책 완화·비가역 데이터 변경·비용·Production·외부 작성자 PR만 소유자 병합. 에이전트는 병합 API·리뷰 승인을 쓰지 않는다 |
 | 병합 뒤 Pages·Worker 자동 배포 | Preview는 `vercel` push CI 성공 뒤 앱 변경이 있을 때 자동 실행(휴면 변수, 일일 상한) + `preview` Environment 승인, Production은 별도 승인 릴리스 |
-| strict main(브랜치 최신 필수) → 직렬 병합 큐, `merge-guard`는 auto-merge 끄기만 | `vercel` Ruleset은 최신 필수가 아니다. 큐는 순서와 파일 겹침 안내. `merge-guard`는 **필수 상태**이기도 하다(`pull_request_target`, PR 코드 미실행) |
+| strict main(브랜치 최신 필수) → 직렬 병합 큐, `merge-guard`는 auto-merge 끄기만 | `vercel` Ruleset은 최신 필수가 아니다. 대신 병합 실행기(`auto-merge.yml`, 2026-12-16)가 큐 순서로 하나씩, 뒤처진 PR은 최신 `vercel`과의 merge-test 통과 뒤 병합한다([AUTO-MERGE.md](AUTO-MERGE.md) 9장). `merge-guard`는 **필수 상태**이기도 하다(`workflow_run`으로 실행, PR 코드 미실행) |
 | `ci-result`, `YACHTLAB-VERIFY` | `verify`, `MJU-FIND-VERIFY` |
 | 게임 경제·AI 연구·Cloudflare Worker 정책 | 해당 없음(이식하지 않음) |
 

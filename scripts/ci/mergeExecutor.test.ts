@@ -1,0 +1,261 @@
+// Auto-merge expansion (2026-12-16, docs/operations/AUTO-MERGE.md 9장): workflow audit, irreversible data changes,
+// prerequisite PRs, edited verification records and the executor's plan. Pure functions only: no network, no gh.
+import { execFileSync } from "node:child_process";
+import { createVerify, generateKeyPairSync } from "node:crypto";
+import { appJwt, appManifest, environmentProblems, installationProblems } from "../../.github/tools/setup/automerge-setup.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { auditWorkflow, writeScopes, workflowEvents } from "./workflow-audit.mjs";
+import { guardDecision, irreversibleDataChanges, ownerMergeReasons } from "./merge-guard.mjs";
+import { dependsOn, evaluate } from "./merge-readiness.mjs";
+import { findVerification } from "./verification.mjs";
+import { mergeTestName, planActions, postedNotices, runIdFromCheck } from "./merge-executor.mjs";
+
+const SHA = "a".repeat(40);
+const TIP = "c".repeat(40);
+const CI = ".github/workflows/ci.yml";
+const ciText = readFileSync(join(process.cwd(), CI), "utf8");
+const baseWf = `name: X
+on:
+  pull_request:
+  push:
+    branches: [vercel]
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${"1".repeat(40)} # v7
+      - run: npm test
+`;
+const NEW = ".github/workflows/lint.yml";
+
+describe("workflow audit (what a workflow change may not do without the owner)", () => {
+  it("an added ordinary step, a timeout or a new SHA-pinned GitHub action is harmless", () => {
+    const head = baseWf.replace("      - run: npm test\n", `      - run: npm test\n      - run: npm run lint\n      - uses: actions/cache/restore@${"2".repeat(40)}\n        with: { path: x, key: y }\n`);
+    expect(auditWorkflow(NEW, baseWf, head)).toEqual([]);
+  });
+  it("the current ci.yml passes against itself, and its required gate cannot be removed", () => {
+    expect(auditWorkflow(CI, ciText, ciText)).toEqual([]);
+    expect(auditWorkflow(CI, ciText, ciText.replace("run: bash scripts/ci/verify.sh", "run: bash scripts/ci/verify.sh --skip-build"))).toContain(`workflow:ci-gate-removed:${CI}`);
+    expect(auditWorkflow(CI, ciText, ciText.replace(/git ls-remote --heads origin[^\n]*\n/, "true\n"))).toContain(`workflow:ci-gate-removed:${CI}`);
+    expect(auditWorkflow(CI, ciText, ciText.replace("cache: ${{ inputs.pr == '' && 'npm' || '' }}", "cache: npm"))).toContain(`workflow:ci-gate-removed:${CI}`);
+  });
+  it("privileged triggers, wider permissions, secrets, environments and runners need the owner", () => {
+    const cases: [string, RegExp][] = [
+      [baseWf.replace("  pull_request:\n", "  pull_request_target:\n"), /event\+pull_request_target/],
+      [baseWf.replace("  push:\n", "  workflow_run:\n    workflows: [CI]\n  push:\n"), /event\+workflow_run/],
+      [baseWf.replace("  contents: read", "  contents: write"), /permission\+contents/],
+      [baseWf.replace("permissions:\n  contents: read", "permissions: { contents: read, pull-requests: write }"), /permission\+pull-requests/],
+      [baseWf.replace("permissions:\n  contents: read", "permissions: write-all"), /write-all/],
+      [baseWf.replace("permissions:\n  contents: read\n", ""), /no-top-level-permissions/],
+      [baseWf.replace("run: npm test", "run: echo ${{ secrets.VERCEL_TOKEN }}"), /secret\+VERCEL_TOKEN/],
+      [baseWf.replace("run: npm test", "run: npm test # ${{ secrets.VERCEL_TOKEN }}"), /secret\+VERCEL_TOKEN/],
+      [baseWf.replace("run: npm test", "run: echo ${{ toJSON(secrets) }}"), /secret\+dynamic/],
+      [baseWf.replace("    runs-on: ubuntu-24.04", "    runs-on: ubuntu-24.04\n    environment: preview"), /environment\+preview/],
+      [baseWf.replace("ubuntu-24.04", "self-hosted"), /self-hosted/],
+      [baseWf.replace(`actions/checkout@${"1".repeat(40)}`, "actions/checkout@v7"), /unpinned/],
+      [baseWf.replace(`actions/checkout@${"1".repeat(40)}`, `evil/checkout@${"1".repeat(40)}`), /action\+evil\/checkout/],
+      [baseWf.replace("      - run: npm test", "      - run: npm test\n        continue-on-error: true"), /continue-on-error/],
+      [baseWf.replace("# v7", "# v7\n        with: { ref: ${{ github.event.pull_request.head.sha }} }"), /pr-checkout/],
+    ];
+    for (const [head, re] of cases) expect(auditWorkflow(NEW, baseWf, head).join(" ")).toMatch(re);
+  });
+  it("protected workflows, removals, renames and files outside workflows/ are never auditable", () => {
+    expect(auditWorkflow(".github/workflows/merge-guard.yml", baseWf, baseWf)).toEqual(["workflow:protected:.github/workflows/merge-guard.yml"]);
+    expect(auditWorkflow(".github/workflows/auto-merge.yml", baseWf, baseWf)[0]).toMatch(/protected/);
+    expect(auditWorkflow(".github/workflows/deploy-preview.yml", baseWf, baseWf)[0]).toMatch(/protected/);
+    expect(auditWorkflow(NEW, baseWf, null, { status: "removed" })[0]).toMatch(/removed/);
+    expect(auditWorkflow(NEW, baseWf, baseWf, { previous: ".github/workflows/old.yml" })[0]).toMatch(/not-auditable/);
+    expect(auditWorkflow(".github/dependabot.yml", baseWf, baseWf)[0]).toMatch(/not-auditable/);
+  });
+  it("a new workflow file is compared with an empty base", () => {
+    expect(auditWorkflow(NEW, null, baseWf, { status: "added" })).toEqual([]);
+    expect(auditWorkflow(NEW, null, baseWf.replace("  contents: read", "  contents: write"), { status: "added" }).join(" ")).toMatch(/permission\+contents/);
+  });
+  it("reads events and write scopes in every YAML form", () => {
+    expect([...workflowEvents("on: [push, pull_request]\n")!]).toEqual(["push", "pull_request"]);
+    expect([...workflowEvents("on: push\n")!]).toEqual(["push"]);
+    expect(workflowEvents("name: x\n")).toBeNull();
+    expect(writeScopes("permissions:\n  pull-requests: write # comment\n  contents: 'write'\n")).toEqual({ "pull-requests": 1, contents: 1 });
+  });
+});
+
+describe("owner-merge reasons: workflows and irreversible data changes", () => {
+  const high = { risk: "high", riskReasons: [] } as never;
+  const f = (filename: string, patch = "+x", status = "modified") => ({ filename, patch, status });
+  it("an audited, harmless workflow change is not infrastructure once isolation is on", () => {
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: [] })).toEqual([]);
+  });
+  it("without an audit result, or with any audit reason, it stays the owner's", () => {
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true })).toContain(`high:infra:${CI}`);
+    const r = ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: [`workflow:permission+contents:${CI}`] });
+    expect(r).toContain(`workflow:permission+contents:${CI}`);
+    expect(r).toContain(`high:infra:${CI}`);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: ["workflow:unreadable:api"] })).toContain(`high:infra:${CI}`);
+  });
+  it("other .github files and scripts/ci stay infrastructure even with a clean workflow audit", () => {
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI), f("scripts/ci/merge-guard.mjs")], isolation: true, workflows: [] })[0]).toMatch(/^high:infra:scripts\/ci/);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(".github/dependabot.yml")], isolation: true, workflows: [] })[0]).toMatch(/^high:infra:/);
+  });
+  it("destructive or rewritten migrations are the owner's, additive ones are not", () => {
+    const mig = "prisma/migrations/20261216_x/migration.sql";
+    expect(irreversibleDataChanges([f(mig, "+CREATE TABLE a (id int);\n+ALTER TABLE a ADD COLUMN b text;", "added")])).toEqual([]);
+    for (const sql of ["DROP TABLE a;", "ALTER TABLE a DROP COLUMN b;", "DELETE FROM a;", "UPDATE \"Post\" SET x = 1;", "TRUNCATE a;", "ALTER TABLE a ALTER COLUMN b TYPE int;", "ALTER TABLE a RENAME COLUMN b TO c;", "GRANT SELECT ON a TO anon;", "ALTER TABLE a ENABLE ROW LEVEL SECURITY;"]) {
+      expect(irreversibleDataChanges([f(mig, `+${sql}`, "added")])).toEqual([`data:destructive-sql:${mig}`]);
+    }
+    expect(irreversibleDataChanges([f(mig, "+-- DROP TABLE a (comment only)", "added")])).toEqual([]);
+    expect(irreversibleDataChanges([f(mig, "+CREATE TABLE a (id int);", "modified")])).toEqual([`data:migration-modified:${mig}`]);
+    expect(irreversibleDataChanges([f(mig, "", "removed")])).toEqual([`data:migration-removed:${mig}`]);
+    expect(irreversibleDataChanges([{ filename: mig, status: "added" }])).toEqual([`data:migration-unreadable:${mig}`]);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(mig, "+DROP TABLE a;", "added")], isolation: true, workflows: [] })).toContain(`data:destructive-sql:${mig}`);
+  });
+});
+
+describe("prerequisite PRs (Depends-on)", () => {
+  it("parses the body", () => {
+    expect(dependsOn("설명\nDepends-on: #75, #71\n- 선행 PR: #64\n본문 #99", 80)).toEqual([75, 71, 64]);
+    expect(dependsOn("depends-on: #80", 80)).toEqual([]);
+    expect(dependsOn(null)).toEqual([]);
+  });
+  it("waits for an open prerequisite, blocks on a closed one, passes a merged one", () => {
+    const pr = { number: 78, state: "open", draft: false, mergeable: true, mergeable_state: "clean", head: { sha: SHA }, base: { ref: "vercel" }, labels: [], changed_files: 1 };
+    const base = { pr, files: [{ filename: "docs/x.md", patch: "+x", status: "modified" }], checkRuns: [{ name: "verify", status: "completed", conclusion: "success" }], comments: [] };
+    expect(evaluate({ ...base, dependencies: [{ number: 75, state: "open", merged: false }] }).waiting.map((w: { code: string }) => w.code)).toEqual(["dependency-open"]);
+    expect(evaluate({ ...base, dependencies: [{ number: 75, state: "closed", merged: false }] }).blockers.map((w: { code: string }) => w.code)).toEqual(["dependency-closed"]);
+    expect(evaluate({ ...base, dependencies: [{ number: 75, error: true }] }).waiting.map((w: { code: string }) => w.code)).toEqual(["dependency-unreadable"]);
+    expect(evaluate({ ...base, dependencies: [{ number: 75, state: "closed", merged: true }] }).ready).toBe(true);
+  });
+});
+
+describe("verification records: an edited record never passes", () => {
+  const c = (over: object) => ({ author_association: "OWNER", created_at: "2026-12-16T01:00:00Z", updated_at: "2026-12-16T01:00:00Z", body: `MJU-FIND-VERIFY sha=${SHA} risk=high result=pass blockers=0 scope=x`, ...over });
+  it("unedited pass counts", () => {
+    expect(findVerification([c({})], SHA).current).toMatchObject({ result: "pass" });
+  });
+  it("an edited newest record is a blocker, and hiding a fail by editing it does not uncover the older pass", () => {
+    const edited = c({ created_at: "2026-12-16T02:00:00Z", updated_at: "2026-12-16T02:05:00Z" });
+    expect(findVerification([c({}), edited], SHA).current).toMatchObject({ result: "edited" });
+  });
+  it("a new record after the edited one counts again", () => {
+    const edited = c({ created_at: "2026-12-16T02:00:00Z", updated_at: "2026-12-16T02:05:00Z" });
+    expect(findVerification([edited, c({ created_at: "2026-12-16T03:00:00Z", updated_at: "2026-12-16T03:00:00Z" })], SHA).current).toMatchObject({ result: "pass" });
+  });
+});
+
+describe("auto-merge executor plan", () => {
+  const ok = { state: "success", owner: [], autoEligible: true };
+  const item = (number: number, over: Record<string, unknown> = {}) => ({
+    number, head: String(number % 10).repeat(40), base: "vercel", sameRepo: true, author: "oyueo-mm",
+    readiness: { blockers: [], waiting: [] }, guard: ok, guardStatus: "success", notices: new Set<string>(), ciRun: null, ciCompletedAt: null, ...over,
+  });
+  const ctx = (over: Record<string, unknown> = {}) => ({ tip: TIP, now: Date.parse("2026-12-16T10:00:00Z"), behind: {}, mergeTests: {}, containedBases: new Set<string>(), ...over });
+
+  it("an up-to-date eligible PR merges, pinned to its head; only the first one per round", () => {
+    const { actions } = planActions([item(71), item(75)], ctx({ behind: { 71: 0, 75: 0 } }));
+    expect(actions).toEqual([{ kind: "merge", number: 71, head: "1".repeat(40), why: "up-to-date" }]);
+  });
+  it("behind vercel: merge-test first, wait while it runs, merge only after it passed for this head and tip", () => {
+    expect(planActions([item(71)], ctx({ behind: { 71: 2 } })).actions).toEqual([{ kind: "merge-test", number: 71, head: "1".repeat(40), tip: TIP }]);
+    const running = planActions([item(71), item(75)], ctx({ behind: { 71: 2, 75: 0 }, mergeTests: { 71: { status: "in_progress", conclusion: null } } }));
+    expect(running.actions).toEqual([]);
+    expect(running.wait).toMatch(/#71: merge-test 진행 중/);
+    expect(planActions([item(71)], ctx({ behind: { 71: 2 }, mergeTests: { 71: { status: "completed", conclusion: "success" } } })).actions[0]).toMatchObject({ kind: "merge", number: 71 });
+  });
+  it("a failed merge-test posts one notice and the queue moves on to the next PR", () => {
+    const { actions } = planActions([item(71), item(77)], ctx({ behind: { 71: 2, 77: 0 }, mergeTests: { 71: { status: "completed", conclusion: "failure" } } }));
+    expect(actions.map((a: { kind: string; number: number }) => `${a.kind}#${a.number}`)).toEqual(["notice#71", "merge#77"]);
+    const again = planActions([item(71, { notices: new Set([`merge-test:${"1".repeat(40)}:${TIP}`]) })], ctx({ behind: { 71: 2 }, mergeTests: { 71: { status: "completed", conclusion: "failure" } } }));
+    expect(again.actions).toEqual([]);
+  });
+  it("never merges a PR that is not success, needs the owner, has no posted success status, or is not ours", () => {
+    const items = [
+      item(1, { guard: { state: "pending", owner: [], autoEligible: false } }),
+      item(2, { guard: { state: "success", owner: ["high"], autoEligible: false } }),
+      item(3, { guardStatus: "pending" }),
+      item(4, { sameRepo: false }),
+      item(5, { author: "someone" }),
+      item(6, { base: "claude/x" }),
+    ];
+    const behind = Object.fromEntries(items.map((i) => [i.number, 0]));
+    expect(planActions(items, ctx({ behind })).actions.filter((a: { kind: string }) => a.kind === "merge")).toEqual([]);
+  });
+  it("unknown distance to vercel: wait, never merge", () => {
+    const r = planActions([item(71)], ctx({ behind: { 71: null } }));
+    expect(r.actions).toEqual([]);
+    expect(r.wait).toMatch(/#71/);
+  });
+  it("retargets a stacked PR once its base is contained in vercel (never production/main)", () => {
+    expect(planActions([item(78, { base: "claude/photo-mask" })], ctx({ containedBases: new Set(["claude/photo-mask"]) })).actions).toEqual([{ kind: "retarget", number: 78, from: "claude/photo-mask" }]);
+    expect(planActions([item(78, { base: "claude/photo-mask" })], ctx()).actions).toEqual([]);
+    expect(planActions([item(78, { base: "production" })], ctx({ containedBases: new Set(["production"]) })).actions).toEqual([]);
+  });
+  it("conflict notice once per head; verification nudge only after 60 minutes of green CI", () => {
+    const conflict = { blockers: [{ code: "conflict" }], waiting: [] };
+    expect(planActions([item(75, { readiness: conflict, guard: { state: "failure", owner: [] } })], ctx()).actions[0]).toMatchObject({ kind: "notice", key: `conflict:${"5".repeat(40)}` });
+    expect(planActions([item(75, { readiness: conflict, guard: { state: "failure", owner: [] }, notices: new Set([`conflict:${"5".repeat(40)}`]) })], ctx()).actions).toEqual([]);
+    const waitV = { blockers: [], waiting: [{ code: "verification-missing" }] };
+    expect(planActions([item(71, { readiness: waitV, ciCompletedAt: "2026-12-16T09:30:00Z" })], ctx()).actions).toEqual([]);
+    expect(planActions([item(71, { readiness: waitV, ciCompletedAt: "2026-12-16T08:30:00Z" })], ctx()).actions[0]).toMatchObject({ kind: "notice", key: `verify:${"1".repeat(40)}` });
+  });
+  it("re-runs only a cancelled or timed-out FIRST attempt of CI", () => {
+    const failed = { blockers: [{ code: "ci-failed" }], waiting: [] };
+    expect(planActions([item(71, { readiness: failed, ciRun: { id: 9, attempt: 1, conclusion: "cancelled" } })], ctx()).actions).toEqual([{ kind: "rerun", number: 71, runId: 9 }]);
+    expect(planActions([item(71, { readiness: failed, ciRun: { id: 9, attempt: 2, conclusion: "cancelled" } })], ctx()).actions).toEqual([]);
+    expect(planActions([item(71, { readiness: failed, ciRun: { id: 9, attempt: 1, conclusion: "failure" } })], ctx()).actions).toEqual([]);
+  });
+  it("helpers: notice markers, merge-test check name, run id from a check run", () => {
+    expect([...postedNotices([{ body: "x\n\n<!-- mju-automerge:conflict:abc123 -->" }, { body: "<!-- other -->" }])]).toEqual(["conflict:abc123"]);
+    expect(mergeTestName(71, SHA)).toBe(`merge-test #71 head=${SHA}`);
+    expect(runIdFromCheck({ details_url: "https://github.com/o/r/actions/runs/123/job/456" })).toBe(123);
+    expect(runIdFromCheck({ details_url: "https://example.com" })).toBeNull();
+  });
+});
+
+describe("merge-guard: guard decision with a clean workflow audit and isolation on", () => {
+  it("a high, verified PR touching only ci.yml (audited) is success; without isolation it stays the owner's", () => {
+    const files = [{ filename: CI, patch: "+      - run: echo", status: "modified" }];
+    const pr = { number: 90, state: "open", draft: false, mergeable: true, mergeable_state: "clean", head: { sha: SHA }, base: { ref: "vercel" }, labels: [], changed_files: 1 };
+    const r = evaluate({ pr, files, checkRuns: [{ name: "verify", status: "completed", conclusion: "success" }], comments: [{ author_association: "OWNER", created_at: "x", body: `MJU-FIND-VERIFY sha=${SHA} risk=high result=pass blockers=0 scope=x` }] });
+    expect(guardDecision(r, { author: "oyueo-mm", files, isolation: true, workflows: [] }).state).toBe("success");
+    expect(guardDecision(r, { author: "oyueo-mm", files, isolation: false, workflows: [] }).owner).toContain("high");
+  });
+});
+
+describe("owner setup for the auto-merge App (pure parts)", () => {
+  it("the manifest asks for exactly contents/pull_requests/workflows write + metadata read, no webhook, private", () => {
+    const m = appManifest("x", "http://127.0.0.1:1/callback");
+    expect(m.default_permissions).toEqual({ contents: "write", pull_requests: "write", workflows: "write", metadata: "read" });
+    expect(m).toMatchObject({ public: false, default_events: [], hook_attributes: { active: false } });
+  });
+  it("installation: only this repository, only these permissions", () => {
+    const inst = { account: { login: "oyueo-mm" }, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write", metadata: "read" } };
+    expect(installationProblems(inst, [{ full_name: "oyueo-mm/mju-lost-found" }])).toEqual([]);
+    expect(installationProblems({ ...inst, repository_selection: "all" }, [{ full_name: "oyueo-mm/mju-lost-found" }, { full_name: "oyueo-mm/x" }]).length).toBe(2);
+    expect(installationProblems({ ...inst, permissions: { ...inst.permissions, administration: "write" } }, [{ full_name: "oyueo-mm/mju-lost-found" }])).toEqual(["extra permission administration=write"]);
+  });
+  it("environment: vercel branch only", () => {
+    const env = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
+    expect(environmentProblems(env, { branch_policies: [{ name: "vercel", type: "branch" }] })).toEqual([]);
+    expect(environmentProblems(env, { branch_policies: [{ name: "*", type: "branch" }] }).length).toBe(1);
+    expect(environmentProblems(null, null)).toEqual(["environment automerge missing"]);
+  });
+  it("App JWT is RS256 with iss = app id and a 9-minute window", () => {
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    const jwt = appJwt(123, privateKey, 1_000_000);
+    const [h, p, s] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(p, "base64url").toString())).toEqual({ iat: 999_940, exp: 1_000_540, iss: "123" });
+    expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(s, "base64url"))).toBe(true);
+  });
+});
+
+describe("this PR's own ci.yml change passes the audit against vercel", () => {
+  it("compared with origin/vercel when available", () => {
+    let base: string | null = null;
+    try { base = execFileSync("git", ["show", `origin/vercel:${CI}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { base = null; }
+    if (base === null) return; // shallow checkout without origin/vercel: the self-comparison above covers the file
+    expect(auditWorkflow(CI, base, ciText)).toEqual([]);
+  });
+});

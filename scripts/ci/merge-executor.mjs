@@ -1,0 +1,210 @@
+#!/usr/bin/env node
+/**
+ * Auto-merge executor for MJU Find (docs/operations/AUTO-MERGE.md 9장, 2026-12-16 owner policy).
+ *
+ * Runs ONLY in .github/workflows/auto-merge.yml, with vercel's copy of this file (never a PR's). It replaces the
+ * agent's "switch GitHub auto-merge on at the right moment" step, which failed in two ways: GitHub refuses to switch
+ * auto-merge on for a PR that is already mergeable (422 "clean status"), and GitHub sometimes never acted on a PR whose
+ * auto-merge was on (#77). Here the decision is re-made from GitHub's current state on every run and the merge itself
+ * is a REST merge pinned to the evaluated head SHA, made with a GitHub App token so the vercel push workflows (CI →
+ * Preview) start as for any other merge. The App is not a ruleset bypass actor: GitHub still requires PR + `verify` +
+ * `merge-guard` on every merge.
+ *
+ * One run, in this order (each step bounded, every write logged to the job summary):
+ *   1. retarget   a stacked PR whose base branch is now fully contained in vercel → base vercel
+ *   2. notices    once per head: conflict with vercel; medium/high waiting > 60 min for a verification record
+ *   3. CI re-run  a cancelled / timed-out FIRST attempt of `verify` on the current head (never a real failure)
+ *   4. merge      the first PR of the merge queue (merge-queue.planQueue) whose merge-guard decision is success:
+ *                   - head already contains the vercel tip → merge (the tested tree is the merged tree)
+ *                   - otherwise → ci.yml merge-test (head merged onto the CURRENT tip, full quality gate); merge only
+ *                     after it passed for exactly this head and this tip. A failed merge-test posts a notice and the
+ *                     queue moves on; a running one makes the executor wait (one at a time, no CI storm).
+ *      After a merge the run re-reads everything (the tip moved) and continues, at most MAX_MERGES per run.
+ * Owner-merge PRs (merge-guard owner reasons: policy, infrastructure, protected workflows, irreversible data changes,
+ * other authors, task-record approvals) are never touched.
+ *
+ * Usage: node scripts/ci/merge-executor.mjs [--apply] [--repo owner/name]
+ *   Writes only with --apply AND MJU_AUTOMERGE=on AND MJU_MERGE_TOKEN set AND the vercel rules still requiring
+ *   `verify` and `merge-guard`. Otherwise prints the plan (dry run).
+ */
+import { appendFileSync } from "node:fs";
+import { evaluate } from "./merge-readiness.mjs";
+import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
+import { planQueue } from "./merge-queue.mjs";
+
+export const BASE = "vercel";
+export const GUARD_CONTEXT = "merge-guard";
+export const MAX_MERGES = 3;
+export const VERIFY_NUDGE_MIN = 60;
+export const RERUN_CONCLUSIONS = new Set(["cancelled", "timed_out"]);
+export const mergeTestName = (n, head) => `merge-test #${n} head=${head}`;
+export const noticeMarker = (key) => `<!-- mju-automerge:${key} -->`;
+
+/** Pure: notice keys already posted on a PR (hidden markers in comments). */
+export function postedNotices(comments) {
+  const out = new Set();
+  for (const c of comments ?? []) for (const m of String(c.body ?? "").matchAll(/<!-- mju-automerge:([a-z-]+:[0-9a-f:]+) -->/g)) out.add(m[1]);
+  return out;
+}
+
+const TEXT = {
+  conflict: "자동 병합 대기: `vercel`과 충돌합니다. 작성 스레드가 `vercel`을 병합해 충돌을 해결하면 다시 판정합니다(PR 자체 변경이 바뀌면 재검증 필요).",
+  verify: "자동 병합 대기: CI는 통과했지만 이 HEAD의 독립 검증 기록(`MJU-FIND-VERIFY`)이 없거나 낡았거나 위험도가 낮습니다.",
+  "merge-test": "자동 병합 보류: 이 HEAD를 최신 `vercel`에 합친 merge-test가 실패했습니다. `vercel`을 병합해 고친 뒤 다시 판정합니다.",
+  "merge-failed": "자동 병합 실패: GitHub가 병합을 거부했습니다(실행 기록 참고). 다음 실행에서 다시 판정합니다.",
+};
+
+/**
+ * Pure. Decide this run's actions. `items` are in merge-queue order. Each item:
+ *   { number, head, base, sameRepo, author, readiness, guard, guardStatus, notices: Set, ciRun: {id, attempt, conclusion}|null,
+ *     ciCompletedAt }
+ * ctx: { tip, now, behind: {[n]: number|null}, mergeTests: {[n]: {status, conclusion}|null}, containedBases: Set<string> }
+ * @returns {{ actions: any[], wait: string|null }}
+ */
+export function planActions(items, ctx) {
+  const actions = [];
+  for (const it of items) {
+    if (!it.sameRepo || !AUTO_AUTHORS.has(it.author ?? "")) continue;
+    if (it.base !== BASE && !["production", "main"].includes(it.base) && ctx.containedBases?.has(it.base)) actions.push({ kind: "retarget", number: it.number, from: it.base });
+    const codes = new Set([...(it.readiness?.blockers ?? []), ...(it.readiness?.waiting ?? [])].map((x) => x.code));
+    if (codes.has("conflict") && !it.notices.has(`conflict:${it.head}`)) actions.push({ kind: "notice", number: it.number, key: `conflict:${it.head}`, text: TEXT.conflict });
+    const verifyWait = ["verification-missing", "verification-stale", "verification-weaker"].some((c) => codes.has(c));
+    const ciDone = !codes.has("ci-running") && !codes.has("ci-missing") && !it.readiness?.blockers?.length;
+    if (verifyWait && ciDone && it.ciCompletedAt && (ctx.now - Date.parse(it.ciCompletedAt)) / 60000 >= VERIFY_NUDGE_MIN && !it.notices.has(`verify:${it.head}`)) {
+      actions.push({ kind: "notice", number: it.number, key: `verify:${it.head}`, text: TEXT.verify });
+    }
+    if (codes.has("ci-failed") && it.ciRun && it.ciRun.attempt === 1 && RERUN_CONCLUSIONS.has(it.ciRun.conclusion)) actions.push({ kind: "rerun", number: it.number, runId: it.ciRun.id });
+  }
+  let wait = null;
+  for (const it of items) {
+    const ok = it.sameRepo && AUTO_AUTHORS.has(it.author ?? "") && it.base === BASE && it.guard?.state === "success" && it.guard.owner.length === 0 && it.guardStatus === "success";
+    if (!ok) continue;
+    const behind = ctx.behind?.[it.number];
+    if (behind === 0) { actions.push({ kind: "merge", number: it.number, head: it.head, why: "up-to-date" }); break; }
+    if (behind === null || behind === undefined) { wait = `#${it.number}: vercel과의 차이를 읽지 못함`; break; }
+    const mt = ctx.mergeTests?.[it.number] ?? null;
+    if (!mt) { actions.push({ kind: "merge-test", number: it.number, head: it.head, tip: ctx.tip }); wait = `#${it.number}: merge-test 시작`; break; }
+    if (mt.status !== "completed") { wait = `#${it.number}: merge-test 진행 중`; break; }
+    if (mt.conclusion === "success") { actions.push({ kind: "merge", number: it.number, head: it.head, why: `merge-test ${ctx.tip.slice(0, 7)}` }); break; }
+    const key = `merge-test:${it.head}:${ctx.tip}`;
+    if (!it.notices.has(key)) actions.push({ kind: "notice", number: it.number, key, text: TEXT["merge-test"] });
+  }
+  return { actions, wait };
+}
+
+/** Pure: the run id and attempt GitHub encodes in an Actions check run's details_url. */
+export const runIdFromCheck = (c) => Number(/\/actions\/runs\/(\d+)/.exec(String(c?.details_url ?? ""))?.[1] ?? 0) || null;
+
+/** Everything planActions needs, read from GitHub (GET only). */
+export async function loadState(repo, gh) {
+  const { ghGetAsync, loadPr, mapPool } = gh;
+  const open = await ghGetAsync(`repos/${repo}/pulls?state=open&per_page=100`);
+  const isolation = await readIsolation(repo, ghGetAsync);
+  const tip = (await ghGetAsync(`repos/${repo}/git/ref/heads/${BASE}`)).object.sha;
+  const loaded = await mapPool(open, 4, async (p) => {
+    const l = await loadPr(repo, p.number);
+    const approvals = await loadApprovalChanges(repo, l.pr, l.files, ghGetAsync);
+    const workflows = await loadWorkflowAudit(repo, l.pr, l.files, ghGetAsync);
+    const readiness = evaluate(l);
+    readiness.title = p.title;
+    const guard = guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows });
+    const status = await ghGetAsync(`repos/${repo}/commits/${l.pr.head.sha}/status`).catch(() => null);
+    const verify = (l.checkRuns ?? []).filter((c) => c.name === "verify").sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
+    let ciRun = null;
+    if (verify?.status === "completed" && RERUN_CONCLUSIONS.has(verify.conclusion) && runIdFromCheck(verify)) {
+      const run = await ghGetAsync(`repos/${repo}/actions/runs/${runIdFromCheck(verify)}`).catch(() => null);
+      if (run) ciRun = { id: run.id, attempt: run.run_attempt, conclusion: verify.conclusion };
+    }
+    return {
+      number: l.pr.number, head: l.pr.head.sha, base: l.pr.base?.ref, title: p.title,
+      sameRepo: l.pr.head?.repo?.full_name === repo, author: l.pr.user?.login ?? null,
+      readiness, guard, files: (l.files ?? []).map((f) => f.filename),
+      guardStatus: (status?.statuses ?? []).find((s) => s.context === GUARD_CONTEXT)?.state ?? null,
+      notices: postedNotices(l.comments), ciRun, ciCompletedAt: verify?.completed_at ?? null,
+    };
+  });
+  // merge-queue order: ready PRs first (light docs first, then by readiness time), then the rest by number
+  const plan = planQueue(loaded.map((x) => ({ ...x.readiness, title: x.title })), Object.fromEntries(loaded.map((x) => [x.number, x.files])));
+  const order = [...plan.queue.map((q) => q.number), ...loaded.map((x) => x.number).filter((n) => !plan.queue.some((q) => q.number === n)).sort((a, b) => a - b)];
+  const items = order.map((n) => loaded.find((x) => x.number === n));
+  const behind = {}, mergeTests = {}, containedBases = new Set();
+  for (const it of items) {
+    if (it.base !== BASE && it.sameRepo) {
+      try {
+        const ref = await ghGetAsync(`repos/${repo}/git/ref/heads/${it.base.split("/").map(encodeURIComponent).join("/")}`);
+        const cmp = await ghGetAsync(`repos/${repo}/compare/${tip}...${ref.object.sha}`);
+        if (["behind", "identical"].includes(cmp.status)) containedBases.add(it.base);
+      } catch { /* unreadable: no retarget */ }
+    }
+    if (it.guard?.state !== "success" || it.base !== BASE) continue;
+    try { behind[it.number] = (await ghGetAsync(`repos/${repo}/compare/${tip}...${it.head}`)).behind_by; } catch { behind[it.number] = null; }
+    try {
+      const runs = (await ghGetAsync(`repos/${repo}/commits/${tip}/check-runs?check_name=${encodeURIComponent(mergeTestName(it.number, it.head))}&filter=latest`)).check_runs ?? [];
+      const mt = runs.filter((c) => c.app?.slug === "github-actions").sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
+      mergeTests[it.number] = mt ? { status: mt.status, conclusion: mt.conclusion } : null;
+    } catch { mergeTests[it.number] = { status: "unknown", conclusion: null }; }
+  }
+  return { items, ctx: { tip, now: Date.now(), behind, mergeTests, containedBases }, isolation };
+}
+
+/** The vercel rules GitHub enforces right now must still require both checks, or the executor refuses to merge. */
+export async function rulesInForce(repo, ghGetAsync) {
+  try {
+    const rules = await ghGetAsync(`repos/${repo}/rules/branches/${BASE}`);
+    const checks = (Array.isArray(rules) ? rules : []).filter((r) => r.type === "required_status_checks").flatMap((r) => r.parameters?.required_status_checks ?? []).map((c) => c.context);
+    const pr = (Array.isArray(rules) ? rules : []).some((r) => r.type === "pull_request");
+    return pr && checks.includes("verify") && checks.includes(GUARD_CONTEXT);
+  } catch { return false; }
+}
+
+const explain = (a) => a.kind === "merge" ? `#${a.number} 병합 (head ${a.head.slice(0, 7)}, ${a.why})`
+  : a.kind === "merge-test" ? `#${a.number} merge-test 시작 (head ${a.head.slice(0, 7)} + vercel ${a.tip.slice(0, 7)})`
+  : a.kind === "retarget" ? `#${a.number} 대상 브랜치 ${a.from} → ${BASE}`
+  : a.kind === "rerun" ? `#${a.number} CI 재실행 (run ${a.runId}, 취소·시간 초과된 첫 시도)`
+  : `#${a.number} 알림 ${a.key.split(":")[0]}`;
+
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const gh = await import("./github-read.mjs");
+  const args = process.argv.slice(2);
+  const repo = gh.repoFromArgs(args);
+  const lines = [];
+  const wantApply = args.includes("--apply");
+  let apply = wantApply && process.env.MJU_AUTOMERGE === "on" && Boolean(process.env.MJU_MERGE_TOKEN);
+  if (wantApply && !apply) lines.push("dry run: MJU_AUTOMERGE가 on이 아니거나 자동 병합 App 토큰이 없음");
+  if (apply && !(await rulesInForce(repo, gh.ghGetAsync))) { apply = false; lines.push("중지: vercel 규칙이 PR + verify + merge-guard를 더 이상 요구하지 않음(설정 변경 확인 필요)"); }
+  const write = apply ? await import("./github-write.mjs") : null;
+  let merges = 0;
+  for (let round = 0; round <= MAX_MERGES; round += 1) {
+    const { items, ctx } = await loadState(repo, gh);
+    const { actions, wait } = planActions(items, ctx);
+    if (round === 0) for (const it of items) lines.push(`#${it.number} guard=${it.guard.state}${it.guard.owner.length ? `(소유자: ${it.guard.owner.join(",")})` : ""} status=${it.guardStatus ?? "없음"}`);
+    let merged = false;
+    // after a merge only the queue moves on (the housekeeping of round 0 is not repeated)
+    for (const a of round === 0 ? actions : actions.filter((x) => x.kind === "merge" || x.kind === "merge-test")) {
+      if (a.kind === "merge" && merges >= MAX_MERGES) { lines.push(`보류: 이번 실행 병합 상한 ${MAX_MERGES}건`); continue; }
+      if (!apply) { lines.push(`(dry run) ${explain(a)}`); continue; }
+      try {
+        if (a.kind === "retarget") write.retargetBase(repo, a.number);
+        else if (a.kind === "notice") write.postNotice(repo, a.number, a.key, a.text);
+        else if (a.kind === "rerun") write.rerunFailedJobs(repo, a.runId);
+        else if (a.kind === "merge-test") write.dispatchMergeTest(repo, a.number, a.head);
+        else if (a.kind === "merge") {
+          const now = await gh.ghGetAsync(`repos/${repo}/pulls/${a.number}`);
+          if (now.state !== "open" || now.head?.sha !== a.head || now.base?.ref !== BASE || now.draft) { lines.push(`#${a.number} 건너뜀: 판정 뒤 PR이 바뀜`); continue; }
+          const sha = write.mergePr(repo, a.number, a.head, `Merge pull request #${a.number} from ${now.head.ref}`);
+          merges += 1; merged = true;
+          lines.push(`${explain(a)} → ${String(sha).slice(0, 7)}`);
+          continue;
+        }
+        lines.push(explain(a));
+      } catch (e) {
+        lines.push(`실패: ${explain(a)}: ${String(e?.stderr ?? e?.message ?? e).split("\n")[0].slice(0, 200)}`);
+        if (a.kind === "merge") { try { write.postNotice(repo, a.number, `merge-failed:${a.head}`, TEXT["merge-failed"]); } catch { /* logged above */ } }
+      }
+    }
+    if (wait) lines.push(`대기: ${wait}`);
+    if (!merged) break;
+  }
+  console.log(lines.join("\n"));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### auto-merge executor", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));
+}
