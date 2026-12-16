@@ -22,7 +22,7 @@
  * no status means the required check is missing, which blocks the merge (fail-closed).
  */
 import { appendFileSync } from "node:fs";
-import { evaluate } from "./merge-readiness.mjs";
+import { dependsOn, evaluate } from "./merge-readiness.mjs";
 import { auditWorkflow, WORKFLOW_DIR } from "./workflow-audit.mjs";
 
 /**
@@ -369,6 +369,22 @@ export function stalledAutoMerge(prs, now, minMinutes = 20) {
     .map((p) => p.number);
 }
 
+/**
+ * Dependent PRs (2026-12-16, PR #105): a PR whose body names `Depends-on: #N` stays `pending` (dependency-open) until
+ * something re-judges it after #N merges. The merge executor merges with its App token, not through GitHub auto-merge,
+ * so such a PR has auto-merge off and stalledAutoMerge never picked it: #105 waited 35 minutes after #104 merged until
+ * a person posted a comment. Re-judged on every push CI of `vercel` (a merge landed: --dependents) and, as a fallback,
+ * by the scheduled run when quiet for `minMinutes`. The same decision code runs, so a PR whose prerequisite is still
+ * open stays pending. Pure.
+ * @param {any[]} prs  `GET pulls?state=open` items @param {number | null} [now] @param {number} [minMinutes]
+ */
+export function dependentPrs(prs, now = null, minMinutes = 20) {
+  return (prs ?? [])
+    .filter((p) => p?.state === "open" && !p.draft && p.base?.ref === "vercel" && dependsOn(p.body, p.number).length > 0)
+    .filter((p) => now === null || (now - Date.parse(p.updated_at ?? "")) / 60000 >= minMinutes)
+    .map((p) => p.number);
+}
+
 export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
@@ -404,18 +420,24 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   if (val("--pr")) numbers = [Number(val("--pr"))];
   else if (args.includes("--stalled")) {
     // scheduled re-check of PRs whose auto-merge GitHub left hanging (stalledAutoMerge)
-    numbers = stalledAutoMerge(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`), Date.now());
+    const open = await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`);
+    numbers = [...new Set([...stalledAutoMerge(open, Date.now()), ...dependentPrs(open, Date.now())])];
+  } else if (args.includes("--dependents")) {
+    // push CI of vercel finished (a PR merged): re-judge every open PR that names a prerequisite (dependentPrs)
+    numbers = dependentPrs(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`));
   } else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
     const sha = val("--sha");
     const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
     numbers = (prs ?? []).filter((p) => p.state === "open" && p.head?.sha === sha && p.base?.ref === "vercel").map((p) => p.number);
-  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled [--apply] [--repo owner/name]"); process.exit(2); }
+  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled | --dependents [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
   const isolation = await readIsolation(repo, ghGetAsync);
   if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
   for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
-  if (!numbers.length) lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : "no open PR for this commit");
+  if (!numbers.length) {
+    lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : args.includes("--dependents") ? "no open PR names a prerequisite" : "no open PR for this commit");
+  }
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### merge-guard", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));

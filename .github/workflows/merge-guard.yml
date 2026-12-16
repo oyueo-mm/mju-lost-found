@@ -18,7 +18,11 @@
 #   workflow_run PR events     labels, draft/ready, base edits, auto-merge switched on (.github/workflows/pr-events.yml)
 #   issue_comment              a verification record was posted, edited or deleted by the OWNER (others' comments never
 #                              count and must not be able to cancel a running guard)
-#   schedule                   re-check PRs whose auto-merge is on but GitHub has not merged them (--stalled)
+#   workflow_run CI push       a commit landed on vercel (a PR merged; CI requested): re-judge every open PR whose body
+#                              names a prerequisite (`Depends-on: #N`, --dependents). Before 2026-12-16 such a PR kept
+#                              its "dependency open" status until its own next event (#105 waited 35 min after #104).
+#   schedule                   re-check PRs whose auto-merge is on but GitHub has not merged them, and PRs that name a
+#                              prerequisite and have been quiet for 20 minutes (--stalled)
 # Until 2026-12-16 the PR events came through pull_request_target, which GitHub blocks on public repositories by default:
 # all 160 such runs ended in startup_failure. The relay needs no Actions policy change (AUTO-MERGE.md 9장).
 # Fork PRs are never written to (scripts/ci/merge-guard.mjs): the required status stays missing = owner merge.
@@ -51,6 +55,9 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
       (github.event.workflow_run.name == 'CI' || github.event.action == 'completed')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'vercel' &&
+      github.event.action == 'requested') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
       github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, 'MJU-FIND-VERIFY'))
     runs-on: ubuntu-24.04
@@ -83,10 +90,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
         run: |
           if [ ! -f scripts/ci/merge-guard.mjs ]; then echo "vercel has no merge-guard.mjs yet: nothing to do"; exit 0; fi
           if [ "$EVENT" = "schedule" ]; then
             node scripts/ci/merge-guard.mjs --stalled --apply
+          elif [ "$EVENT" = "workflow_run" ] && [ "$RUN_EVENT" = "push" ]; then
+            node scripts/ci/merge-guard.mjs --dependents --apply
           elif [ "$EVENT" = "workflow_run" ]; then
             node scripts/ci/merge-guard.mjs --sha "$RUN_SHA" --apply
           else

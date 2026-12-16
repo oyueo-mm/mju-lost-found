@@ -2,7 +2,7 @@
 // Pure functions only: no network, no gh.
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
-import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge } from "./merge-guard.mjs";
+import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge, dependentPrs } from "./merge-guard.mjs";
 import { enableCandidates } from "./merge-watch.mjs";
 import { findVerification, parseVerification } from "./verification.mjs";
 import { judge, parseBump, compareVersions, actionPins } from "./dependabot-cleanup.mjs";
@@ -122,6 +122,34 @@ describe("stalled auto-merge re-check (scheduled merge-guard)", () => {
     expect(stalledAutoMerge([], now)).toEqual([]);
     expect(stalledAutoMerge(null as unknown as [], now)).toEqual([]);
     expect(stalledAutoMerge([pr(7, { updated_at: undefined })], now)).toEqual([]);
+  });
+});
+
+describe("dependent PR re-check after a prerequisite merges (merge-guard --dependents)", () => {
+  const now = Date.parse("2026-12-16T06:30:00Z");
+  const pr = (number: number, body: string | null, extra: object = {}) => ({
+    number, body, state: "open", draft: false, base: { ref: "vercel" }, auto_merge: null, updated_at: "2026-12-16T05:00:00Z", ...extra,
+  });
+  it("on a vercel push: every open, non-draft vercel PR that names a prerequisite, auto-merge on or off", () => {
+    expect(dependentPrs([
+      pr(105, "변경\n\nDepends-on: #104"),
+      pr(115, "Depends-on: #113", { auto_merge: { merge_method: "merge" } }),
+      pr(1, "no prerequisite"),
+      pr(2, null),
+      pr(3, "Depends-on: #3"),
+      pr(4, "Depends-on: #104", { draft: true }),
+      pr(5, "Depends-on: #104", { base: { ref: "main" } }),
+      pr(6, "Depends-on: #104", { state: "closed" }),
+      pr(7, "선행 PR: #104"),
+    ])).toEqual([105, 115, 7]);
+  });
+  it("scheduled: only those quiet for 20 minutes", () => {
+    expect(dependentPrs([
+      pr(105, "Depends-on: #104"),
+      pr(8, "Depends-on: #104", { updated_at: "2026-12-16T06:20:00Z" }),
+      pr(9, "Depends-on: #104", { updated_at: undefined }),
+    ], now)).toEqual([105]);
+    expect(dependentPrs(null as unknown as [], now)).toEqual([]);
   });
 });
 
