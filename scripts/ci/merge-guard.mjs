@@ -81,10 +81,88 @@ export const TASK_RECORD = /^docs\/tasks\/[^/]+\.json$/;
  * Irreversible data changes stay the owner's merge whatever else is true (2026-12-16 owner policy). Migrations are
  * applied to the Preview DB by the Preview deploy and later, with the owner's approval, to Production: a migration that
  * drops, rewrites or deletes data, changes DB privileges/RLS, or edits/removes an already-written migration must not
- * merge on an agent's verification alone. Additive SQL (CREATE TABLE/INDEX, ADD COLUMN) is not listed.
+ * merge on an agent's verification alone.
+ *
+ * Allow-list, not block-list (fail-closed, PR #81 verification): a new migration merges without the owner only when
+ * EVERY statement is one of the additive forms in ADDITIVE_SQL. Anything else (DROP in any spelling, UPDATE/DELETE/
+ * MERGE, RENAME, type changes, functions, triggers, DO blocks, GRANT/REVOKE/ROLE, RLS, ...) is the owner's. SQL that
+ * cannot be tokenized for sure (dollar quotes, unterminated strings or comments) is the owner's too.
  */
 export const MIGRATION_SQL = /^prisma\/migrations\/.+\.sql$/;
-export const DESTRUCTIVE_SQL = /\b(DROP\s+(TABLE|COLUMN|INDEX|SCHEMA|TYPE|VIEW|MATERIALIZED|FUNCTION|TRIGGER|POLICY|CONSTRAINT|EXTENSION|DEFAULT|NOT\s+NULL)|TRUNCATE|DELETE\s+FROM|UPDATE\s+["\w.]+\s+SET|ALTER\s+COLUMN\s+["\w]+\s+(SET\s+DATA\s+)?TYPE|RENAME\s+(COLUMN|TO|CONSTRAINT)|SET\s+NOT\s+NULL|GRANT|REVOKE|ROW\s+LEVEL\s+SECURITY|CREATE\s+POLICY|ALTER\s+POLICY|SECURITY\s+DEFINER|OWNER\s+TO)\b/i;
+
+const IDENT = String.raw`(?:"I"|[A-Z_][A-Z0-9_$]*)(?:\."I"|\.[A-Z_][A-Z0-9_$]*)?`;
+/** Whole statements (normalized: comments removed, strings → '', quoted identifiers → "I", upper case, single spaces). */
+export const ADDITIVE_SQL = [
+  new RegExp(String.raw`^CREATE TABLE (IF NOT EXISTS )?${IDENT} \(`),
+  new RegExp(String.raw`^CREATE (UNIQUE )?INDEX (CONCURRENTLY )?(IF NOT EXISTS )?(${IDENT} )?ON (ONLY )?${IDENT}`),
+  new RegExp(String.raw`^CREATE TYPE ${IDENT} AS ENUM \(`),
+  new RegExp(String.raw`^ALTER TYPE ${IDENT} ADD VALUE (IF NOT EXISTS )?''( (BEFORE|AFTER) '')?$`),
+  /^(BEGIN|COMMIT|START TRANSACTION)$/,
+];
+/** One action of `ALTER TABLE <t> a, b, ...`: adding a column or constraint, relaxing NOT NULL, setting a default. */
+const ADDITIVE_ALTER_ACTION = [
+  /^ADD .+/,
+  new RegExp(String.raw`^ALTER (COLUMN )?${IDENT} (DROP NOT NULL|SET DEFAULT .+)$`),
+];
+const ALTER_TABLE = new RegExp(String.raw`^ALTER TABLE (IF EXISTS )?(ONLY )?${IDENT} (.+)$`);
+
+/**
+ * Pure. Normalized statements of a SQL text, or null when it cannot be read for sure. Strings become '' and quoted
+ * identifiers "I" so nothing inside them counts; `--` and `/* *\/` comments are dropped.
+ */
+export function sqlStatements(sql) {
+  let out = "", i = 0;
+  const s = String(sql ?? "");
+  while (i < s.length) {
+    const c = s[i], n = s[i + 1];
+    if (c === "-" && n === "-") { const e = s.indexOf("\n", i); i = e < 0 ? s.length : e; out += " "; continue; }
+    if (c === "/" && n === "*") { const e = s.indexOf("*/", i + 2); if (e < 0) return null; i = e + 2; out += " "; continue; }
+    if (c === "$" && /^\$[A-Za-z_0-9]*\$/.test(s.slice(i))) return null; // dollar-quoted body (functions, DO): not read
+    if (c === "'") {
+      const backslash = /[Ee]$/.test(s.slice(0, i)) && !/[A-Za-z0-9_]$/.test(s.slice(0, i - 1));
+      let j = i + 1;
+      for (;;) {
+        if (j >= s.length) return null;
+        if (backslash && s[j] === "\\") { j += 2; continue; }
+        if (s[j] === "'") { if (s[j + 1] === "'") { j += 2; continue; } break; }
+        j++;
+      }
+      out += "''"; i = j + 1; continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      for (;;) {
+        if (j >= s.length) return null;
+        if (s[j] === '"') { if (s[j + 1] === '"') { j += 2; continue; } break; }
+        j++;
+      }
+      out += '"I"'; i = j + 1; continue;
+    }
+    out += c; i++;
+  }
+  return out.split(";").map((t) => t.replace(/\s+/g, " ").trim().toUpperCase()).filter(Boolean);
+}
+
+/** Split on commas outside parentheses. */
+function topLevelParts(text) {
+  const parts = [];
+  let depth = 0, cur = "";
+  for (const c of text) {
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) { parts.push(cur.trim()); cur = ""; } else cur += c;
+  }
+  parts.push(cur.trim());
+  return parts;
+}
+
+/** Pure. True when the normalized statement only adds schema (see ADDITIVE_SQL). */
+export function isAdditiveStatement(st) {
+  if (ADDITIVE_SQL.some((re) => re.test(st))) return true;
+  const m = ALTER_TABLE.exec(st);
+  if (!m) return false;
+  return topLevelParts(m[3]).every((a) => ADDITIVE_ALTER_ACTION.some((re) => re.test(a)));
+}
 
 /** Pure. Reasons (data:...) for the migration files of a PR; [] when none is touched or all are additive. */
 export function irreversibleDataChanges(files) {
@@ -95,8 +173,10 @@ export function irreversibleDataChanges(files) {
     if (!p) continue;
     if (f.status !== "added" || (f.previous_filename && f.previous_filename !== f.filename)) { out.push(`data:migration-${f.status ?? "changed"}:${p}`); continue; }
     if (typeof f.patch !== "string") { out.push(`data:migration-unreadable:${p}`); continue; }
-    const added = f.patch.split("\n").filter((l) => /^\+/.test(l) && !/^\+\+\+/.test(l)).map((l) => l.slice(1).replace(/--.*$/, ""));
-    if (added.some((l) => DESTRUCTIVE_SQL.test(l))) out.push(`data:destructive-sql:${p}`);
+    const added = f.patch.split("\n").filter((l) => /^\+/.test(l) && !/^\+\+\+/.test(l)).map((l) => l.slice(1)).join("\n");
+    const statements = sqlStatements(added);
+    if (!statements) { out.push(`data:migration-unparsed:${p}`); continue; }
+    if (!statements.every(isAdditiveStatement)) out.push(`data:non-additive-sql:${p}`);
   }
   return out;
 }

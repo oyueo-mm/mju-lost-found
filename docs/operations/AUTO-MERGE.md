@@ -226,15 +226,15 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 | 문서·테스트·스타일(low) | 현재 HEAD `verify` 성공 | `pr-risk.mjs` |
 | 일반 기능·UI/UX·버그·SEO/GEO·성능(medium) | + 현재 HEAD의 medium 이상 독립 검증 기록 | `merge-readiness.mjs` |
 | 개인정보·인증·보안·관리자·DB 스키마(high 앱 변경) | + **high** 독립 검증(심층, 회귀 범위 포함) + `MJU_PREVIEW_ISOLATION=on`(2026-12-12 적용됨) | `merge-guard.mjs` `ownerMergeReasons` |
-| GitHub Actions 워크플로(보호 대상 외, 예: `ci.yml`, 새 워크플로) | + `workflow-audit.mjs` 통과(아래) + high 검증 | `workflow-audit.mjs`, `loadWorkflowAudit` |
+| GitHub Actions 워크플로(보호 대상 외: 새 워크플로 등) | + `workflow-audit.mjs` 통과(아래) + high 검증 | `workflow-audit.mjs`, `loadWorkflowAudit` |
 | 모든 자동 병합 PR 공통 | 최신 `vercel`과의 merge-test 통과(9-3), 선행 PR 병합(9-4), 작성자 `oyueo-mm`, 같은 저장소 브랜치 | `merge-executor.mjs` |
 
 **소유자 병합(그대로 유지):**
 
-- 병합 정책 자체: `OWNER_MERGE_PATHS`(AGENTS.md, CLAUDE.md, CI_CD.md, DELIVERY-POLICY·AUTO-MERGE·PREVIEW-ISOLATION 등), `scripts/ci/`, 보호 워크플로(`merge-guard.yml`, `auto-merge.yml`, `pr-events.yml`, `deploy-preview.yml`, `deploy-production.yml`, `rollback-production.yml`, `dependabot-cleanup.yml`).
+- 병합 정책 자체: `OWNER_MERGE_PATHS`(AGENTS.md, CLAUDE.md, CI_CD.md, DELIVERY-POLICY·AUTO-MERGE·PREVIEW-ISOLATION 등), `scripts/ci/`, 보호 워크플로(`ci.yml`, `merge-guard.yml`, `auto-merge.yml`, `pr-events.yml`, `deploy-preview.yml`, `deploy-production.yml`, `rollback-production.yml`, `dependabot-cleanup.yml`).
 - 권한 확대: `.claude/`, `scripts/cloud|dev|context/`, 워크플로의 새 쓰기 권한·시크릿·환경·self-hosted 러너·특권 트리거(`pull_request_target`, `workflow_run`, `issue_comment`, `schedule` 등)·`actions/*` 밖 새 액션·고정 SHA 아닌 액션·PR 코드 체크아웃.
-- 보안 정책 완화: `ci.yml`의 `verify` 게이트·merge-test 안전장치 제거, `continue-on-error` 추가, `next.config.ts`·`vercel.json`(보안 헤더·CSP). 앱 코드의 보안 변경(`src/proxy.ts`, `src/lib/security/` 등)은 high 앱 변경이라 high 검증으로 자동 병합 대상이다.
-- 비가역 데이터 변경: 이미 있는 마이그레이션의 수정·삭제·이름 변경, 새 마이그레이션의 파괴적 SQL(`DROP`, `TRUNCATE`, `DELETE FROM`, `UPDATE … SET`, 열 타입 변경·이름 변경, `SET NOT NULL`, `GRANT`/`REVOKE`, RLS·정책, `SECURITY DEFINER`), `scripts/db|backup/`. 추가형 마이그레이션(`CREATE TABLE`, `ADD COLUMN`, 인덱스)은 high 검증으로 자동 병합.
+- 보안 정책 완화: `ci.yml` 변경 전부(필수 검사 `verify`와 merge-test 자체라서 보호 워크플로로 둔다. 단계·작업 `if:`, `shell:`, 줄 삭제로 게이트를 비우는 변경을 텍스트 감사로 다 막을 수 없음, PR #81 검증), 다른 워크플로가 게이트 이름(`verify`, `merge-test`, `merge-guard`, 정적으로 읽을 수 없는 `${{ }}` 이름)의 작업을 만드는 것, `continue-on-error` 추가, `next.config.ts`·`vercel.json`(보안 헤더·CSP). 앱 코드의 보안 변경(`src/proxy.ts`, `src/lib/security/` 등)은 high 앱 변경이라 high 검증으로 자동 병합 대상이다.
+- 비가역 데이터 변경: 이미 있는 마이그레이션의 수정·삭제·이름 변경, `scripts/db|backup/`, 그리고 새 마이그레이션 중 **추가형 문장만으로 이뤄지지 않은 것**(허용 목록, 판정 실패 시 소유자). 자동 병합되는 문장은 `CREATE TABLE … (`, `CREATE [UNIQUE] INDEX`, `CREATE TYPE … AS ENUM`, `ALTER TYPE … ADD VALUE`, `ALTER TABLE …`의 `ADD …`·`ALTER COLUMN … DROP NOT NULL|SET DEFAULT`, `BEGIN`/`COMMIT`뿐이다. 나머지(어떤 형태의 `DROP`, `UPDATE`/`DELETE`/`MERGE`/`INSERT`, `RENAME`, 타입 변경, `SET NOT NULL`, 함수·트리거·`DO`, `GRANT`/`REVOKE`/`ROLE`, RLS, 확장)는 소유자다. 주석(`--`, `/* */`)은 빼고 문자열·따옴표 식별자 안의 낱말은 세지 않으며, 달러 인용·닫히지 않은 문자열·주석은 읽지 못한 것으로 보고 소유자에게 넘긴다(`data:migration-unparsed`). 기존 마이그레이션 84개 중 49개가 추가형으로 판정된다(PR #81 실측).
 - 비용·공급망: `package.json`·lockfile(의존성은 소유자 PC의 Production 배포 `npm ci`까지 이어진다), `vercel.json`(크론·함수 설정), Vercel 배포 도구.
 - Production 배포: `production` 브랜치 릴리스 PR과 배포·롤백 워크플로(종전대로).
 - 작성자가 `oyueo-mm`가 아닌 PR(Dependabot 포함), 작업 기록 `approvals` 변경.
@@ -259,6 +259,8 @@ merge-guard 완료(성공) · 30분 schedule · merge-test 완료 → auto-merge
 
 - PR HEAD가 현재 `vercel` 끝을 이미 포함하면(뒤처짐 0) CI가 검사한 트리가 곧 병합 결과이므로 바로 병합한다.
 - 뒤처졌으면 `ci.yml`을 `vercel`에서 merge-test 모드로 실행한다(`workflow_dispatch`, `pr`·`head` 입력). 그 실행은 HEAD를 현재 `vercel` 끝에 로컬로 병합해 같은 품질 게이트(`verify.sh`, 빌드 포함)를 돈다. 검사 이름은 `merge-test #<PR> head=<SHA>`이고 `vercel` 커밋에 붙는다. 실행기는 **그 HEAD와 그 vercel 끝** 조합이 통과했을 때만 병합한다. 사이에 `vercel`이 움직이면 새 조합으로 다시 시험한다.
+- merge-test 성공은 그 검사의 Actions 실행이 `vercel`의 `.github/workflows/ci.yml`을 `workflow_dispatch`로 이 저장소의 그 `vercel` 끝에서 돌린 것일 때만 인정한다(`trustedMergeTestRun`). 다른 워크플로·`pull_request` 실행이 같은 이름의 검사를 만들어도 병합 근거가 되지 않고 다시 시험한다.
+- 병합 API 호출 바로 전에 PR(열림, 같은 HEAD, 대상 `vercel`, Draft 아님)과 `vercel` 끝을 다시 읽는다. 끝이 판정 때와 다르면 병합하지 않고 다음 라운드에서 새 끝으로 다시 판정한다.
 - PR 자체 변경이 바뀌면(새 커밋) 기존 규칙대로 검증 기록이 낡고 재검증이 필요하다. `vercel`만 병합한 커밋은 PR diff가 같을 때 기록을 승계한다(`inheritedRecord`).
 - merge-test 안전장치: HEAD가 이 저장소 브랜치 끝인지 확인(포크 코드 금지), 캐시 저장 안 함(기본 브랜치 캐시 오염 방지), 별도 동시성 그룹(`vercel` push CI를 취소하지 않음), 시크릿 없음·읽기 토큰. `trusted-commit.sh`는 merge-test 실행을 커밋 자체의 CI로 세지 않는다(`event=push`만).
 - 브랜치 갱신(update-branch)은 쓰지 않는다. `claude/*`·기타 브랜치 잠금 Ruleset이 관리자만 Push를 허용하고, App에 우회 권한을 주지 않기 위해서다.
@@ -297,4 +299,5 @@ merge-guard 완료(성공) · 30분 schedule · merge-test 완료 → auto-merge
 
 - GitHub가 `GITHUB_TOKEN`으로 시작한 merge-test 실행의 완료를 `workflow_run`으로 넘겨주는지 확인하지 않았다. 넘겨주지 않으면 실행기는 30분 schedule에서 결과를 읽는다(병합이 최대 30분 늦어질 뿐).
 - `workflow_run` `requested` 이벤트로 새 HEAD를 몇 초 안에 pending 처리하는 동작, 중계 워크플로 경로, App 병합 뒤 Preview 연쇄는 이 PR 병합 뒤 첫 PR에서 확인한다.
-- 병합과 merge-test 사이에 소유자가 손으로 다른 PR을 병합하면 실행기는 다음 실행에서 새 `vercel` 끝으로 다시 시험한다. merge-test 확인과 병합 API 호출 사이 몇 초의 경합은 남는다.
+- 병합과 merge-test 사이에 소유자가 손으로 다른 PR을 병합하면 실행기는 다음 라운드에서 새 `vercel` 끝으로 다시 시험한다. `vercel` 끝 재확인과 병합 API 호출 사이 1초 안팎의 경합은 남는다(병합 API가 base SHA 고정을 지원하지 않음).
+- 워크플로 YAML은 `workflowPolicy.test.ts`가 js-yaml로 파싱해 `${{ }}`가 잘리지 않았는지 검사한다(PR #81 검증에서 ` #`가 주석으로 잘려 `ci.yml`이 무효가 된 사례). js-yaml은 eslint를 통해 설치되는 패키지라 새 의존성을 추가하지 않았다.

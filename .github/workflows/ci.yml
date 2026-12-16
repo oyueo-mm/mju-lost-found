@@ -36,7 +36,8 @@ concurrency:
 jobs:
   verify:
     # the required check is `verify`: only a merge-test run (dispatch with `pr`) gets another name
-    name: ${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}
+    # quoted: unquoted, YAML would cut the plain scalar at ` #` (a comment) and the workflow would be invalid
+    name: "${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

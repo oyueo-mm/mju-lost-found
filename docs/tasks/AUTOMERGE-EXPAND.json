@@ -49,7 +49,7 @@
     { "name": "GITHUB_ACTIONS=true node scripts/ci/merge-executor.mjs (실제 열린 PR 대상 dry run)", "result": "pass" }
   ],
   "verification": {
-    "scope": "high 심층 독립 검증 필요(병합 정책·보호 워크플로 변경이라 소유자 병합 대상)",
+    "scope": "high 심층 독립 검증: b446599 fail 4건(ci.yml·pr-events.yml YAML ` #` 잘림, ci.yml 게이트 약화 감사 누락, 파괴적 SQL 차단 목록 누락) → 수정 커밋 재검증 대기",
     "status": "pending"
   },
   "approvals": [],
@@ -89,10 +89,22 @@
       "why": "권한 확대·보안 완화가 없는 워크플로 변경까지 소유자에게 묻지 않게. 실패 시 닫힘(fail closed)"
     },
     {
+      "what": "ci.yml은 보호 워크플로(소유자 병합), 다른 워크플로는 게이트 이름(verify·merge-test·merge-guard·동적 이름) 작업 금지",
+      "why": "ci.yml이 필수 검사 verify와 merge-test 자체라 if·shell·줄 삭제로 비우는 변경을 텍스트 감사로 다 막을 수 없음(독립 검증 지적). 같은 이름의 검사가 필수 검사를 대신할 수 있음"
+    },
+    {
+      "what": "마이그레이션은 허용 목록(CREATE TABLE/INDEX/ENUM, ADD VALUE, ALTER TABLE ADD·DROP NOT NULL·SET DEFAULT)만 자동, 읽지 못하면 소유자",
+      "why": "차단 목록은 DROP 철자 변형·UPDATE AS·ALTER ROLE 등을 놓침(독립 검증 지적). 기존 84개 중 49개가 추가형으로 판정"
+    },
+    {
+      "what": "merge-test 성공은 vercel ci.yml workflow_dispatch 실행일 때만 인정, 병합 직전 vercel 끝 재확인",
+      "why": "같은 이름 검사 위조 차단, 판정 뒤 base가 움직인 조합 병합 방지(독립 검증 권장)"
+    },
+    {
       "what": "수정된 MJU-FIND-VERIFY 댓글은 통과로 치지 않고, 마이그레이션 수정·삭제·파괴적 SQL은 소유자 병합",
       "why": "자동화가 자신의 검증 기록을 고쳐 우회하지 못하게, 비가역 데이터 변경은 소유자 판단"
     }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-16T07:19:00Z"
+  "updated_at": "2026-12-16T07:38:00Z"
 }

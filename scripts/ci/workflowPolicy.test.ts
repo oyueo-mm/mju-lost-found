@@ -1,8 +1,12 @@
 // Workflow invariants the trust model depends on (docs/CI_CD.md §3, docs/operations/AUTO-MERGE.md §4).
 // Text checks on .github/workflows/*.yml: a change that breaks one of them must be a deliberate, reviewed change here.
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+// js-yaml comes with eslint (already installed for lint); loaded untyped so no new dependency or type package is needed
+const yaml = createRequire(import.meta.url)("js-yaml") as { load: (text: string) => unknown };
 
 const DIR = join(process.cwd(), ".github", "workflows");
 const workflows = readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).map((name) => ({ name, text: readFileSync(join(DIR, name), "utf8") }));
@@ -11,6 +15,29 @@ const code = (t: string) => t.split("\n").filter((l) => !/^\s*#/.test(l)).join("
 describe("workflow policy", () => {
   it.each(workflows)("$name: top-level permissions are explicit", ({ text }) => {
     expect(code(text)).toMatch(/^permissions:/m);
+  });
+
+  // PR #81 verification: an unquoted `${{ ... '#' ... }}` was cut at ` #` by YAML and GitHub rejected the whole file.
+  // Parse every workflow as YAML and require every `${{` to close within the same value.
+  it.each(workflows)("$name: valid YAML with every ${{ }} expression intact", ({ text }) => {
+    const doc = yaml.load(text);
+    const broken: string[] = [];
+    const walk = (v: unknown, at: string) => {
+      if (typeof v === "string") {
+        // every `${{` must be closed before the next one opens (shell text may hold other `}}`, e.g. `${a}}`)
+        if (v.split("${{").slice(1).some((part) => !part.includes("}}"))) broken.push(`${at}: ${v.slice(0, 60)}`);
+      } else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`);
+    };
+    walk(doc, "");
+    expect(broken).toEqual([]);
+  });
+
+  it("the merge-test job name and the PR events relay line survive YAML parsing whole", () => {
+    const ci = yaml.load(workflows.find((w) => w.name === "ci.yml")!.text) as { jobs: { verify: { name: string } } };
+    expect(ci.jobs.verify.name).toBe("${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}");
+    const relay = yaml.load(workflows.find((w) => w.name === "pr-events.yml")!.text) as { jobs: Record<string, { steps: { run?: string }[] }> };
+    const runs = Object.values(relay.jobs).flatMap((j) => j.steps.map((s) => s.run ?? ""));
+    expect(runs.join("\n")).toContain('echo "PR #${PR_NUMBER} ${ACTION}: merge-guard re-judges it from vercel\'s code"');
   });
 
   it.each(workflows)("$name: every external action is pinned to a commit SHA", ({ text }) => {
@@ -47,7 +74,7 @@ describe("workflow policy", () => {
 
   it("ci.yml merge-test: own check name, own concurrency group, same-repository heads only, no cache saved", () => {
     const t = code(workflows.find((w) => w.name === "ci.yml")!.text);
-    expect(t).toContain("name: ${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}");
+    expect(t).toContain(`name: "\${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}"`);
     expect(t).toContain("(inputs.pr && format('merge-test-{0}', inputs.pr))");
     expect(t).toMatch(/git ls-remote --heads origin \| awk '\{print \$1\}' \| grep -qx "\$HEAD_SHA"/);
     expect(t).toContain("cache: ${{ inputs.pr == '' && 'npm' || '' }}");

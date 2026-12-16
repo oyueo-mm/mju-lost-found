@@ -93,6 +93,12 @@ export function planActions(items, ctx) {
 }
 
 /** Pure: the run id and attempt GitHub encodes in an Actions check run's details_url. */
+/** Pure. The Actions run behind a merge-test check: vercel's ci.yml, dispatched on vercel at exactly `tip`. */
+export function trustedMergeTestRun(run, repo, tip) {
+  return Boolean(run) && run.event === "workflow_dispatch" && run.path === ".github/workflows/ci.yml" && run.head_branch === BASE
+    && run.head_sha === tip && run.repository?.full_name === repo && run.head_repository?.full_name === repo;
+}
+
 export const runIdFromCheck = (c) => Number(/\/actions\/runs\/(\d+)/.exec(String(c?.details_url ?? ""))?.[1] ?? 0) || null;
 
 /** Everything planActions needs, read from GitHub (GET only). */
@@ -142,6 +148,13 @@ export async function loadState(repo, gh) {
       const runs = (await ghGetAsync(`repos/${repo}/commits/${tip}/check-runs?check_name=${encodeURIComponent(mergeTestName(it.number, it.head))}&filter=latest`)).check_runs ?? [];
       const mt = runs.filter((c) => c.app?.slug === "github-actions").sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
       mergeTests[it.number] = mt ? { status: mt.status, conclusion: mt.conclusion } : null;
+      // a success counts only when it came from vercel's own ci.yml, dispatched on this tip (PR #81 verification: a
+      // pull_request run whose PR head is the tip could otherwise post a check of that name there); else test again
+      if (mt?.conclusion === "success") {
+        const id = runIdFromCheck(mt);
+        const run = id ? await ghGetAsync(`repos/${repo}/actions/runs/${id}`).catch(() => null) : null;
+        if (!trustedMergeTestRun(run, repo, tip)) mergeTests[it.number] = null;
+      }
     } catch { mergeTests[it.number] = { status: "unknown", conclusion: null }; }
   }
   return { items, ctx: { tip, now: Date.now(), behind, mergeTests, containedBases }, isolation };
@@ -191,6 +204,10 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         else if (a.kind === "merge") {
           const now = await gh.ghGetAsync(`repos/${repo}/pulls/${a.number}`);
           if (now.state !== "open" || now.head?.sha !== a.head || now.base?.ref !== BASE || now.draft) { lines.push(`#${a.number} 건너뜀: 판정 뒤 PR이 바뀜`); continue; }
+          // the tested combination is head + ctx.tip: if vercel moved meanwhile (an owner merge, GitHub auto-merge),
+          // skip; the next round re-reads the tip and tests again
+          const tipNow = (await gh.ghGetAsync(`repos/${repo}/git/ref/heads/${BASE}`)).object?.sha;
+          if (tipNow !== ctx.tip) { lines.push(`#${a.number} 건너뜀: 판정 뒤 vercel이 바뀜(${String(ctx.tip).slice(0, 7)} → ${String(tipNow).slice(0, 7)})`); merged = true; continue; }
           const sha = write.mergePr(repo, a.number, a.head, `Merge pull request #${a.number} from ${now.head.ref}`);
           merges += 1; merged = true;
           lines.push(`${explain(a)} → ${String(sha).slice(0, 7)}`);

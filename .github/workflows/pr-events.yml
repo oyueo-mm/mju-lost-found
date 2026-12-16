@@ -28,4 +28,5 @@ jobs:
         env:
           ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "PR #${PR_NUMBER} ${ACTION}: merge-guard re-judges it from vercel's code"
+        run: |
+          echo "PR #${PR_NUMBER} ${ACTION}: merge-guard re-judges it from vercel's code"

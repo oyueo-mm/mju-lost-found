@@ -19,13 +19,19 @@
  *   - uses an action that is not pinned to a commit SHA, a docker:// action, or (outside GitHub's own actions/*) an
  *     action repository the base does not
  *   - checks out pull request code (head refs, refs/pull/, the fork repository, allow-unsafe-pr-checkout)
- *   - adds `continue-on-error: true` or (ci.yml) drops the required `verify` job or its quality gate step
+ *   - adds `continue-on-error: true`
+ *   - names a job (or any `name:`) after a merge gate: `verify`, `merge-test`, `merge-guard`, or a `${{ }}` name that
+ *     cannot be read statically (a job of any workflow with that check name could stand in for the real gate)
+ *
+ * ci.yml is protected (PR #81 verification): it IS the required `verify` gate and the merge-test, and a step/job `if:`,
+ * a `shell:` or a removed line can hollow it out in ways a text audit cannot rule out.
  */
 
 export const WORKFLOW_DIR = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
-/** Workflows that decide merges, deploy, or close PRs: changing them is changing the policy itself. */
+/** Workflows that gate or decide merges, deploy, or close PRs: changing them is changing the policy itself. */
 export const PROTECTED_WORKFLOWS = new Set([
+  ".github/workflows/ci.yml",
   ".github/workflows/merge-guard.yml",
   ".github/workflows/auto-merge.yml",
   ".github/workflows/pr-events.yml",
@@ -38,18 +44,8 @@ export const PROTECTED_WORKFLOWS = new Set([
 /** Events a workflow change may add without the owner (they run without secrets and with the default read token). */
 export const SAFE_EVENTS = new Set(["pull_request", "push", "workflow_dispatch"]);
 
-/**
- * ci.yml must keep these lines: the required check `verify` and its full quality gate (AUTO-MERGE.md 3-2), and the
- * merge-test safeguards the auto-merge executor relies on (9장): its own check name, same-repository heads only, no
- * cache saved from a merge-test.
- */
-export const CI_REQUIRED = [
-  /^\s{2}verify:\s*$/m,
-  /^\s+run:\s*bash scripts\/ci\/verify\.sh\s*$/m,
-  /^\s{4}name: \$\{\{ inputs\.pr && format\('merge-test #\{0\} head=\{1\}', inputs\.pr, inputs\.head\) \|\| 'verify' \}\}\s*$/m,
-  /^\s+git ls-remote --heads origin \| awk '\{print \$1\}' \| grep -qx "\$HEAD_SHA" \|\| \{/m,
-  /^\s+cache: \$\{\{ inputs\.pr == '' && 'npm' \|\| '' \}\}\s*$/m,
-];
+/** Check names only the protected gates may produce (required check `verify`, the executor's merge-test, the status). */
+export const GATE_NAME = /\b(verify|merge-test|merge-guard)\b/i;
 
 const stripComments = (t) => String(t ?? "").split("\n").map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
 
@@ -136,9 +132,11 @@ export function auditWorkflow(path, base, head, { status = "modified", previous 
   if (/pull_request\.head\.(sha|ref)|refs\/pull\/|head\.repo\.full_name|allow-unsafe-pr-checkout/.test(h)) add("pr-checkout");
   if (count(/continue-on-error:\s*true/g, h) > count(/continue-on-error:\s*true/g, b)) add("continue-on-error");
 
-  if (path === ".github/workflows/ci.yml") {
-    const live = h.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-    for (const re of CI_REQUIRED) if (!re.test(live)) add("ci-gate-removed");
-  }
+  // a job's check name is its `name:` or, without one, its id (2-space key under `jobs:`); step names are included on
+  // purpose (they only err to the owner)
+  const names = [...h.matchAll(/^\s*(?:-\s*)?["']?name["']?\s*:\s*(.*)$/gm)].map((m) => m[1]);
+  const jobIds = [...h.matchAll(/^ {2}["']?([A-Za-z0-9_-]+)["']?\s*:/gm)].map((m) => m[1]);
+  if ([...names, ...jobIds].some((n) => GATE_NAME.test(n))) add("gate-name");
+  if (names.some((n) => n.includes("${{"))) add("dynamic-name");
   return reasons;
 }

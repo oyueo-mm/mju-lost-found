@@ -1,6 +1,5 @@
 // Auto-merge expansion (2026-12-16, docs/operations/AUTO-MERGE.md 9장): workflow audit, irreversible data changes,
 // prerequisite PRs, edited verification records and the executor's plan. Pure functions only: no network, no gh.
-import { execFileSync } from "node:child_process";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { appJwt, appManifest, environmentProblems, installationProblems } from "../../.github/tools/setup/automerge-setup.mjs";
 import { readFileSync } from "node:fs";
@@ -10,7 +9,7 @@ import { auditWorkflow, writeScopes, workflowEvents } from "./workflow-audit.mjs
 import { guardDecision, irreversibleDataChanges, ownerMergeReasons } from "./merge-guard.mjs";
 import { dependsOn, evaluate } from "./merge-readiness.mjs";
 import { findVerification } from "./verification.mjs";
-import { mergeTestName, planActions, postedNotices, runIdFromCheck } from "./merge-executor.mjs";
+import { mergeTestName, planActions, postedNotices, runIdFromCheck, trustedMergeTestRun } from "./merge-executor.mjs";
 
 const SHA = "a".repeat(40);
 const TIP = "c".repeat(40);
@@ -37,11 +36,19 @@ describe("workflow audit (what a workflow change may not do without the owner)",
     const head = baseWf.replace("      - run: npm test\n", `      - run: npm test\n      - run: npm run lint\n      - uses: actions/cache/restore@${"2".repeat(40)}\n        with: { path: x, key: y }\n`);
     expect(auditWorkflow(NEW, baseWf, head)).toEqual([]);
   });
-  it("the current ci.yml passes against itself, and its required gate cannot be removed", () => {
-    expect(auditWorkflow(CI, ciText, ciText)).toEqual([]);
-    expect(auditWorkflow(CI, ciText, ciText.replace("run: bash scripts/ci/verify.sh", "run: bash scripts/ci/verify.sh --skip-build"))).toContain(`workflow:ci-gate-removed:${CI}`);
-    expect(auditWorkflow(CI, ciText, ciText.replace(/git ls-remote --heads origin[^\n]*\n/, "true\n"))).toContain(`workflow:ci-gate-removed:${CI}`);
-    expect(auditWorkflow(CI, ciText, ciText.replace("cache: ${{ inputs.pr == '' && 'npm' || '' }}", "cache: npm"))).toContain(`workflow:ci-gate-removed:${CI}`);
+  it("ci.yml (the required verify gate and the merge-test) is protected: no change to it is auditable", () => {
+    // PR #81 verification: a step/job `if:`, a `shell:` or a removed merge line hollowed the gate out unnoticed
+    expect(auditWorkflow(CI, ciText, ciText)).toEqual([`workflow:protected:${CI}`]);
+    expect(auditWorkflow(CI, ciText, ciText.replace("      - name: Quality gate", "      - name: Quality gate\n        if: github.event_name == 'push'"))).toEqual([`workflow:protected:${CI}`]);
+  });
+  it("another workflow may not produce a gate's check name (it could stand in for verify or the merge-test)", () => {
+    const named = (n: string) => baseWf.replace("  a:\n", `  a:\n    name: ${n}\n`);
+    expect(auditWorkflow(NEW, null, baseWf.replace("  a:\n", "  verify:\n"), { status: "added" }).join(" ")).toMatch(/gate-name/);
+    expect(auditWorkflow(NEW, null, named("verify"), { status: "added" }).join(" ")).toMatch(/gate-name/);
+    expect(auditWorkflow(NEW, null, named("'merge-test #1 head=x'"), { status: "added" }).join(" ")).toMatch(/gate-name/);
+    expect(auditWorkflow(NEW, null, named("Merge-Guard"), { status: "added" }).join(" ")).toMatch(/gate-name/);
+    expect(auditWorkflow(NEW, null, named("${{ matrix.n }}"), { status: "added" }).join(" ")).toMatch(/dynamic-name/);
+    expect(auditWorkflow(NEW, null, named("lint"), { status: "added" })).toEqual([]);
   });
   it("privileged triggers, wider permissions, secrets, environments and runners need the owner", () => {
     const cases: [string, RegExp][] = [
@@ -87,30 +94,52 @@ describe("owner-merge reasons: workflows and irreversible data changes", () => {
   const high = { risk: "high", riskReasons: [] } as never;
   const f = (filename: string, patch = "+x", status = "modified") => ({ filename, patch, status });
   it("an audited, harmless workflow change is not infrastructure once isolation is on", () => {
-    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: [] })).toEqual([]);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(NEW)], isolation: true, workflows: [] })).toEqual([]);
   });
   it("without an audit result, or with any audit reason, it stays the owner's", () => {
-    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true })).toContain(`high:infra:${CI}`);
-    const r = ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: [`workflow:permission+contents:${CI}`] });
-    expect(r).toContain(`workflow:permission+contents:${CI}`);
-    expect(r).toContain(`high:infra:${CI}`);
-    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: ["workflow:unreadable:api"] })).toContain(`high:infra:${CI}`);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(NEW)], isolation: true })).toContain(`high:infra:${NEW}`);
+    const r = ownerMergeReasons(high, { author: "oyueo-mm", files: [f(NEW)], isolation: true, workflows: [`workflow:permission+contents:${NEW}`] });
+    expect(r).toContain(`workflow:permission+contents:${NEW}`);
+    expect(r).toContain(`high:infra:${NEW}`);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(NEW)], isolation: true, workflows: ["workflow:unreadable:api"] })).toContain(`high:infra:${NEW}`);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI)], isolation: true, workflows: [`workflow:protected:${CI}`] })).toContain(`high:infra:${CI}`);
   });
   it("other .github files and scripts/ci stay infrastructure even with a clean workflow audit", () => {
-    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(CI), f("scripts/ci/merge-guard.mjs")], isolation: true, workflows: [] })[0]).toMatch(/^high:infra:scripts\/ci/);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(NEW), f("scripts/ci/merge-guard.mjs")], isolation: true, workflows: [] })[0]).toMatch(/^high:infra:scripts\/ci/);
     expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(".github/dependabot.yml")], isolation: true, workflows: [] })[0]).toMatch(/^high:infra:/);
   });
-  it("destructive or rewritten migrations are the owner's, additive ones are not", () => {
+  it("migrations: only additive statements merge without the owner (allow-list, fail-closed)", () => {
     const mig = "prisma/migrations/20261216_x/migration.sql";
-    expect(irreversibleDataChanges([f(mig, "+CREATE TABLE a (id int);\n+ALTER TABLE a ADD COLUMN b text;", "added")])).toEqual([]);
-    for (const sql of ["DROP TABLE a;", "ALTER TABLE a DROP COLUMN b;", "DELETE FROM a;", "UPDATE \"Post\" SET x = 1;", "TRUNCATE a;", "ALTER TABLE a ALTER COLUMN b TYPE int;", "ALTER TABLE a RENAME COLUMN b TO c;", "GRANT SELECT ON a TO anon;", "ALTER TABLE a ENABLE ROW LEVEL SECURITY;"]) {
-      expect(irreversibleDataChanges([f(mig, `+${sql}`, "added")])).toEqual([`data:destructive-sql:${mig}`]);
+    const add = (sql: string) => irreversibleDataChanges([f(mig, sql.split("\n").map((l) => `+${l}`).join("\n"), "added")]);
+    // what Prisma generates for additive changes
+    for (const sql of [
+      "CREATE TABLE a (id int);\nALTER TABLE a ADD COLUMN b text;",
+      '-- CreateEnum\nCREATE TYPE "Kind" AS ENUM (\'a\', \'b\');',
+      'ALTER TYPE "Kind" ADD VALUE IF NOT EXISTS \'c\';',
+      'CREATE UNIQUE INDEX "x_key" ON "Post"("x");\nCREATE INDEX IF NOT EXISTS "y_idx" ON "Post" USING hnsw ("e" vector_cosine_ops);',
+      'ALTER TABLE "Post" ADD CONSTRAINT "Post_u_fkey" FOREIGN KEY ("u") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "Post" ADD COLUMN "a" TEXT NOT NULL DEFAULT \'drop; table\',\nADD COLUMN "b" INTEGER;',
+      'ALTER TABLE "Post" ALTER COLUMN "a" DROP NOT NULL;\nALTER TABLE "Post" ALTER COLUMN "b" SET DEFAULT 0;',
+      "-- DROP TABLE a (comment only)\n/* DELETE FROM a */\nCREATE TABLE b (id int);",
+    ]) expect(add(sql), sql).toEqual([]);
+    // anything else, in any spelling (PR #81 verification cases included)
+    for (const sql of [
+      "DROP TABLE a;", "ALTER TABLE a DROP COLUMN b;", 'ALTER TABLE "Item" DROP "x";', "DROP\nTABLE a;", "DROP/**/TABLE a;",
+      "DELETE FROM a;", 'UPDATE "Post" SET x = 1;', 'UPDATE "Item" AS i SET x = 1;', "UPDATE ONLY a SET x = 1;", "TRUNCATE a;",
+      "ALTER TABLE a ALTER COLUMN b TYPE int;", "ALTER TABLE a ALTER COLUMN b SET NOT NULL;", "ALTER TABLE a RENAME COLUMN b TO c;",
+      'ALTER TABLE a RENAME "a" TO "b";', "ALTER TYPE k RENAME VALUE 'a' TO 'b';", "ALTER ROLE app BYPASSRLS;",
+      "MERGE INTO a USING b ON a.id = b.id WHEN MATCHED THEN DELETE;", "GRANT SELECT ON a TO anon;", "REVOKE ALL ON a FROM anon;",
+      "ALTER TABLE a ENABLE ROW LEVEL SECURITY;", "ALTER TABLE a ADD COLUMN b int, DROP COLUMN c;", "CREATE EXTENSION x;",
+      "INSERT INTO a VALUES (1);", "CREATE TABLE a AS SELECT * FROM b;", "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW EXECUTE FUNCTION f();",
+    ]) expect(add(sql), sql).toEqual([`data:non-additive-sql:${mig}`]);
+    // not readable for sure → the owner's
+    for (const sql of ["CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;", "DO $x$ BEGIN END $x$;", "CREATE TABLE a (b text DEFAULT 'x);", "/* DROP TABLE a;"]) {
+      expect(add(sql), sql).toEqual([`data:migration-unparsed:${mig}`]);
     }
-    expect(irreversibleDataChanges([f(mig, "+-- DROP TABLE a (comment only)", "added")])).toEqual([]);
     expect(irreversibleDataChanges([f(mig, "+CREATE TABLE a (id int);", "modified")])).toEqual([`data:migration-modified:${mig}`]);
     expect(irreversibleDataChanges([f(mig, "", "removed")])).toEqual([`data:migration-removed:${mig}`]);
     expect(irreversibleDataChanges([{ filename: mig, status: "added" }])).toEqual([`data:migration-unreadable:${mig}`]);
-    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(mig, "+DROP TABLE a;", "added")], isolation: true, workflows: [] })).toContain(`data:destructive-sql:${mig}`);
+    expect(ownerMergeReasons(high, { author: "oyueo-mm", files: [f(mig, "+DROP TABLE a;", "added")], isolation: true, workflows: [] })).toContain(`data:non-additive-sql:${mig}`);
   });
 });
 
@@ -212,6 +241,17 @@ describe("auto-merge executor plan", () => {
     expect(runIdFromCheck({ details_url: "https://github.com/o/r/actions/runs/123/job/456" })).toBe(123);
     expect(runIdFromCheck({ details_url: "https://example.com" })).toBeNull();
   });
+  it("a merge-test success counts only from vercel's ci.yml dispatched on the tip", () => {
+    const repo = "oyueo-mm/mju-lost-found";
+    const ok = { event: "workflow_dispatch", path: ".github/workflows/ci.yml", head_branch: "vercel", head_sha: TIP, repository: { full_name: repo }, head_repository: { full_name: repo } };
+    expect(trustedMergeTestRun(ok, repo, TIP)).toBe(true);
+    expect(trustedMergeTestRun(null, repo, TIP)).toBe(false);
+    expect(trustedMergeTestRun({ ...ok, event: "pull_request" }, repo, TIP)).toBe(false);
+    expect(trustedMergeTestRun({ ...ok, path: ".github/workflows/evil.yml" }, repo, TIP)).toBe(false);
+    expect(trustedMergeTestRun({ ...ok, head_branch: "claude/x" }, repo, TIP)).toBe(false);
+    expect(trustedMergeTestRun({ ...ok, head_sha: SHA }, repo, TIP)).toBe(false);
+    expect(trustedMergeTestRun({ ...ok, head_repository: { full_name: "fork/x" } }, repo, TIP)).toBe(false);
+  });
 });
 
 describe("merge-guard: guard decision with a clean workflow audit and isolation on", () => {
@@ -248,14 +288,5 @@ describe("owner setup for the auto-merge App (pure parts)", () => {
     const [h, p, s] = jwt.split(".");
     expect(JSON.parse(Buffer.from(p, "base64url").toString())).toEqual({ iat: 999_940, exp: 1_000_540, iss: "123" });
     expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(publicKey, Buffer.from(s, "base64url"))).toBe(true);
-  });
-});
-
-describe("this PR's own ci.yml change passes the audit against vercel", () => {
-  it("compared with origin/vercel when available", () => {
-    let base: string | null = null;
-    try { base = execFileSync("git", ["show", `origin/vercel:${CI}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { base = null; }
-    if (base === null) return; // shallow checkout without origin/vercel: the self-comparison above covers the file
-    expect(auditWorkflow(CI, base, ciText)).toEqual([]);
   });
 });
