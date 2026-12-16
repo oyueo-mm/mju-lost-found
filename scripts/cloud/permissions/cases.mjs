@@ -116,6 +116,11 @@ export const cases = [
   R("guard.compound-merge", `echo ok && gh api -X PUT ${REPO}/pulls/3/merge`, "deny"),
   R("guard.setup-apply", "node .github/tools/setup/delivery-setup.mjs --apply", "deny"),
   // ── 9. 계속 보호: Production 배포·롤백·운영 DB ──
+  // 소유자 지시(2026-12-16): 자동 병합 실행기 vercel 실행만 확인 없이, 다른 워크플로·다른 브랜치는 그대로 확인
+  R("guard.wf-automerge-vercel", `gh api -X POST ${REPO}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`, "allow"),
+  R("guard.wf-automerge-branch", `gh api -X POST ${REPO}/actions/workflows/auto-merge.yml/dispatches -f ref=claude/x`, "ask"),
+  R("guard.wf-ci-dispatch", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=vercel`, "ask"),
+  R("guard.wf-prod-api", `gh api -X POST ${REPO}/actions/workflows/deploy-production.yml/dispatches -f ref=vercel`, "deny"),
   R("guard.wf-prod", "gh workflow run deploy-production.yml", "deny"),
   R("guard.wf-rollback", "gh workflow run rollback-production.yml", "deny"),
   R("guard.deploy-prod", "node scripts/deployments/deploy.mjs production --approval-reference X", "ask"),

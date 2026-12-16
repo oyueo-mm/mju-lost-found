@@ -80,8 +80,14 @@ export function admitSearch(
 // request is being handled (it reads the request's headers and sign-in at
 // once); writing happens after the response and never fails the search.
 export function recordSearchDemand(o: SearchObservation): void {
-  const found = searchTermOf(o.q);
-  if (!found || !isSearchBoard(o.board)) return;
+  if (!isSearchBoard(o.board)) return;
+  let found: ReturnType<typeof searchTermOf>;
+  try {
+    found = searchTermOf(o.q);
+  } catch {
+    return; // statistics never fail a search
+  }
+  if (!found) return;
   const task = (async () => {
     try {
       const h = await headers();

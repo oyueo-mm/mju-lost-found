@@ -608,6 +608,42 @@ try {
     return `buttons ≥44px, no overflow (320·다크 390·1440); 알림 link prefilled "${words}" (습득물) and saved; MetricDaily ${JSON.stringify(got)}; no metric holds the words`;
   });
 
+  // 단계 4 G-1·G-2: the home JSON-LD names the operator team and site search, and
+  // /guide opens without signing in, with every internal link answering.
+  await check("guide", "분실물 찾는 법 안내(/guide)와 홈 구조화 데이터, 320/다크 390/1440", async () => {
+    const errors = [];
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      page.on("console", (m) => m.type() === "error" && errors.push(`${profile}: ${m.text()}`));
+      const res = await page.goto(BASE + "/guide", { waitUntil: "networkidle" });
+      expect(res.status() === 200, `${profile} /guide status ${res.status()}`);
+      expect((await page.locator("h1").innerText()) === "명지대학교 분실물 찾는 법", `${profile} h1`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} /guide horizontal overflow ${over}px`);
+      await shot(page, `${profile}-guide`);
+      await ctx.close();
+    }
+    expect(errors.length === 0, `console errors: ${errors.slice(0, 3).join(" | ")}`);
+    const ctx = await context("desktop-1440");
+    const page = await ctx.newPage();
+    await page.goto(BASE + "/guide", { waitUntil: "networkidle" });
+    const links = await page.locator("main a[href^='/']").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+    const statuses = [];
+    for (const href of new Set(links)) statuses.push([href, (await ctx.request.get(BASE + href, { maxRedirects: 0 })).status()]);
+    const broken = statuses.filter(([, s]) => s >= 400);
+    expect(broken.length === 0, `broken guide links ${JSON.stringify(broken)}`);
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+    expect(ld.name === "명지대학교 분실물 센터" && ld.publisher?.name === "명지대학교 분실물 센터 운영팀", `JSON-LD ${JSON.stringify(ld).slice(0, 200)}`);
+    expect(ld.potentialAction?.target?.urlTemplate?.endsWith("/search?q={search_term_string}"), "SearchAction target");
+    // The footer renders its sections twice (desktop columns, mobile menu); one is visible.
+    const footer = await page.locator("footer a[href='/guide']").filter({ visible: true }).count();
+    expect(footer === 1, `visible footer /guide links: ${footer}`);
+    await ctx.close();
+    return `/guide 200 with no overflow or console errors (320·다크 390·1440); links ${statuses.map(([h, s]) => `${h}=${s}`).join(", ")}; home JSON-LD publisher + SearchAction; footer link`;
+  });
+
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();

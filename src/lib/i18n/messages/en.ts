@@ -75,6 +75,7 @@ export const en: Dictionary = {
   "footer.link.privacy": "Privacy policy",
   "footer.link.community": "Community guidelines",
   "footer.link.accountGuide": "Account guide",
+  "footer.link.findGuide": "How to find lost items",
   "footer.link.feedback": "Send feedback",
   "footer.link.organizationGuide": "Organization guide",
 

@@ -77,6 +77,7 @@ const FOOTER_SECTIONS: { titleKey: TranslationKey; links: { href: string; labelK
   {
     titleKey: "footer.section.guide",
     links: [
+      { href: "/guide", labelKey: "footer.link.findGuide" },
       { href: "/account-guide", labelKey: "footer.link.accountGuide" },
       { href: "/organizations/guide", labelKey: "footer.link.organizationGuide" },
       { href: "/feedback", labelKey: "footer.link.feedback" },

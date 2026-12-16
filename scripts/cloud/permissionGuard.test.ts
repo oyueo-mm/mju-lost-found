@@ -84,6 +84,38 @@ describe("permission guard: ask (needs a person)", () => {
   ])("%s", (cmd) => expect(d(cmd)).toBe("ask"));
 });
 
+// 소유자 지시(2026-12-16): auto-merge.yml을 vercel에서 실행하는 요청만 확인 없이. 저장소·워크플로·브랜치가 정확히
+// 일치하고 다른 입력이 없을 때만이며, 다른 워크플로·Production·권한 판정은 그대로다.
+describe("permission guard: auto-merge executor dispatch on vercel only", () => {
+  it.each([
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
+    `gh api ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
+    `gh api --method POST /${R}/actions/workflows/auto-merge.yml/dispatches -F ref=refs/heads/vercel`,
+    `gh api -X POST https://api.github.com/${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --jq .`,
+  ])("allow: %s", (cmd) => expect(d(cmd)).toBe("allow"));
+  it.each([
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=claude/x`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=main`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel -f ref=production`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel -f 'inputs[x]=y'`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches --input body.json`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches`,
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --hostname ghe.example.com`,
+    `gh api -X POST repos/someone/fork/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/12345/dispatches -f ref=vercel`,
+    `gh api -X PUT ${R}/actions/workflows/auto-merge.yml/enable`,
+    `gh api -X PUT ${R}/actions/workflows/auto-merge.yml/disable`,
+    "gh workflow run auto-merge.yml --ref vercel",
+  ])("still ask: %s", (cmd) => expect(d(cmd)).toBe("ask"));
+  it.each([
+    `gh api -X POST ${R}/actions/workflows/deploy-production.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/rollback-production.yml/dispatches -f ref=vercel`,
+    `gh api -X PATCH ${R}/actions/variables/MJU_AUTOMERGE -f value=on`,
+  ])("still deny: %s", (cmd) => expect(d(cmd)).toBe("deny"));
+});
+
 describe("permission guard: allow (safe, decided by behaviour)", () => {
   it.each([
     `gh api ${R}/pulls/10`,

@@ -1,9 +1,7 @@
 import { fmt, Group, Note, State } from "@/components/admin/dashboard/primitives";
 import { RETURN_ROUTE_LABELS, RETURN_ROUTES } from "@/lib/posts/returnRouteCodes";
 import {
-  RETURN_ROUTE_MIN_DAYS,
   RETURN_ROUTE_MIN_ROW,
-  routePeriodShown,
   routeRowShown,
   routeTotal,
   type ReturnRouteReport,
@@ -13,9 +11,10 @@ import {
 // 반환 경로 (R-2) inside 물품 반환·기관 운영: how items changed hands, as told
 // (optionally) by authors right after marking a post done on its page.
 // Counts only; staff answers are shown only to viewers who may see every
-// admin's activity (the same boundary as 관리자 페이지뷰). Short periods and
-// rows of a few answers are hidden (lib/metrics/returnRoutes.ts) so an answer
-// cannot be traced back to a post through its public completion date.
+// admin's activity (the same boundary as 관리자 페이지뷰). Counts cover only
+// finished Monday-to-Sunday weeks and rows of a few answers are hidden
+// (lib/metrics/returnRoutes.ts) so an answer cannot be traced back to a post
+// through its public completion date.
 
 function share(n: number, total: number) {
   return total >= 20 ? ` (${Math.round((n / total) * 100)}%)` : "";
@@ -50,17 +49,9 @@ function Column({ counts }: { counts: RouteCounts }) {
   );
 }
 
-export function ReturnRouteView({
-  report,
-  from,
-  until,
-  showStaff,
-}: {
-  report: ReturnRouteReport | null;
-  from: string;
-  until: string;
-  showStaff: boolean;
-}) {
+const lastDay = (until: string) => new Date(Date.parse(`${until}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+export function ReturnRouteView({ report, until, showStaff }: { report: ReturnRouteReport | null; until: string; showStaff: boolean }) {
   // outside the admin-activity boundary, the first day is judged by member answers only
   const since = report ? (showStaff ? report.since : report.memberSince) : null;
   const measured = !!since && since < until;
@@ -86,7 +77,7 @@ export function ReturnRouteView({
           <li>완료 직후 한 번 묻는 선택 질문이라 답하지 않은 완료는 들어가지 않습니다. 비율은 답한 수 안에서의 비율이며(20건 이상일 때), 전체 반환의 비율이 아닙니다.</li>
           <li>게시글이나 계정과 연결하지 않고 날짜별 횟수만 저장합니다. 답을 되돌릴 수 없으므로 완료를 취소해도 횟수는 남습니다.</li>
           <li>
-            답한 사람을 짐작할 수 없도록 조회 기간이 {RETURN_ROUTE_MIN_DAYS}일 이상일 때만 표를 보이고, 응답이 {RETURN_ROUTE_MIN_ROW}건 미만인 줄은 숫자를 가립니다.
+            답한 사람을 짐작할 수 없도록 조회 기간 안의 끝난 주(월~일)만 주 단위로 합산합니다. 진행 중인 이번 주와 기간 양 끝의 일부 주는 빠지며, 응답이 {RETURN_ROUTE_MIN_ROW}건 미만인 줄은 숫자를 가립니다.
           </li>
           <li>운영 측(관리 권한이 있는 계정) 답은 관리자 활동 전체 조회 권한이 있을 때만 보입니다.</li>
         </ul>
@@ -98,9 +89,9 @@ export function ReturnRouteView({
         <p className="text-xs text-muted-foreground">
           <State kind="unmeasured" /> {since ? `${since}부터 집계합니다.` : "아직 응답이 없거나 이 기능 배포 전 기간입니다."}
         </p>
-      ) : !routePeriodShown(from, until) ? (
+      ) : !report.window ? (
         <p data-return-route-short className="text-xs text-muted-foreground">
-          조회 기간이 {RETURN_ROUTE_MIN_DAYS}일 이상일 때만 보입니다. 짧은 기간에서는 답한 사람을 짐작할 수 있어 표를 숨깁니다.
+          조회 기간 안에 끝난 주(월~일)가 없어 보이지 않습니다. 답한 사람을 짐작할 수 없도록 끝난 주 단위로만 합산합니다.
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -125,7 +116,9 @@ export function ReturnRouteView({
               ))}
             </tbody>
           </table>
-          <p className="mt-1 text-[11px] text-muted-foreground">{since}부터 집계</p>
+          <p data-return-route-window className="mt-1 text-[11px] text-muted-foreground">
+            {report.window.from} ~ {lastDay(report.window.until)} 끝난 {report.window.weeks}주 합계 · {since}부터 집계
+          </p>
         </div>
       )}
     </Group>

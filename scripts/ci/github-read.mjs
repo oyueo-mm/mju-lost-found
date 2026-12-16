@@ -9,6 +9,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { pickInheritable, samePrChange } from "./verification.mjs";
+import { dependsOn } from "./merge-readiness.mjs";
 
 export const DEFAULT_REPO = "oyueo-mm/mju-lost-found";
 const execFileAsync = promisify(execFile);
@@ -84,7 +85,16 @@ export async function loadPr(repo, n) {
   // Anyone can comment on a public repository: if not every comment was read, a later owner `fail` record could be
   // missing, so the verification is treated as unreadable (merge-readiness: waiting, never ready).
   const commentsComplete = comments.length < COMMENT_PAGES * 100 && comments.length >= (Number.isInteger(pr.comments) ? pr.comments : 0);
-  return { pr, files, checkRuns: checkRunsPage.check_runs ?? [], comments, reviews, commentsComplete, inherited: commentsComplete ? await inheritedRecord(repo, pr, comments) : null };
+  // prerequisite PRs named in the body (merge-readiness.dependsOn); a read error is reported, never treated as merged
+  const dependencies = await Promise.all(dependsOn(pr.body, pr.number).map(async (number) => {
+    try {
+      const d = await ghGetAsync(`repos/${repo}/pulls/${number}`);
+      return { number, state: d.state, merged: d.merged === true };
+    } catch {
+      return { number, error: true };
+    }
+  }));
+  return { pr, files, checkRuns: checkRunsPage.check_runs ?? [], comments, reviews, commentsComplete, dependencies, inherited: commentsComplete ? await inheritedRecord(repo, pr, comments) : null };
 }
 
 export const COMMENT_PAGES = 30;

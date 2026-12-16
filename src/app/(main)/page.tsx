@@ -8,22 +8,11 @@ import { LandingStats } from "@/components/home/landing/LandingStats";
 import { CampusPartners } from "@/components/home/CampusPartners";
 import { RecentPostsSections } from "@/components/home/RecentPostsSections";
 import { getTranslator } from "@/lib/i18n/server";
-import { ENGLISH_SITE_NAME, KOREAN_SITE_NAME } from "@/lib/brand";
-import { PRODUCTION_HOST } from "@/lib/devstats/vercelDeployment.mjs";
+import { siteSchemaJson } from "@/lib/siteSchema";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
-const siteData = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: KOREAN_SITE_NAME,
-  alternateName: ENGLISH_SITE_NAME,
-  description: "명지대학교 교내 분실물·습득물을 한곳에서 조회하고 등록·관리하는 서비스",
-  inLanguage: "ko",
-  url: `https://${PRODUCTION_HOST}/`,
-}).replace(/</g, "\\u003c");
-
-const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteData }} />;
+const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteSchemaJson() }} />;
 
 // Home. Public, no auth gate: the session only decides what follows the
 // first screen.

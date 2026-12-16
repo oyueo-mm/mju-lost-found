@@ -76,6 +76,7 @@ export const mn: Dictionary = {
   "footer.link.privacy": "Нууцлалын бодлого",
   "footer.link.community": "Нийгэмлэгийн дүрэм",
   "footer.link.accountGuide": "Бүртгэлийн заавар",
+  "footer.link.findGuide": "Гээсэн эд зүйлээ хайх заавар",
   "footer.link.feedback": "Санал хүсэлт илгээх",
   "footer.link.organizationGuide": "Байгууллагад зориулсан заавар",
 
