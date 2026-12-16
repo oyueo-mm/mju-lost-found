@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { bucketSpan } from "@/lib/metrics/report";
-import { NEW_MEMBER_DAYS, RETURN_WINDOW_DAYS, retentionExclusions, windowNote, type UserReport } from "@/lib/metrics/userReport";
+import { LONG_RETURN_WINDOW_DAYS, NEW_MEMBER_DAYS, RETURN_WINDOW_DAYS, retentionExclusions, windowNote, type Retention, type UserReport } from "@/lib/metrics/userReport";
 import { BarList, GroupedBarChart, LineChart, StackedBarChart } from "@/components/admin/StatsCharts";
 import { More, Section, StatTile, Unmeasured } from "@/components/admin/StatsBlocks";
 import { AlertIcon } from "@/components/icons";
@@ -33,8 +33,27 @@ export function UserStatsView({ report }: { report: UserReport }) {
   const avgByDow = activity.memberDaysByDow.map((n, i) => (activity.daysByDow[i] ? Math.round((n / activity.daysByDow[i]) * 10) / 10 : null));
   // the last period runs to today, so its count is still growing
   const inProgress = range.until > report.today;
-  const ret = activity.retention;
-  const retValue = !ret ? "-" : ret.eligible ? pct(ret.returned, ret.eligible) : ret.pending ? <Unmeasured text="집계 대기" /> : <Unmeasured />;
+  const retentionCard = (ret: Retention | null, windowDays: number) => (
+    <Card
+      key={windowDays}
+      title={`가입 후 ${windowDays}일 내 재방문`}
+      value={!ret ? "-" : ret.eligible ? pct(ret.returned, ret.eligible) : ret.pending ? <Unmeasured text="집계 대기" /> : <Unmeasured />}
+      sub={
+        ret ? (
+          <>
+            {ret.eligible ? `${fmt(ret.returned)}명 / 산출 가능 ${fmt(ret.eligible)}명` : "산출 가능한 가입자 없음"} (기간 가입 {fmt(ret.cohort)}명)
+            {retentionExclusions(ret).map((t) => (
+              <span key={t} className="block">
+                제외: {t}
+              </span>
+            ))}
+          </>
+        ) : (
+          "이 기간 가입자 없음"
+        )
+      }
+    />
+  );
   const unmeasuredWhy = activity.expiredInRange
     ? `${activity.since}부터 기록했고, ${activity.retainedFrom} 이전 기록은 보관기한(400일)이 지나 삭제되었을 수 있어 미측정입니다(0명이 아님).`
     : `${activity.since}부터 기록해 그 전은 미측정입니다(0명이 아님).`;
@@ -191,24 +210,8 @@ export function UserStatsView({ report }: { report: UserReport }) {
                   value={activity.repeat ? pct(activity.repeat.multiDay, activity.repeat.active) : "-"}
                   sub={activity.repeat ? `${fmt(activity.repeat.multiDay)}명 / 기간 활성 ${fmt(activity.repeat.active)}명` : undefined}
                 />
-                <Card
-                  title={`가입 후 ${RETURN_WINDOW_DAYS}일 내 재방문`}
-                  value={retValue}
-                  sub={
-                    ret ? (
-                      <>
-                        {ret.eligible ? `${fmt(ret.returned)}명 / 산출 가능 ${fmt(ret.eligible)}명` : "산출 가능한 가입자 없음"} (기간 가입 {fmt(ret.cohort)}명)
-                        {retentionExclusions(ret).map((t) => (
-                          <span key={t} className="block">
-                            제외: {t}
-                          </span>
-                        ))}
-                      </>
-                    ) : (
-                      "이 기간 가입자 없음"
-                    )
-                  }
-                />
+                {retentionCard(activity.retention, RETURN_WINDOW_DAYS)}
+                {retentionCard(activity.retention30, LONG_RETURN_WINDOW_DAYS)}
               </div>
             </div>
           </>

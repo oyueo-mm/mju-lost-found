@@ -246,7 +246,12 @@ describe("사용자 통계: 재방문 (B1)", () => {
     ];
     activity = [...active(1, "2026-10-16", "2026-10-20"), ...active(2, "2026-10-17"), ...active(4, "2026-10-18")];
     const r = await loadUserReport({ from: "2026-10-01", until: "2026-11-01", unit: "day" }, { now: NOW });
-    expect(r.activity.retention).toEqual({ cohort: 6, eligible: 3, returned: 1, pending: 1, beforeCollection: 2, expired: 0, withdrawn: 0, nextReadyDay: "2026-11-06" });
+    expect(r.activity.retention).toEqual({ windowDays: 7, cohort: 6, eligible: 3, returned: 1, pending: 1, beforeCollection: 2, expired: 0, withdrawn: 0, nextReadyDay: "2026-11-06" });
+    // U-4: the same cohort over 30 days -- nothing is over yet on 10-31
+    expect(r.activity.retention30).toEqual({ windowDays: 30, cohort: 6, eligible: 0, returned: 0, pending: 4, beforeCollection: 2, expired: 0, withdrawn: 0, nextReadyDay: "2026-11-15" });
+    expect(retentionExclusions(r.activity.retention30!)[0]).toBe("집계 대기 4명(30일이 아직 안 지남, 2026-11-15부터 산출)");
+    const month = await loadUserReport({ from: "2026-10-01", until: "2026-11-01", unit: "day" }, { now: new Date("2026-11-30T03:00:00Z") });
+    expect(month.activity.retention30).toMatchObject({ eligible: 4, returned: 1, pending: 0, beforeCollection: 2, nextReadyDay: null });
     expect(retentionExclusions(r.activity.retention!)).toEqual([
       "집계 대기 1명(7일이 아직 안 지남, 2026-11-06부터 산출)",
       "미측정 2명(재방문 기간에 활동 기록 시작 전 날짜 포함)",

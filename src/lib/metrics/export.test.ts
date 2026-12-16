@@ -195,7 +195,7 @@ describe("운영 통계 내보내기", () => {
       accounts: { total: 6, current: 5, available: 4, deactivated: 1, withdrawn: 1, onboarded: 3, notOnboarded: 1, admins: 1, suspended: 0, external: 0 },
       signups: { inRange: 3, perBucket: [1, 2, 0], cumulative: [4, 6, 6], byHour: Array.from({ length: 24 }, (_, h) => (h === 21 ? 3 : 0)), byDow: [0, 0, 1, 2, 0, 0, 0], peakDay: { day: "2026-10-15", n: 2 }, peakDow: { dow: 3, n: 2 }, peakHour: { hour: 21, n: 3 } },
       withdrawals: { inRange: 1, perBucket: [0, 0, 1] },
-      activity: { since: "2026-10-15 03:35", retainedFrom: "2025-09-11", expiredInRange: false, coverage: "partial", perBucketCoverage: ["none", "partial", "full"], refDay: "2026-10-16", windows: { dau: "full", wau: "partial", mau: "partial" }, dau: 2, wau: 3, mau: 3, unique: 3, perBucket: [null, 2, 2], newPerBucket: [null, 1, 1], existingPerBucket: [null, 1, 1], memberDaysByDow: [0, 0, 0, 2, 2, 0, 0], daysByDow: [0, 0, 0, 1, 1, 0, 0], repeat: { active: 3, multiDay: 1 }, retention: { cohort: 3, eligible: 0, returned: 0, pending: 2, beforeCollection: 1, expired: 0, nextReadyDay: "2026-10-23" } },
+      activity: { since: "2026-10-15 03:35", retainedFrom: "2025-09-11", expiredInRange: false, coverage: "partial", perBucketCoverage: ["none", "partial", "full"], refDay: "2026-10-16", windows: { dau: "full", wau: "partial", mau: "partial" }, dau: 2, wau: 3, mau: 3, unique: 3, perBucket: [null, 2, 2], newPerBucket: [null, 1, 1], existingPerBucket: [null, 1, 1], memberDaysByDow: [0, 0, 0, 2, 2, 0, 0], daysByDow: [0, 0, 0, 1, 1, 0, 0], repeat: { active: 3, multiDay: 1 }, retention: { windowDays: 7, cohort: 3, eligible: 0, returned: 0, pending: 2, beforeCollection: 1, expired: 0, nextReadyDay: "2026-10-23" }, retention30: { windowDays: 30, cohort: 3, eligible: 0, returned: 0, pending: 2, beforeCollection: 1, expired: 0, nextReadyDay: "2026-11-15" } },
       hourly: { memberPvSince: null, memberPvCoverage: "none", memberPv: null, memberPvTotal: null, loginSince: null, loginCoverage: "none", logins: null, loginTotal: null },
       participation: { posters: 2, chatters: 1, activeWithPost: 1, activeWithChat: 1, newSignups: 3, newActive: 2, newBeforeCollection: 1, newPosted: 1, newChatted: 0 },
     } as unknown as import("./userReport").UserReport;
@@ -209,6 +209,11 @@ describe("운영 통계 내보내기", () => {
     expect([summary["가입 회원 (현재, 탈퇴 제외)"], summary["이용 가능 회원"], summary["비활성화 회원"]]).toEqual([5, 4, 1]);
     // B1: no sign-up judged yet -> 집계 대기 (not 0, not 미측정), reasons apart
     expect(summary["가입 후 7일 내 재방문"]).toBe("집계 대기");
+    // U-4: the 30-day window follows with its own rows
+    expect(summary["가입 후 30일 내 재방문"]).toBe("집계 대기");
+    const titles = u.tables[0].rows.map((r) => r[0]);
+    expect(titles.indexOf("가입 후 30일 내 재방문")).toBeGreaterThan(titles.indexOf("가입 후 7일 내 재방문"));
+    expect(u.tables[0].rows.find((r) => r[0] === "  제외: 집계 대기" && String(r[2]).includes("2026-11-15"))?.[2]).toBe("30일이 아직 안 지남 · 2026-11-15부터 산출");
     expect([summary["  제외: 집계 대기"], summary["  제외: 미측정(기록 시작 전)"], summary["  제외: 미측정(보관기한 경과)"]]).toEqual([2, 1, 0]);
     const basis = Object.fromEntries(u.tables[0].rows.map((r) => [r[0], r[2]]));
     expect(basis["WAU"]).toBe("기준일 포함 7일 · 부분 측정(2026-10-15 03:35부터만 기록)");
