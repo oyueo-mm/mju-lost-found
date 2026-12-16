@@ -10,7 +10,6 @@ import {
   applyRecommendationMinimum,
   rankRecommendationCandidates,
   RECOMMENDATION_MIN_AI_SIMILARITY,
-  RECOMMENDATION_POOL_K,
   RECOMMENDATION_PROXIMITY_WEIGHTS,
   RECOMMENDATION_RANKING_ID,
   RECOMMENDATION_TOP_K,
@@ -50,7 +49,7 @@ const TOP_K = RECOMMENDATION_TOP_K;
 // old-shape row during a rolling deploy.
 //
 // M-6: `scale` now holds RECOMMENDATION_RANKING_ID -- the D3 scale id plus
-// the proximity/pool settings -- so a ranking ordered by an older rule is a
+// the proximity settings -- so a ranking ordered by an older rule is a
 // miss too and is recomputed lazily the same way.
 type CachedRanking = { scale: string; ranking: RankedCandidate[] };
 
@@ -110,14 +109,13 @@ export async function invalidateRecommendationCache(sourceType: PostType, source
 // (scripts/ai-eval-seed/evaluate.ts) can measure this exact ranking
 // without writing to MatchCandidateCache.
 //
-// M-6: each signal's pool is RECOMMENDATION_POOL_K (wider than the TOP_K
-// shown) and the pool is ordered by rankRecommendationCandidates() -- D3
-// plus a small campus/date proximity adjustment, scores still plain D3.
-// The offline benchmark (scripts/ai-eval-seed/offline/) runs the same
-// function on the 249-post set.
+// M-6: the pool is ordered by rankRecommendationCandidates() -- D3 plus a
+// small campus/date proximity adjustment among the candidates at or above
+// the display minimum, scores still plain D3. The offline benchmark
+// (scripts/ai-eval-seed/offline/) runs the same function on the 249-post set.
 export async function computeRecommendationRanking(sourceType: PostType, sourceId: number): Promise<RankedCandidate[]> {
   const [textRanked, imageRanked] = await Promise.all([
-    findSimilarPosts(sourceType, sourceId, RECOMMENDATION_POOL_K).catch((error) => {
+    findSimilarPosts(sourceType, sourceId, TOP_K).catch((error) => {
       // Expected, not exceptional -- see findSimilarPosts()'s own comment:
       // a post can legitimately have no text embedding yet. Any other
       // error is a real failure and should still surface.
@@ -126,7 +124,7 @@ export async function computeRecommendationRanking(sourceType: PostType, sourceI
     }),
     // findSimilarPostsByImage() never throws for a missing source
     // imageEmbedding (most posts have no image) -- it just returns [].
-    findSimilarPostsByImage(sourceType, sourceId, RECOMMENDATION_POOL_K),
+    findSimilarPostsByImage(sourceType, sourceId, TOP_K),
   ]);
 
   const pool = candidatePool(textRanked, imageRanked);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AI_SIMILARITY_SCALE_ID, aiSimilarity } from "@/lib/ai/rankFusion";
-import { RECOMMENDATION_POOL_K, RECOMMENDATION_RANKING_ID } from "./ranking";
+import { RECOMMENDATION_RANKING_ID } from "./ranking";
 
 const lostPost = { findMany: vi.fn() };
 const foundPost = { findMany: vi.fn() };
@@ -196,17 +196,8 @@ describe("findPostRecommendations", () => {
     expect(foundPost.findMany).not.toHaveBeenCalled();
   });
 
-  // M-6: a wider per-signal pool, ordered with the campus/date proximity
-  // adjustment; the displayed score stays plain D3.
-  it("asks each signal for the wider M-6 pool", async () => {
-    findSimilarPosts.mockResolvedValueOnce([]);
-
-    await findPostRecommendations("lost", 1);
-
-    expect(findSimilarPosts).toHaveBeenCalledWith("lost", 1, RECOMMENDATION_POOL_K);
-    expect(findSimilarPostsByImage).toHaveBeenCalledWith("lost", 1, RECOMMENDATION_POOL_K);
-  });
-
+  // M-6: the pool is ordered with the campus/date proximity adjustment; the
+  // displayed score stays plain D3.
   it("orders a same-campus, same-week candidate above a slightly closer text match on the other campus, keeping D3 scores", async () => {
     findSimilarPosts.mockResolvedValueOnce([
       { id: 5, score: 0.8 },
@@ -224,6 +215,22 @@ describe("findPostRecommendations", () => {
     expect(d3(0.72, null)).toBeGreaterThan(d3(0.7, null));
     expect(result.map((r) => r.id)).toEqual([6, 5]);
     expect(result.map((r) => r.score)).toEqual([d3(0.7, null), d3(0.72, null)]);
+  });
+
+  it("still shows an other-campus candidate above the minimum when same-campus ones are all below it", async () => {
+    const ids = [5, 6, 7, 8, 9, 10];
+    findSimilarPosts.mockResolvedValueOnce(ids.map((id) => ({ id, score: 0.7 })));
+    const context = { sourceCampus: "인문캠퍼스", sourceEventDate: "2026-12-01" };
+    findCandidateCosines.mockResolvedValueOnce([
+      { id: 5, text: 0.63, image: null, campus: "자연캠퍼스", eventDate: "2026-12-01", ...context },
+      ...[6, 7, 8, 9, 10].map((id) => ({ id, text: 0.57, image: null, campus: "인문캠퍼스", eventDate: "2026-12-01", ...context })),
+    ]);
+    foundPost.findMany.mockResolvedValueOnce([row({ id: 5 })]);
+
+    const result = await findPostRecommendations("lost", 1);
+
+    expect(d3(0.57, null)).toBeLessThan(RECOMMENDATION_MIN_AI_SIMILARITY);
+    expect(result.map((r) => r.id)).toEqual([5]);
   });
 
   it("keeps the plain D3 order when campus and dates are unknown", async () => {

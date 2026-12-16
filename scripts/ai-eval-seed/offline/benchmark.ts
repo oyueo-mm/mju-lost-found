@@ -8,13 +8,13 @@
 // --grid: M-6 근접도 가중치 후보 전체를 돌려 표로 보여 준다(채택 판단용).
 import { readFile, writeFile } from "node:fs/promises";
 
-import { RECOMMENDATION_PROXIMITY_WEIGHTS, RECOMMENDATION_POOL_K } from "@/lib/recommendation/ranking";
+import { RECOMMENDATION_PROXIMITY_WEIGHTS, RECOMMENDATION_TOP_K } from "@/lib/recommendation/ranking";
 import type { ProximityWeights } from "@/lib/recommendation/ranking";
 import { loadCorpus } from "./corpus";
 import { evaluateVariant, rankChanges, type Variant, type VariantResult } from "./evaluate-core";
 
 const BASELINE: Variant = { name: "baseline(D3)", poolK: 5, weights: null };
-const CURRENT: Variant = { name: "current-app", poolK: RECOMMENDATION_POOL_K, weights: RECOMMENDATION_PROXIMITY_WEIGHTS };
+const CURRENT: Variant = { name: "current-app", poolK: RECOMMENDATION_TOP_K, weights: RECOMMENDATION_PROXIMITY_WEIGHTS };
 
 function grid(): Variant[] {
   const out: Variant[] = [];

@@ -28,10 +28,11 @@ export function applyRecommendationMinimum(ranking: RankedCandidate[]): RankedCa
 
 // M-6 습득 시각·장소 근접도. 화면의 "AI 유사도"(D3)와 추천 최소값 판정은 바꾸지
 // 않고 후보의 *순서*에만 작은 가감점을 더한다. 값은 M-1 오프라인 벤치마크
-// 전후 비교로 정했다(docs/ai-eval-seed/offline-m1-m6.md: 249개 R@5 0.955 →
-// 0.964, MRR 0.877 → 0.900, 나빠진 쌍 0). 같은 장소 가점과 "습득일이 분실일보다
-// 앞섬" 감점도 평가했으나 효과가 없거나(같은 장소) 실제 이용에서 위험해(분실을
-// 늦게 알아챈 사람은 알아챈 날을 적는다) 넣지 않았다.
+// 전후 비교로 정했다(docs/ai-eval-seed/offline-m1-m6.md: 249개 Top-1 0.813 →
+// 0.830, MRR 0.877 → 0.888, R@5·표시 재현율 그대로, 나빠진 쌍 0). 후보 풀을
+// 넓히는 것, 같은 장소 가점, "습득일이 분실일보다 앞섬" 감점도 평가했으나
+// 효과가 없거나(풀·같은 장소) 실제 이용에서 위험해(분실을 늦게 알아챈 사람은
+// 알아챈 날을 적는다) 넣지 않았다.
 export type ProximityContext = {
   campus: string | null;
   // 분실/습득 날짜(KST, "YYYY-MM-DD"). 모르면 null -- 시각 가점 없음.
@@ -49,14 +50,11 @@ export type ProximityWeights = {
 
 // 앱이 쓰는 값. null 이면 근접도 미적용(D3 순서 그대로).
 export const RECOMMENDATION_PROXIMITY_WEIGHTS: ProximityWeights | null = { differentCampus: -0.1, withinWindow: 0.03, windowDays: 7 };
-// 신호별(텍스트·이미지) 후보 풀 크기. 근접도가 순서를 바꿀 여지를 주려고 화면
-// 개수(5)보다 넓게 뽑는다. pgvector LIMIT 만 바뀌고 쿼리 수는 같다.
-export const RECOMMENDATION_POOL_K = 10;
 
 // 추천 캐시(MatchCandidateCache)에 적는 순위 계산 식별자. D3 척도나 근접도
 // 설정이 바뀌면 값이 달라져 이전 캐시 행은 읽을 때 자연히 무효(재계산)가 된다.
 export const RECOMMENDATION_RANKING_ID = RECOMMENDATION_PROXIMITY_WEIGHTS
-  ? `${AI_SIMILARITY_SCALE_ID}|m6:campus=${RECOMMENDATION_PROXIMITY_WEIGHTS.differentCampus}:window=${RECOMMENDATION_PROXIMITY_WEIGHTS.withinWindow}/${RECOMMENDATION_PROXIMITY_WEIGHTS.windowDays}:pool=${RECOMMENDATION_POOL_K}`
+  ? `${AI_SIMILARITY_SCALE_ID}|m6:campus=${RECOMMENDATION_PROXIMITY_WEIGHTS.differentCampus}:window=${RECOMMENDATION_PROXIMITY_WEIGHTS.withinWindow}/${RECOMMENDATION_PROXIMITY_WEIGHTS.windowDays}`
   : AI_SIMILARITY_SCALE_ID;
 
 const DAY_MS = 86_400_000;
@@ -84,6 +82,11 @@ export type RecommendationCandidate = CandidateCosines & { context?: ProximityCo
 // weights 나 source 가 없으면 D3 순서(rankByAiSimilarity) 그대로다. 있으면
 // D3 + 근접도 가감점 순으로 정렬하되, 돌려주는 score 는 언제나 가감점 없는
 // D3 다(화면 표시·최소값 판정은 그대로).
+//
+// 순서를 바꾸는 것은 최소값(RECOMMENDATION_MIN_AI_SIMILARITY) 이상인
+// 후보끼리뿐이다. 최소값 미만 후보는 언제나 그 뒤에 D3 순서로 붙는다 --
+// 그렇지 않으면 캠퍼스·날짜 가점을 받은 최소값 미만 후보들이 상위 topK 를
+// 차지해, 읽을 때 최소값으로 걸러진 뒤 보여 줄 수 있던 추천까지 사라진다.
 export function rankRecommendationCandidates(
   sourceType: "lost" | "found",
   source: ProximityContext | null,
@@ -94,7 +97,9 @@ export function rankRecommendationCandidates(
   const ranked = rankByAiSimilarity(candidates);
   if (!weights || !source) return ranked.slice(0, topK);
   const contextById = new Map(candidates.map((c) => [c.id, c.context]));
-  return ranked
+  const shown = ranked.filter((r) => r.score >= RECOMMENDATION_MIN_AI_SIMILARITY);
+  const hidden = ranked.filter((r) => r.score < RECOMMENDATION_MIN_AI_SIMILARITY);
+  const reordered = shown
     .map((r, index) => {
       const context = contextById.get(r.id);
       const adjustment = context
@@ -105,6 +110,6 @@ export function rankRecommendationCandidates(
       return { ...r, index, orderScore: r.score + adjustment };
     })
     .sort((a, b) => b.orderScore - a.orderScore || a.index - b.index)
-    .slice(0, topK)
     .map(({ id, score }) => ({ id, score }));
+  return [...reordered, ...hidden].slice(0, topK);
 }

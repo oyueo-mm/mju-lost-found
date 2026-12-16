@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { aiSimilarity, AI_SIMILARITY_SCALE_ID } from "@/lib/ai/rankFusion";
 import {
+  applyRecommendationMinimum,
   proximityAdjustment,
+  RECOMMENDATION_MIN_AI_SIMILARITY,
   rankRecommendationCandidates,
-  RECOMMENDATION_POOL_K,
   RECOMMENDATION_PROXIMITY_WEIGHTS,
   RECOMMENDATION_RANKING_ID,
-  RECOMMENDATION_TOP_K,
   type ProximityWeights,
 } from "./ranking";
 
@@ -70,6 +70,32 @@ describe("rankRecommendationCandidates", () => {
     expect(rankRecommendationCandidates("found", at("인문캠퍼스", "2026-12-10"), lostCandidates, W).map((c) => c.id)).toEqual([8, 7]);
   });
 
+  it("never lets below-minimum candidates push a shown candidate out of the top K", () => {
+    // Other campus D3 ≈ 0.42 (shown) vs five same-campus, same-day D3 ≈ 0.33
+    // (below the 0.35 minimum even though their order score is higher).
+    const pool = [
+      { id: 1, text: 0.63, image: null, context: at("자연캠퍼스", "2026-12-10") },
+      ...[2, 3, 4, 5, 6].map((id) => ({ id, text: 0.57, image: null, context: at("인문캠퍼스", "2026-12-10") })),
+    ];
+    expect(d3(0.63)).toBeGreaterThanOrEqual(RECOMMENDATION_MIN_AI_SIMILARITY);
+    expect(d3(0.57)).toBeLessThan(RECOMMENDATION_MIN_AI_SIMILARITY);
+
+    const ranked = rankRecommendationCandidates("lost", at("인문캠퍼스", "2026-12-10"), pool, W);
+
+    expect(ranked[0].id).toBe(1);
+    expect(applyRecommendationMinimum(ranked).map((c) => c.id)).toEqual([1]);
+  });
+
+  it("keeps below-minimum candidates in plain D3 order behind the shown ones", () => {
+    const pool = [
+      { id: 1, text: 0.7, image: null, context: at("자연캠퍼스", "2026-12-10") },
+      { id: 2, text: 0.68, image: null, context: at("인문캠퍼스", "2026-12-10") },
+      { id: 3, text: 0.57, image: null, context: at("자연캠퍼스", "2026-12-10") },
+      { id: 4, text: 0.56, image: null, context: at("인문캠퍼스", "2026-12-10") },
+    ];
+    expect(rankRecommendationCandidates("lost", at("인문캠퍼스", "2026-12-10"), pool, W).map((c) => c.id)).toEqual([2, 1, 3, 4]);
+  });
+
   it("cuts to topK after reordering", () => {
     expect(rankRecommendationCandidates("lost", at("인문캠퍼스", "2026-12-10"), candidates, W, 1).map((c) => c.id)).toEqual([2]);
   });
@@ -78,7 +104,6 @@ describe("rankRecommendationCandidates", () => {
 describe("adopted settings", () => {
   it("are the M-1 measured values and change the cache id", () => {
     expect(RECOMMENDATION_PROXIMITY_WEIGHTS).toEqual(W);
-    expect(RECOMMENDATION_POOL_K).toBeGreaterThan(RECOMMENDATION_TOP_K);
     expect(RECOMMENDATION_RANKING_ID.startsWith(AI_SIMILARITY_SCALE_ID)).toBe(true);
     expect(RECOMMENDATION_RANKING_ID).not.toBe(AI_SIMILARITY_SCALE_ID);
   });

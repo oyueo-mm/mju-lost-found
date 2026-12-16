@@ -663,7 +663,7 @@
     {
       "variant": {
         "name": "current-app",
-        "poolK": 10,
+        "poolK": 5,
         "weights": {
           "differentCampus": -0.1,
           "withinWindow": 0.03,
@@ -672,24 +672,24 @@
       },
       "overall": {
         "n": 112,
-        "top1": 0.839,
-        "recall3": 0.964,
-        "recall5": 0.964,
-        "mrr": 0.9
+        "top1": 0.83,
+        "recall3": 0.938,
+        "recall5": 0.955,
+        "mrr": 0.888
       },
       "lostToFound": {
         "n": 56,
-        "top1": 0.786,
-        "recall3": 0.946,
+        "top1": 0.768,
+        "recall3": 0.929,
         "recall5": 0.946,
-        "mrr": 0.866
+        "mrr": 0.852
       },
       "foundToLost": {
         "n": 56,
         "top1": 0.893,
-        "recall3": 0.982,
-        "recall5": 0.982,
-        "mrr": 0.935
+        "recall3": 0.946,
+        "recall5": 0.964,
+        "mrr": 0.923
       },
       "byBatch": {
         "batch0-demo": {
@@ -708,17 +708,17 @@
         },
         "batch2": {
           "n": 32,
-          "top1": 0.844,
-          "recall3": 0.938,
-          "recall5": 0.938,
-          "mrr": 0.891
+          "top1": 0.813,
+          "recall3": 0.875,
+          "recall5": 0.906,
+          "mrr": 0.85
         },
         "batch3": {
           "n": 60,
           "top1": 0.867,
-          "recall3": 0.967,
+          "recall3": 0.95,
           "recall5": 0.967,
-          "mrr": 0.914
+          "mrr": 0.912
         }
       },
       "byDifficulty": {
@@ -731,17 +731,17 @@
         },
         "hard": {
           "n": 38,
-          "top1": 0.816,
-          "recall3": 0.947,
-          "recall5": 0.947,
-          "mrr": 0.882
+          "top1": 0.789,
+          "recall3": 0.895,
+          "recall5": 0.921,
+          "mrr": 0.847
         },
         "medium": {
           "n": 48,
           "top1": 0.771,
-          "recall3": 0.958,
+          "recall3": 0.938,
           "recall5": 0.958,
-          "mrr": 0.861
+          "mrr": 0.858
         }
       },
       "confuserAboveAnswer": {
@@ -855,12 +855,12 @@
         {
           "pairId": "P06",
           "direction": "lost_to_found",
-          "rank": 1
+          "rank": 5
         },
         {
           "pairId": "P06",
           "direction": "found_to_lost",
-          "rank": 2
+          "rank": null
         },
         {
           "pairId": "P13",
@@ -1150,7 +1150,7 @@
         {
           "pairId": "R14",
           "direction": "found_to_lost",
-          "rank": 3
+          "rank": 5
         },
         {
           "pairId": "R15",

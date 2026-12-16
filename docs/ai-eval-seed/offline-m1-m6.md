@@ -3,7 +3,7 @@
 ## 요약
 
 - **M-1**: 249개 벤치마크(정답쌍 56, hard negative 87, no-match 50)를 DB·네트워크·유료 API 없이 다시 돌리는 평가 스크립트를 만들었다. 현재 척도(D3, `AI_SIMILARITY_SCALE_ID`)로 재현한 기준선이 2026-09-29 Preview 실측과 **R@5가 두 방향 모두 같다**(분실→습득 0.946, 습득→분실 0.964). no-match 표시율도 0.48로 같다(Preview: 0.35 최소값이 no-match 52%를 가림).
-- **M-6**: 습득 시각·캠퍼스 근접도를 추천 *순서*에만 반영했다. 전후 비교에서 R@5 0.955 → 0.964, MRR 0.877 → 0.900, Top-1 0.813 → 0.839, **나빠진 쌍 0**. 화면의 AI 유사도 숫자와 최소값(0.35) 판정은 바뀌지 않는다.
+- **M-6**: 습득 시각·캠퍼스 근접도를 추천 *순서*에만, 그것도 최소값(0.35) 이상으로 화면에 보이는 후보끼리만 반영했다. 전후 비교에서 Top-1 0.813 → 0.830, MRR 0.877 → 0.888, R@5·표시 재현율은 그대로, **나빠진 쌍 0**. 화면의 AI 유사도 숫자와 최소값 판정은 바뀌지 않는다.
 
 ## 실행 방법
 
@@ -12,7 +12,7 @@ npx tsx scripts/ai-eval-seed/offline/render.ts <imageDir>                 # 합�
 npx tsx scripts/ai-eval-seed/offline/embed.ts <imageDir> <embeddings.json> # 앱과 같은 모델(models/)로 임베딩
 npx tsx scripts/ai-eval-seed/offline/benchmark.ts <embeddings.json>        # 기준선 vs 현재 앱 설정, 쌍별 변화
 npx tsx scripts/ai-eval-seed/offline/benchmark.ts <embeddings.json> --grid # 가중치 후보 표
-npx tsx scripts/ai-eval-seed/offline/benchmark.ts <embeddings.json> --candidate '{"poolK":10,"weights":{...}}'
+npx tsx scripts/ai-eval-seed/offline/benchmark.ts <embeddings.json> --candidate '{"poolK":5,"weights":{...}}'
 node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/ai-eval-seed/offline/localdb-check.mts  # 실제 SQL 확인(로컬 임시 DB)
 ```
 
@@ -32,11 +32,11 @@ node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/ai-eval-seed/of
 | 변형 | Top-1 | R@3 | R@5 | MRR | 혼동 글이 정답 위 | 표시 재현율 | no-match 표시율 |
 |---|---|---|---|---|---|---|---|
 | 기준선(D3, 풀 5) | 0.813 | 0.938 | 0.955 | 0.877 | 0.221 | 0.929 | 0.48 |
-| **채택(풀 10, 다른 캠퍼스 −0.1, 7일 내 습득 +0.03)** | 0.839 | 0.964 | 0.964 | 0.900 | 0.221 | 0.929 | 0.48 |
+| **채택(풀 5, 다른 캠퍼스 −0.1, 7일 내 습득 +0.03, 표시 후보끼리만)** | 0.830 | 0.938 | 0.955 | 0.888 | 0.221 | 0.929 | 0.48 |
 
-- 좋아진 순위 6: P08 분실→습득 3→2, P06 분실→습득 5→1, P06 습득→분실 5위 밖→2, Q05 습득→분실 2→1, Q08 습득→분실 2→1, R14 습득→분실 5→3. 나빠진 순위 0.
-- 배치별 R@5: batch2 0.906 → 0.938, 나머지 배치는 같음. 난이도 hard 0.921 → 0.947.
-- 후보 표(`--grid`)는 평탄하다: 캠퍼스 감점 −0.05~−0.2, 날짜 가점 0.03~0.06, 기간 3~14일이 모두 MRR 0.900~0.905·R@5 0.964로 같은 범위다. 가장 작은 가중치(덜 공격적인 쪽)를 골랐다. 풀만 10으로 넓히거나 날짜 가점만 주면 R@5는 0.955~0.964, 개선 대부분은 캠퍼스 감점에서 나온다.
+- 좋아진 순위 3: P08 분실→습득 3→2, Q05 습득→분실 2→1, Q08 습득→분실 2→1. 나빠진 순위 0.
+- 후보 표(`--grid`)는 평탄하다: 캠퍼스 감점 −0.05~−0.2, 날짜 가점 0.03~0.06, 기간 3~14일이 Top-1 0.830~0.839·MRR 0.888~0.892 범위다. 가장 작은 가중치를 골랐다. 개선 대부분은 캠퍼스 감점에서 나온다(날짜 가점만: MRR 0.879~0.883).
+- **독립 검증 지적으로 고친 점(PR #95 첫 판)**: 처음에는 근접도로 순서를 바꾼 뒤 상위 5개를 자르고 그다음에 최소값을 적용해, 가점을 받은 최소값 미만 후보들이 보일 수 있던 후보를 밀어내 추천이 비는 경우가 있었다(예: 다른 캠퍼스 0.42 하나 + 같은 캠퍼스 0.33 다섯). 지금은 최소값 이상인 후보끼리만 순서를 바꾸고, 미만 후보는 그 뒤에 D3 순서로 붙는다. 첫 판의 R@5 0.964·MRR 0.900은 화면에 보이지 않는 최소값 미만 정답을 5위 안으로 끌어올린 몫이라 표시 재현율은 그때도 같았다. 풀 10은 이 수정 뒤 효과가 없어 빼고 기존 풀 5를 유지한다(pgvector LIMIT 변화 없음).
 
 ### 평가했지만 넣지 않은 것
 
@@ -48,7 +48,7 @@ node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/ai-eval-seed/of
 ## 앱 변경
 
 - `src/lib/recommendation/ranking.ts`: 순위 계산(순수 함수)·채택 값·캐시 식별자 `RECOMMENDATION_RANKING_ID`.
-- `findCandidateCosines`가 같은 쿼리에서 캠퍼스와 KST 분실/습득 날짜(DATE 열, 없으면 시각의 KST 날짜)를 함께 돌려준다. 추가 쿼리 없음. 신호별 pgvector LIMIT만 5 → 10.
+- `findCandidateCosines`가 같은 쿼리에서 캠퍼스와 KST 분실/습득 날짜(DATE 열, 없으면 시각의 KST 날짜)를 함께 돌려준다. 추가 쿼리 없음, pgvector LIMIT도 그대로(5).
 - 추천 캐시는 식별자가 바뀌어 이전 행이 읽을 때 자연히 재계산된다(일괄 삭제·마이그레이션 없음).
 - 날짜를 모르는 글·캠퍼스 값이 없는 글은 가감점 0(기존 D3 순서).
 
