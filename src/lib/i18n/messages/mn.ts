@@ -8,7 +8,7 @@ export const mn: Dictionary = {
   "chatThread.pollingStatus": "Шууд чатад дахин холбогдож байна. Энэ хооронд шинэ мессежийг тогтмол шалгана.",
   "thanks.error.rateLimited": "Хэт олон хүсэлт илгээлээ. Түр хүлээгээд дахин оролдоно уу.",
   "thanks.error.unavailable": "Хүсэлтийн хязгаарын үйлчилгээ түр боломжгүй байна. Дараа дахин оролдоно уу.",
-  "search.unified.placeholder": "Эд зүйлийн нэр эсвэл нөхцөл байдлыг оруулна уу",
+  "search.unified.placeholder": "Эд зүйлийн нэр эсвэл нөхцөл байдлыг оруулна уу", "search.suggest.label": "Хайлтын үгийн санал",
   "search.sort.relevance": "Хамаарлаар",
   "search.pagination.label": "Хайлтын үр дүнгийн хуудас",
   "search.unified.limited": "Хайлтын дээд эрэмбийн үр дүнг харуулж байна.",

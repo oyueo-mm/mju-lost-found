@@ -7,7 +7,7 @@ export const fr: Dictionary = {
   "chatThread.pollingStatus": "Reconnexion au chat en direct. Les nouveaux messages sont vérifiés régulièrement en attendant.",
   "thanks.error.rateLimited": "Trop de demandes. Veuillez réessayer dans un instant.",
   "thanks.error.unavailable": "Le service de limitation est temporairement indisponible. Veuillez réessayer.",
-  "search.unified.placeholder": "Nom de l’objet ou description de la situation",
+  "search.unified.placeholder": "Nom de l’objet ou description de la situation", "search.suggest.label": "Mots de recherche suggérés",
   "search.sort.relevance": "Pertinence",
   "search.pagination.label": "Pages de résultats",
   "search.unified.limited": "Résultats limités aux premiers candidats de recherche.",

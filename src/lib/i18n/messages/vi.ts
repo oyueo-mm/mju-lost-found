@@ -8,7 +8,7 @@ export const vi: Dictionary = {
   "chatThread.pollingStatus": "Đang kết nối lại với trò chuyện trực tiếp. Trong lúc chờ, tin nhắn mới được kiểm tra định kỳ.",
   "thanks.error.rateLimited": "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
   "thanks.error.unavailable": "Dịch vụ giới hạn yêu cầu tạm thời không khả dụng. Vui lòng thử lại sau.",
-  "search.unified.placeholder": "Nhập tên đồ vật hoặc mô tả tình huống",
+  "search.unified.placeholder": "Nhập tên đồ vật hoặc mô tả tình huống", "search.suggest.label": "Gợi ý từ khóa tìm kiếm",
   "search.sort.relevance": "Liên quan",
   "search.pagination.label": "Trang kết quả tìm kiếm",
   "search.unified.limited": "Chỉ hiển thị các ứng viên tìm kiếm hàng đầu.",
