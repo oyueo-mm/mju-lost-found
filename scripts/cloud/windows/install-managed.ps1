@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   MJU Find 권한 가드(관리 설정 훅 + 가드 + mju-run)를 소유자 Windows PC에 설치·갱신·점검·복구한다(Bootstrap·Self-update).
 
@@ -25,6 +25,12 @@
   .\scripts\cloud\windows\install-managed.ps1             # 설치 계획만(dry-run)
   .\scripts\cloud\windows\install-managed.ps1 -Apply      # 설치·갱신(+자체 점검, 실패 시 복구)
   .\scripts\cloud\windows\install-managed.ps1 -Restore    # 마지막 백업으로 되돌리기
+
+.NOTES
+  이 파일은 반드시 "UTF-8 + BOM" 으로 저장한다. Windows PowerShell 5.1 은 BOM 없는 스크립트를 시스템 ANSI 코드 페이지
+  (한국어 Windows 는 CP949)로 읽어 한글 바이트가 따옴표·괄호를 삼키고 ParserError 가 난다(2026-12-16 실측: 185행 '}' 누락,
+  219행 ExpectedExpression, 220행 ComputeHash). scripts/cloud/powershellEncoding.test.ts 가 BOM 과 CP949 해석을 검사한다.
+  Windows PowerShell 5.1 과 PowerShell 7 모두에서 돌아야 하므로 7 전용 문법(?:, ??, &&, ||, $IsWindows)을 쓰지 않는다.
 #>
 [CmdletBinding()]
 param(
@@ -45,6 +51,9 @@ Set-StrictMode -Version Latest
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
+# Windows 판별: RuntimeInformation 은 .NET Framework 4.7.1 미만의 Windows PowerShell 5.1 에 없을 수 있어 OSVersion 을 쓴다.
+$onWindows = [System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT
+
 function Say([string]$m) { Write-Host $m; if ($LogFile) { Add-Content -LiteralPath $LogFile -Value $m -Encoding UTF8 } }
 function Sha([byte[]]$bytes) {
   $h = [System.Security.Cryptography.SHA256]::Create()
@@ -55,17 +64,21 @@ function Sha([byte[]]$bytes) {
 #   시스템·전역 git 설정과 replace 객체도 끈다.
 $env:GIT_NO_REPLACE_OBJECTS = '1'
 $env:GIT_CONFIG_NOSYSTEM = '1'
-$env:GIT_CONFIG_GLOBAL = $(if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { 'NUL' } else { '/dev/null' })
+$env:GIT_CONFIG_GLOBAL = $(if ($onWindows) { 'NUL' } else { '/dev/null' })
 $env:GIT_TERMINAL_PROMPT = '0'
 foreach ($v in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_INDEX_FILE', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS')) { Remove-Item -LiteralPath "Env:$v" -ErrorAction SilentlyContinue }
 $script:IsoRepo = $null
+#   git 호출은 아래 함수로만 한다. Windows PowerShell 5.1 은 $ErrorActionPreference='Stop' 에서 2>&1·2>$null 로 돌린
+#   네이티브 명령의 stderr 한 줄(경고 포함)을 종료 오류로 바꿔 Fail(격리 저장소 정리) 없이 멈추므로, 함수 안에서만 Continue 로 두고
+#   성공 여부는 종료 코드로만 판정한다(PowerShell 7.2+ 는 원래 이렇게 동작).
+function Invoke-GitRaw([string[]]$GitArgs) { $ErrorActionPreference = 'Continue'; $o = & git @GitArgs 2>&1; return @($o | ForEach-Object { [string]$_ }) }
 function Invoke-RepoGit([string[]]$GitArgs) {
   # 이름을 git 과 다르게 둔다(PowerShell 은 대소문자를 가리지 않아 'Git' 함수가 git.exe 를 가린다).
-  $out = & git -C $script:IsoRepo @GitArgs 2>&1
+  $out = Invoke-GitRaw (@('-C', $script:IsoRepo) + $GitArgs)
   if ($LASTEXITCODE -ne 0) { Fail "git $($GitArgs -join ' '): $out" }
   return $out
 }
-function Test-GitOk([string[]]$GitArgs) { & git -C $script:IsoRepo @GitArgs 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) }
+function Test-GitOk([string[]]$GitArgs) { $null = Invoke-GitRaw (@('-C', $script:IsoRepo) + $GitArgs); return ($LASTEXITCODE -eq 0) }
 function Remove-Iso { if ($script:IsoRepo) { Remove-Item -LiteralPath $script:IsoRepo -Recurse -Force -ErrorAction SilentlyContinue } }
 function LfSha([byte[]]$bytes) {
   # 가드의 policyDrift 와 같은 기준(CRLF → LF 뒤 sha256). 작업 트리가 autocrlf 로 CRLF 여도 같은 내용이면 같은 값.
@@ -97,7 +110,6 @@ function GitBlobs([string]$rev, [string[]]$paths) {
 function Quote([string]$a) { if ($a -match '[\s"]') { return '"' + ($a -replace '"', '\"') + '"' } return $a }
 function Fail([string]$msg, [int]$code = 1) { Say "실패: $msg"; Remove-Iso; exit $code }
 
-$onWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)
 $mjuDir = Join-Path $TargetDir 'mju'
 $stampPath = Join-Path $mjuDir 'installed.json'
 $settingsPath = Join-Path $TargetDir 'managed-settings.json'
@@ -142,9 +154,9 @@ if ($Restore) {
 # ── 1) 원격 vercel 의 실제 끝(고정 주소) ───────────────────────────────────────────────────────────
 # 격리 저장소: 새로 만들고 고정 주소에서 vercel 만 받는다. ls-remote 도 그 안에서 돌린다(작업 폴더의 git 설정을 읽지 않게).
 $script:IsoRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("mju-iso-" + [guid]::NewGuid().ToString('N'))
-& git init -q --bare $script:IsoRepo 2>&1 | Out-Null
+$null = Invoke-GitRaw @('init', '-q', '--bare', $script:IsoRepo)
 if ($LASTEXITCODE -ne 0) { Fail '격리 저장소를 만들지 못했다' 3 }
-$lsr = & git -C $script:IsoRepo ls-remote $RemoteUrl "refs/heads/$Branch" 2>$null
+$lsr = @(Invoke-GitRaw @('-C', $script:IsoRepo, 'ls-remote', $RemoteUrl, "refs/heads/$Branch") | Where-Object { $_ -match '^[0-9a-f]{40}\s' })
 if ($LASTEXITCODE -ne 0 -or -not $lsr) { Fail "원격 $RemoteUrl 의 $Branch 를 확인할 수 없다(네트워크 확인)" 3 }
 $remoteTip = (([string]($lsr | Select-Object -First 1)) -split '\s+')[0]
 if ($remoteTip -notmatch '^[0-9a-f]{40}$') { Fail "원격 $Branch 의 커밋을 읽지 못했다" 3 }
@@ -169,7 +181,7 @@ if ($Status) {
   $same = $true
   if ($stamp.commit -ne $remoteTip) {
     if (-not (Test-GitOk @('cat-file', '-e', "$($stamp.commit)^{commit}"))) { $same = $false }
-    else { & git -C $script:IsoRepo diff --quiet $stamp.commit $remoteTip -- @(@($POLICY.Values) + $TRUSTED) 2>$null; $same = ($LASTEXITCODE -eq 0) }
+    else { $same = Test-GitOk (@('diff', '--quiet', $stamp.commit, $remoteTip, '--') + @($POLICY.Values) + $TRUSTED) }
   }
   Remove-Iso
   if ($same) { Say "최신: 설치 커밋 $($stamp.commit.Substring(0,12)), 원격 정책과 같다"; exit 0 }
