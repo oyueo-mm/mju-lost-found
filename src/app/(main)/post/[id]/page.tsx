@@ -42,6 +42,7 @@ import { recordDaily } from "@/lib/metrics/record";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { ShareMenu } from "@/components/post/ShareMenu";
+import { StickyPostAction } from "@/components/post/StickyPostAction";
 import { postShareDescription, type EverytimeShareFields } from "@/lib/share/postShare";
 import { createTranslator } from "@/lib/i18n/translate";
 import { ko } from "@/lib/i18n/messages/ko";
@@ -359,6 +360,18 @@ export default async function PostDetailPage({
     />
   ) : null;
 
+  // The main action (also repeated in the phone's fixed bar, X-4).
+  const chatAction = currentUser ? (
+    <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
+  ) : (
+    <Link
+      href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
+      className="flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    >
+      {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
+    </Link>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       {tempHidden && (
@@ -499,19 +512,15 @@ export default async function PostDetailPage({
                   {originalButton}
                 </div>
               ) : (
-                <div className="flex flex-wrap items-start gap-2 [&>*]:grow sm:[&>*]:grow-0">
-                  {currentUser ? (
-                    <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
-                  ) : (
-                    <Link
-                      href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
-                      className="flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                    >
-                      {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
-                    </Link>
-                  )}
+                <div id="post-main-action" className="flex flex-wrap items-start gap-2 [&>*]:grow sm:[&>*]:grow-0">
+                  {chatAction}
                   {originalButton}
                 </div>
+              )}
+              {/* X-4: on a phone the same action stays reachable below the
+                  fold (hidden while the button above is on screen). */}
+              {!organizationChat.disabled && (
+                <StickyPostAction watchId="post-main-action">{chatAction}</StickyPostAction>
               )}
               {/* LOST112 연계 §9/§10: contacting a found post's finder */}
               {post.type === "found" && (

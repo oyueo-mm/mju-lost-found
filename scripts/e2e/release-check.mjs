@@ -727,6 +727,39 @@ try {
     return `/guide 200 with no overflow or console errors (320·다크 390·1440); links ${statuses.map(([h, s]) => `${h}=${s}`).join(", ")}; home JSON-LD publisher + SearchAction; footer link`;
   });
 
+  // 단계 4 X-4: on a phone the post's main action is always reachable: either its own
+  // button is on screen or the fixed bar shows it (never both), and md+ has no bar.
+  await check("post-sticky-action", "상세 하단 고정 행동 버튼(스크롤로 사라지면 표시), 320/다크 390/1440", async () => {
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      await page.goto(`${BASE}/post/${publicPost.id}?type=lost`, { waitUntil: "networkidle" });
+      const main = page.locator("#post-main-action");
+      expect((await main.count()) === 1, `${profile}: main action missing`);
+      const bar = page.locator("[data-post-sticky-action]");
+      if (profile === "desktop-1440") {
+        expect((await bar.count()) === 0 || !(await bar.isVisible()), "desktop shows the fixed bar");
+      } else {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(500);
+        const mainVisible = await main.evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+        const barVisible = (await bar.count()) > 0 && (await bar.isVisible());
+        expect(mainVisible !== barVisible, `${profile}: main action visible=${mainVisible}, fixed bar visible=${barVisible}`);
+        if (barVisible) {
+          const box = await bar.boundingBox();
+          const nav = await page.locator("nav[aria-label]").last().boundingBox();
+          expect(box.height >= 44, `${profile} bar ${box.height}px`);
+          expect(!nav || box.y + box.height <= nav.y + 1, `${profile}: bar overlaps the tab bar`);
+        }
+        const over = await overflow(page);
+        expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+        await shot(page, `${profile}-post-sticky-action`);
+      }
+      await ctx.close();
+    }
+    return "main action or fixed bar (exactly one) on 320·다크 390, no bar on 1440, bar clear of the tab bar, no overflow";
+  });
+
   await check("privacy-notice", "개인정보처리방침 검색어 통계 고지와 변경 안내", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();
