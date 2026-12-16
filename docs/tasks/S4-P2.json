@@ -46,16 +46,16 @@
     { "name": "X-3: node scripts/e2e/release-check.mjs --only mobile-perf (초과 0/6)", "result": "pass" },
     { "name": "X-1: release-check regression-pages·deferred-auth-draft·campus-recommend·quick-register·photo-first-mobile", "result": "pass" }
   ],
-  "verification": { "scope": "#101 high·#102 high·#103 high·#104 medium(전부 pass), #104 보완 a1ff007·#105·후속 정리 PR 검증 대기", "status": "pending" },
+  "verification": { "scope": "#101 high·#102 high·#103 high·#104 medium(a1ff007 승계 포함 전부 pass), #105·후속 정리 PR 검증 대기", "status": "pending" },
   "approvals": [
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "waiting", "blocked_by": "#101 병합. #102·#103 pass 병합 실행기 대기, #104 보완 재검증, #105 검증(Depends-on #104)" },
+  "merge": { "state": "waiting", "blocked_by": "#101·#102·#103 병합. #104 pass 병합 실행기 대기, #105 검증(Depends-on #104), 후속 정리 PR 검증" },
   "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
   "wait": { "kind": "ci", "detail": "PR 이벤트(검증·병합 실행기) 대기" },
-  "checkpoint": "5개 항목 PR 생성 완료. 검증 비차단 의견: #101 상위 50 절단(후속 PR에서 수정), #102 후보 문서 단위 표기(후속 PR), #103 DB 오류 시 화면 전체 오류·문구, #104 INP 빈 값(a1ff007에서 수정).",
-  "remaining": ["#102·#103·#104·#105 병합", "#103 비차단 의견 반영(후속 PR)", "Preview에서 /items 미충족 수요·/admin/utm 요약 글·휴대폰 사진 먼저 등록 확인"],
-  "next_steps": ["PR 이벤트 대기", "#103 병합 뒤 후속 정리 PR"],
+  "checkpoint": "5개 항목 PR 생성 완료. 검증 비차단 의견: #101 상위 50 절단(후속 PR에서 수정), #102 후보 문서 단위 표기(후속 PR), #103 DB 오류 시 화면 전체 오류·문구(후속 PR), #104 INP 빈 값(a1ff007에서 수정).",
+  "remaining": ["#104·#105·후속 정리 PR 병합","Preview에서 /items 미충족 수요·/admin/utm 요약 글·휴대폰 사진 먼저 등록 확인"],
+  "next_steps": ["PR 이벤트 대기", "P2 후보 소진 뒤 다음 ROADMAP 항목 확인"],
   "decisions": [
     { "what": "S-4는 기존 검색어 통계의 unmet(허용 어휘, 0건 3회 이상)에서 분실물 게시판을 빼고 습득물·전체를 합쳐 상위 5개, 보관 탭(/items?view=stored)에만", "why": "새 수집 없이 기관 담당자가 미등록 보관물을 찾게 하려는 것. 분실물 게시판 검색은 습득물 등록 수요가 아님" },
     { "what": "U-4는 기기 단위가 아니라 가입 회원 단위 가명 표식(ActivityDay)으로 30일 재방문, 7일 지표와 같은 함수", "why": "기기 식별자를 새로 모으지 않고 7일 값과 비교 가능. 비로그인 방문자는 빠진다" },
@@ -64,5 +64,5 @@
     { "what": "X-1 기기 판정은 서버(User-Agent·Sec-CH-UA-Mobile, 기존 deviceOf), 휴대폰·태블릿만 사진 먼저", "why": "클라이언트 판정은 하이드레이션 뒤 레이아웃이 뛰고, CSS order는 Tab 순서가 어긋난다" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-16T19:41:00Z"
+  "updated_at": "2026-12-16T19:46:00Z"
 }
