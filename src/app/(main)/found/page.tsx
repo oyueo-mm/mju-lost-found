@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ZeroResultActions } from "@/components/search/ZeroResultActions";
 import { LinkButton } from "@/components/ui/Button";
 import { BoardHeader } from "@/components/search/BoardHeader";
+import { everytimeWelcome } from "@/components/home/EverytimeWelcomeSlot";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
 import { searchPostsCached } from "@/lib/posts/listCache";
 import { recordDaily } from "@/lib/metrics/record";
@@ -96,6 +97,7 @@ export default async function FoundListPage({
     // data-wide-board: on a wide screen the page shell widens for a
     // fourth column (the wide-board variant, globals.css).
     <div data-wide-board className="flex flex-col gap-4 sm:gap-6">
+      {await everytimeWelcome(raw.utm_source)}
       <BoardHeader
         title={t("board.found.title")}
         description={t("board.found.description")}
