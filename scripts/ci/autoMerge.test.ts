@@ -356,13 +356,15 @@ describe("merge-guard runtime: what it writes, where, and when (threat checks)",
     const t = setup();
     const posted: { state: string; description: string }[] = [];
     await guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => [], retryDelayMs: 0, write: { ...t.write, postGuardStatus: (_r: string, _s: string, s: { state: string; description: string }) => posted.push(s) } });
-    const cur = { context: "merge-guard", state: posted[0].state, description: posted[0].description };
+    const cur = { context: "merge-guard", state: posted[0].state, description: posted[0].description, creator: { login: "github-actions[bot]" } };
     const quiet = (statuses: unknown[]) => guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => statuses, write: t.write, retryDelayMs: 0, skipUnchanged: true });
     expect(await quiet([cur, { context: "merge-guard", state: "pending", description: "older" }])).toMatch(/unchanged, not re-posted/);
     expect(t.calls).toEqual([]);
     await quiet([{ ...cur, state: "pending" }]);
-    await quiet([{ context: "other", state: cur.state, description: cur.description }]);
-    expect(t.calls).toEqual(["status a success", "status a success"]);
+    await quiet([{ ...cur, context: "other" }]);
+    await quiet([{ ...cur, creator: { login: "someone" } }]); // another writer's status is overwritten
+    await guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => { throw new Error("502"); }, write: t.write, retryDelayMs: 0, skipUnchanged: true });
+    expect(t.calls).toEqual(["status a success", "status a success", "status a success", "status a success"]);
     expect(sameGuardStatus(null as unknown as [], cur)).toBe(false);
   });
   it("fork PRs are never written to (required status stays missing)", async () => {

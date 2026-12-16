@@ -392,7 +392,8 @@ export function dependentPrs(prs, now = null, minMinutes = 20) {
  */
 export function sameGuardStatus(statuses, d) {
   const cur = (statuses ?? []).find((s) => s?.context === "merge-guard");
-  return Boolean(cur) && cur.state === d.state && cur.description === d.description;
+  // only this workflow's own status counts: anyone else's newest merge-guard status is overwritten
+  return Boolean(cur) && cur.creator?.login === "github-actions[bot]" && cur.state === d.state && cur.description === d.description;
 }
 
 export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false, skipUnchanged = false }) {
@@ -413,7 +414,9 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;
-  if (skipUnchanged && !disable && sameGuardStatus(await ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`), d)) {
+  // an unreadable status list means "post it" (fail toward a fresh status, never toward silence)
+  const statuses = skipUnchanged && !disable ? await ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`).catch(() => null) : null;
+  if (statuses && sameGuardStatus(statuses, d)) {
     return `${line} (unchanged, not re-posted)`;
   }
   write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null });
