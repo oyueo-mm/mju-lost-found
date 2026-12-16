@@ -25,6 +25,8 @@ vi.mock("@/generated/prisma/client", () => ({
 }));
 
 const { notifyKeywordAlertSubscribers } = await import("./matcher");
+// M-3 period filter; the exact date is pinned in its own test below.
+const ACTIVE_PERIOD = [{ activeUntil: null }, { activeUntil: { gte: expect.any(Date) } }];
 
 const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
@@ -79,8 +81,23 @@ describe("notifyKeywordAlertSubscribers", () => {
     await notifyKeywordAlertSubscribers("lost", post({ userId: 42 }));
 
     expect(keywordAlert.findMany).toHaveBeenCalledWith({
-      where: { userId: { not: 42 }, postType: { in: ["ALL", "LOST"] }, user: { deletedAt: null } },
+      where: { userId: { not: 42 }, postType: { in: ["ALL", "LOST"] }, user: { deletedAt: null }, OR: ACTIVE_PERIOD },
     });
+  });
+
+  // M-3 알림 기간: the period filter is part of the query itself.
+  it("only loads alerts with no end date or one on/after today (KST)", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T15:30:00Z") }); // 12-17 00:30 KST
+    keywordAlert.findMany.mockResolvedValueOnce([]);
+
+    await notifyKeywordAlertSubscribers("lost", post());
+
+    expect(keywordAlert.findMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        OR: [{ activeUntil: null }, { activeUntil: { gte: new Date("2026-12-17T00:00:00.000Z") } }],
+      }),
+    });
+    vi.useRealTimers();
   });
 
   it("filters by postType=ALL/FOUND for a found post", async () => {
@@ -89,7 +106,7 @@ describe("notifyKeywordAlertSubscribers", () => {
     await notifyKeywordAlertSubscribers("found", post());
 
     expect(keywordAlert.findMany).toHaveBeenCalledWith({
-      where: { userId: { not: 99 }, postType: { in: ["ALL", "FOUND"] }, user: { deletedAt: null } },
+      where: { userId: { not: 99 }, postType: { in: ["ALL", "FOUND"] }, user: { deletedAt: null }, OR: ACTIVE_PERIOD },
     });
   });
 

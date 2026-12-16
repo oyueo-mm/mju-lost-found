@@ -13,7 +13,7 @@ import type { KeywordAlertPrefill } from "@/lib/keywordAlert/prefill";
 import { statsOptedOut } from "@/lib/metrics/zeroResultClient";
 import { offerInstallAfterAlert, syncInstallPromptFromBrowser } from "@/lib/pwa/installPrompt";
 import { InstallAppPrompt } from "@/components/settings/InstallAppPrompt";
-import { KeywordAlertForm, type KeywordAlertFormValues } from "./KeywordAlertForm";
+import { KeywordAlertForm, keywordAlertPeriodLabel, type KeywordAlertFormValues } from "./KeywordAlertForm";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PenIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/client";
@@ -30,7 +30,7 @@ function KeywordAlertSummaryCard({
   onDelete: () => void;
   pending: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const postTypeLabel =
     alert.postType === "all" ? t("common.all") : alert.postType === "lost" ? t("nav.lost") : t("nav.found");
@@ -77,6 +77,9 @@ function KeywordAlertSummaryCard({
           {t("keywordAlert.form.excludeKeywords")}: {alert.excludeKeywords.join(", ")}
         </p>
       )}
+      <p className={alert.expired ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
+        {t("keywordAlert.form.period")}: {keywordAlertPeriodLabel(alert, t, locale)}
+      </p>
     </div>
   );
 }
