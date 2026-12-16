@@ -801,6 +801,45 @@ try {
     return `policy has 검색어 통계·정한 낱말·90일; ${effective}; home notice bar count ${bar}`;
   });
 
+  // 단계 4 E-3: arriving from 에브리타임 (utm_source or referrer), home and the
+  // boards start with a "search, then keyword alert" tip; other visits do not.
+  await check("everytime-arrival", "에브리타임 유입 첫 화면 안내(검색·알림 받기), 320/다크 390/1440, 다른 유입은 없음", async () => {
+    const seen = [];
+    const cases = [
+      ["mobile-320", null, "/?utm_source=everytime&utm_medium=post", {}],
+      ["dark-390", member.token, "/found?utm_source=et", {}],
+      ["desktop-1440", null, "/lost", { referer: "https://everytime.kr/385590/v/1" }],
+    ];
+    for (const [profile, token, path, headers] of cases) {
+      const ctx = await context(profile, token, { extraHTTPHeaders: headers });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+      const tip = page.locator("[data-everytime-welcome]");
+      expect(await tip.isVisible(), `${profile} ${path}: no 에브리타임 tip`);
+      expect((await tip.getByRole("link", { name: "물건 검색하기" }).getAttribute("href")) === "/search", `${profile}: search link`);
+      expect((await tip.getByRole("link", { name: "키워드 알림 받기" }).getAttribute("href")) === "/me/keyword-alerts", `${profile}: alert link`);
+      const heights = await tip.locator("a, button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      expect(heights.every((h) => h >= 44), `${profile}: touch targets ${JSON.stringify(heights)} (want >= 44px)`);
+      expect((await overflow(page)) <= 1, `${profile} ${path}: horizontal overflow`);
+      await shot(page, `${profile}-everytime-arrival`);
+      await tip.getByRole("button", { name: "안내 닫기" }).click();
+      expect((await tip.count()) === 0, `${profile}: tip did not close`);
+      expect(errors.length === 0, `${profile} page errors: ${errors.join(" | ")}`);
+      seen.push(`${profile} ${path}${headers.referer ? " (referrer)" : ""}`);
+      await ctx.close();
+    }
+    const ctx = await context("mobile-390", null, { extraHTTPHeaders: { referer: "https://www.google.com/" } });
+    const page = await ctx.newPage();
+    for (const path of ["/", "/found?utm_source=instagram", "/lost"]) {
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+      expect((await page.locator("[data-everytime-welcome]").count()) === 0, `tip shown for ${path} from another source`);
+    }
+    await ctx.close();
+    return `${seen.join(", ")}: tip with /search and /me/keyword-alerts (>= 44px), closes, no overflow; none for google referrer, utm instagram`;
+  });
+
   // 단계 4 U-2: right after the first keyword alert, an iPhone-like browser (which
   // can always show the install instructions) sees the install card once; a second
   // alert shows none, and nothing is stored on the server.

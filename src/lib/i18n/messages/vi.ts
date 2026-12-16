@@ -481,6 +481,7 @@ export const vi: Dictionary = {
   "notification.delete": "Xoá thông báo",
   "notification.deleteFailed": "Không xoá được.",
 
+  "arrival.everytime.title": "Bạn đến từ Everytime?", "arrival.everytime.body": "Hãy tìm món đồ của bạn trước. Nếu chưa có, hãy đặt thông báo từ khoá để được báo khi có bài đăng mới phù hợp.", "arrival.everytime.search": "Tìm đồ vật", "arrival.everytime.alert": "Nhận thông báo từ khoá", "arrival.everytime.close": "Đóng gợi ý",
   "keywordAlert.title": "Thông báo từ khoá",
   "keywordAlert.description": "Đăng ký từ khoá bạn quan tâm, chúng tôi sẽ thông báo khi có bài đăng mới phù hợp điều kiện.", "search.zero.title": "Chưa có kết quả phù hợp", "search.zero.description": "Chúng tôi có thể báo cho bạn khi có bài đăng mới chứa các từ này.", "search.zero.alert": "Nhận thông báo bài mới", "search.zero.lostPost": "Đăng tin đồ thất lạc", "search.zero.relax.title": "Thử lại với ít bộ lọc hơn?", "search.zero.relax.category": "Tìm không theo danh mục", "search.zero.relax.campus": "Tìm không theo cơ sở", "search.zero.relax.period": "Tìm không theo thời gian", "keywordAlert.prefill.notice": "Đã điền sẵn từ bạn tìm. Hãy kiểm tra rồi thêm thông báo để được báo khi có bài phù hợp.", "keywordAlert.prefill.empty": "Hãy nhập từ khoá ngắn, như tên đồ vật trong một hai từ. Chúng tôi sẽ báo khi có bài đăng mới phù hợp.",
   "keywordAlert.notifications.settingsLink": "Cài đặt thông báo từ khoá",
