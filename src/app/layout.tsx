@@ -36,7 +36,9 @@ export async function generateMetadata(): Promise<Metadata> {
     // picking the old one. Any Vercel deployment (Preview included, as
     // before) points link previews at production; local dev uses localhost.
     metadataBase: new URL(process.env.VERCEL ? `https://${PRODUCTION_HOST}` : "http://localhost:3000"),
-    ...(process.env.VERCEL_ENV === "production" ? {} : { robots: { index: false, follow: false } }),
+    // 단계 4 G-3: Production 기본값으로 이미지 검색 노출을 막는다(검색·프로필·단체
+    // 페이지 포함). 색인 제외 페이지는 자기 robots로 덮어쓴다.
+    robots: process.env.VERCEL_ENV === "production" ? { noimageindex: true } : { index: false, follow: false },
     title,
     description,
     openGraph: {

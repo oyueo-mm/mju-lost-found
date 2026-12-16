@@ -22,6 +22,12 @@ describe("isPostIndexable", () => {
     expect(isPostIndexable({ ...base, createdAt: new Date(now.getTime() - (INDEXABLE_MAX_AGE_DAYS + 1) * day) }, now)).toBe(false);
   });
 
+  it("blocks ID/card posts even without photos", () => {
+    expect(isPostIndexable({ ...base, categoryCode: "card_id" }, now)).toBe(false);
+    expect(isPostIndexable({ ...base, category: "카드" }, now)).toBe(false);
+    expect(isPostIndexable({ ...base, categoryCode: "wallet", category: "지갑" }, now)).toBe(true);
+  });
+
   it("blocks posts with photos", () => {
     expect(isPostIndexable({ ...base, imageUrl: "/x.jpg" }, now)).toBe(false);
     expect(isPostIndexable({ ...base, images: [{}] }, now)).toBe(false);

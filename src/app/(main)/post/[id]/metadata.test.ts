@@ -38,7 +38,23 @@ describe("post page generateMetadata", () => {
     expect(meta.title).toContain("검정 지갑");
     expect(meta.openGraph).toMatchObject({ type: "article" });
     expect(JSON.stringify(meta)).not.toMatch(/author|nickname|imageUrl|description":"[^"]*지갑/);
-    expect(meta.robots).toBeUndefined();
+    expect(meta.robots).toBeUndefined(); // 테스트 환경은 Production이 아니라 layout 기본을 따른다
+  });
+
+  it("allows indexing without image indexing only on Production", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    publicPageAdmitted.mockResolvedValue(true);
+    getFoundPost.mockResolvedValue(post());
+    const meta = await call("7", "found");
+    expect(meta.robots).toEqual({ index: true, follow: true, noimageindex: true });
+    vi.unstubAllEnvs();
+  });
+
+  it.each([{ categoryCode: "card_id" }, { category: "카드" }])("keeps an ID/card post out of the index even without a photo (%o)", async (over) => {
+    publicPageAdmitted.mockResolvedValue(true);
+    getFoundPost.mockResolvedValue(post(over));
+    const meta = await call("7", "found");
+    expect(meta.robots).toEqual({ index: false, follow: false });
   });
 
   // 단계 4 G-3: 완료·오래된·사진 글은 미리보기는 만들되 색인은 막는다.
