@@ -14,10 +14,14 @@
 //   mju-run steps <계획.json> [--dry-run]
 //        계획의 각 단계(argv, foreach, expect_exit, retry, fallback, require_exists, verify_exists)를 실행 직전에 다시 판정하고
 //        허용(allow)일 때만 실행. 출력의 비밀값 형태는 가린다. 실패한 단계의 종료 코드로 끝난다.
+//   mju-run doctor [--offline] [--json]          정책 불일치·설치 상태 진단(읽기 전용). 0 정상, 10 설치본 뒤처짐, 11 정책 파일 직접 수정 의심
+//   mju-run audit [--since 24h|7d] [--json] [--verify]   감사 기록 요약: 사람에게 간 확인 창을 원인별로 묶고 반복 원인 표시
+//   mju-run migration-new <이름> -F <SQL 파일> [--replace <폴더>]   새 마이그레이션 폴더·파일만 만든다(기존 수정 불가, DB 적용 안 함)
+//   mju-run ci-rerun <실행 번호>   이 저장소 ci.yml의 claude/* 실패 실행만, 시도 3회 미만일 때 실패한 잡 재실행(배포·병합 워크플로 거부)
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync, realpathSync } from "node:fs";
+import { readFileSync, existsSync, statSync, lstatSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, openSync, fstatSync, ftruncateSync, writeSync, closeSync, constants as fsConst } from "node:fs";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -258,6 +262,224 @@ async function cmdSteps(args) {
   process.exit(last);
 }
 
+// ── doctor: 정책 불일치·설치 상태 자동 진단(2026-12-16, 읽기 전용) ─────────────────────────────────────────────
+// 설치본(클라우드 /opt/mju, Windows 관리 폴더) · 작업 폴더 정책 파일 · 원격 vercel 끝을 비교해 원인과 할 일을 한 줄로 낸다.
+// 아무것도 바꾸지 않는다. 종료: 0 정상, 10 설치본이 뒤처짐(소유자 설치 1회로 해결), 11 작업 폴더 정책 파일이 병합본과도 다름(직접 수정 의심).
+const REMOTE = "https://github.com/oyueo-mm/mju-lost-found.git";
+const POLICY_FILES = [".claude/settings.json", "scripts/cloud/managed/permission-guard.mjs"];
+const sha256hex = async (buf) => (await import("node:crypto")).createHash("sha256").update(buf).digest("hex");
+const lfText = (buf) => Buffer.from(buf.toString("binary").replace(/\r\n/g, "\n"), "binary");
+function installedInfo() {
+  if (isWin) {
+    const base = join(process.env.ProgramFiles || "C:\\Program Files", "ClaudeCode", "mju");
+    const read = (f) => { try { return JSON.parse(readFileSync(join(base, f), "utf8")); } catch { return null; } };
+    const inst = read("installed.json"), trusted = read("trusted.json");
+    return { kind: "windows", dir: base, present: !!inst, commit: inst?.commit ?? trusted?.commit ?? null, trusted: trusted?.files ?? null };
+  }
+  const guardFile = "/opt/mju/permission-guard.mjs";
+  return { kind: "cloud", dir: "/opt/mju", present: existsSync(guardFile), commit: null, trusted: null };
+}
+async function cmdDoctor(args) {
+  if (!args.every((x) => ["--offline", "--json"].includes(x))) die(2, "사용법: mju-run doctor [--offline] [--json]");
+  const cwd = process.cwd();
+  const top = git(["rev-parse", "--show-toplevel"], cwd).out.trim() || null;
+  const inst = installedInfo();
+  const r = { platform: process.platform, installed: { kind: inst.kind, present: inst.present, commit: inst.commit }, repo: top, branch: null, head: null, remoteTip: null, files: [], causes: [], actions: [] };
+  if (top) { r.branch = git(["rev-parse", "--abbrev-ref", "HEAD"], top).out.trim(); r.head = git(["rev-parse", "HEAD"], top).out.trim(); }
+  if (!args.includes("--offline")) {
+    const ls = git(["ls-remote", REMOTE, "refs/heads/vercel"], top || cwd);
+    r.remoteTip = ls.code === 0 ? ls.out.split(/\s+/)[0] || null : null;
+    if (!r.remoteTip) r.causes.push("원격 vercel 끝을 읽지 못함(네트워크) — 나머지는 로컬 기준");
+  }
+  let drift = 0, tampered = 0;
+  if (top) for (const rel of POLICY_FILES) {
+    const p = join(top, ...rel.split("/"));
+    const f = { file: rel, worktree: null, installed: inst.trusted?.[rel] ?? null, originVercel: null };
+    try { f.worktree = await sha256hex(lfText(readFileSync(p))); } catch { /* 없음 */ }
+    const show = run(["git", "show", `origin/vercel:${rel}`], { cwd: top });
+    if (show.code === 0) f.originVercel = await sha256hex(lfText(Buffer.from(show.out, "utf8")));
+    if (inst.trusted && f.worktree && f.installed && f.worktree !== f.installed) {
+      drift++;
+      if (f.originVercel && f.worktree !== f.originVercel) tampered++;
+    }
+    r.files.push(f);
+  }
+  if (inst.kind === "windows") {
+    if (!inst.present) { r.causes.push("PC에 관리 정책이 설치되지 않음"); r.actions.push("소유자: 저장소 폴더에서 install-managed.ps1 -Apply (UAC 1회)"); }
+    if (drift && !tampered) { r.causes.push(`작업 폴더 정책 파일 ${drift}개가 설치본(${String(inst.commit).slice(0, 12)})보다 새 병합본: PC 설치본이 뒤처짐`); r.actions.push("소유자: git pull --ff-only origin vercel 뒤 install-managed.ps1 -Apply (UAC 1회). 그동안 읽기·검색·허용 목록 명령은 확인 없이 진행된다"); }
+    if (tampered) r.causes.push(`작업 폴더 정책 파일 ${tampered}개가 설치본·origin/vercel 모두와 다름: 직접 수정 또는 다른 브랜치 — 엄격 모드 유지`);
+    const inst2 = top ? join(top, "scripts", "cloud", "windows", "install-managed.ps1") : null;
+    if (inst2 && existsSync(inst2)) { const b = readFileSync(inst2).subarray(0, 3); if (!(b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf)) r.causes.push("작업 폴더 설치기에 UTF-8 BOM이 없음: Windows PowerShell 5.1이 CP949로 읽어 구문 오류(PR #84 수정). pwsh 7로 실행하거나 #84 병합 뒤 실행"); }
+  } else {
+    const st = run([process.execPath, join(top || cwd, "scripts", "cloud", "bootstrap.mjs"), "status"], { cwd: top || cwd });
+    if (st.code === 10) { r.causes.push("클라우드 설치 정책이 원격 vercel보다 뒤처짐(Setup script 고정 커밋)"); r.actions.push("소유자: claude.ai 환경 Setup script를 `node scripts/cloud/bootstrap.mjs loader` 출력으로 갱신(환경 변경 승인 1회), 새 스레드부터 적용"); }
+    else if (st.code !== 0) r.causes.push(`bootstrap status 종료 ${st.code}`);
+  }
+  if (r.remoteTip && inst.commit && r.remoteTip !== inst.commit) r.causes.push(`원격 vercel 끝 ${r.remoteTip.slice(0, 12)} ≠ 설치 커밋 ${String(inst.commit).slice(0, 12)}(정책 파일이 바뀌었는지는 위 파일 비교로 판단)`);
+  if (!r.causes.length) r.causes.push("이상 없음");
+  const code = tampered ? 11 : drift || r.causes.some((x) => /뒤처짐/.test(x)) ? 10 : 0;
+  if (args.includes("--json")) out(JSON.stringify({ ...r, exit: code }, null, 1));
+  else { out(`설치본: ${inst.kind} ${inst.present ? "있음" : "없음"} ${inst.commit ? String(inst.commit).slice(0, 12) : ""}`); out(`작업 폴더: ${top ?? "-"} ${r.branch ?? ""} ${r.head?.slice(0, 12) ?? ""}  원격 vercel: ${r.remoteTip?.slice(0, 12) ?? "-"}`); for (const c of r.causes) out(`원인: ${c}`); for (const a of r.actions) out(`할 일: ${a}`); }
+  process.exit(code);
+}
+
+// ── audit: 감사 기록 요약(2026-12-16, 읽기 전용) ───────────────────────────────────────────────────────────────
+// 사람에게 간 확인 창(PermissionRequest)을 바로 앞의 가드 판정(PreToolUse)과 이어 원인별로 묶는다. 같은 원인이 반복되면
+// "반복"으로 표시한다 — 그 원인을 허용 목록·대체 방법으로 고치는 것이 다음 정책 PR의 대상이다. --verify는 해시 연결을 확인한다.
+function causeOf(pre) {
+  if (!pre) return "가드 기록 없음(가드 대상 밖 도구 또는 다른 훅)";
+  if (pre.decision === "ask") return `가드 확인: ${String(pre.reason).split("\n")[0].replace(/^\[승인 필요\]\s*/, "")}`;
+  if (pre.decision === "none") {
+    const heads = String(pre.input).split(/\s*(?:&&|\|\||;|\|)\s*/).map((s) => s.trim().split(/\s+/)[0]).filter(Boolean);
+    return `가드 무판정(규칙·분류기): ${[...new Set(heads)].slice(0, 4).join(" ") || pre.tool}`;
+  }
+  if (pre.decision === "allow" || pre.decision === "rewrite") return "가드 허용 뒤 CLI 자체 검사(작업 폴더 밖 경로·관리 규칙 등)";
+  return `가드 ${pre.decision}`;
+}
+function cmdAudit(args) {
+  let since = 24 * 3600e3, json = false, verify = false, dir = guard.auditDir();
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--json") json = true;
+    else if (a === "--verify") verify = true;
+    else if (a === "--since") { const m = /^(\d+)([hd])$/.exec(args[++k] ?? ""); if (!m) die(2, "--since <N>h|<N>d"); since = Number(m[1]) * (m[2] === "h" ? 3600e3 : 86400e3); }
+    else if (a === "--dir") { dir = resolve(args[++k] ?? ""); }
+    else die(2, "사용법: mju-run audit [--since 24h|7d] [--json] [--verify] [--dir <폴더>]");
+  }
+  if (!existsSync(dir)) { out(`감사 기록 없음: ${dir}`); return; }
+  const cutoff = Date.now() - since;
+  const files = guard.listAuditFiles(dir).filter((f) => { const d = Date.parse(f.slice(-16, -6)); return Number.isNaN(d) || d + 86400e3 >= cutoff; });
+  const recs = [];
+  const broken = [];
+  for (const f of files) {
+    const lines = readFileSync(join(dir, f), "utf8").split("\n").filter(Boolean);
+    if (verify) for (const b of guard.verifyAuditLines(lines)) broken.push({ file: f, ...b });
+    for (const l of lines) { try { const r = JSON.parse(l); if (Date.parse(r.t) >= cutoff) recs.push(r); } catch { /* 검증에서 보고 */ } }
+  }
+  const byEv = {}, byDecision = {}, prompts = new Map(), denied = new Map();
+  const lastPre = new Map();
+  for (const r of recs) {
+    byEv[r.ev] = (byEv[r.ev] ?? 0) + 1;
+    if (r.ev === "PreToolUse") { byDecision[r.decision] = (byDecision[r.decision] ?? 0) + 1; lastPre.set(`${r.sid}\u0000${r.tool}\u0000${r.input}`, r); }
+    if (r.ev === "PermissionRequest") {
+      const cause = causeOf(lastPre.get(`${r.sid}\u0000${r.tool}\u0000${r.input}`));
+      const e = prompts.get(cause) ?? { count: 0, examples: [] };
+      e.count++; if (e.examples.length < 3) e.examples.push(r.input); prompts.set(cause, e);
+    }
+    if (r.ev === "PermissionDenied") { const k = String(r.reason).split("\n")[0].slice(0, 120) || "(사유 없음)"; denied.set(k, (denied.get(k) ?? 0) + 1); }
+  }
+  const promptList = [...prompts].sort((a, b) => b[1].count - a[1].count).map(([cause, e]) => ({ cause, count: e.count, repeated: e.count >= 2, examples: e.examples }));
+  const report = { dir, since_hours: Math.round(since / 3600e3), events: byEv, guard_decisions: byDecision, prompts: promptList, classifier_denied: [...denied].map(([reason, count]) => ({ reason, count })), integrity: verify ? (broken.length ? broken.slice(0, 20) : "ok") : "미확인(--verify)" };
+  if (json) { out(JSON.stringify(report, null, 1)); return; }
+  out(`감사 기록 ${dir} (최근 ${report.since_hours}시간)`);
+  out(`이벤트: ${JSON.stringify(byEv)}  가드 판정: ${JSON.stringify(byDecision)}`);
+  out(`사람에게 간 확인 창: ${promptList.reduce((s, p) => s + p.count, 0)}건`);
+  for (const p of promptList) out(`  ${p.repeated ? "[반복] " : ""}${p.count}건  ${p.cause}${p.examples.length ? `  예: ${p.examples[0].slice(0, 120)}` : ""}`);
+  if (denied.size) { out("auto 분류기 거부:"); for (const d of report.classifier_denied) out(`  ${d.count}건  ${d.reason}`); }
+  if (verify) out(`무결성: ${broken.length ? `문제 ${broken.length}건(--json으로 위치)` : "ok"}`);
+}
+
+// ── migration-new: 새 마이그레이션 파일 만들기(2026-12-16) ─────────────────────────────────────────────────────
+// prisma/migrations 쓰기는 사람 확인 대상이라(기존 마이그레이션 수정 방지) 새 마이그레이션을 만들 때마다 확인 창이 떴다(실측).
+// 이 하위 명령은 "아직 없는 새 폴더 하나 + migration.sql"만 만든다. 기존 마이그레이션은 바꾸지 않는다(--replace는 vercel에 없는,
+// 이 브랜치에서 만든 마이그레이션만). DB에 적용하지 않는다(적용은 local-test-db·Preview 절차, Production은 승인). 추가형이 아닌 문장이
+// 있으면 알린다(병합 단계에서 소유자 병합 대상).
+export const NON_ADDITIVE = /\b(DROP\s+(TABLE|COLUMN|INDEX|CONSTRAINT|TYPE|SCHEMA|VIEW|FUNCTION|TRIGGER|POLICY|EXTENSION)|RENAME\s+(TO|COLUMN)|ALTER\s+COLUMN\s+\S+\s+(SET\s+DATA\s+)?TYPE|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET|ALTER\s+TABLE\s+\S+\s+DROP|REVOKE|GRANT)\b/i;
+function cmdMigrationNew(args) {
+  const usage = "사용법: mju-run migration-new <이름(소문자·숫자·_)> -F <SQL 파일> [--replace <이 브랜치에서 만든 폴더명>]";
+  const [name, flag, file, ...rest] = args;
+  if (!/^[a-z0-9_]{1,80}$/.test(name ?? "") || flag !== "-F" || !file) die(2, usage);
+  let replace = null;
+  if (rest.length) { if (rest.length !== 2 || rest[0] !== "--replace" || !guard.MIGRATION_DIR_RE.test(rest[1])) die(2, usage); replace = rest[1]; }
+  const cwd = process.cwd();
+  const top = repoTop(cwd);
+  const src = resolve(cwd, file);
+  if (!existsSync(src)) die(3, `SQL 파일이 없다: ${file}`);
+  const real = realpathSync(src);
+  if (isSecretPath(src) || isSecretPath(real)) die(4, `비밀 파일은 쓰지 않는다: ${file}`);
+  if (!workRoots().some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))) die(3, `작업 루트 밖 파일: ${file}`);
+  if (!statSync(real).isFile() || statSync(real).size > 256 * 1024) die(3, "SQL 파일은 256KB 이하 일반 파일이어야 한다");
+  const sql = readFileSync(real, "utf8");
+  const hits = scanAddedLines(`+++ b/migration.sql\n@@ -0,0 +1 @@\n${sql.split("\n").map((l) => `+${l}`).join("\n")}\n`);
+  if (hits.length) { err("mju-run: SQL에 비밀값·개인정보로 보이는 줄이 있다(값은 출력하지 않음):"); for (const h of hits.slice(0, 10)) err(`  ${h.line}행 ${h.kind}`); process.exit(4); }
+  const migDir = join(top, "prisma", "migrations");
+  if (!existsSync(migDir) || realpathSync(migDir) !== join(realpathSync(top), "prisma", "migrations")) die(3, "prisma/migrations 폴더가 저장소 안의 실제 폴더가 아니다");
+  if (lstatSync(migDir).isSymbolicLink()) die(3, "prisma/migrations가 링크다");
+  const existing = (readdirSyncSafe(migDir)).filter((d) => guard.MIGRATION_DIR_RE.test(d)).sort();
+  let dirName;
+  // 링크·하드 링크를 따라 다른 파일(.claude/settings.json, 관리 정책 등)에 쓰지 않는다(2026-12-16 독립 검증 B2):
+  // 폴더는 링크가 아닌 실제 폴더, migration.sql은 링크가 아니고 다른 이름과 공유하지 않는(nlink 1) 일반 파일이어야 하고,
+  // 쓰기는 O_NOFOLLOW로 열어 연 뒤에도 다시 확인한다.
+  const realMig = realpathSync(migDir);
+  const lst = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw e; } };
+  if (replace) {
+    if (!existing.includes(replace)) die(3, `없는 마이그레이션: ${replace}`);
+    const relSql = `prisma/migrations/${replace}/migration.sql`;
+    if (git(["cat-file", "-e", `origin/vercel:${relSql}`], top).code === 0) die(6, `vercel에 이미 병합된 마이그레이션은 바꾸지 않는다(기존 마이그레이션 수정은 소유자 승인): ${replace}`);
+    const d = lst(join(migDir, replace));
+    if (!d || d.isSymbolicLink() || !d.isDirectory() || realpathSync(join(migDir, replace)) !== join(realMig, replace)) die(6, `마이그레이션 폴더가 실제 폴더가 아니다(링크 등): ${replace}`);
+    const others = readdirSyncSafe(join(migDir, replace)).filter((f) => f !== "migration.sql");
+    if (others.length) die(3, `폴더에 migration.sql 밖의 파일이 있다: ${others.join(", ")}`);
+    const f = lst(join(migDir, replace, "migration.sql"));
+    if (f && (f.isSymbolicLink() || !f.isFile() || f.nlink !== 1)) die(6, `migration.sql이 일반 파일이 아니다(링크·하드 링크): ${replace}`);
+    dirName = replace;
+  } else {
+    const newest = existing.length ? existing[existing.length - 1].slice(0, 14) : "0";
+    let ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    if (ts <= newest) ts = String(BigInt(newest) + 1n).padStart(14, "0");
+    dirName = `${ts}_${name}`;
+    if (lst(join(migDir, dirName))) die(3, `이미 있다: ${dirName}`);
+    mkdirSync(join(migDir, dirName)); // 하나만, recursive 아님: 그 사이 생긴 이름(링크 포함)이면 EEXIST로 실패
+  }
+  const target = join(migDir, dirName, "migration.sql");
+  if (realpathSync(join(migDir, dirName)) !== join(realMig, dirName)) die(6, `마이그레이션 폴더가 prisma/migrations 밖을 가리킨다: ${dirName}`);
+  const NOFOLLOW = fsConst.O_NOFOLLOW ?? 0;
+  const fd = openSync(target, fsConst.O_WRONLY | fsConst.O_CREAT | (replace ? 0 : fsConst.O_EXCL) | NOFOLLOW, 0o644); // 자르기는 확인 뒤에
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1) die(6, "migration.sql이 일반 파일이 아니다(하드 링크)");
+    if (replace) ftruncateSync(fd, 0);
+    writeSync(fd, sql.endsWith("\n") ? sql : `${sql}\n`);
+  } finally { closeSync(fd); }
+  out(`${replace ? "replaced" : "created"} prisma/migrations/${dirName}/migration.sql`);
+  if (NON_ADDITIVE.test(sql)) out("주의: 추가형이 아닌 문장(DROP·RENAME·타입 변경·DELETE·UPDATE·GRANT 등)이 있다. 이 마이그레이션 PR은 소유자 병합 대상이다(AGENTS.md 병합 규칙)");
+}
+const readdirSyncSafe = (d) => { try { return readdirSyncFs(d); } catch { return []; } };
+
+// ── ci-rerun ─────────────────────────────────────────────────────────────────────────────────────────────
+// 2026-12-16(YachtLab 비교·소유자 지시 "CI 실행은 자율"): `gh api … /actions/runs/<id>/rerun-failed-jobs`는 실행 번호만으로는
+// 배포 워크플로인지 알 수 없어 가드가 확인 창으로 보낸다. 이 하위 명령은 실행을 먼저 읽어 이 저장소의 ci.yml이 claude/* 브랜치에서
+// 실패·취소된 경우만, 시도 3회 이하(제한된 재시도)일 때 실패한 잡만 다시 돌린다. 배포·병합·다른 워크플로는 거부한다.
+export const CI_RERUN_MAX_ATTEMPT = 3;
+export function ciRerunRefusal(run, repo) {
+  if (!run || typeof run !== "object") return "실행 정보를 읽지 못했다";
+  if (!repo || run.repository?.full_name !== repo) return `이 저장소(${repo || "알 수 없음"})의 실행이 아니다`;
+  if (run.head_repository?.full_name && run.head_repository.full_name !== repo) return "포크에서 온 실행은 다시 돌리지 않는다";
+  if (run.path !== ".github/workflows/ci.yml") return `CI 워크플로(ci.yml)만 다시 돌린다: ${run.path ?? "경로 없음"}`;
+  if (typeof run.head_branch !== "string" || !/^claude\/[A-Za-z0-9._\/-]+$/.test(run.head_branch) || run.head_branch.includes("..")) return `claude/* 브랜치 실행만 다시 돌린다: ${run.head_branch ?? "브랜치 없음"}`;
+  if (run.status !== "completed") return `끝난 실행만 다시 돌린다(현재 ${run.status})`;
+  if (!["failure", "cancelled", "timed_out"].includes(run.conclusion)) return `실패·취소·시간 초과만 다시 돌린다(현재 ${run.conclusion})`;
+  if (!(Number(run.run_attempt) >= 1) || Number(run.run_attempt) >= CI_RERUN_MAX_ATTEMPT) return `재시도 한도(${CI_RERUN_MAX_ATTEMPT}회 시도) 도달: 원인을 고친 뒤 새 커밋으로 돌린다`;
+  return null;
+}
+export function repoFromRemoteUrl(url) {
+  const m = /[/:]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(\.git)?\/?$/.exec(String(url).trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+function cmdCiRerun(args) {
+  if (args.length !== 1 || !/^\d{1,15}$/.test(args[0])) die(2, "사용법: mju-run ci-rerun <실행 번호>");
+  const cwd = process.cwd();
+  const repo = repoFromRemoteUrl(REMOTE);
+  const g = run(["gh", "api", `repos/${repo}/actions/runs/${args[0]}`], { cwd });
+  if (g.code !== 0) { show(g.err); die(3, "실행 정보를 읽지 못했다"); }
+  let info = null; try { info = JSON.parse(g.out); } catch { /* 아래에서 거부 */ }
+  const why = ciRerunRefusal(info, repo);
+  if (why) die(6, `다시 돌리지 않는다: ${why}`);
+  const p = run(["gh", "api", "-X", "POST", `repos/${repo}/actions/runs/${args[0]}/rerun-failed-jobs`], { cwd });
+  if (p.code !== 0) { show(p.err); process.exit(p.code); }
+  out(`ci-rerun ok run=${args[0]} branch=${info.head_branch} attempt=${Number(info.run_attempt) + 1}`);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -266,6 +488,10 @@ if (isMain) {
     case "commit": cmdCommit(args); break;
     case "push": await cmdPush(args); break;
     case "steps": await cmdSteps(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps (파일 머리말 참고)");
+    case "doctor": await cmdDoctor(args); break;
+    case "audit": cmdAudit(args); break;
+    case "migration-new": cmdMigrationNew(args); break;
+    case "ci-rerun": cmdCiRerun(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun (파일 머리말 참고)");
   }
 }

@@ -17,7 +17,7 @@
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
+import { realpathSync, existsSync, statSync, lstatSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -229,7 +229,7 @@ const OWNER_ONLY_ENDPOINTS = [
 ];
 const ASK_ENDPOINTS = [
   [/\/actions\/workflows\/[^/]+\/(dispatches|enable|disable)$|^repos\/[^/]+\/[^/]+\/dispatches$/, "워크플로 실행·설정은 확인이 필요하다"],
-  [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음)"],
+  [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음). claude/* CI 실패 재실행은 `mju-run ci-rerun <실행 번호>`로 확인 없이 한다"],
   [/\/ccr\/auto_merge$/, "자동 병합은 merge-watch.mjs enable(적격 검사 포함)로 켠다"],
   [/\/git\/refs\//, "원격 참조 변경은 확인이 필요하다"],
   [/^graphql$/, "GraphQL 변경 요청은 확인이 필요하다"],
@@ -256,12 +256,39 @@ const ROUTINE_WRITES = [
 // 워크플로 파일·ref vercel이 정확히 일치하고 다른 입력·본문·호스트 지정이 없을 때만이다. 다른 워크플로 실행, Production
 // 배포·롤백, 권한 변경 판정은 그대로다(아래 OWNER_ONLY·ASK 목록).
 export const AUTO_MERGE_DISPATCH = `repos/${REPO}/actions/workflows/auto-merge.yml/dispatches`;
-export function isAutoMergeDispatch(args) {
+// 소유자 지시(2026-12-16 "CI 실행, Preview 배포, 자동 병합은 자율 처리"): CI(ci.yml)와 Preview 배포(deploy-preview.yml)도 같은 방식으로
+// 허용한다. 워크플로가 스스로 대상을 제한한다(deploy-preview는 ref vercel·소유자 실행만 배포, Preview 전용 토큰·preview 환경).
+// 입력은 워크플로에 선언된 값만(ci.yml의 merge-test 입력 pr·head는 자동 병합 실행기 전용이라 받지 않는다). Production 배포·롤백
+// 워크플로는 OWNER_ONLY(거부) 그대로이고, 그 밖의 워크플로 실행·재실행은 확인 대상이다.
+const refIs = (allowed) => (r) => typeof r === "string" && allowed(r.replace(/^refs\/heads\//, ""));
+const isClaudeRef = (b) => /^claude\/[A-Za-z0-9._\/-]+$/.test(b) && !b.includes("..") && !b.endsWith("/") && !b.endsWith(".lock");
+export const ROUTINE_DISPATCHES = {
+  "auto-merge.yml": { ref: refIs((b) => b === "vercel"), inputs: {} },
+  // vercel은 제외: ci.yml의 concurrency(ci-<ref>, cancel-in-progress)가 vercel push CI를 취소하고, 자동 Preview·릴리스 게이트는
+  // push CI 성공만 인정해 그 커밋이 막힌다(독립 검증 N1). vercel은 push CI가 이미 돈다.
+  "ci.yml": { ref: refIs((b) => isClaudeRef(b)), inputs: {} },
+  "deploy-preview.yml": { ref: refIs((b) => b === "vercel"), inputs: { alias: ["true", "false"], csp_mode: ["report-only", "off"] } },
+};
+function dispatchOk(endpoint, fields) {
+  const m = new RegExp(`^repos/${REPO}/actions/workflows/([^/]+)/dispatches$`).exec(endpoint);
+  const spec = m && Object.hasOwn(ROUTINE_DISPATCHES, m[1]) ? ROUTINE_DISPATCHES[m[1]] : null;
+  if (!spec) return false;
+  for (const [k, v] of Object.entries(fields)) {
+    if (k === "ref") continue;
+    const im = /^inputs\[([a-z_]+)\]$/.exec(k);
+    if (!im || !Object.hasOwn(spec.inputs, im[1]) || !spec.inputs[im[1]].includes(String(v))) return false;
+  }
+  return spec.ref(fields.ref);
+}
+export function isAutoMergeDispatch(args) { return isRoutineDispatch(args); }
+export function isRoutineDispatch(args) {
   const { method, endpoint, fields, hasInput } = parseGhApi(args);
-  if (method !== "POST" || endpoint !== AUTO_MERGE_DISPATCH || hasInput) return false;
+  if (method !== "POST" || hasInput) return false;
   if (args.some((a) => /^--hostname(=|$)/.test(a))) return false;
-  const keys = Object.keys(fields);
-  return keys.length === 1 && keys[0] === "ref" && (fields.ref === "vercel" || fields.ref === "refs/heads/vercel");
+  // 같은 키를 두 번 준 경우(마지막 값만 남음)는 판정과 실제 요청이 다를 수 있어 받지 않는다
+  const keys = []; for (let i = 0; i < args.length; i++) { const a = args[i]; let kv = null; if (["-f", "-F", "--field", "--raw-field"].includes(a)) kv = args[i + 1] ?? ""; else { const mm = /^(?:-[fF]|--(?:raw-)?field=)(.+)$/.exec(a); if (mm) kv = mm[1]; } if (kv !== null) keys.push(kv.slice(0, kv.indexOf("="))); }
+  if (new Set(keys).size !== keys.length) return false;
+  return dispatchOk(endpoint, fields);
 }
 
 export function classifyGhApi(args) {
@@ -274,7 +301,7 @@ export function classifyGhApi(args) {
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
   if (/(^|\/)pulls\/[^/]+\/reviews$/.test(endpoint) && /^approve$/i.test(fields.event ?? "")) return D("deny", "리뷰 승인은 소유자가 한다");
-  if (isAutoMergeDispatch(args)) return D("allow", "자동 병합 실행기(auto-merge.yml) vercel 실행");
+  if (isRoutineDispatch(args)) return D("allow", "정책상 자율 처리하는 워크플로 실행(자동 병합 실행기·CI·Preview 배포)");
   for (const [re, why] of ASK_ENDPOINTS) if (re.test(endpoint)) return D("ask", why);
   const prefix = `repos/${REPO}/`;
   if (endpoint.toLowerCase().startsWith(prefix.toLowerCase())) {
@@ -424,6 +451,12 @@ export function classifyScript(script, args) {
   if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
+  // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
+  if (s === "scripts/db/local-test-db.mjs" && args[0] === "run") {
+    const k = args.indexOf("--");
+    const inner = k < 0 ? null : args[k + 1];
+    if (inner && DB_CLIENTS.has(inner.split("/").pop())) return inner === "psql" && psqlLocalOk(args.slice(k + 2)) ? NONE : D("ask", "로컬 테스트 DB 밖으로 접속할 수 있는 DB 클라이언트 실행은 확인이 필요하다");
+  }
   if (s === "scripts/deployments/record.mjs") return D("ask", "배포 이력 기록은 운영 DB 쓰기다");
   if (s === ".github/tools/setup/delivery-setup.mjs") {
     if (args.some((a) => ["--apply", "first-preview", "restore"].includes(a))) return D("deny", "GitHub 보호 설정 적용은 소유자 터미널에서 한다");
@@ -442,7 +475,9 @@ const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mj
 // ── 쓰기 대상·읽기 대상 경로 ─────────────────────────────────────────────────────────────────────────────────
 // 허용 규칙(cp·mv·echo 리다이렉션 등)으로 쓰기가 열려 있어도, 확인이 필요한 경로(Edit 규칙의 ask와 같은 곳)와
 // 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
-const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/];
+const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i];
+const AUDIT_PATH_RE = /(^|[\\/])mju-guard([\\/]|$)/i;
+const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run"]);
 const PROTECTED_PATHS = [
   [/(^|\/)\.github\/workflows(\/|$)/, "워크플로"],
   [/(^|\/)\.claude(\/|$)/, "Claude 설정"],
@@ -451,7 +486,33 @@ const PROTECTED_PATHS = [
   [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, "환경 변수 파일"],
 ];
 const GLOB = /[*?[{]/;
-export function classifyWriteTarget(target, cwd) {
+// 와일드카드 쓰기·삭제(임시 파일 정리 `rm -f tmp/*.log` 등)는 `*` 글자가 아니라 실제 대상으로 판정한다(2026-12-16, YachtLab 비교
+// "단어가 아니라 동작과 대상"): bash 규칙(점 파일 제외)으로 지금 펼친 대상 하나하나와 그 실제 경로(링크를 따라간 곳), 그리고 패턴
+// 글자 자체가 정책·보호 경로가 아니면 판정하지 않는다(NONE: 권한 규칙·auto 분류기가 정함, 자동 허용이 아님). 중괄호, 작업 폴더를
+// 모를 때, 대상이 200개를 넘으면 기존대로 확인한다. 펼친 대상이 없으면 bash가 패턴 글자를 그대로 넘기므로 글자로 판정한다.
+const GLOB_WRITE_MAX = 200;
+function classifyGlobWrite(target, cwd) {
+  const ask = D("ask", "와일드카드 대상 쓰기는 확인이 필요하다");
+  if (target.includes("{") || (!cwd && !target.startsWith("/"))) return ask;
+  const literal = classifyWriteTarget(target.replace(/[*?[\]\\]/g, ""), cwd, true);
+  if (literal.decision === "deny" || literal.decision === "ask") return literal;
+  if ([...POLICY_PATHS, ...PROTECTED_PATHS.map(([re]) => re)].some((re) => re.test(target))) return ask;
+  let hits;
+  try { hits = expandGlob(target, cwd); } catch { return ask; }
+  if (!hits) return NONE;
+  if (hits.length > GLOB_WRITE_MAX) return ask;
+  for (const h of hits) {
+    const abs = posix.normalize(h.startsWith("/") ? h : posix.join(cwd, h));
+    let real = abs;
+    try { real = realpathSync(nativePath(abs)).split(nodePath.sep).join("/"); } catch { /* 없음: 글자로 판정 */ }
+    for (const p of new Set([abs, real])) {
+      const r = classifyWriteTarget(p, cwd, true);
+      if (r.decision === "deny" || r.decision === "ask") return D(r.decision, `${r.reason} (와일드카드가 ${h} 를 가리킴)`);
+    }
+  }
+  return NONE;
+}
+export function classifyWriteTarget(target, cwd, literal = false) {
   if (!target || target === "/dev/null" || /^\/dev\/(stdout|stderr|fd\/\d+)$/.test(target)) return NONE;
   if (target.includes("$") || target.startsWith("~")) {
     // 변수·홈 경로는 펼친 값을 알 수 없다: 보호 경로 이름이 보이면 확인한다.
@@ -461,7 +522,8 @@ export function classifyWriteTarget(target, cwd) {
   }
   const abs = posix.normalize(cwd && !target.startsWith("/") ? posix.join(cwd, target) : target);
   const rel = posix.normalize(target);
-  if (GLOB.test(target)) return D("ask", "와일드카드 대상 쓰기는 확인이 필요하다");
+  if (!literal && GLOB.test(target)) return classifyGlobWrite(target, cwd);
+  if (isNewMigrationDir(nodePath.resolve(nativePath(cwd || process.cwd()), nativePath(target)))) return NONE;
   if (POLICY_PATHS.some((re) => re.test(abs) || re.test(rel))) return D("deny", "관리 설정·권한 가드는 바꾸지 않는다");
   for (const [re, what] of PROTECTED_PATHS) if (re.test(abs) || re.test(rel)) return D("ask", `${what} 파일 쓰기는 확인이 필요하다`);
   return NONE;
@@ -679,6 +741,8 @@ export function classifySegment(rawWords, ctx = {}, redirects = []) {
   if (words.length) {
     const [h, ...a] = words;
     const base = h.replace(/^.*\//, "");
+    // 감사 기록 폴더(mju-guard)는 읽기 명령으로만 다룬다(지우기·옮기기·덮어쓰기로 판단 기록을 없애지 않게, 2026-12-16).
+    if (a.some((x) => AUDIT_PATH_RE.test(x)) && !AUDIT_READERS.has(base)) extra.push(D("deny", "감사 기록(mju-guard)은 바꾸거나 지우지 않는다. 읽기는 cat·tail·jq 또는 mju-run audit"));
     for (const t of writeTargets(base, a)) extra.push(classifyWriteTarget(t, ctx.cwd));
     extra.push(classifyReaderOptions(base, a));
     if (base === "git") {
@@ -895,7 +959,9 @@ export function strictParse(src) {
     if (c === "#" && word === null) return fail("주석");
     if (c === ";") {
       if (src[i + 1] === ";" || src[i + 1] === "&") return fail(";;");
-      if (needCmd || !cur.words.length && word === null) return fail("빈 명령");
+      // needCmd는 명령을 하나 끝낼 때만 풀리므로 여기서 보면 `a | b; c`(파이프 뒤 명령이 이미 있음)까지 막았다(2026-12-16 실측).
+      // 연산자 바로 뒤의 빈 명령(`a | ; b`)은 아래 빈 명령 검사가 그대로 막는다.
+      if (!cur.words.length && word === null) return fail("빈 명령");
       if (!endCmd(";")) return fail("빈 명령"); i++; continue;
     }
     if (c === "|") {
@@ -1040,7 +1106,7 @@ export function isSecretPath(p) {
   if (/^\/proc\//.test(p)) return "cred";
   return null;
 }
-const PROTECTED_DIRS = new Set([".git", ".claude", ".github", ".husky", ".ssh", ".config", ".local", ".gnupg", ".vscode", ".idea", "node_modules"]);
+const PROTECTED_DIRS = new Set([".git", ".claude", ".github", ".husky", ".ssh", ".config", ".local", ".gnupg", ".vscode", ".idea", "node_modules", "mju-guard"]);
 const PROTECTED_FILES = new Set([".gitconfig", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".npmrc", ".yarnrc", ".yarnrc.yml", ".gitmodules", ".gitattributes", ".netrc", ".git-credentials", ".envrc", ".mcp.json", "claude.md", "agents.md", "codeowners"]);
 export function isProtectedWrite(p) {
   const ps = cparts(p);
@@ -1051,6 +1117,22 @@ export function isProtectedWrite(p) {
   for (let k = 0; k + 1 < ps.length; k++) if (ps[k] === "prisma" && ps[k + 1] === "migrations") return true;
   if (/^\/(etc|opt|usr|bin|sbin|lib|boot|root|var|proc|sys|dev)(\/|$)/i.test(p) && !/^\/dev\/null$/.test(p)) return true;
   return false;
+}
+// 새 마이그레이션 폴더(2026-12-16): 저장소 prisma/migrations 바로 아래, 아직 없는 `<14자리 시각>_<이름>` 폴더 하나.
+// 폴더를 만드는 것만이다(파일을 바꾸지 않고 되돌릴 수 있음). 기존 마이그레이션 수정·DB 적용은 계속 확인·승인 대상이고,
+// 병합 단계에서 추가형이 아닌 마이그레이션은 소유자 병합이다(AGENTS.md 병합 규칙). 내용은 `mju-run migration-new`로 쓴다.
+export const MIGRATION_DIR_RE = /^\d{14}_[a-z0-9_]{1,80}$/;
+export function isNewMigrationDir(abs) {
+  try {
+    const dir = P.dirname(abs);
+    if (!MIGRATION_DIR_RE.test(P.basename(abs))) return false;
+    // lstat: 매달린 링크도 "있음"으로 본다(existsSync는 링크를 따라가 매달린 링크를 없다고 본다, 독립 검증 N2)
+    try { lstatSync(abs); return false; } catch (e) { if (e?.code !== "ENOENT") return false; }
+    const realDir = realpathSync(dir);
+    if (cparts(realDir).slice(-2).join("/") !== "prisma/migrations") return false;
+    const root = realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: realDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim());
+    return realDir === P.join(root, "prisma", "migrations") && inRoots(realDir);
+  } catch { return false; }
 }
 // 쓰기 대상이 보호 경로의 조상이면(폴더 통째 복사·이동으로 보호 경로를 덮을 수 있음) 참
 function isAncestorOfProtected(p) {
@@ -1250,6 +1332,8 @@ const SIMPLE = {
   printf: { raw: true, run: (c, args) => !args.length || !args[0].startsWith("-v") },
   test: { raw: true, run: () => true },
   true: { raw: true, run: (c, args) => args.length === 0 },
+  // 짧은 대기(2026-12-16 실측 `sleep 20; grep …`): 숫자 하나, 10분 이하. 무한·단위 조합은 허용하지 않는다.
+  sleep: { raw: true, run: (c, args) => args.length === 1 && /^\d{1,3}(\.\d{1,3})?s?$/.test(args[0]) && parseFloat(args[0]) <= 600 },
   pwd: { s: "LP", run: (c, o) => !o.pos.length },
   whoami: { run: (c, o) => !o.pos.length },
   id: { s: "ugGnr", run: () => true },
@@ -1259,7 +1343,7 @@ const SIMPLE = {
   date: { s: "uR", sv: "d", lo: ["iso-8601", "rfc-3339"], lv: ["date"], l: ["utc", "rfc-email"], run: (c, o) => o.pos.every((p) => p.startsWith("+")) },
   ps: { raw: true, run: (c, args) => psArgsSafe(args) },
   // 쓰기
-  mkdir: { s: "pv", sv: "m", l: ["parents", "verbose"], lv: ["mode"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "mkdir") },
+  mkdir: { s: "pv", sv: "m", l: ["parents", "verbose"], lv: ["mode"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos.filter((p) => !isNewMigrationDir(c.abs(p))), "mkdir") },
   touch: { s: "acm", sv: "dt", l: ["no-create"], lv: ["date"], run: (c, o) => o.pos.length > 0 && writes(c, o.pos, "touch") },
   chmod: { s: "v", run: (c, o) => o.pos.length >= 2 && /^([ugoa]*\+x|[0-7]{3,4})$/.test(o.pos[0]) && writes(c, o.pos.slice(1), "chmod") },
 };
@@ -1655,9 +1739,11 @@ function ghRun(c, args) {
     for (const [n, kv] of g.fields) if (n === "field" && kv.slice(kv.indexOf("=") + 1).startsWith("@")) c.reads.push([c.abs(kv.slice(kv.indexOf("=") + 2)), "gh api -F @"]);
     for (const f of g.input) if (f !== "-") c.reads.push([c.abs(f), "gh api --input"]);
     if (g.method === "GET" || g.method === "HEAD") return g.endpoint !== "graphql";
-    // 자동 병합 실행기 vercel 실행(소유자 지시 2026-12-16, isAutoMergeDispatch와 같은 조건): 정확한 경로, ref 하나, 입력 없음
-    if (g.method === "POST" && g.endpoint === AUTO_MERGE_DISPATCH) {
-      return !g.input.length && g.fields.length === 1 && Object.keys(g.fieldMap).length === 1 && ["vercel", "refs/heads/vercel"].includes(g.fieldMap.ref);
+    // 자율 처리 워크플로 실행(소유자 지시 2026-12-16, isRoutineDispatch와 같은 조건): 정확한 경로, 선언된 입력값만, 같은 키 중복 없음, @파일 없음
+    if (g.method === "POST" && /\/actions\/workflows\/[^/]+\/dispatches$/.test(g.endpoint)) {
+      if (g.input.length || g.fields.length !== Object.keys(g.fieldMap).length || g.rawEndpoint !== g.endpoint) return false;
+      if (Object.values(g.fieldMap).some((v) => v.startsWith("@"))) return false;
+      return dispatchOk(g.endpoint, g.fieldMap);
     }
     const prefix = `repos/${REPO}/`;
     if (!g.endpoint.toLowerCase().startsWith(prefix.toLowerCase())) return false;
@@ -1711,7 +1797,40 @@ const NODE_SCRIPTS = {
   "scripts/cloud/managed/mju-run.mjs": (a, c) => mjuRunArgsOk(a, c),
   // Bootstrap·Self-update: 조회(status)와 로더 생성(loader)만. --out 은 쓰기 검사, 원격은 기본 저장소만.
   "scripts/cloud/bootstrap.mjs": (a, c) => bootstrapArgsOk(a, c),
+  // 로컬 임시 테스트 DB(PGlite, 127.0.0.1, 저장소 .local-db만, 상속된 DB 주소를 지우고 고정 로컬 주소만 넘김, PREVIEW-ISOLATION.md 6장).
+  // 소유자 정책(2026-12-12): 로컬 임시 DB는 개별 승인 없이 자율. run 안쪽 명령은 같은 허용 목록으로 다시 판정한다(2026-12-16).
+  "scripts/db/local-test-db.mjs": (a, c) => localDbArgsOk(a, c),
 };
+function localDbArgsOk(a, c) {
+  if (!c) return false;
+  const [sub, ...rest] = a;
+  const dash = rest.indexOf("--");
+  const flags = dash < 0 ? rest : rest.slice(0, dash);
+  const inner = dash < 0 ? [] : rest.slice(dash + 1);
+  if (!flags.every((f) => f === "--reset")) return false;
+  if (sub === "url" || sub === "reset") return rest.length === 0;
+  if (sub === "up") return dash < 0;
+  if (sub !== "run" || !inner.length) return false;
+  if (inner[0] === "psql") return psqlLocalOk(inner.slice(1));
+  if (!["node", "npm", "npx"].includes(inner[0])) return false;
+  try { return runCommand(c, inner, () => null); } catch { return false; }
+}
+// local-test-db run 안의 psql: 접속 대상 인자 없음(실행기가 PGHOST·PGPORT 등으로 로컬 서버를 지정하고 상속 PG*는 모두 지운다,
+// 2026-12-16 독립 검증 B1), 메타 명령(\! 셸 실행 등)·파일 실행·psqlrc 없음.
+const PSQL_SQL_RISKY = /\b(copy|program|lo_import|lo_export|lo_from_bytea|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_file_write|dblink\w*|postgres_fdw|create\s+server|create\s+extension|alter\s+system|set\s+role|load)\b/i;
+function psqlLocalOk(args) {
+  if (process.env.PSQLRC || existsSync(P.join(homedir(), ".psqlrc"))) return false;
+  for (let k = 0; k < args.length; k++) {
+    const x = args[k];
+    if (["-A", "-t", "-At", "-tA", "-X", "-q", "--no-align", "--tuples-only", "--no-psqlrc", "--quiet"].includes(x)) continue;
+    if (x === "-v" || x === "--set") { const v = args[++k]; if (v !== "ON_ERROR_STOP=1") return false; continue; }
+    if (x === "-v" + "ON_ERROR_STOP=1" || x === "--set=ON_ERROR_STOP=1") continue;
+    // 파일·프로그램·다른 서버에 닿는 SQL(COPY … TO/FROM·PROGRAM, 대용량 객체 파일 함수, 서버 파일 함수, dblink·fdw)은 받지 않는다.
+    if (x === "-c" || x === "--command") { const q = args[++k]; if (typeof q !== "string" || q.includes("\\") || PSQL_SQL_RISKY.test(q)) return false; continue; }
+    return false;
+  }
+  return true;
+}
 function bootstrapArgsOk(a, c) {
   if (!c) return false;
   const [sub, ...rest] = a;
@@ -1745,6 +1864,27 @@ function mjuRunArgsOk(a, c) {
     return true;
   }
   if (sub === "steps") return rest.length === 1 && !!c && !!mjuRunPlanCheck && mjuRunPlanCheck(c.abs(rest[0]), c.cwd);
+  // 2026-12-16: 진단·감사 요약(읽기 전용), 새 마이그레이션 파일 만들기(실행기가 새 폴더·이 브랜치 마이그레이션만 쓰고 비밀값 검사)
+  if (sub === "doctor") return rest.every((x) => x === "--offline" || x === "--json");
+  // CI 재실행: 실행기가 실행을 읽어 이 저장소 ci.yml·claude/*·실패·시도 3회 미만만 다시 돌린다(배포 워크플로 거부).
+  if (sub === "ci-rerun") return rest.length === 1 && /^\d{1,15}$/.test(rest[0]);
+  if (sub === "audit") {
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      if (x === "--json" || x === "--verify") continue;
+      if (x === "--since") { if (!/^\d{1,4}[hd]$/.test(rest[++k] ?? "")) return false; continue; }
+      if (x === "--dir") { const d = rest[++k]; if (!d) return false; c.reads.push([c.abs(d), "mju-run audit --dir"]); continue; }
+      return false;
+    }
+    return true;
+  }
+  if (sub === "migration-new") {
+    const [name, flag, file, ...more] = rest;
+    if (!/^[a-z0-9_]{1,80}$/.test(name ?? "") || flag !== "-F" || !file) return false;
+    if (more.length && !(more.length === 2 && more[0] === "--replace" && MIGRATION_DIR_RE.test(more[1]))) return false;
+    c.reads.push([c.abs(file), "mju-run migration-new -F"]);
+    return true;
+  }
   return false;
 }
 function repoRoot(c) {
@@ -2405,6 +2545,7 @@ export function decideFileTool(tool, filePath, cwd) {
   for (const ps of cs) {
     const j = ps.join("/");
     if (/(^|\/)(program files\/claudecode|etc\/claude-code|opt\/mju)(\/|$)/.test(j)) return D("deny", "관리 정책 설치 폴더는 에이전트가 바꾸지 않는다");
+    if (ps.includes("mju-guard")) return D("deny", "감사 기록(mju-guard)은 에이전트가 바꾸지 않는다");
     const b = ps[ps.length - 1] ?? "";
     const parent = ps[ps.length - 2] ?? "";
     const underHomeClaude = ps.length > home.length && home.every((x, k) => ps[k] === x) && ps[home.length] === ".claude";
@@ -2573,16 +2714,166 @@ export function policyDrift(req, trustPath = GUARD_DIR && nodePath.join(GUARD_DI
   }
   return null;
 }
-const strictAsk = (drift, target) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MJU-GUARD ask: [승인 필요] 작업 폴더의 권한 정책 파일이 설치본과 다름\n• 다른 파일: ${drift}\n• 실제 변경 대상: ${String(target).slice(0, 300)}\n• 위험: 바뀐 정책 파일(규칙·작업 트리 가드)이 검사 없이 명령을 허용할 수 있다\n• 되돌리기: 작업 폴더를 vercel 최신으로 되돌리거나, 병합된 정책을 설치(install-managed.ps1 -Apply)하면 이 확인이 사라진다\n• 권장: 무엇을 하는 호출인지 분명하지 않으면 거부` } });
+// 설치 기록(trusted.json의 commit)으로 자동 진단 문구를 만든다(2026-12-16). 네트워크·작업 폴더 git 실행 없이 파일만 읽는다.
+function driftDiagnosis(drift, trustPath = GUARD_DIR && nodePath.join(GUARD_DIR, "trusted.json")) {
+  let commit = "";
+  try { commit = String(JSON.parse(readFileSync(trustPath, "utf8")).commit ?? "").slice(0, 12); } catch { /* 없음 */ }
+  return `설치본 ${commit || "알 수 없음"}과 작업 폴더의 ${drift}가 다르다. 흔한 원인: 작업 폴더가 그 뒤에 병합된 vercel을 받았는데 PC 설치본이 갱신되지 않음(설치 실패 포함). 진단: mju-run doctor`;
+}
+// 엄격 모드 확인 카드: 설치된 가드가 판정하지 않은 동작만 여기로 온다(아래 hookResponse).
+const strictAsk = (drift, target) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `MJU-GUARD ask: [승인 필요] 정책 불일치 중 설치본이 판정하지 않은 동작\n• 실제 변경 대상: ${String(target).slice(0, 300)}\n• 원인: ${driftDiagnosis(drift)}\n• 위험: 바뀐 작업 폴더 규칙이 검사 없이 이 동작을 허용할 수 있다(읽기·검색·설치본 허용 목록 안의 명령은 불일치 중에도 확인 없이 진행된다)\n• 되돌리기: 병합된 정책을 설치(install-managed.ps1 -Apply, UAC 1회)하면 이 확인이 사라진다\n• 권장: 무엇을 하는 호출인지 분명하지 않으면 거부` } });
+
+// 정책 불일치(drift) 중의 판정(2026-12-16 소유자 지시: 불일치가 안전한 읽기 전용 작업까지 일괄 차단하지 않게).
+// 이전에는 deny가 아닌 모든 호출을 ask로 바꿔, PC 설치본이 vercel보다 뒤처지면 파일 읽기·검색·테스트까지 전부 확인 창이 됐다(실측).
+// 불일치의 위험은 "바뀐 작업 폴더 규칙(allow)이 설치된 가드가 판정하지 않은 동작을 통과시키는 것"뿐이다. 그래서
+//  · 설치된 가드 자신의 판정(deny·ask·allow·rewrite)은 그대로 쓴다. 그 판정은 작업 폴더의 정책 파일을 읽지 않는다.
+//  · Read·Grep·Glob은 가드가 비밀 파일을 이미 거부하므로 판정 없음 그대로(일반 읽기 규칙).
+//  · Edit·Write류는 보호 경로(.claude·.github·.git·prisma/migrations·.env·설정 파일)만 ask, 나머지는 판정 없음 그대로.
+//  · 설치된 가드가 판정하지 않은 셸·PowerShell 명령만 ask(작업 폴더 allow 규칙이 통과시킬 수 있는 유일한 경로).
+export function driftDecision(req, res, drift) {
+  const d = res?.hookSpecificOutput?.permissionDecision;
+  if (d === "deny" || d === "ask" || d === "allow") return res;
+  const tool = req.tool_name;
+  const target = req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? req.tool_input?.path ?? req.tool_input?.pattern ?? "";
+  if (SEARCH_TOOLS.has(tool) || tool === "Read") return res;
+  if (FILE_TOOLS.has(tool)) {
+    const fp = req.tool_input?.file_path ?? req.tool_input?.notebook_path;
+    if (typeof fp !== "string" || !fp) return strictAsk(drift, target);
+    let abs;
+    try { abs = P.resolve(nativePath(req.cwd || process.cwd()), toolPath(fp)); } catch { return strictAsk(drift, target); }
+    return isProtectedWrite(abs) || isProtectedWrite(realish(abs)) ? strictAsk(drift, target) : res;
+  }
+  return strictAsk(drift, target);
+}
+
+export function sessionBrief(req, trustPath = GUARD_DIR && nodePath.join(GUARD_DIR, "trusted.json")) {
+  const drift = (() => { try { return policyDrift(req, trustPath); } catch { return null; } })();
+  if (!drift) return null;
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `MJU-GUARD 정책 불일치: ${driftDiagnosis(drift, trustPath)}. 영향: 설치본이 판정하지 않은 셸 명령과 보호 경로 쓰기만 확인 창이 되고, 읽기·검색·설치본 허용 명령·일반 파일 편집은 그대로 진행된다. 할 일: mju-run doctor로 원인을 확인하고, 설치 갱신(소유자 PC: git pull --ff-only origin vercel 뒤 install-managed.ps1 -Apply, UAC 1회)이 필요하면 다른 소유자 조작과 묶어 한 번에 요청한다` } };
+}
 
 export function hookResponse(req) {
   if (!req || !inProjectScope(req)) return null;
+  // 세션 시작 브리핑(2026-12-16, YachtLab harness-start 재사용): 정책 불일치를 첫 확인 창이 아니라 시작 때 에이전트에게 알려,
+  // 원인 진단·소유자 조작을 한 번에 묶게 한다. 불일치가 없으면 아무것도 내지 않는다. 판정은 바꾸지 않는다.
+  if (req.hook_event_name === "SessionStart") return sessionBrief(req);
+  if (req.hook_event_name && req.hook_event_name !== "PreToolUse") return null; // 감사 기록 전용 이벤트(main에서 기록)
   const tool = req.tool_name;
   if (!FILE_TOOLS.has(tool) && !SEARCH_TOOLS.has(tool) && tool !== "Bash" && tool !== "PowerShell") return null;
   const res = judge(req);
   const drift = policyDrift(req);
-  if (drift && res?.hookSpecificOutput?.permissionDecision !== "deny") return strictAsk(drift, req.tool_input?.command ?? req.tool_input?.file_path ?? req.tool_input?.notebook_path ?? req.tool_input?.path ?? req.tool_input?.pattern ?? "");
+  if (drift) return driftDecision(req, res, drift);
   return res;
+}
+
+// ── 감사 기록(2026-12-16 소유자 지시: 판단 근거와 실행 결과를 남긴다) ───────────────────────────────────────────
+// 훅 이벤트마다 한 줄(JSONL): PreToolUse(가드 판정과 근거), PermissionRequest(사람에게 간 확인 창), PermissionDenied(auto 분류기 거부),
+// PostToolUse·PostToolUseFailure(실행 결과). 출력 내용은 남기지 않고(개인정보·비밀값) 길이·중단 여부·종료 코드만 남긴다. 명령·경로는
+// 비밀값 형태를 가리고 400자로 자른다. 각 줄은 앞 줄의 SHA-256(prev)과 자기 내용의 SHA-256(h)을 담아 중간 삭제·수정이 드러난다.
+// 위치: MJU_GUARD_AUDIT_DIR(테스트) > Windows %LOCALAPPDATA%\mju-guard\audit > /var/log/mju-guard(쓸 수 있으면) > ~/.local/state/mju-guard.
+// 이 폴더 쓰기는 셸·파일 도구 모두 보호 경로(가드 deny)다. 기록 실패는 판정에 영향을 주지 않는다.
+const AUDIT_SECRET = [/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, /\bsk-(ant-)?[A-Za-z0-9_-]{16,}\b/g, /\b(sk|rk)_(live|test)_[A-Za-z0-9]{12,}\b/g, /\bsb_secret_[A-Za-z0-9_-]{12,}\b/g, /\b(AKIA|ASIA)[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}\b/g, /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, /\b(postgres(ql)?|mysql|mongodb(\+srv)?|redis):\/\/[^\s:/@]+:[^\s@]+@/gi, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, /\b([A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|SERVICE_ROLE_KEY|DATABASE_URL)[A-Z0-9_]*\s*[:=]\s*)["']?[^\s"']{8,}/g];
+export function auditRedact(s, max = 400) {
+  let t = String(s ?? "");
+  for (const re of AUDIT_SECRET) t = t.replace(re, (m, p1) => (typeof p1 === "string" && /[:=]\s*$/.test(p1) ? `${p1}<REDACTED>` : "<REDACTED>"));
+  // 형식을 모르는 토큰도 자리로 가린다: `--token <값>`·`--token=<값>`·`Bearer <값>`·`Authorization: token <값>`(독립 검증 N4)
+  t = t.replace(/(--(?:token|password|secret|api-key)(?:=|\s+)|\b(?:Bearer|token|Basic)\s+)(["']?)[^\s"']{8,}/gi, "$1$2<REDACTED>");
+  return t.length > max ? `${t.slice(0, max)}…(+${t.length - max})` : t;
+}
+export function auditDir() {
+  if (process.env.MJU_GUARD_AUDIT_DIR) return process.env.MJU_GUARD_AUDIT_DIR;
+  if (process.platform === "win32") return P.join(process.env.LOCALAPPDATA || P.join(homedir(), "AppData", "Local"), "mju-guard", "audit");
+  try { accessSync("/var/log", fsConstants.W_OK); return "/var/log/mju-guard"; } catch { /* root 아님 */ }
+  return P.join(homedir(), ".local", "state", "mju-guard");
+}
+const sha256 = (s) => createHash("sha256").update(s).digest("hex");
+let guardHash12 = null;
+function guardVersion() {
+  if (guardHash12 === null) { try { guardHash12 = sha256(readFileSync(fileURLToPath(import.meta.url))).slice(0, 12); } catch { guardHash12 = ""; } }
+  return guardHash12;
+}
+function lastLineHash(file) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const size = fstatSync(fd).size;
+    if (!size) return "";
+    const len = Math.min(size, 65536);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString("utf8").split("\n").filter(Boolean);
+    return lines.length ? sha256(lines[lines.length - 1]) : "";
+  } catch { return ""; } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* 무시 */ } }
+}
+function summarizeInput(req) {
+  const i = req?.tool_input ?? {};
+  if (typeof i.command === "string") return auditRedact(i.command);
+  const p = i.file_path ?? i.notebook_path ?? i.path;
+  const extra = [i.pattern, i.glob].filter((x) => typeof x === "string").join(" ");
+  return auditRedact([p, extra].filter(Boolean).join(" ") || Object.keys(i).join(","), 400);
+}
+function summarizeResult(req) {
+  const r = req?.tool_response;
+  if (r === undefined || r === null) return req?.error ? { error: auditRedact(req.error, 200) } : null;
+  if (typeof r !== "object") return { len: String(r).length };
+  const out = {};
+  for (const k of ["exitCode", "exit_code", "returnCode", "code", "interrupted", "success", "isError", "is_error"]) if (k in r && (typeof r[k] !== "object")) out[k] = r[k];
+  if (typeof r.stdout === "string") out.stdoutLen = r.stdout.length;
+  if (typeof r.stderr === "string") out.stderrLen = r.stderr.length;
+  return out;
+}
+export function auditRecord(req, res, now = new Date()) {
+  const ev = req?.hook_event_name || "PreToolUse";
+  const o = res?.hookSpecificOutput;
+  /** @type {Record<string, any>} */
+  const rec = {
+    v: 1, t: now.toISOString(), ev, sid: req?.session_id ?? null, tuid: req?.tool_use_id ?? null, tool: req?.tool_name ?? null,
+    mode: req?.permission_mode ?? null, cwd: req?.cwd ? auditRedact(req.cwd, 200) : null, input: summarizeInput(req), guard: guardVersion(),
+  };
+  if (ev === "PreToolUse") {
+    rec.decision = o ? (o.updatedInput ? "rewrite" : o.permissionDecision) : "none";
+    rec.reason = o?.permissionDecisionReason ? auditRedact(o.permissionDecisionReason.replace(/^MJU-GUARD \w+: /, ""), 600) : "가드 판정 없음(규칙·auto 분류기·사람이 정함)";
+    if (o?.updatedInput?.command) rec.rewritten = auditRedact(o.updatedInput.command);
+    const drift = (() => { try { return policyDrift(req); } catch { return null; } })();
+    if (drift) rec.drift = drift;
+  } else if (ev === "PostToolUse" || ev === "PostToolUseFailure") {
+    rec.result = summarizeResult(req);
+    rec.ok = ev === "PostToolUse" && !(rec.result && (rec.result.interrupted === true || rec.result.isError === true || rec.result.is_error === true));
+  } else if (ev === "PermissionDenied") {
+    rec.reason = auditRedact(req?.reason ?? req?.permission_decision_reason ?? "", 600);
+  } else if (ev === "PermissionRequest") {
+    rec.reason = auditRedact(req?.permission_decision_reason ?? req?.reason ?? "", 600);
+    if (Array.isArray(req?.permission_suggestions)) rec.suggestions = req.permission_suggestions.length;
+  }
+  return rec;
+}
+export function writeAudit(req, res, dir = auditDir(), now = new Date()) {
+  try {
+    if (!dir) return false;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = P.join(dir, `audit-${now.toISOString().slice(0, 10)}.jsonl`);
+    const rec = auditRecord(req, res, now);
+    rec.prev = lastLineHash(file);
+    const body = JSON.stringify(rec);
+    const line = `${body.slice(0, -1)},"h":"${sha256(body)}"}`;
+    appendFileSync(file, `${line}\n`, { mode: 0o600 });
+    return true;
+  } catch { return false; }
+}
+export function listAuditFiles(dir) { try { return readdirSync(dir).filter((f) => /^audit-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort(); } catch { return []; } }
+// 기록 검증: 각 줄의 h가 내용과 맞는지, prev가 앞선 어떤 줄의 해시인지(동시 훅으로 갈래가 생길 수 있어 집합으로 본다).
+export function verifyAuditLines(lines) {
+  const seen = new Set([""]);
+  const bad = [];
+  lines.forEach((line, k) => {
+    let rec; try { rec = JSON.parse(line); } catch { bad.push({ line: k + 1, why: "JSON 아님" }); return; }
+    const { h, ...rest } = rec;
+    const body = JSON.stringify(rest);
+    if (h !== sha256(body)) bad.push({ line: k + 1, why: "내용 해시 불일치(수정됨)" });
+    else if (!seen.has(rec.prev)) bad.push({ line: k + 1, why: "앞 줄 해시를 찾지 못함(중간 삭제·순서 변경)" });
+    seen.add(sha256(line));
+  });
+  return bad;
 }
 function judge(req) {
   if (SEARCH_TOOLS.has(req.tool_name)) {
@@ -2614,6 +2905,8 @@ async function main() {
   try { req = JSON.parse(input); } catch { return; }
   const res = hookResponse(req);
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
+  // 감사 기록은 판정을 내보낸 뒤에 남긴다(실패해도 판정은 그대로). 등록 프로젝트 밖(PC의 다른 프로젝트)은 남기지 않는다.
+  try { if (inProjectScope(req)) writeAudit(req, res); } catch { /* 기록 실패 무시 */ }
 }
 
 // fileURLToPath: Windows에서 URL.pathname("/C:/Program%20Files/…")은 실제 경로가 아니어서 가드가 아무 판정도 하지 않았다.

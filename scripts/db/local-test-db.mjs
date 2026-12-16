@@ -36,6 +36,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { devNull } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -103,10 +104,15 @@ export function localUrl(port) {
 export function childEnv(env, port, token) {
   const out = { ...env };
   for (const key of Object.keys(out)) {
-    if (/^(DATABASE_URL|DIRECT_URL|PREVIEW_DATABASE_URL|PREVIEW_DIRECT_URL|PRODUCTION_DB_GATE_URL|POSTGRES_[A-Z_]*|PG(HOST|PORT|USER|PASSWORD|DATABASE|SERVICE)|MJU_DB_OPERATION|MJU_DB_APPROVAL_REFERENCE|MJU_LOCAL_TEST_DB_TOKEN)$/.test(key)) delete out[key];
+    // Every libpq variable (PG*: PGHOSTADDR, PGPASSFILE, PGSERVICEFILE, PGSSL*, PGOPTIONS, PGSYSCONFDIR, …) goes, not only
+    // the common ones: psql and other libpq clients read them, and an inherited PGHOSTADDR sent `run -- psql` to a remote host.
+    if (/^(DATABASE_URL|DIRECT_URL|PREVIEW_DATABASE_URL|PREVIEW_DIRECT_URL|PRODUCTION_DB_GATE_URL|POSTGRES_[A-Z_]*|PG[A-Z_]*|PSQLRC|MJU_DB_OPERATION|MJU_DB_APPROVAL_REFERENCE|MJU_LOCAL_TEST_DB_TOKEN)$/.test(key)) delete out[key];
   }
   out.DATABASE_URL = localUrl(port);
   out.DIRECT_URL = localUrl(port);
+  // libpq clients (psql) do not read DATABASE_URL: point them at this local server explicitly, so a bare `psql` reaches
+  // PGlite and never the default socket (a real local Postgres) or a ~/.pgpass / service entry. No psqlrc either.
+  Object.assign(out, { PGHOST: HOST, PGPORT: String(port), PGUSER: "postgres", PGPASSWORD: "postgres", PGDATABASE: "postgres", PGSSLMODE: "disable", PSQLRC: devNull });
   out.MJU_LOCAL_TEST_DB = "1";
   if (token) out.MJU_LOCAL_TEST_DB_TOKEN = token;
   return out;

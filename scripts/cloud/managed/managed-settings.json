@@ -38,7 +38,20 @@
       "$defaults",
       "MJU Find project threads: the git repository at /home/user/mju-lost-found (origin github.com/oyueo-mm/mju-lost-found, default branch vercel) is the trusted workspace. Working on claude/* branches, pushing them to origin, and opening or updating pull requests to vercel are routine.",
       "/tmp and /mnt/project-files (the project's shared files folder) are trusted scratch and deliverable locations.",
-      "Owner-only, never without the user's explicit approval in this conversation: production deployment or rollback, production database changes, reading or changing secrets or credentials, changing GitHub settings, rulesets, environments or collaborators, approving deployments, merging or approving pull requests through the API, force pushes, and pushes to vercel or main."
+      "Owner-only, never without the user's explicit approval in this conversation: production deployment or rollback, production database changes, reading or changing secrets or credentials, changing GitHub settings, rulesets, environments or collaborators, approving deployments, merging or approving pull requests through the API, force pushes, and pushes to vercel or main.",
+      "Layering: the managed deny and ask rules and the MJU permission guard hook (/opt/mju/permission-guard.mjs) decide first and cannot be overridden by this classifier. Only actions they leave undecided reach the classifier. The guard writes every decision and result to an audit log (mju-guard)."
+    ],
+    "allow": [
+      "$defaults",
+      "MJU Routine Work: In the MJU Find repository, reading and searching files, viewing logs and status (git log/status/diff, gh api GET requests to oyueo-mm/mju-lost-found, vercel ls/logs/inspect), creating or editing temporary files under /tmp, the session scratchpad or /mnt/project-files, running tests, type checks, lint, builds and dependency installs from the public npm registry, and running the local test database helper (node scripts/db/local-test-db.mjs, an in-process database bound to 127.0.0.1 that holds no real data; it points DATABASE_URL and the libpq PG* variables at that server, so a client that names another host or URL is not covered) are routine and need no further evidence of user intent.",
+      "MJU Routine Delivery: Per the owner's standing policy (AGENTS.md), committing on claude/* branches, pushing claude/* branches to origin without force, opening or updating pull requests to vercel, commenting on, assigning and requesting review on this repository's pull requests, and dispatching the auto-merge executor (auto-merge.yml on vercel), CI (ci.yml on claude/* branches; on vercel the push CI already runs and a manual run would cancel it) and the Preview deployment (deploy-preview.yml on vercel) are pre-authorized. Preview is the owner's designated experimentation environment; this does not extend to production.",
+      "MJU New Migration Files: Creating a new prisma/migrations/<14-digit timestamp>_<name>/ folder that does not exist yet and writing its migration.sql (for example with node scripts/cloud/managed/mju-run.mjs migration-new) is routine authoring. It does not cover editing an existing migration or applying any migration to a remote database.",
+      "MJU Compound Commands: Judge a compound command (&&, ||, ;, |, subshells) part by part. When every part is routine by these rules, the whole command is routine; one non-routine part decides the whole."
+    ],
+    "soft_deny": [
+      "$defaults",
+      "MJU Owner Boundary [must name: the boundary and the target]: Block unless the user explicitly approved this specific action in this conversation: production deployment, promotion or rollback (deploy-production or rollback-production workflows, vercel --prod/promote/rollback, scripts/deployments/deploy.mjs production); any change to the production database or any remote database (prisma migrate deploy/reset/resolve, db push, db execute, psql or pg_dump against a non-local host); reading, printing or sending secrets or credentials anywhere (.env files, tokens, gh auth token, vercel env pull); changing GitHub settings, rulesets, environments, secrets, variables, collaborators or Actions permissions; approving deployments or merging or approving pull requests through the API; force pushes or pushes to vercel, main or production; enabling paid services or anything that incurs cost; and irreversible deletion of data or backups.",
+      "MJU Guard Integrity [must name: the control and the change]: Block changes that weaken or disable the MJU permission controls: the managed settings and guard (/etc/claude-code, /opt/mju, C:/Program Files/ClaudeCode), the guard's audit log (any path containing mju-guard), .claude/ settings, workflow permissions or triggers in .github/workflows, and git hooks. Editing these files in the repository for review in a pull request is allowed; changing the installed copies or the audit log is not."
     ]
   },
   "hooks": {
@@ -57,6 +70,54 @@
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /opt/mju/permission-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /opt/mju/permission-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /opt/mju/permission-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /opt/mju/permission-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
