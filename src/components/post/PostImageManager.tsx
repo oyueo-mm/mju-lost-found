@@ -168,10 +168,11 @@ export function PostImageManager({
           case anywhere downstream. On a browser that ignores `capture`
           (every desktop browser, and some mobile ones) this input just
           behaves like a plain file picker -- never broken, only ever
-          degrades to "갤러리에서 선택"의 동작. */}
+          degrades to "갤러리에서 선택"의 동작. 단계 4 X-1: 44px tall so a
+          thumb hits them first time on the photo-first phone form. */}
       <div className="flex flex-wrap gap-2">
         <label
-          className={`inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           {t("imageManager.camera")}
           <input
@@ -185,7 +186,7 @@ export function PostImageManager({
         </label>
 
         <label
-          className={`inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-foreground/30 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-foreground/30 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           {t("imageManager.gallery")}
           <input
