@@ -115,6 +115,33 @@ export function dismissInstallPrompt(): void {
   }
 }
 
+const OFFERED_AFTER_ALERT_KEY = "pwa-install-offered-after-alert";
+
+// 키워드 알림 생성 직후 설치 안내 (U-2): offered at most once per browser, and
+// only when this browser can really show the card (an install prompt was
+// captured, or iOS instructions apply) and it is not installed or dismissed
+// lately. The flag is written only when the offer is made, so a browser that
+// could not offer anything is not "used up". Local only; nothing is sent.
+export function shouldOfferInstallAfterAlert(state: InstallPromptState, alreadyOffered: boolean): boolean {
+  return state.mounted && !state.hidden && (state.deferredPrompt !== null || state.isIos) && !alreadyOffered;
+}
+
+export function offerInstallAfterAlert(): boolean {
+  let alreadyOffered = false;
+  try {
+    alreadyOffered = localStorage.getItem(OFFERED_AFTER_ALERT_KEY) !== null;
+  } catch {
+    // storage unavailable: offer, but never claim it was remembered
+  }
+  if (!shouldOfferInstallAfterAlert(snapshot, alreadyOffered)) return false;
+  try {
+    localStorage.setItem(OFFERED_AFTER_ALERT_KEY, String(Date.now()));
+  } catch {
+    // best effort
+  }
+  return true;
+}
+
 // Called from the card's own "앱 추가하기" click handler.
 export async function triggerInstallPrompt(): Promise<void> {
   const prompt = snapshot.deferredPrompt;
