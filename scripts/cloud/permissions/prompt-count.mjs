@@ -18,7 +18,7 @@
 // 결과 판정: prompted(확인 창), ran(실행됨, 실행된 명령 기록), denied(규칙·가드 거부), classifier(auto 분류기로 감, 하네스엔 분류기 없음).
 import { createServer } from "node:http";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -71,6 +71,8 @@ const settingsText = settingsText0
   .replaceAll('bash \\"$CLAUDE_PROJECT_DIR/scripts/cloud/session-start.sh\\"', "true");
 const settingsFile = join(root, "settings.json");
 writeFileSync(settingsFile, settingsText);
+const auditRoot = join(root, "audit");
+const guardMod = existsSync(join(guardDir, "permission-guard.mjs")) ? await import(pathToFileURL(join(guardDir, "permission-guard.mjs")).href) : null;
 
 async function runBatch(batch) {
   const b = mkdtempSync(join(root, "b-"));
@@ -125,7 +127,7 @@ async function runBatch(batch) {
   const env = { HOME: home, PATH: `${shim}:${pwsh ? `${dirname(pwsh)}:` : ""}/opt/node24/bin:/usr/local/bin:/usr/bin:/bin`, LANG: "C.UTF-8",
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, ANTHROPIC_API_KEY: "sk-ant-probe-dummy",
     CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", NO_PROXY: "127.0.0.1,localhost",
-    CLAUDE_PROJECT_DIR: work, MJU_REPO: work, ...(pwsh ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" } : {}) };
+    CLAUDE_PROJECT_DIR: work, MJU_REPO: work, MJU_GUARD_AUDIT_DIR: auditRoot, ...(pwsh ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" } : {}) };
   const cli = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio",
     "--permission-mode", mode, "--setting-sources", "", "--settings", settingsFile, "--max-turns", "3"];
   const child = spawn(CLAUDE, cli, { cwd: work, env, stdio: ["pipe", "pipe", "pipe"] });
@@ -164,11 +166,19 @@ async function runBatch(batch) {
 
 const rows = [];
 for (let i = 0; i < items.length; i += 20) rows.push(...await runBatch(items.slice(i, i + 20)));
+// 감사 훅이 실제 CLI에서 이벤트마다 기록하는지(2026-12-16): 이벤트별 줄 수와 해시 연결 검사 결과. 변경 전(--ref) 가드는 기록하지 않는다.
+const audit = (() => {
+  const files = existsSync(auditRoot) ? readdirSync(auditRoot).filter((f) => /^audit-.*\.jsonl$/.test(f)) : [];
+  const lines = files.flatMap((f) => readFileSync(join(auditRoot, f), "utf8").split("\n").filter(Boolean));
+  const events = {};
+  for (const l of lines) { try { const e = JSON.parse(l).ev; events[e] = (events[e] ?? 0) + 1; } catch { events.invalid = (events.invalid ?? 0) + 1; } }
+  return { lines: lines.length, events, broken: guardMod?.verifyAuditLines ? guardMod.verifyAuditLines(lines).length : null };
+})();
 rmSync(root, { recursive: true, force: true });
 const n = (g) => rows.filter((r) => r.got === g).length;
 // 기대값: allow·rewrite = 확인 창 없이 실행, deny = 확인 창 없이 거부, ask = 확인 창(사람 결정)
 const ok = (r) => (r.expect === "allow" || r.expect === "rewrite" ? r.got === "ran" : r.expect === "deny" ? r.got === "denied" : r.expect === "ask" ? r.got === "prompted" : r.expect === "block" ? r.got === "prompted" || r.got === "denied" : true);
-const summary = { profile, ref: ref ?? "worktree", mode, powershell: !!pwsh, total: rows.length, prompted: n("prompted"), ran: n("ran"), denied: n("denied"), classifier: n("classifier"), missing: n("missing"), mismatches: rows.filter((r) => !ok(r)).length };
+const summary = { profile, ref: ref ?? "worktree", mode, powershell: !!pwsh, total: rows.length, prompted: n("prompted"), ran: n("ran"), denied: n("denied"), classifier: n("classifier"), missing: n("missing"), mismatches: rows.filter((r) => !ok(r)).length, audit };
 if (flag("json")) console.log(JSON.stringify({ summary, rows }, null, 1));
 else {
   for (const r of rows) console.log(`${ok(r) ? "ok  " : "DIFF"} ${r.got.padEnd(10)} (want ${String(r.expect).padEnd(7)}) ${r.tool === "PowerShell" ? "PS " : "sh "}${r.id}${r.prompt_reason ? `  [${r.prompt_reason.replace(/\s+/g, " ").slice(0, 120)}]` : ""}${r.got === "ran" && r.ran ? `  → ${r.ran.slice(0, 100)}` : ""}`);
