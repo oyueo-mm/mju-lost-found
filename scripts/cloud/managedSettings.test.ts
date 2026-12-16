@@ -55,14 +55,30 @@ describe("managed settings", () => {
     expect(hookCommands(managed, "PreToolUse")).toEqual(["node /opt/mju/permission-guard.mjs"]);
     expect(managed.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell");
   });
+  // 2026-12-16 감사 기록: 판정(PreToolUse)·실행 결과(PostToolUse·PostToolUseFailure)·사람 확인 창(PermissionRequest)·
+  // auto 분류기 거부(PermissionDenied)를 같은 고정 가드가 기록한다. 가드는 PreToolUse 밖의 이벤트에는 아무것도 출력하지 않는다
+  // (PermissionRequest 훅의 출력은 확인 창에 대신 답할 수 있으므로, 기록만 하고 답하지 않는다: permissionGuard.test.ts).
+  it("audit hooks run the same pinned guard for results, prompts and classifier denials", () => {
+    expect(Object.keys(managed.hooks).sort()).toEqual(["PermissionDenied", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart"]);
+    for (const ev of ["PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"]) {
+      expect(hookCommands(managed, ev), ev).toEqual(["node /opt/mju/permission-guard.mjs"]);
+      expect(managed.hooks[ev]).toHaveLength(1);
+    }
+    expect(managed.hooks.PostToolUse[0].matcher).toBe("Bash|PowerShell");
+    expect(managed.hooks.PermissionRequest[0].matcher).toBe("*");
+  });
   it("the Windows managed settings only register the pinned guard (no machine-wide rules that would reach other projects)", () => {
     // PC 전체에 적용되는 관리 설정에는 규칙·플래그를 두지 않는다. MJU 규칙은 저장소 .claude/settings.json(프로젝트 범위)에 있고,
     // 가드는 설치 폴더의 projects.json에 등록된 MJU 저장소 세션에서만 판정한다(다른 프로젝트에는 판정 없음).
     expect(Object.keys(win)).toEqual(["hooks"]);
-    expect(Object.keys(win.hooks)).toEqual(["PreToolUse"]);
+    expect(Object.keys(win.hooks)).toEqual(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"]);
     expect(win.hooks.PreToolUse).toHaveLength(1);
     expect(win.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob");
-    expect(hookCommands(win, "PreToolUse")).toEqual(['node "C:/Program Files/ClaudeCode/mju/permission-guard.mjs"']);
+    // 감사 훅도 같은 설치 가드만 실행한다(가드는 등록 프로젝트 밖에서는 기록하지 않고, PreToolUse 밖에서는 출력하지 않는다).
+    for (const ev of Object.keys(win.hooks)) {
+      expect(win.hooks[ev], ev).toHaveLength(1);
+      expect(hookCommands(win, ev), ev).toEqual(['node "C:/Program Files/ClaudeCode/mju/permission-guard.mjs"']);
+    }
   });
   // PR #42 재검증 차단 1(2026-12-13): 같은 이벤트의 훅은 동시에 돌아, 작업 트리 가드를 실행하는 저장소 훅은 실행 중에
   // 자기 파일을 되돌려 설치된 가드의 변조 감지를 피할 수 있었다. 가드는 관리 설정(클라우드 /opt/mju, PC 관리 폴더)에서만 실행한다.
@@ -72,6 +88,21 @@ describe("managed settings", () => {
   it("auto mode context keeps the defaults and names the owner-only actions", () => {
     expect(managed.autoMode.environment[0]).toBe("$defaults");
     expect(managed.autoMode.environment.join(" ")).toMatch(/production deployment or rollback/);
+  });
+  // 2026-12-16 소유자 지시: auto 분류기(Operation 모델)는 일상 작업을 자율 처리하되 소유자 경계는 유지한다.
+  // 기본 규칙($defaults)을 버리지 않고 더하기만 하며, 허용 규칙이 Production·운영 DB·비밀값으로 넓어지지 않게 고정한다.
+  it("auto mode rules add to the defaults: routine work allowed, owner boundaries kept", () => {
+    const { allow, soft_deny: soft, hard_deny: hard } = managed.autoMode;
+    expect(allow[0]).toBe("$defaults");
+    expect(soft[0]).toBe("$defaults");
+    if (hard) expect(hard[0]).toBe("$defaults");
+    const allowText = allow.slice(1).join(" ");
+    expect(allowText).toMatch(/claude\/\*/);
+    expect(allowText).toMatch(/does not extend to production/);
+    expect(allowText).not.toMatch(/deploy-production|rollback-production|--prod|secret|ruleset|merge the pull|approve/i);
+    const softText = soft.slice(1).join(" ");
+    for (const w of [/production deployment/, /remote database/, /secrets or credentials/, /rulesets/, /merging or approving pull requests/, /force pushes/, /incurs cost/, /irreversible deletion/, /audit log/]) expect(softText).toMatch(w);
+    expect(managed.autoMode.environment.join(" ")).toMatch(/cannot be overridden by this classifier/);
   });
   it("generated env-setup.sh is up to date", () => {
     execFileSync("node", ["scripts/cloud/build-env-setup.mjs", "--check"]);

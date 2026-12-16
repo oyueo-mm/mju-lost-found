@@ -246,3 +246,66 @@ PR #42 3차 재검증(fail blockers=1, 2026-12-13) 반영: ripgrep(Grep 도구)�
 - 실제 Windows·Remote Control 세션 실측은 소유자 PC 설치 뒤에 한다(이 환경은 Linux + pwsh로 대신 측정). Windows 경로·`.cmd` 해석 차이는 보수적으로(확인) 처리한다.
 - auto 모드에서 가드가 판정하지 않은 명령은 분류기가 정한다. 가드의 ALLOW·REWRITE·DENY·ASK는 모드와 무관하게 같다(훅 판정이 먼저).
 - 가드는 여전히 보안 경계가 아니다(맨 위). 최종 경계는 GitHub Ruleset·Environments 승인·자격증명 분리다.
+
+## 10. 반복 승인 근본 해결 (2026-12-16)
+
+소유자 지시(2026-12-16): 읽기·검색·로그·상태·임시 파일·일반 테스트·빌드는 자동 허용, 기존 정책상 허용된 Git·CI 실행·Preview 배포·자동 병합은 자율, 복합 명령은 개별 동작으로 판단, 정책 불일치가 안전한 읽기까지 막지 않게, 불일치·설치 실패는 자동 진단, 같은 원인의 승인 요청 반복 금지. Production 배포·실질 권한 확대·보안 완화·비가역 데이터 변경·비밀 외부 전송·비용은 소유자 승인 유지. 판단(Operation 모델)은 고정 정책을 우회할 수 없고 근거·결과는 감사 기록에 남긴다.
+
+### 10-1. 원인 실측
+
+| 원인 | 근거(실측) | 결과 |
+|---|---|---|
+| PC 설치본이 vercel보다 뒤처짐 → 엄격 모드 | PC 설치본 `5cd66e1`(가드 `d6818cb84f6d`, 12-13)과 작업 폴더(vercel, 가드 `7cd2220efb23`)의 `trusted.json` 해시 불일치. 재설치는 Windows PowerShell 5.1이 BOM 없는 설치기를 CP949로 읽어 실패(PR #84) | 엄격 모드가 deny 아닌 **모든** 호출(Read·Grep·테스트 포함)을 확인 창으로 바꿨다. 설치 실패가 고쳐질 때까지 같은 원인이 계속 반복 |
+| 클라우드 세션의 가드가 구버전 | Setup script가 커밋을 고정한다. 자동 병합 실행기 dispatch 허용(88ad857, 12-16 10:34Z) 전에 만든 세션은 `gh api …auto-merge.yml/dispatches … && echo`에서 확인 창 | 버전 차이. `mju-run doctor`·`bootstrap.mjs status`로 드러남 |
+| 새 마이그레이션 폴더 만들기 = 마이그레이션 쓰기 | `mkdir -p prisma/migrations/<새 폴더>; cat … \| head -8`이 가드 ask("마이그레이션 파일 쓰기는 확인이 필요하다", 매칭 정확도 스레드 13:25Z) | 새 마이그레이션마다 확인 창 |
+| 파서 결함 | `a \| b; c`(파이프 뒤 `;`)를 빈 명령으로 보고 판정하지 않음 | 흔한 `grep … \| head; git status`가 auto는 분류기, manual은 확인 창 |
+| 허용 목록 밖의 일상 명령 | 실제 스레드 Bash 41건 중 무판정 8건(위 파서 결함, `sleep`, `local-test-db.mjs`, `$?`, 반복문, 치환) | auto 모드에서는 분류기가 처리해 확인 창은 거의 없었고(클라우드 auto 스레드 표본), manual·RC 세션에서는 확인 창 |
+
+### 10-2. 판단 계층 (Operation 모델이 고정 정책을 넘지 못하는 구조)
+
+Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·ask·allow 규칙 → 권한 모드(auto면 분류기) 순서로 정한다. 실측(2.1.346~348): 훅의 ask는 auto 모드에서도 사람에게 가고, 훅이 allow를 내도 ask·deny 규칙은 다시 적용된다. 그래서 아래 순서가 유지된다.
+
+1. **고정 deny·ask**: 관리 설정 규칙과 가드의 deny·ask. 아래 계층이 바꿀 수 없다(소유자 경계 전부).
+2. **가드의 엄격 허용 목록**(allow·rewrite): 복합 명령은 부분마다 판정하고, 하나라도 목록 밖이면 allow를 내지 않는다.
+3. **auto 분류기(Operation 모델)**: 1·2가 판정하지 않은 호출만. 관리 설정 `autoMode`에 기본값(`$defaults`)을 유지한 채 프로젝트 기준을 더했다: `allow` = 일상 작업(읽기·검색·로그·상태·임시 파일·테스트·빌드·로컬 테스트 DB), 정책상 자율 전달(`claude/*` 커밋·Push·PR, CI·Preview·자동 병합 실행), 새 마이그레이션 파일 작성, 복합 명령 부분별 판단. `soft_deny` = 소유자 경계(Production·원격 DB·비밀값·GitHub 설정·병합·강제 Push·비용·비가역 삭제)와 가드·관리 설정·감사 기록 무력화. 고정 테스트가 allow 문구가 Production·비밀값·병합으로 넓어지지 않는지 본다(`managedSettings.test.ts`).
+4. **소유자**: 1이 ask인 것, 분류기가 막은 것.
+
+### 10-3. 변경
+
+| 항목 | 내용 |
+|---|---|
+| 파서 | `a \| b; c` 판정. 진짜 빈 명령(`ls \| ; ls`, `ls && ; ls`)은 계속 무판정 |
+| 자율 워크플로 실행 | `gh api …/dispatches`: `auto-merge.yml`(ref vercel), `ci.yml`(ref vercel·`claude/*`, 입력 없음), `deploy-preview.yml`(ref vercel, 입력 `alias`∈true/false·`csp_mode`∈report-only/off만). 같은 키 중복·`--input`·`@파일`·다른 호스트·다른 저장소·다른 브랜치·다른 입력은 확인, Production·롤백 워크플로는 거부 그대로. `deploy-preview.yml`은 워크플로 자체가 vercel·소유자 실행만 받는다 |
+| 새 마이그레이션 | 아직 없는 `prisma/migrations/<14자리>_<소문자·숫자·_>` 폴더 만들기만 허용(부모가 git 최상위의 실제 `prisma/migrations`일 때). 기존 폴더·하위 폴더·셸 쓰기·`Edit(/prisma/migrations/**)` 확인은 그대로. 파일 작성은 `mju-run migration-new <이름> -F <SQL>`(새 폴더 하나와 `migration.sql`만, 비밀값 검사, 기존·vercel에 병합된 마이그레이션은 바꾸지 않음, 추가형이 아닌 문장 경고, DB에 적용하지 않음) |
+| 일상 명령 | `sleep N`(600초 이하), `node scripts/db/local-test-db.mjs url\|up\|reset\|run [--reset] -- <node\|npm\|npx\|psql>`(안쪽 명령도 다시 판정, psql은 접속 대상 인자·`\` 메타 명령·`-f`·psqlrc 없이 로컬 DB만) |
+| 정책 불일치(엄격 모드) | 설치된 가드 자신의 판정(deny·ask·allow·rewrite)은 그대로 쓴다. 읽기·검색 도구는 가드 판정(비밀 파일 거부)만, 일반 파일 쓰기는 그대로, 보호 경로(`.claude`·`.github`·`.git`·`prisma/migrations`·`.env`·설정) 쓰기와 **설치된 가드가 판정하지 않은 셸 명령만** 확인. 확인 카드에 원인 진단(설치 커밋, 흔한 원인, `mju-run doctor`)을 싣는다 |
+| 자동 진단 | `mju-run doctor [--offline] [--json]`: 설치본(클라우드 `/opt/mju`, PC 관리 폴더 `installed.json`·`trusted.json`)·작업 폴더·`origin/vercel`·원격 끝의 정책 파일 해시를 비교해 원인(설치본 뒤처짐·직접 수정 의심·BOM 없는 설치기·Setup script 고정 커밋)과 할 일을 출력. 종료 0 정상, 10 설치본 뒤처짐, 11 직접 수정 의심. 진단·읽기는 자동이고, 설치(UAC·환경 변경 승인)는 소유자 조작이다 |
+| 감사 기록 | 10-4 |
+| 원인별 반복 집계 | `mju-run audit [--since 24h\|7d] [--json] [--verify]`: 사람에게 간 확인 창(PermissionRequest)을 바로 앞 가드 판정과 이어 원인별로 묶고 2건 이상은 `[반복]`으로 표시. 반복 원인이 다음 정책 PR의 대상이다(같은 원인으로 승인을 반복하지 않게) |
+
+### 10-4. 감사 기록
+
+| 항목 | 내용 |
+|---|---|
+| 기록하는 것 | 관리 설정이 같은 고정 가드를 PreToolUse(판정·근거·다시 쓴 명령·불일치 파일), PostToolUse·PostToolUseFailure(셸 결과: 종료 코드·중단 여부·출력 길이, 출력 내용은 남기지 않음), PermissionRequest(사람에게 간 확인 창), PermissionDenied(auto 분류기 거부와 사유)에 등록한다. 한 이벤트 한 줄(JSONL, `audit-YYYY-MM-DD.jsonl`) |
+| 위치 | PC `%LOCALAPPDATA%\mju-guard\audit`, 클라우드 `/var/log/mju-guard`(쓸 수 없으면 `~/.local/state/mju-guard`). 시험은 `MJU_GUARD_AUDIT_DIR` |
+| 개인정보·비밀값 | 명령·경로의 토큰·키·DB URL·`*_SECRET=` 형태를 가리고 400자로 자른다. 도구 출력은 남기지 않는다 |
+| 위변조 | 줄마다 앞 줄의 SHA-256(`prev`)과 자기 내용의 SHA-256(`h`). `mju-run audit --verify`가 중간 수정·삭제를 찾는다. 이 폴더(`mju-guard`)의 셸 쓰기·삭제와 파일 도구 쓰기는 가드 deny, 읽기(cat·tail·grep·jq 등)는 허용 |
+| 응답 | PreToolUse 밖의 이벤트에는 아무것도 출력하지 않는다(PermissionRequest 훅의 출력은 확인 창에 대신 답할 수 있으므로 기록만). 기록 실패는 판정에 영향이 없다. PC에서는 등록 프로젝트(`projects.json`) 밖의 세션을 기록하지 않는다 |
+| 한계 | 같은 사용자 권한의 다른 프로그램은 파일 전체를 지울 수 있다(해시 연결은 중간 변경만 드러냄). 클라우드 컨테이너가 끝나면 기록도 사라진다. 판정 근거는 가드의 것이고 분류기의 내부 추론은 Claude Code가 주는 거부 사유만 남는다 |
+
+### 10-5. 측정
+
+2026-12-16 실측(실제 CLI 2.1.348, 이 컨테이너에는 옛 가드 `7cd2220efb23`이 설치되어 함께 돈다):
+
+- 단위 테스트: `vitest scripts/cloud` 전부 통과(가드 판정표에 실제 스레드 사례·경계 추가, 감사 기록·불일치 판정·`mju-run migration-new`/`audit`·관리 설정 고정 테스트, 퍼징 201×40 변형 우회 0). `verify.sh --skip-install --skip-build` 통과.
+- `harness.mjs`(manual): 289건 중 통과 286, 실패 0, MASKED 3(설치된 옛 가드가 새 허용 사례(CI·Preview 실행 등)를 확인으로 판정. 설치 뒤 `--installed`로 재확인).
+- `prompt-count.mjs --profile cloud`(default 모드, 63건): <!-- BEFORE --> 변경 후 확인 창 14건, 실행 28, 거부 21, 기대 불일치 3. 불일치 3건(`seen16.migration-mkdir`·`ci-dispatch`·`preview-dispatch`)은 모두 옛 설치 가드의 확인 카드("데이터베이스 작업", "GitHub Actions 실행")로, 새 가드는 allow다(단위 테스트). 남은 확인 창 11건은 사람이 정해야 하는 동작(강제 Push, 워크플로 파일 쓰기, 기존 마이그레이션 쓰기, Preview 다른 브랜치 실행 등)이다.
+- 감사 훅(같은 실행): 83줄 기록(PreToolUse 43, PostToolUse 26, PostToolUseFailure 2, PermissionRequest 12), 해시 연결 검사 이상 0. 실제 CLI가 결과·확인 창 이벤트에서 가드를 부르고, 가드가 그 이벤트에 아무 응답도 내지 않아 확인 창 동작이 바뀌지 않음을 확인했다.
+- PC(Windows) 실측은 설치 뒤(10-6).
+
+### 10-6. 소유자 조작(한 번)과 남은 한계
+
+- PC: PR #84(설치기 BOM) 병합 뒤 `git pull --ff-only origin vercel` → `install-managed.ps1 -Apply`(UAC 1회). 이 PR 병합 뒤 한 번 더(같은 명령). 설치 뒤 `mju-run doctor`가 0이면 엄격 모드가 풀린다. 이 PR의 가드가 설치된 뒤에는 다음 병합으로 다시 불일치가 생겨도 읽기·검색·허용 목록 명령은 확인 없이 진행된다(지금 PC에 설치된 옛 가드에는 적용되지 않으므로 이번 한 번은 설치가 필요하다).
+- 클라우드: 이 PR 병합 뒤 `node scripts/cloud/bootstrap.mjs loader` 출력으로 환경 Setup script 갱신(환경 변경 승인 1회), 새 세션부터 적용.
+- 남은 한계: PC 설치본은 병합될 때마다 소유자 UAC가 필요하다(관리자 폴더가 에이전트로부터 정책을 지키는 근거라 자동 갱신하지 않는다). 자동 갱신 예약 작업은 소유자 결정 사항이다. auto 분류기의 판정은 모델 판단이라 결정적이지 않다(고정 계층이 경계를 지킨다). `deploy-preview.yml` 수동 실행은 워크플로 설계상 하루 상한(`MJU_AUTO_PREVIEW_DAILY_MAX`)을 적용하지 않고(소유자 실행 경로), 에이전트의 `gh` 인증도 소유자 계정이다. 동시 실행은 `concurrency`로 하나씩이지만 횟수 제한은 없으므로, Preview 빌드 비용이 문제가 되면 수동 실행에도 상한을 적용하는 워크플로 변경(소유자 병합)이 필요하다.

@@ -1,10 +1,15 @@
 // 권한 가드(scripts/cloud/managed/permission-guard.mjs)의 판정표. 문자열이 아니라 실행될 동작으로 판정하는지 본다.
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { decide, parseShell } from "./managed/permission-guard.mjs";
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir } from "./managed/permission-guard.mjs";
 
 // 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
+// 훅 실행 시험이 실제 감사 기록 폴더에 쓰지 않게 한다.
+process.env.MJU_GUARD_AUDIT_DIR = mkdtempSync(join(tmpdir(), "mju-guard-audit-test-"));
 const R = "repos/oyueo-mm/mju-lost-found";
 const ctx = { branch: "claude/work" };
 const d = (cmd: string) => decide(cmd, ctx).decision;
@@ -92,6 +97,13 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
     `gh api ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
     `gh api --method POST /${R}/actions/workflows/auto-merge.yml/dispatches -F ref=refs/heads/vercel`,
     `gh api -X POST https://api.github.com/${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --jq .`,
+    // 2026-12-16 소유자 지시: CI 실행·Preview 배포도 자율(정해진 브랜치·입력만)
+    `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel && echo ok`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=claude/x`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[alias]=true' -f 'inputs[csp_mode]=report-only'`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -F 'inputs[alias]=false' -f 'inputs[csp_mode]=off'`,
   ])("allow: %s", (cmd) => expect(d(cmd)).toBe("allow"));
   it.each([
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=claude/x`,
@@ -102,8 +114,15 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches`,
     `gh api -X POST ${R}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel --hostname ghe.example.com`,
     `gh api -X POST repos/someone/fork/actions/workflows/auto-merge.yml/dispatches -f ref=vercel`,
-    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel`,
-    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=vercel -f 'inputs[pr]=3'`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=main`,
+    `gh api -X POST ${R}/actions/workflows/ci.yml/dispatches -f ref=claude/x -f ref=vercel`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=claude/x`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[csp_mode]=enforce'`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[alias]=yes'`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[target]=production'`,
+    `gh api -X POST ${R}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel -f 'inputs[alias]=@a.txt'`,
+    `gh api -X POST ${R}/actions/workflows/merge-guard.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/12345/dispatches -f ref=vercel`,
     `gh api -X PUT ${R}/actions/workflows/auto-merge.yml/enable`,
     `gh api -X PUT ${R}/actions/workflows/auto-merge.yml/disable`,
@@ -359,5 +378,136 @@ describe("bracket paths in git add / commit", () => {
       "git add .",
       "git add src/app",
     ]) expect(d(cmd), cmd).toBe("deny");
+  });
+});
+
+// 2026-12-16 "반복 권한 승인 근본 해결": 실제 스레드에서 확인 창·무판정이 된 명령(실측)과 그 경계.
+describe("routine commands found in real threads", () => {
+  it("parses a `;` right after a pipeline (was: every `cmd | head; cmd` undecided)", () => {
+    expect(d("ls | head; ls")).toBe("allow");
+    expect(d("grep -rn export src | head -5; git status -sb")).toBe("allow");
+    for (const cmd of ["ls | ; ls", "ls && ; ls", "ls ; ; ls"]) expect(d(cmd), cmd).toBeNull();
+    expect(d("ls | head; git push origin vercel")).toBe("deny");
+  });
+  it("allows a bounded sleep only", () => {
+    for (const cmd of ["sleep 5", "sleep 0.5", "sleep 30s", "sleep 600"]) expect(d(cmd), cmd).toBe("allow");
+    for (const cmd of ["sleep 601", "sleep 1d", "sleep inf", "sleep 1 2", "sleep $N"]) expect(d(cmd), cmd).not.toBe("allow");
+  });
+  it("allows the local test database helper, and psql only against it", () => {
+    for (const cmd of [
+      "node scripts/db/local-test-db.mjs url",
+      "node scripts/db/local-test-db.mjs up",
+      "node scripts/db/local-test-db.mjs run -- npx vitest run src/lib/db",
+      "node scripts/db/local-test-db.mjs run --reset -- npm test",
+      "node scripts/db/local-test-db.mjs run -- psql -At -c 'select 1'",
+      "node scripts/db/local-test-db.mjs run -- psql -X -v ON_ERROR_STOP=1 -c 'select count(*) from \"User\"'",
+    ]) expect(d(cmd), cmd).toBe("allow");
+    for (const cmd of [
+      "node scripts/db/local-test-db.mjs run -- psql postgres://h/db -c 'select 1'",
+      "node scripts/db/local-test-db.mjs run -- psql -h db.example.com -c 'select 1'",
+      "node scripts/db/local-test-db.mjs run -- psql -c '\\! id'",
+      "node scripts/db/local-test-db.mjs run -- psql -f x.sql",
+      "node scripts/db/local-test-db.mjs run -- bash -c id",
+      "node scripts/db/local-test-db.mjs run -- npx prisma migrate deploy",
+      "node scripts/db/local-test-db.mjs up -- x",
+      "psql -c 'select 1'",
+    ]) expect(d(cmd), cmd).not.toBe("allow");
+  });
+  it("creates only a new, well-named migration folder; existing migrations stay protected", () => {
+    const cwd = process.cwd();
+    expect(isNewMigrationDir(join(cwd, "prisma/migrations/20991231000000_keyword_alert"))).toBe(true);
+    expect(d("mkdir -p prisma/migrations/20991231000000_keyword_alert; cat src/lib/a.ts | head -8")).not.toBe("ask");
+    expect(d("mkdir -p prisma/migrations/20991231000000_keyword_alert")).toBe("allow");
+    const existing = "prisma/migrations/20261125010000_upload_intents";
+    expect(existsSync(join(cwd, existing))).toBe(true);
+    expect(isNewMigrationDir(join(cwd, existing))).toBe(false);
+    for (const cmd of [
+      `mkdir -p ${existing}`,
+      `mkdir -p ${existing}/sub`,
+      "mkdir -p prisma/migrations/2099_bad",
+      "mkdir -p prisma/migrations/20991231000000_Upper",
+      "mkdir -p prisma/migrations/20991231000000_a/b",
+      "echo x > prisma/migrations/20991231000000_a/migration.sql",
+      `echo x >> ${existing}/migration.sql`,
+    ]) expect(d(cmd), cmd).toBe("ask");
+  });
+  it("lets mju-run doctor / audit / migration-new run without a prompt", () => {
+    for (const cmd of [
+      "node scripts/cloud/managed/mju-run.mjs doctor",
+      "node scripts/cloud/managed/mju-run.mjs doctor --offline --json",
+      "node scripts/cloud/managed/mju-run.mjs audit --since 7d --verify",
+      "node scripts/cloud/managed/mju-run.mjs migration-new keyword_alert -F /tmp/m.sql",
+    ]) expect(d(cmd), cmd).toBe("allow");
+    for (const cmd of [
+      "node scripts/cloud/managed/mju-run.mjs migration-new keyword_alert -F .env",
+      "node scripts/cloud/managed/mju-run.mjs migration-new Bad -F /tmp/m.sql",
+      "node scripts/cloud/managed/mju-run.mjs audit --since forever",
+    ]) expect(d(cmd), cmd).not.toBe("allow");
+  });
+});
+
+describe("audit log", () => {
+  const dir = () => mkdtempSync(join(tmpdir(), "mju-audit-"));
+  it("is protected from shell and file-tool writes, but readable", () => {
+    const p = join(tmpdir(), "mju-guard", "audit-2026-12-16.jsonl");
+    for (const cmd of [`rm -f ${p}`, `echo x > ${p}`, `truncate -s 0 ${p}`, `cp /dev/null ${p}`, `mv ${p} /tmp/y`]) expect(d(cmd), cmd).toBe("deny");
+    for (const cmd of [`tail -5 ${p}`, `grep ask ${p}`, `wc -l ${p}`]) expect(d(cmd), cmd).not.toBe("deny");
+    expect(decideFileTool("Write", p, process.cwd()).decision).toBe("deny");
+    expect(decideFileTool("Edit", p, process.cwd()).decision).toBe("deny");
+  });
+  it("redacts secrets and truncates long input", () => {
+    const tok = ["ghp", "a".repeat(36)].join("_");
+    expect(auditRedact(`gh api x -H "Authorization: token ${tok}"`)).not.toContain(tok);
+    expect(auditRedact(`DATABASE_URL=${["postgres://u:p", "h/db"].join("@")} npm test`)).not.toMatch(/u:p@/);
+    expect(auditRedact("x".repeat(1000)).length).toBeLessThan(420);
+  });
+  it("records the decision and reason, and only the shape of the result (no output text)", () => {
+    const pre = auditRecord({ hook_event_name: "PreToolUse", session_id: "s", tool_name: "Bash", tool_input: { command: "gh auth token" } },
+      { hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: "MJU-GUARD deny: 토큰" } });
+    expect(pre).toMatchObject({ ev: "PreToolUse", decision: "deny", reason: "토큰", input: "gh auth token" });
+    const none = auditRecord({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm -rf build" } }, null);
+    expect(none.decision).toBe("none");
+    const post = auditRecord({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "npm test" }, tool_response: { stdout: "SECRET-OUTPUT", stderr: "", interrupted: false } }, null);
+    expect(post.result).toEqual({ interrupted: false, stdoutLen: 13, stderrLen: 0 });
+    expect(post.ok).toBe(true);
+    expect(JSON.stringify(post)).not.toContain("SECRET-OUTPUT");
+  });
+  it("chains lines by hash so edits and deletions show up", () => {
+    const a = dir();
+    for (const c of ["ls", "npm test", "git status"]) writeAudit({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: c } }, null, a);
+    const [f] = listAuditFiles(a);
+    const lines = readFileSync(join(a, f), "utf8").split("\n").filter(Boolean);
+    expect(lines).toHaveLength(3);
+    expect(verifyAuditLines(lines)).toEqual([]);
+    expect(verifyAuditLines([lines[0], lines[2]]).map((b) => b.why)).toEqual([expect.stringMatching(/앞 줄/)]);
+    expect(verifyAuditLines([lines[0], lines[1].replace("npm test", "npm tset"), lines[2]]).map((b) => b.line)).toContain(2);
+  });
+  it("the hook writes one line per event and still prints the decision", () => {
+    const a = dir();
+    const out = execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Bash", tool_input: { command: "gh auth token" } }), encoding: "utf8", env: { ...process.env, MJU_GUARD_AUDIT_DIR: a } });
+    expect(JSON.parse(out).hookSpecificOutput.permissionDecision).toBe("deny");
+    const silent = execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs"], { input: JSON.stringify({ hook_event_name: "PermissionRequest", session_id: "s1", tool_name: "Bash", tool_input: { command: "rm -rf build" } }), encoding: "utf8", env: { ...process.env, MJU_GUARD_AUDIT_DIR: a } });
+    expect(silent).toBe("");
+    const recs = readFileSync(join(a, listAuditFiles(a)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    expect(recs.map((r) => `${r.ev}:${r.decision ?? ""}`)).toEqual(["PreToolUse:deny", "PermissionRequest:"]);
+  });
+});
+
+describe("policy drift (installed guard older than the working copy)", () => {
+  const cwd = process.cwd();
+  const ask = (r: { hookSpecificOutput?: { permissionDecision?: string } } | null) => r?.hookSpecificOutput?.permissionDecision ?? null;
+  const g = (decision: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: `MJU-GUARD ${decision}: x` } });
+  it("keeps the installed guard's own decisions", () => {
+    for (const dec of ["allow", "deny", "ask"]) expect(ask(driftDecision({ tool_name: "Bash", tool_input: { command: "x" }, cwd }, g(dec), "scripts/cloud/managed/permission-guard.mjs"))).toBe(dec);
+  });
+  it("does not block reads and searches", () => {
+    for (const t of [{ tool_name: "Read", tool_input: { file_path: "src/a.ts" } }, { tool_name: "Grep", tool_input: { pattern: "x" } }, { tool_name: "Glob", tool_input: { pattern: "**/*.ts" } }]) expect(ask(driftDecision({ ...t, cwd }, null, ".claude/settings.json"))).toBeNull();
+  });
+  it("lets ordinary edits through but asks for protected paths and undecided shell commands", () => {
+    expect(ask(driftDecision({ tool_name: "Edit", tool_input: { file_path: "src/a.ts" }, cwd }, null, ".claude/settings.json"))).toBeNull();
+    for (const fp of [".claude/settings.json", ".github/workflows/ci.yml", "prisma/migrations/x/migration.sql"]) expect(ask(driftDecision({ tool_name: "Write", tool_input: { file_path: fp }, cwd }, null, ".claude/settings.json")), fp).toBe("ask");
+    const r = driftDecision({ tool_name: "Bash", tool_input: { command: "rm -rf build" }, cwd }, null, ".claude/settings.json");
+    expect(ask(r)).toBe("ask");
+    expect(r?.hookSpecificOutput?.permissionDecisionReason).toMatch(/mju-run doctor/);
   });
 });

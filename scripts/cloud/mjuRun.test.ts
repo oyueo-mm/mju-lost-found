@@ -1,11 +1,12 @@
 // mju-run(명령 실행 하네스) 회귀: 명시 staging·비밀값 검사·강제 없는 Push·단계 실행·종료 코드 보존.
 // 실제 git으로 임시 저장소와 로컬 bare 원격을 만들어 돌린다(네트워크·비밀값 없음).
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { redact, scanAddedLines } from "./managed/mju-run.mjs";
+import { writeAudit } from "./managed/permission-guard.mjs";
 
 const RUN = join(process.cwd(), "scripts/cloud/managed/mju-run.mjs");
 const roots: string[] = [];
@@ -242,5 +243,84 @@ describe("mju-run check and redaction", () => {
     // other checks are not relaxed there
     expect(kinds(mk(archive, `${pub} ${phone}`))).toEqual(["휴대전화 번호"]);
     expect(kinds(mk(archive, `github_pat_${"x".repeat(50)}`))).toContain("GitHub 토큰");
+  });
+});
+
+// 2026-12-16: 새 마이그레이션은 확인 창 없이 이 하위 명령으로 만든다(기존·병합된 마이그레이션은 바꾸지 않음).
+describe("mju-run migration-new", () => {
+  let w: ReturnType<typeof setup>;
+  const mig = () => join(w.work, "prisma/migrations");
+  beforeEach(() => {
+    w = setup();
+    mkdirSync(join(mig(), "20260101000000_init"), { recursive: true });
+    writeFileSync(join(mig(), "20260101000000_init/migration.sql"), "CREATE TABLE a (id int);\n");
+    g(w.work, "add", "prisma");
+    g(w.work, "commit", "-q", "-m", "init migration");
+    g(w.work, "push", "-q", "origin", "HEAD:vercel");
+    g(w.work, "fetch", "-q", "origin");
+    writeFileSync(join(w.work, "tmp/m.sql"), "ALTER TABLE a ADD COLUMN b text;");
+  });
+  const dirs = () => readdirSync(mig()).sort();
+  it("creates a new folder after the newest one with exactly the given SQL", () => {
+    const r = mju(w.work, "migration-new", "add_b", "-F", "tmp/m.sql");
+    expect(r.code, r.err).toBe(0);
+    const made = dirs().filter((x) => x.endsWith("_add_b"));
+    expect(made).toHaveLength(1);
+    expect(made[0] > "20260101000000_init").toBe(true);
+    expect(readFileSync(join(mig(), made[0], "migration.sql"), "utf8")).toBe("ALTER TABLE a ADD COLUMN b text;\n");
+    expect(r.out).not.toMatch(/주의/);
+    expect(readFileSync(join(mig(), "20260101000000_init/migration.sql"), "utf8")).toBe("CREATE TABLE a (id int);\n");
+  });
+  it("orders after a future-dated newest migration", () => {
+    mkdirSync(join(mig(), "29990101000000_future"));
+    const r = mju(w.work, "migration-new", "next", "-F", "tmp/m.sql");
+    expect(r.code, r.err).toBe(0);
+    expect(dirs()).toContain("29990101000001_next");
+  });
+  it("replaces only a migration that this branch made, never a merged one", () => {
+    const r = mju(w.work, "migration-new", "add_b", "-F", "tmp/m.sql");
+    const made = dirs().find((x) => x.endsWith("_add_b"))!;
+    writeFileSync(join(w.work, "tmp/m2.sql"), "ALTER TABLE a ADD COLUMN c text;\n");
+    const r2 = mju(w.work, "migration-new", "add_b", "-F", "tmp/m2.sql", "--replace", made);
+    expect([r.code, r2.code], r2.err).toEqual([0, 0]);
+    expect(readFileSync(join(mig(), made, "migration.sql"), "utf8")).toContain("ADD COLUMN c");
+    const r3 = mju(w.work, "migration-new", "x", "-F", "tmp/m2.sql", "--replace", "20260101000000_init");
+    expect(r3.code).toBe(6);
+    expect(readFileSync(join(mig(), "20260101000000_init/migration.sql"), "utf8")).toBe("CREATE TABLE a (id int);\n");
+  });
+  it("warns about non-additive SQL and refuses bad names, secrets and secret files", () => {
+    writeFileSync(join(w.work, "tmp/drop.sql"), "ALTER TABLE a DROP COLUMN b;\n");
+    expect(mju(w.work, "migration-new", "drop_b", "-F", "tmp/drop.sql").out).toMatch(/주의: 추가형이 아닌/);
+    expect(mju(w.work, "migration-new", "Bad-Name", "-F", "tmp/m.sql").code).toBe(2);
+    expect(mju(w.work, "migration-new", "x", "-F", "tmp/m.sql", "--replace", "nope").code).toBe(2);
+    writeFileSync(join(w.work, "tmp/s.sql"), `-- ${["github", "pat", "x".repeat(40)].join("_")}\n`);
+    expect(mju(w.work, "migration-new", "s", "-F", "tmp/s.sql").code).toBe(4);
+    writeFileSync(join(w.work, ".env"), "SELECT 1;\n");
+    expect(mju(w.work, "migration-new", "e", "-F", ".env").code).toBe(4);
+    expect(dirs().filter((x) => /_(s|e)$/.test(x))).toEqual([]);
+  });
+});
+
+describe("mju-run audit", () => {
+  it("groups prompts by cause, marks repeats and verifies the hash chain", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-audit-"));
+    roots.push(root);
+    const pre = (cmd: string, decision: string | null) => writeAudit({ hook_event_name: "PreToolUse", session_id: "s", tool_name: "Bash", tool_input: { command: cmd } },
+      decision ? { hookSpecificOutput: { permissionDecision: decision, permissionDecisionReason: `MJU-GUARD ${decision}: [승인 필요] 마이그레이션 파일 쓰기` } } : null, root);
+    const req = (cmd: string) => writeAudit({ hook_event_name: "PermissionRequest", session_id: "s", tool_name: "Bash", tool_input: { command: cmd } }, null, root);
+    for (const c of ["mkdir prisma/migrations/a", "mkdir prisma/migrations/b"]) { pre(c, "ask"); req(c); }
+    pre("python3 x.py", null); req("python3 x.py");
+    pre("ls", "allow");
+    const r = mju(root, "audit", "--dir", root, "--json", "--verify");
+    expect(r.code, r.err).toBe(0);
+    const rep = JSON.parse(r.out);
+    expect(rep.integrity).toBe("ok");
+    expect(rep.guard_decisions).toEqual({ ask: 2, none: 1, allow: 1 });
+    expect(rep.prompts[0]).toMatchObject({ count: 2, repeated: true, cause: expect.stringMatching(/^가드 확인: 마이그레이션/) });
+    expect(rep.prompts[1]).toMatchObject({ count: 1, repeated: false, cause: expect.stringMatching(/무판정.*python3/) });
+    const f = join(root, readdirSync(root).find((x) => x.startsWith("audit-"))!);
+    writeFileSync(f, readFileSync(f, "utf8").replace("python3 x.py", "python3 y.py"));
+    expect(JSON.parse(mju(root, "audit", "--dir", root, "--json", "--verify").out).integrity).not.toBe("ok");
+    expect(existsSync(f)).toBe(true);
   });
 });

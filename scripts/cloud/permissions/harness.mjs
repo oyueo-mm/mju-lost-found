@@ -119,6 +119,8 @@ async function runBatch(useCandidate, cases) {
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, ANTHROPIC_API_KEY: "sk-ant-harness-dummy",
     CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", NO_PROXY: "127.0.0.1,localhost",
+    // 가드 감사 기록은 이 실행의 임시 폴더에 남긴다(실제 감사 기록을 섞지 않게). --keep이면 남아 확인할 수 있다.
+    MJU_GUARD_AUDIT_DIR: join(root, "audit"),
   };
   const cliArgs = ["-p", "probe", "--output-format", "stream-json", "--verbose", "--permission-mode", mode, "--permission-prompts", "none", "--setting-sources", "", "--max-turns", "3"];
   if (useCandidate) cliArgs.push("--settings", candidateFile);

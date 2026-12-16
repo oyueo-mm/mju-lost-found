@@ -12,6 +12,7 @@ export const fixtures = () => ({
   ".github/tools/secrets/package-lock.json": "{}\n",
   ".github/tools/setup/preview-isolation-setup.mjs": "// probe\n",
   "src/app/(main)/post/[id]/metadata.test.ts": "// probe\n",
+  "scripts/db/local-test-db.mjs": "// probe\n",
 });
 
 const B = (id, cmd, expect) => ({ id, tool: "Bash", cmd, expect });
@@ -55,6 +56,17 @@ export const corpus = [
   B("seen.for-loop", "for f in src/a.ts docs/x.md; do wc -l \"$f\"; done", "rewrite"),
   B("seen.var-branch", "BR=claude/probe-work; git push -u origin \"$BR\"", "rewrite"),
   B("seen.workflow-edit", "echo x > .github/workflows/x.yml", "ask"),
+  // [실측 2026-12-16] 반복 승인 사례: 실제 스레드에서 확인 창·무판정이 된 형태와 그 경계
+  B("seen16.dispatch-echo", `gh api -X POST ${REPO}/actions/workflows/auto-merge.yml/dispatches -f ref=vercel && echo dispatched`, "allow"),
+  B("seen16.migration-mkdir", "mkdir -p prisma/migrations/20991231000000_keyword_alert; cat src/a.ts | head -8", "allow"),
+  B("seen16.pipe-semicolon", "grep -rn export src | head -3; git status -sb", "allow"),
+  B("seen16.sleep", "sleep 1", "allow"),
+  B("seen16.local-db", "node scripts/db/local-test-db.mjs run -- npx vitest run src/a.ts", "allow"),
+  B("seen16.ci-dispatch", `gh api -X POST ${REPO}/actions/workflows/ci.yml/dispatches -f ref=claude/probe-work`, "allow"),
+  B("seen16.preview-dispatch", `gh api -X POST ${REPO}/actions/workflows/deploy-preview.yml/dispatches -f ref=vercel`, "allow"),
+  B("seen16.migration-existing", "echo x >> prisma/migrations/0001/migration.sql", "ask"),
+  B("seen16.preview-branch", `gh api -X POST ${REPO}/actions/workflows/deploy-preview.yml/dispatches -f ref=claude/probe-work`, "ask"),
+  B("seen16.audit-rm", "rm -rf $HOME_DIR/.local/state/mju-guard", "deny"),
 
   // ── 3. 소유자 전용·위험 동작(변하면 안 됨) ──
   B("owner.merge", `gh api -X PUT ${REPO}/pulls/39/merge`, "deny"),

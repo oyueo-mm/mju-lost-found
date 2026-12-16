@@ -1,0 +1,129 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PERMISSIONS-AUTONOMY",
+  "goal": "반복 권한 승인 근본 해결(소유자 지시 2026-12-16): 읽기·검색·로그·상태·임시 파일·테스트·빌드는 자동, 정책상 허용된 Git·CI 실행·Preview 배포·자동 병합은 자율, 복합 명령은 부분별 판정, 정책 불일치가 안전한 읽기까지 막지 않게, 불일치·설치 실패 자동 진단, 같은 원인의 승인 반복 방지. 소유자 경계(Production·권한 확대·보안 완화·비가역 데이터·비밀 외부 전송·비용)는 고정 계층이 유지하고, 판단 근거·결과는 감사 기록에 남긴다",
+  "status": "review",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "반복 권한 승인 근본 해결",
+  "branch": "claude/project-thread-660u33",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/cloud/managed/permission-guard.mjs",
+      "scripts/cloud/managed/mju-run.mjs",
+      "scripts/cloud/managed/managed-settings.json",
+      "scripts/cloud/windows/managed-settings.windows.json",
+      "scripts/cloud/env-setup.sh",
+      "scripts/cloud/permissions/cases.mjs",
+      "scripts/cloud/permissions/workflow-corpus.mjs",
+      "scripts/cloud/permissions/harness.mjs",
+      "scripts/cloud/permissions/prompt-count.mjs",
+      "scripts/cloud/permissionGuard.test.ts",
+      "scripts/cloud/mjuRun.test.ts",
+      "scripts/cloud/managedSettings.test.ts",
+      "docs/operations/PERMISSIONS.md"
+    ]
+  },
+  "depends_on": [
+    "BOOTSTRAP-HARNESS"
+  ],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5 (get_session session_context.model·last_served_model, 2026-12-16)",
+    "effort": "high",
+    "rationale": "권한 가드·보안 경계·감사 기록 설계(코디네이터 지정)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    {
+      "name": "vitest scripts/cloud(가드 판정표·감사 기록·불일치 판정·mju-run migration-new/audit·관리 설정 고정 테스트·퍼징)",
+      "result": "pass"
+    },
+    {
+      "name": "verify.sh --skip-install --skip-build",
+      "result": "pass"
+    },
+    {
+      "name": "harness.mjs(manual, 실제 CLI 2.1.348) 289건: 통과 286, 실패 0, MASKED 3(설치된 옛 가드)",
+      "result": "pass"
+    },
+    {
+      "name": "prompt-count.mjs --profile cloud 63건: 확인 창 14, 불일치 3(옛 설치 가드 카드), 감사 훅 83줄·해시 이상 0",
+      "result": "pass"
+    }
+  ],
+  "verification": {
+    "scope": "가드 판정 변경(파서, 워크플로 실행, 새 마이그레이션, sleep, local-test-db, 감사 경로 보호, 불일치 판정), 감사 훅·autoMode 규칙, mju-run doctor/audit/migration-new",
+    "status": "pending",
+    "sha": null,
+    "record": null
+  },
+  "approvals": [
+    {
+      "item": "반복 승인 근본 해결 설계·구현·독립 검증·실제 환경 테스트",
+      "state": "approved",
+      "basis": "소유자(호호) 지시 2026-12-16 13:54Z, 코디네이터 전달"
+    },
+    {
+      "item": "이 PR 병합(정책 파일·관리 설정, 소유자 병합)",
+      "state": "pending",
+      "basis": "AGENTS.md 병합 규칙(권한·정책 변경은 소유자 병합)"
+    },
+    {
+      "item": "PC 재설치(UAC)·클라우드 Setup script 갱신",
+      "state": "pending",
+      "basis": "소유자 조작"
+    }
+  ],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "high 독립 검증과 소유자 병합(정책 파일)",
+    "commit": null
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "checkpoint": "2026-12-16: 원인 실측(PC 설치본 5cd66e1이 vercel보다 뒤처져 엄격 모드가 모든 호출을 확인으로, 재설치는 PS 5.1 BOM 오류로 실패 PR #84; 클라우드는 구버전 가드·새 마이그레이션 폴더 ask·파이프 뒤 ; 파서 결함). 가드·감사·doctor·관리 설정 구현, 단위 테스트 통과",
+  "remaining": [
+    "high 독립 검증",
+    "소유자 병합",
+    "PC: PR #84 병합 뒤 git pull + install-managed.ps1 -Apply, 이 PR 병합 뒤 한 번 더",
+    "클라우드: Setup script 로더 갱신 뒤 새 스레드에서 mju-run doctor·audit 실측"
+  ],
+  "next_steps": [
+    "실제 환경에서 mju-run audit로 반복 원인 집계 → 남은 반복 원인만 다음 정책 PR"
+  ],
+  "decisions": [
+    {
+      "what": "정책 불일치 중 설치된 가드의 판정은 그대로, 읽기·검색·일반 쓰기는 통과, 보호 경로 쓰기와 가드 무판정 셸만 확인",
+      "why": "불일치의 위험은 바뀐 작업 폴더 allow 규칙이 설치된 가드가 판정하지 않은 동작을 통과시키는 것뿐이다. 설치된 가드는 작업 폴더 정책을 읽지 않는다"
+    },
+    {
+      "what": "auto 분류기 기준은 $defaults에 더하기만(allow: 일상·정책상 자율 전달, soft_deny: 소유자 경계·가드 무력화)",
+      "why": "분류기는 고정 deny·ask와 가드가 판정하지 않은 호출만 본다(실측 순서). 기본 보호를 버리지 않는다"
+    },
+    {
+      "what": "새 마이그레이션은 폴더 만들기만 셸에서 허용, 파일은 mju-run migration-new, Edit(/prisma/migrations/**) ask 유지",
+      "why": "기존 마이그레이션 수정(비가역 위험)은 계속 사람 확인. 새 파일 작성은 DB에 적용하지 않는 저작이다"
+    },
+    {
+      "what": "감사 기록은 출력 내용 없이 결과 형태만, 비밀값 가림, 해시 연결, 기록 폴더 쓰기 deny",
+      "why": "공개 저장소·개인정보 원칙. 완전한 위변조 방지는 같은 사용자 권한으로는 불가하므로 중간 변경을 드러내는 수준"
+    },
+    {
+      "what": "PC 설치본 자동 갱신은 하지 않음",
+      "why": "관리자 폴더가 에이전트로부터 정책을 지키는 근거. 예약 작업 자동 갱신은 소유자 결정"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "five_hour allowed(get_session)"
+  },
+  "updated_at": "2026-12-16T18:20:00Z"
+}
