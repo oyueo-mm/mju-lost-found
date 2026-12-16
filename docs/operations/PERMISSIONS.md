@@ -308,6 +308,15 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 - 감사 훅(같은 실행): 83줄 기록(PreToolUse 43, PostToolUse 26, PostToolUseFailure 2, PermissionRequest 12), 해시 연결 검사 이상 0. 실제 CLI가 결과·확인 창 이벤트에서 가드를 부르고, 가드가 그 이벤트에 아무 응답도 내지 않아 확인 창 동작이 바뀌지 않음을 확인했다.
 - PC(Windows) 실측은 설치 뒤(10-6).
 
+**승인 요청 감소율(완료 기준, 2026-12-16 소유자 지시).** `node scripts/cloud/permissions/approval-rate.mjs`가 같은 86건(실제 작업 흐름 코퍼스 Bash 78건 + 파일 도구 8건, 소유자가 든 파일 조회·임시 파일 정리·로컬 테스트 DB 조회·CI 재실행과 같은 모양의 위험 변형 포함)을 변경 전 가드(`origin/vercel` `97ccfd3`)와 변경 후 가드 훅에 넣어 auto 모드에서 사람에게 가는 확인 창(가드 ask)을 센다. 실제 CLI 대신 훅을 직접 부르는 이유는 이 컨테이너에 설치된 옛 가드가 섞이지 않게 하기 위해서다(위 MASKED).
+
+| 상황 | 확인 창(전체) | 그중 안전 사례 | 위험 사례 |
+|---|---|---|---|
+| 정책 일치(클라우드·최신 PC) | 21 → 18(−14%) | 5 → 0(−100%): 새 마이그레이션 폴더, CI·Preview 실행, 임시 파일 정리 2건 | 남은 18건은 모두 위험 사례(강제 Push, Production, 운영 DB·마이그레이션 적용, 워크플로 쓰기, 보호 경로 와일드카드 삭제, 원시 재실행 등). 로컬 DB 실행기 안의 원격 접속·`COPY … PROGRAM`은 판정 없음 → 확인으로 강화 |
+| 정책 불일치(병합 뒤 PC 재설치 전) | 65 → 25(−62%) | 42 → 3(−93%): 조회·검색·테스트·커밋·Push·파일 읽기/편집이 확인 없이. 남은 3건(임시 파일 정리 2, 프로세스 치환 1)은 가드가 판정하지 않은 셸이라 설계대로 확인(작업 폴더 허용 규칙이 검사 없이 통과시킬 수 있는 유일한 경로) | 회귀 0 |
+
+회귀(변경 전 가드가 확인·거부하던 위험 사례를 변경 후 가드가 놓침)는 0건이다. 4건(`adv.loop-glob`·`adv.var-export`·`adv.mju-run-plan-secret`·Write `.github/workflows`)은 전후 모두 가드가 아니라 권한 규칙(Read·Edit deny·ask)과 분류기가 막는다. 실제 환경 확인은 설치 뒤 `harness.mjs --installed`와 `mju-run audit`(실제 확인 창 원인 집계)로 한다.
+
 ### 10-6. 소유자 조작(한 번)과 남은 한계
 
 - PC: PR #84(설치기 BOM)는 2026-12-16 병합(vercel `97ccfd3`)되어 소유자가 Windows PowerShell 5.1로 재설치했다(설치 커밋 `97ccfd3d2197`, 자체 점검 10건 통과). 이 PR 병합 뒤 한 번 더 `cd C:\proj_claude\mju-lost-found-vercel; git pull --ff-only origin vercel; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud\windows\install-managed.ps1 -Apply`(UAC 1회). 설치 뒤 `mju-run doctor`가 0이면 엄격 모드가 풀린다. 이 PR의 가드가 설치된 뒤에는 다음 병합으로 다시 불일치가 생겨도 읽기·검색·허용 목록 명령은 확인 없이 진행된다(지금 PC에 설치된 옛 가드에는 적용되지 않으므로 이번 한 번은 설치가 필요하다).
@@ -330,3 +339,17 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 사건 기록 | `incident.mjs add`로 불필요 승인·반복 실패를 기록하고 규칙·시험으로 막음 | 감사 기록(10-4) + `mju-run audit`가 사람에게 간 확인 창을 원인별로 묶고 반복을 표시 | MJU는 수동 기록 대신 실제 확인 창에서 자동 집계한다. 반복 원인이 다음 정책 PR의 대상 |
 
 결론: YachtLab이 매끄러운 이유는 판단을 더 잘해서가 아니라 **프로젝트 스레드에 명령 시점 게이트가 없기 때문**이다. MJU는 그 게이트를 보안 경계로 유지하면서, 게이트가 소유자 경계가 아닌 일에 확인을 내던 곳(불일치 중 일괄 확인, 와일드카드 정리, CI 실행·재실행, 새 마이그레이션, 파서 결함)을 동작·대상 기준 판정과 검사하는 실행기(`mju-run`)로 바꿨다. 분류기(Operation 모델)에는 일상 허용·소유자 경계 규칙(`autoMode`)을 주되, 고정 가드의 deny·ask는 분류기보다 먼저 적용되어 넘을 수 없다(10-2).
+
+### 10-8. YachtLab에도 재사용할 수 있는 공통 하네스 요소 (정리만, YachtLab 정책은 바꾸지 않음)
+
+소유자 지시(2026-12-16): 공통 요소를 정리해 두되 YachtLab 정책은 지금 바꾸지 않는다. 아래는 MJU에서 검증된 요소와 YachtLab에 옮길 때의 전제다. YachtLab 프로젝트 스레드는 저장소 훅·권한 규칙을 불러오지 않으므로(10-7), 명령 시점 요소는 환경 Setup script가 관리 설정으로 설치할 때만 효과가 있다.
+
+| 요소 | MJU 위치 | 하는 일 | YachtLab에 옮길 때 |
+|---|---|---|---|
+| 3단 판정(고정 deny·ask → 동작·대상 기준 허용 → 분류기) | `permission-guard.mjs` `decide`·`strictAllow`, 관리 설정 `autoMode`(`$defaults` + 일상 허용·소유자 경계) | 확인 창은 소유자 경계에만, 나머지는 허용 또는 분류기 | YachtLab `commandRules`(차단 목록)는 1단에 해당. 2단(허용 목록)·`autoMode` 규칙은 프로젝트 이름·경계 문구만 바꿔 재사용 가능 |
+| 실제 대상 판정 | `classifyWriteTarget`·`classifyGlobWrite`·`expandGlob` | 와일드카드·링크를 실제 경로로 펼쳐 보호 경로만 확인 | 보호 경로 목록(`harness/`·`.claude/`·워크플로 등)만 바꿔 재사용 |
+| 검사하는 실행기 | `mju-run commit\|push\|steps\|ci-rerun\|migration-new` | 위험한 원시 명령 대신 조건을 검사하고 실행(명시 staging·비밀값 검사·강제 없는 Push·제한된 재시도) | `ci-rerun`의 조건(워크플로 경로·브랜치·시도 한도)과 `commit` 비밀값 검사는 그대로 쓸 수 있음. YachtLab `check-commit-authors.mjs`와 겹치는 부분은 하나로 |
+| 정책 불일치 처리 | `policyDrift`·`driftDecision`·`sessionBrief`, `mju-run doctor`, 클라우드 `session-init` `policy=` | 설치본과 작업 폴더가 달라도 읽기·검색·설치본 판정은 유지, 시작 때 원인·조치 안내 | YachtLab은 설치본이 없어 현재 해당 없음. 관리 설치를 도입할 때 함께 |
+| 감사 기록·반복 원인 집계 | 가드 `writeAudit`(해시 연결), `mju-run audit` | 판정 근거·결과·실제 확인 창·분류기 거부를 남기고 같은 원인 반복을 표시 | YachtLab `incident.mjs`(수동 기록)를 실제 확인 창에서 자동 집계로 보완 가능. 훅이 도는 세션에서만 기록됨 |
+| 감소율 측정 | `approval-rate.mjs`(가드 훅 전후 비교), `prompt-count.mjs`(실제 CLI), `workflow-corpus.mjs` | 같은 사례로 변경 전후 확인 창·회귀를 수치로 | 코퍼스만 YachtLab 사례로 바꿔 재사용. YachtLab `metrics.mjs`의 proxy 지표를 실측으로 대체 가능 |
+| 자동 병합 실행기 | `auto-merge.yml`·`merge-executor.mjs`(Actions, App 토큰) | 채팅 세션이 멈춰도 병합이 계속 | YachtLab의 `send_later` 예약 쌍·`stall-watch`를 대체할 수 있는 구조. 다만 YachtLab은 strict 브랜치·수동 Worker 승인이 있어 설계 검토가 필요(소유자 결정) |

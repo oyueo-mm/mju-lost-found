@@ -130,12 +130,21 @@
     {
       "what": "정체 원인 알림(stall-watch 형태)은 #96에 넣지 않고 후속 PR",
       "why": "scripts/ci 변경은 별도 소유자 병합 경로이고 #96(최우선) 병합을 늦추지 않기 위해. MJU 자동 병합은 Actions 실행기라 세션 정지 문제가 없음"
+    },
+    {
+      "what": "완료 기준에 승인 요청 감소율 포함(소유자 지시), 가드 훅 직접 비교로 측정",
+      "why": "이 컨테이너의 설치 가드가 실제 CLI 측정을 가림. 실제 환경 확인은 설치 뒤 harness --installed·mju-run audit"
+    },
+    {
+      "what": "YachtLab 재사용 요소는 PERMISSIONS.md 10-8에 정리만, YachtLab 정책 변경 없음",
+      "why": "소유자 지시"
     }
   ],
   "metrics": {
     "owner_questions": 0,
     "manual_interventions": 0,
-    "usage": "five_hour allowed(get_session)"
+    "usage": "five_hour allowed(get_session)",
+    "approval_rate": "approval-rate.mjs 86건(전 origin/vercel 97ccfd3): 정책 일치 확인 창 21→18, 안전 사례 5→0(−100%); 불일치 65→25, 안전 42→3(−93%); 위험 사례 회귀 0"
   },
   "updated_at": "2026-12-16T19:30:00Z"
 }
