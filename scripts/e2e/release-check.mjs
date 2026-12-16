@@ -33,6 +33,7 @@ import "../db/install-guard.mjs";
 import { pgConfig } from "../db/pgConfig.mjs";
 import { assertDatabaseEnvironment } from "../../src/lib/db/accessPolicy.mjs";
 import { assertLocalTestDatabase } from "../db/local-test-db.mjs";
+import * as a11y from "./a11y.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 // Entry point: re-run itself inside a fresh local test database (enough socket
@@ -757,6 +758,34 @@ try {
 
   // 단계 4 X-4: on a phone the post's main action is always reachable: either its own
   // button is on screen or the fixed bar shows it (never both), and md+ has no bar.
+  // 단계 4 X-5: axe-core WCAG 2.x A·AA (2.2 target-size 포함) on the main public
+  // and signed-in screens. critical/serious fail; moderate/minor are recorded.
+  await check("a11y", "접근성 자동 점검(axe WCAG 2.2 AA, 주요 화면 × 모바일 390·다크 390·1440)", async () => {
+    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["guide", "/guide"], ["login", "/login"], ["lost-new", "/lost/new"], ["found-new", "/found/new"]];
+    const signedIn = [["me", "/me"], ["keyword-alerts", "/me/keyword-alerts"]];
+    const rows = [];
+    for (const profile of ["mobile-390", "dark-390", "desktop-1440"]) {
+      for (const [list, token] of [[pages, null], [signedIn, member.token]]) {
+        // Reduced motion: ScrollReveal keeps below-the-fold sections at opacity 0 until
+        // scrolled into view, and axe would score that transient state (1.05:1) instead
+        // of the colors a reader actually sees once the section has arrived.
+        const ctx = await context(profile, token, { reducedMotion: "reduce" });
+        const page = await ctx.newPage();
+        for (const [name, path] of list) {
+          const res = await page.goto(BASE + path, { waitUntil: "networkidle" });
+          expect(res && res.status() < 400, `${profile} ${path} status ${res?.status()}`);
+          await page.addScriptTag({ path: a11y.axeSourcePath() });
+          rows.push({ page: name, profile, violations: await page.evaluate(a11y.runAxeInPage, [...a11y.A11Y_TAGS]) });
+        }
+        await ctx.close();
+      }
+    }
+    writeFileSync(join(OUT, "a11y.json"), JSON.stringify({ tags: a11y.A11Y_TAGS, blocking: a11y.A11Y_BLOCKING, rows }, null, 2));
+    const verdict = a11y.summarizeA11y(rows);
+    expect(verdict.blockers.length === 0, `critical/serious: ${verdict.blockers.slice(0, 8).join(" | ")} -- ${verdict.summary}`);
+    return verdict.summary;
+  });
+
   await check("post-sticky-action", "상세 하단 고정 행동 버튼(스크롤로 사라지면 표시), 320/다크 390/1440", async () => {
     for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
       const ctx = await context(profile);

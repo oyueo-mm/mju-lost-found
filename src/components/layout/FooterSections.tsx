@@ -8,7 +8,8 @@ type FooterSection = {
   links: { href: string; label: string }[];
 };
 
-const LINK_CLASS = "text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+// X-5(접근성 점검): Footer.tsx와 같이 링크 높이 24px 이상(WCAG 2.5.8).
+const LINK_CLASS = "inline-flex min-h-6 w-fit items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
 // 모바일 전용 메뉴 아코디언. 정책 링크(이용약관/개인정보처리방침/운영정책)는
 // Footer 레이아웃 정리 Phase에서 Footer.tsx 하단 줄로 옮겼다 -- 언어 선택,

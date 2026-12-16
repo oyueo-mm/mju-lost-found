@@ -50,10 +50,13 @@
      (lib/theme/constants.ts), so CSS and runtime never disagree. Used only
      for primary actions, the active nav/tab/filter, links and focus; body
      text and headings stay near-black. --primary-muted is that accent at
-     14% over white, as the runtime computes it. */
+     9% over white: X-5(접근성 점검) found 12px 명지 블루 text on the old
+     14% tint (#dbebf7) at 4.25:1, so the tint is lightened (4.57:1) rather
+     than darkening the brand color. A non-default accent keeps the
+     runtime's 14% tint and darkens its text instead (accentSchemeVars). */
   --primary: var(--accent-l, #006ec7);
   --primary-foreground: var(--accent-l-fg, #ffffff);
-  --primary-muted: #dbebf7;
+  --primary-muted: #e8f2fa;
 
   /* Semantic status colors -- exactly three, matching the only three
      states this app's UI actually needs to distinguish: an in-progress

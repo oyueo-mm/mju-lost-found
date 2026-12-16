@@ -84,9 +84,24 @@ export function accentSchemeVars(hex: string, minContrast: number): Record<strin
   function readable(fill: number[], dark: string, light: string): string {
     return ratio(fill, parse(dark)) >= ratio(fill, parse(light)) ? dark : light;
   }
+  // The accent at 14% over a surface -- the --primary-muted chip/badge fill
+  // that carries accent text (active filter, status badge). X-5: the light
+  // accent is checked against the darker of the plain surface and that tint,
+  // and the dark accent against the lighter, so text on the tint also
+  // reaches `minContrast`.
+  function tint(base: number[], surface: number[]): number[] {
+    return base.map(function (x, i) { return Math.round(x * 0.14 + surface[i] * 0.86); });
+  }
+  function darker(a: number[], b: number[]): number[] {
+    return lum(a) <= lum(b) ? a : b;
+  }
   const rgb = parse(hex);
-  const light = nudge(rgb, 0, [246, 248, 250]);
-  const dark = nudge(rgb, 255, [28, 31, 39]);
+  const lightSurface = [246, 248, 250];
+  const darkSurface = [28, 31, 39];
+  const lightTint = tint(rgb, lightSurface);
+  const darkTint = tint(rgb, darkSurface);
+  const light = nudge(rgb, 0, darker(lightSurface, lightTint));
+  const dark = nudge(rgb, 255, darker(darkSurface, darkTint) === darkSurface ? darkTint : darkSurface);
   return {
     "--accent-l": toHex(light),
     "--accent-l-fg": readable(light, "#111827", "#ffffff"),

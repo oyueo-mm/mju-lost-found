@@ -32,7 +32,9 @@ export async function QuickActions() {
             <Icon aria-hidden="true" className={`size-[1.125rem] shrink-0 ${primary ? "text-primary" : "text-muted-foreground"}`} />
             {t(title)}
           </span>
-          <span className="text-xs leading-snug break-keep [overflow-wrap:anywhere] text-muted-foreground">{t(desc)}</span>
+          {/* X-5(접근성 점검): 강조 색 바탕 위의 보조 문구는 muted-foreground가
+              4.5:1에 못 미쳐(3.96:1) 본문색 75%를 쓴다. */}
+          <span className={`text-xs leading-snug break-keep [overflow-wrap:anywhere] ${primary ? "text-foreground/75" : "text-muted-foreground"}`}>{t(desc)}</span>
         </Link>
       ))}
     </nav>
