@@ -637,6 +637,8 @@ export const en: Dictionary = {
   "form.exactTime": "Exact time",
   "form.rateLimited": "You've hit the request limit. You can try again after {time} (in about {minutes} min). What you've written and your photos are kept.",
   "form.nextPostNotice": "The campus and \"post as\" choice carry over from your previous post. Enter the item details, place, date and photos fresh.",
+  "form.nextPostNotice.custody": "The campus, \"post as\" choice and how the item is kept carry over from your previous post. Enter the item details, where it was found, date and photos fresh.",
+  "form.photoFirstHint": "Start with the photos. If a name, student ID or contact shows, cover it with \"Hide parts\" under the photo.",
   "form.photos": "Photos",
   "form.photosOptional": "(optional)",
   "form.create": "Post",

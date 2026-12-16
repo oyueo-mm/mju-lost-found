@@ -632,6 +632,8 @@ export const zh: Dictionary = {
   "form.exactTime": "具体时间",
   "form.rateLimited": "已达到请求上限。{time} 之后（约 {minutes} 分钟后）可以重试。已填写的内容和照片会保留。",
   "form.nextPostNotice": "校区和发布身份沿用上一条帖子。物品信息、地点、日期和照片请重新填写。",
+  "form.nextPostNotice.custody": "校区、发布身份和保管状态沿用上一条帖子。物品信息、拾获地点、日期和照片请重新填写。",
+  "form.photoFirstHint": "先上传照片。如果能看到姓名、学号或联系方式，可以用照片下方的“遮挡”盖住。",
   "form.photos": "照片",
   "form.photosOptional": "（选填）",
   "form.create": "发布",

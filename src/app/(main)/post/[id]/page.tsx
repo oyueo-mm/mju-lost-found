@@ -368,7 +368,7 @@ export default async function PostDetailPage({
       {justCreated &&
         (isOwner ? (
           // 연속 등록: the next item starts from a fresh form; only the
-          // campus and 게시 주체 come over (see posts/nextPostDefaults.ts).
+          // campus, 게시 주체 and (found) 보관 상태 come over (see posts/nextPostDefaults.ts).
           <div className="flex flex-col gap-2.5 rounded-card bg-success-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium text-success">{t("post.created")}</p>
             <LinkButton href={`/${type}/new?after=${post.id}`} size="sm" className="w-full sm:w-auto">
