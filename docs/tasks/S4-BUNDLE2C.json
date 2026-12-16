@@ -48,16 +48,16 @@
     { "name": "R-4: node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/items/longterm-localdb-check.mts", "result": "pass" },
     { "name": "O-4: vitest custodyLabel·label page + Playwright 라벨 캡처(320·390·다크·인쇄, 넘침 없음)", "result": "pass" }
   ],
-  "verification": { "scope": "#95 medium·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보) 대상 SHA 독립 검증", "status": "pending" },
+  "verification": { "scope": "#95 medium·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증", "status": "passed" },
   "approvals": [
-    { "item": "M-3 키워드 알림 기간 컬럼(active_until)의 Production 마이그레이션", "state": "pending" },
+    { "item": "M-3 키워드 알림 기간 컬럼의 Production 마이그레이션", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "waiting", "blocked_by": "#95 병합됨. #97·#98 병합 실행기 대기, #99 검증 대기(#98 선행), #100 CI" },
+  "merge": { "state": "waiting", "blocked_by": "#95·#97·#98 병합됨. #99·#100 검증 pass, 병합 실행기 대기" },
   "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview(M-3은 Preview DB 마이그레이션 포함)" },
-  "wait": { "kind": "ci", "detail": "#95·#97·#98 검증 pass, #99·#100 검증·CI와 병합 실행기 대기" },
-  "checkpoint": "묶음 C 5개 항목 구현 완료. M-6 병합(#95), M-3(#97)·R-4(#98) 검증 pass, O-4(#99) 검증 요청, 후속 #100(RANKING_ID에 min, 문서).",
-  "remaining": ["#97·#98·#99·#100 병합", "Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
+  "wait": { "kind": "ci", "detail": "#99·#100 검증 pass, 병합 실행기 대기" },
+  "checkpoint": "묶음 C 5개 항목 구현 완료. #95(M-6)·#97(M-3)·#98(R-4) 병합, #99(O-4)·#100(RANKING_ID에 min, 문서) 검증 pass.",
+  "remaining": ["#99·#100 병합", "보관 장소 입력란에 이름·연락처를 적지 말라는 안내(#99 검증 비차단 권고)", "Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
   "next_steps": ["PR 이벤트 대기", "담당자 지정(O-3) 뒤 R-4 기본 14일·O-4 라벨 크기 의견 반영"],
   "decisions": [
     { "what": "M-1은 DB 없이 seed 정의와 ground truth를 이어 249개를 재구성하고 앱과 같은 순위 함수를 부른다", "why": "클라우드 세션은 Preview DB 접근이 없고, 같은 함수를 써야 평가 숫자가 화면 순위와 같다. 재현 기준선이 Preview 실측 R@5와 일치" },
@@ -69,5 +69,5 @@
     { "what": "O-4 라벨 62×40mm, 글 번호·분류(목록 라벨만)·날짜·캠퍼스·기관·보관 장소·Production QR만, 제목·설명·발견 장소는 조회하지 않음", "why": "학생증 이름 등 자유 입력의 개인정보가 보관함 앞에 노출되지 않게. 라벨 크기는 실물 확인 전 가정" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-16T18:56:00Z"
+  "updated_at": "2026-12-16T19:15:00Z"
 }
