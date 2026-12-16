@@ -5,6 +5,7 @@ import Link from "next/link";
 import { buttonClassName } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/client";
 import { prefillableWords } from "@/lib/keywordAlert/prefill";
+import { relaxOptions } from "@/lib/posts/relaxFilters";
 import { trackZeroResult } from "@/lib/metrics/zeroResultClient";
 import { Lost112Notice } from "./Lost112Notice";
 
@@ -29,11 +30,27 @@ export function keywordAlertHref(q: string | undefined, type: string | undefined
 
 // `type`: the board the search looked in. 분실물 글 쓰기 is offered when
 // it was 습득물 (or both): the person is looking for something they lost.
-export function ZeroResultActions({ q, type }: { q?: string; type?: string }) {
+//
+// `basePath` + `params` (the page's own search params) add S-5: one button
+// per filter that is set, linking to the same search without it.
+export function ZeroResultActions({ q, type, basePath, params }: { q?: string; type?: string; basePath?: string; params?: Record<string, string | undefined> }) {
   const { t } = useI18n();
   const offerLostPost = type !== "lost";
+  const relax = basePath ? relaxOptions(basePath, params) : [];
   return (
     <div className="flex flex-col gap-4">
+      {relax.length > 0 && (
+        <div data-zero-result-relax className="flex flex-col gap-2 rounded-card border border-border bg-card px-5 py-4 text-sm">
+          <p className="text-center text-muted-foreground">{t("search.zero.relax.title")}</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-center">
+            {relax.map((option) => (
+              <Link key={option.kind} href={option.href} prefetch={false} className={buttonClassName("secondary", "md", "min-h-11")}>
+                {t(`search.zero.relax.${option.kind}`)}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
       <div data-zero-result-actions className="flex flex-col gap-3 rounded-card border border-border bg-card px-5 py-5 text-sm">
         <div className="flex flex-col gap-1 text-center">
           <p className="font-medium text-foreground">{t("search.zero.title")}</p>
