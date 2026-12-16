@@ -43,7 +43,11 @@ function trustedRecords(comments) {
   for (const c of comments ?? []) {
     if (!TRUSTED.has(c.author_association)) continue;
     const v = parseVerification(c.body);
-    if (v) out.push({ ...v, at: c.created_at, url: c.html_url ?? null });
+    // An edited record never passes (2026-12-16): a record is evidence written once for one SHA. Changing a fail into a
+    // pass after the fact must not move a PR, and hiding a fail must not uncover an older pass, so an edited record
+    // stays in place as result "edited" (merge-readiness: blocker) until a NEW record for that SHA is posted.
+    const edited = Boolean(c.updated_at && c.created_at && c.updated_at !== c.created_at);
+    if (v) out.push({ ...v, ...(edited ? { result: "edited", blockers: Math.max(1, v.blockers) } : {}), at: c.created_at, url: c.html_url ?? null });
   }
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }

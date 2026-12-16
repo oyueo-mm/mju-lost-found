@@ -74,7 +74,7 @@ Claude Code Web 세션(개발·테스트, 운영 시크릿 없음)
 | 승인 대기 중 `vercel`에 새 커밋 | 배포는 실행 시점 SHA로 고정, `gate`가 최신 커밋인지 확인 | 차단 |
 | 관리자 우회 | environment `can_admins_bypass=false`. Ruleset 우회는 PR 병합에서만 | 직접 Push 불가 |
 | **에이전트가 소유자 권한으로 직접 승인** | 클라우드 세션의 `gh api`는 소유자 계정으로 동작한다. 승인자가 한 명이라 GitHub의 "본인 승인 금지"를 켤 수 없다. 대신 `.claude/settings.json`의 `deny`로 배포 승인 API(`pending_deployments`), Production 배포·롤백 실행, PR 병합·리뷰, 환경·Ruleset·시크릿·협업자 변경 호출을 막는다. Preview 배포 실행은 `ask` | **소프트 통제(남은 위험)**. 완전 차단에는 두 번째 승인자 계정이 필요하다 |
-| 스크립트 주입 | 입력은 모두 `env:`로 전달. `pull_request_target`은 PR 코드를 실행하지 않는 `merge-guard.yml`에만(헤드 체크아웃·시크릿 금지, `scripts/ci/workflowPolicy.test.ts`) | 차단 |
+| 스크립트 주입 | 입력은 모두 `env:`로 전달. `pull_request_target`은 쓰지 않는다(GitHub가 공개 저장소에서 기본 차단, 2026-12-16부터 `merge-guard.yml`도 `workflow_run` 중계로 대체, `scripts/ci/workflowPolicy.test.ts`) | 차단 |
 
 ## 4. 시크릿·변수
 

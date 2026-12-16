@@ -23,7 +23,9 @@ case "$branch" in vercel|production) ;; *) fail "TRUSTED_BRANCH must be vercel o
 tip=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" --jq .object.sha)
 [ "$tip" = "$GITHUB_SHA" ] || fail "commit ${GITHUB_SHA} is not the current tip of ${branch} (${tip}); re-run from the latest commit"
 
-passed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&status=success&per_page=1" --jq .total_count)
+# event=push: a merge-test run (ci.yml dispatched on vercel by the auto-merge executor) also sits on the vercel tip but
+# tested the tip WITH a PR merged in, so only the push run of the commit itself counts (AUTO-MERGE.md 9장)
+passed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&status=success&event=push&per_page=1" --jq .total_count)
 [ "${passed:-0}" -ge 1 ] || fail "CI (ci.yml) has not passed for ${GITHUB_SHA}; wait for it or re-run it"
 
 echo "trusted: ${GITHUB_SHA} is the ${branch} tip and passed CI"

@@ -20,7 +20,10 @@ const decide = (files: ReturnType<typeof file>[], isolation: boolean, { comments
   guardDecision(evaluate({ pr: pr(changed), files, checkRuns: green, comments }), { author: "oyueo-mm", files, isolation });
 
 describe("merge-guard with Preview isolation", () => {
-  const app = [file("src/lib/auth/session.ts"), file("prisma/migrations/20261212000000_x/migration.sql"), file("src/app/(main)/admin/page.tsx")];
+  // a NEW, additive migration (2026-12-16: editing an existing migration or destructive SQL is the owner's merge,
+  // merge-guard irreversibleDataChanges, covered in mergeExecutor.test.ts)
+  const migration = { filename: "prisma/migrations/20261212000000_x/migration.sql", patch: "+ALTER TABLE \"Post\" ADD COLUMN \"x\" TEXT;", status: "added" };
+  const app = [file("src/lib/auth/session.ts"), migration, file("src/app/(main)/admin/page.tsx")];
   it("without the switch a high application change stays the owner's merge", () => {
     expect(classifyRisk(app).risk).toBe("high");
     expect(decide(app, false)).toMatchObject({ state: "pending", autoEligible: false, owner: ["high"] });

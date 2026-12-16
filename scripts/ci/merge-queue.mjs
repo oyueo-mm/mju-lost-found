@@ -21,6 +21,7 @@ const CODE_CAUSE = {
   closed: "hold", draft: "hold", "hold-label": "hold", "wrong-base": "hold",
   "verification-missing": "verify", "verification-stale": "verify", "verification-weaker": "verify", "verification-unreadable": "verify",
   "ci-missing": "ci", "ci-running": "ci", "mergeable-unknown": "github",
+  "dependency-open": "hold", "dependency-closed": "fix", "dependency-unreadable": "github",
 };
 export const PRIORITY = ["fix", "hold", "verify", "ci", "github", "owner"];
 export const ACT_CAUSES = new Set(["fix", "verify", "owner"]);
