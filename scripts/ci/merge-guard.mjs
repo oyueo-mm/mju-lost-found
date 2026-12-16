@@ -385,7 +385,17 @@ export function dependentPrs(prs, now = null, minMinutes = 20) {
     .map((p) => p.number);
 }
 
-export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
+/**
+ * Pure. The newest `merge-guard` status in a commit's status list (GitHub returns newest first) already says this.
+ * Dependent PRs are re-judged on every vercel push and every 30 minutes; re-posting an unchanged status would spend
+ * GitHub's limit of 1,000 statuses per commit and context.
+ */
+export function sameGuardStatus(statuses, d) {
+  const cur = (statuses ?? []).find((s) => s?.context === "merge-guard");
+  return Boolean(cur) && cur.state === d.state && cur.description === d.description;
+}
+
+export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false, skipUnchanged = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
   // so the status does not stay pending only because nobody asked again.
@@ -403,6 +413,9 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   const disable = pr.auto_merge != null && !d.autoEligible;
   const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
   if (!apply) return `${line} (dry run)`;
+  if (skipUnchanged && !disable && sameGuardStatus(await ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`), d)) {
+    return `${line} (unchanged, not re-posted)`;
+  }
   write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null });
   if (disable) write.disableAutoMerge(repo, pr.node_id);
   return line;
@@ -417,14 +430,19 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const switchOn = process.env.MJU_MERGE_GUARD === "on";
   const apply = args.includes("--apply") && switchOn;
   let numbers = [];
+  // dependent PRs only get a status when it changed; stalled auto-merge PRs are re-posted on purpose (GitHub re-checks)
+  let quiet = new Set();
   if (val("--pr")) numbers = [Number(val("--pr"))];
   else if (args.includes("--stalled")) {
     // scheduled re-check of PRs whose auto-merge GitHub left hanging (stalledAutoMerge)
     const open = await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`);
-    numbers = [...new Set([...stalledAutoMerge(open, Date.now()), ...dependentPrs(open, Date.now())])];
+    const stalled = stalledAutoMerge(open, Date.now());
+    quiet = new Set(dependentPrs(open, Date.now()).filter((n) => !stalled.includes(n)));
+    numbers = [...new Set([...stalled, ...quiet])];
   } else if (args.includes("--dependents")) {
-    // push CI of vercel finished (a PR merged): re-judge every open PR that names a prerequisite (dependentPrs)
+    // a commit landed on vercel (a PR merged): re-judge every open PR that names a prerequisite (dependentPrs)
     numbers = dependentPrs(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`));
+    quiet = new Set(numbers);
   } else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
     const sha = val("--sha");
     const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
@@ -434,7 +452,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const lines = [];
   const isolation = await readIsolation(repo, ghGetAsync);
   if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
-  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
+  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation, skipUnchanged: quiet.has(n) }));
   if (!numbers.length) {
     lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : args.includes("--dependents") ? "no open PR names a prerequisite" : "no open PR for this commit");
   }

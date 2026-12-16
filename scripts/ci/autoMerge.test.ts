@@ -2,7 +2,7 @@
 // Pure functions only: no network, no gh.
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
-import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge, dependentPrs } from "./merge-guard.mjs";
+import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge, dependentPrs, sameGuardStatus } from "./merge-guard.mjs";
 import { enableCandidates } from "./merge-watch.mjs";
 import { findVerification, parseVerification } from "./verification.mjs";
 import { judge, parseBump, compareVersions, actionPins } from "./dependabot-cleanup.mjs";
@@ -351,6 +351,19 @@ describe("merge-guard runtime: what it writes, where, and when (threat checks)",
     const t = setup();
     await run(t, false);
     expect(t.calls).toEqual([]);
+  });
+  it("dependent re-checks skip an unchanged status (1,000 statuses per commit) but post a changed one", async () => {
+    const t = setup();
+    const posted: { state: string; description: string }[] = [];
+    await guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => [], retryDelayMs: 0, write: { ...t.write, postGuardStatus: (_r: string, _s: string, s: { state: string; description: string }) => posted.push(s) } });
+    const cur = { context: "merge-guard", state: posted[0].state, description: posted[0].description };
+    const quiet = (statuses: unknown[]) => guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => statuses, write: t.write, retryDelayMs: 0, skipUnchanged: true });
+    expect(await quiet([cur, { context: "merge-guard", state: "pending", description: "older" }])).toMatch(/unchanged, not re-posted/);
+    expect(t.calls).toEqual([]);
+    await quiet([{ ...cur, state: "pending" }]);
+    await quiet([{ context: "other", state: cur.state, description: cur.description }]);
+    expect(t.calls).toEqual(["status a success", "status a success"]);
+    expect(sameGuardStatus(null as unknown as [], cur)).toBe(false);
   });
   it("fork PRs are never written to (required status stays missing)", async () => {
     const t = setup({ head: { sha: SHA, repo: { full_name: "someone/fork" } } });
