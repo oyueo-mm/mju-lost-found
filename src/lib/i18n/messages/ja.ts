@@ -151,7 +151,7 @@ export const ja: Dictionary = {
   "brand.shortName": "명지대학교 분실물 센터",
   "footer.tagline": "明知大学の学生のための、落とし物の登録・検索・連絡サービスです。", "footer.disclaimer": "명지대학교 분실물 센터 運営チームが運営しています。", "footer.contact": "運営チームへのお問い合わせ", "footer.copyright": "© {year} 명지대학교 분실물 센터。特定の投稿、メッセージ、利用者についての問題は、その画面の通報機能をご利用ください。",
   "footer.developerContact": "開発者への問い合わせ",
-  "footer.link.home": "ホーム", "footer.link.lost": "落とし物を見る", "footer.link.found": "拾得物を見る", "footer.link.aiSearch": "説明・写真検索", "footer.link.organizations": "団体", "footer.link.chat": "チャット", "footer.link.notifications": "通知", "footer.link.terms": "利用規約", "footer.link.privacy": "プライバシーポリシー", "footer.link.community": "運営方針", "footer.link.accountGuide": "アカウント案内", "footer.link.feedback": "サービス改善の提案", "footer.link.organizationGuide": "団体利用ガイド",
+  "footer.link.home": "ホーム", "footer.link.lost": "落とし物を見る", "footer.link.found": "拾得物を見る", "footer.link.aiSearch": "説明・写真検索", "footer.link.organizations": "団体", "footer.link.chat": "チャット", "footer.link.notifications": "通知", "footer.link.terms": "利用規約", "footer.link.privacy": "プライバシーポリシー", "footer.link.community": "運営方針", "footer.link.accountGuide": "アカウント案内", "footer.link.findGuide": "落とし物の探し方", "footer.link.feedback": "サービス改善の提案", "footer.link.organizationGuide": "団体利用ガイド",
   "category.전자기기": "電子機器", "category.필기구": "文房具", "category.책": "本", "category.지갑": "財布", "category.카드": "カード", "category.의류": "衣類", "category.가방": "かばん", "category.액세서리": "アクセサリー", "category.기타": "その他",
 
   // ---------- 대분류-소분류 taxonomy (posts/categoryTaxonomy.ts의 code -> 표시용 라벨) ----------

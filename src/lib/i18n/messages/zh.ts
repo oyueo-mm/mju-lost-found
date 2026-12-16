@@ -74,6 +74,7 @@ export const zh: Dictionary = {
   "footer.link.privacy": "隐私政策",
   "footer.link.community": "社区规范",
   "footer.link.accountGuide": "账号说明",
+  "footer.link.findGuide": "如何找回失物",
   "footer.link.feedback": "服务改进建议",
   "footer.link.organizationGuide": "团体使用说明",
 
