@@ -42,6 +42,8 @@
 #   secrets  VERCEL_TOKEN, PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL
 #   vars     VERCEL_ORG_ID, VERCEL_PROJECT_ID, PREVIEW_SUPABASE_URL,
 #            MAX_DEPLOYMENTS (optional, default 20)
+# repository variable MJU_PREVIEW_SMOKE=on (optional): browser smoke of the new deployment's signed-out pages
+#            at the end of the deploy job (scripts/e2e/preview-smoke.mjs, docs/operations/CLOUD-ONLY.md 5장)
 name: Deploy Preview
 
 on:
@@ -261,3 +263,46 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           KEEP: ${{ vars.MJU_PREVIEW_KEEP || '3' }}
         run: node scripts/deployments/preview-alias.mjs prune --keep "$KEEP"
+
+      # Preview smoke in a real browser (docs/operations/CLOUD-ONLY.md 5장), dormant until the owner sets the
+      # repository variable MJU_PREVIEW_SMOKE=on (each run renders 21 signed-out page views: Vercel Active CPU).
+      # Diagnostic only (continue-on-error): the deployment above is already verified and stays. Order matters:
+      # the bypass key is read with the token BEFORE Playwright (npm code) is installed, and no later step gets
+      # a secret. Nothing is uploaded and the log holds statuses and counts only (public repository, test posts).
+      - name: Preview smoke - bypass key (this Preview project's token)
+        id: smoke-key
+        if: vars.MJU_PREVIEW_SMOKE == 'on' && vars.MJU_PREVIEW_ISOLATION == 'on'
+        continue-on-error: true
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          umask 077
+          npx --no-install vercel api "/v9/projects/${VERCEL_PROJECT_ID}" > "$RUNNER_TEMP/project.json"
+          node scripts/e2e/preview-smoke.mjs --extract-key "$RUNNER_TEMP/project.json" > "$RUNNER_TEMP/bypass"
+          rm -f "$RUNNER_TEMP/project.json"
+          if [ -s "$RUNNER_TEMP/bypass" ]; then
+            echo "::add-mask::$(cat "$RUNNER_TEMP/bypass")"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::no automation bypass key on the Preview project (owner: Vercel > mju-find-preview > Deployment Protection > Protection Bypass for Automation)"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Preview smoke - Chromium (no secrets)
+        id: smoke-browser
+        if: steps.smoke-key.outputs.found == 'true'
+        continue-on-error: true
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts --no-audit --no-fund playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Preview smoke
+        if: steps.smoke-browser.outcome == 'success'
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw
+        run: node scripts/e2e/preview-smoke.mjs --base "$(cat "$RUNNER_TEMP/deployment-url")" --key-file "$RUNNER_TEMP/bypass" --expect-sha "$(git rev-parse HEAD)"
+
+      - name: Preview smoke - remove the bypass key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bypass"

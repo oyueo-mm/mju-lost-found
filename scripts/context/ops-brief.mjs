@@ -65,6 +65,16 @@ export function classifyRuns(runs, deployments = [], lastOk = null, now = Date.n
 }
 
 /**
+ * Pure. jobs = actions/runs/{id}/jobs of the newest Deploy Preview run. The browser smoke steps are continue-on-error
+ * (the deployment stays), so the run is green even when they failed: read the step conclusions instead.
+ * @param {any[]} jobs @param {number | null} runId
+ */
+export function smokeFindings(jobs, runId = null) {
+  const failed = (jobs ?? []).flatMap((j) => j.steps ?? []).filter((s) => /^Preview smoke/.test(s.name ?? "") && s.conclusion === "failure");
+  return failed.length ? [{ kind: "preview-smoke-failed", who: "agent", workflow: "Deploy Preview", runs: runId ? [runId] : [], action: `Preview 브라우저 확인 실패(${failed.map((s) => s.name).join(", ")}): 실행 요약의 FAIL 줄로 화면·상태 확인, 앱 결함이면 수정 PR, 오탐이면 preview-smoke.mjs 판정 보완` }] : [];
+}
+
+/**
  * Pure. entries = task-state.readDir(); prState = {pr: "open"|"merged"|"closed"}.
  * done-unrecorded: active record whose listed PRs are all closed and that has not changed for taskClosedH hours
  * (the work likely ended but the record, and what other threads read from it, did not follow).
@@ -88,10 +98,10 @@ export function classifyTasks(entries, prState = {}, now = Date.now(), lim = LIM
 
 /**
  * Pure. Everything into one list, agent work first.
- * @param {{ prs?: any[], runs?: any, appLag?: string[] | null, tasks?: any, policy?: any }} input
+ * @param {{ prs?: any[], runs?: any, appLag?: string[] | null, tasks?: any, policy?: any, smoke?: any[] }} input
  */
-export function summarize({ prs = [], runs, appLag = null, tasks, policy = null }) {
-  const items = [...prs];
+export function summarize({ prs = [], runs, appLag = null, tasks, policy = null, smoke = [] }) {
+  const items = [...prs, ...smoke];
   for (const [name, list] of Object.entries(runs?.failures ?? {})) items.push({ kind: "run-failed", who: "agent", workflow: name, runs: list.map((x) => x.id), action: `vercel의 ${name} 실패 ${list.length}건: ci-digest.mjs --sha ${list[0].sha}로 원인 분류(일시 오류면 같은 head에 mju-run ci-rerun, 코드면 수정 PR)` });
   if (appLag?.length) items.push({ kind: "preview-lag", who: runs?.capReached ? "none" : "agent", files: appLag.slice(0, 5), action: runs?.capReached ? `Preview 하루 상한(${runs.cap}) 도달: 다음 앱 변경 병합 때 함께 배포(대기만)` : `앱 파일 ${appLag.length}개가 마지막 Preview에 없다: 최근 Deploy Preview의 gate 사유 확인(하루 상한이면 다음 앱 변경 병합 때 함께 배포, 실패면 ci-digest)` });
   items.push(...(tasks?.findings ?? []));
@@ -169,7 +179,10 @@ async function main(args) {
     try { const { status } = await import("../cloud/bootstrap.mjs"); policy = status(); } catch (e) { policy = { state: "unknown", tip: "", error: String(e.message ?? e) }; }
   }
 
-  const summary = summarize({ prs, runs, appLag, tasks, policy });
+  const lastDeployRun = (runsRes.workflow_runs ?? []).find((r) => r.name === "Deploy Preview" && r.status === "completed");
+  const smoke = lastDeployRun ? smokeFindings((await ghGetAsync(`repos/${repo}/actions/runs/${lastDeployRun.id}/jobs`)).jobs, lastDeployRun.id) : [];
+
+  const summary = summarize({ prs, runs, appLag, tasks, policy, smoke });
   const brief = { at: new Date(now).toISOString(), repo, openPrs: open.length, activeTasks: entries.filter((e) => e.record && ACTIVE.has(e.record.status)).length, runs, appLag, policy, summary };
   console.log(args.includes("--json") ? JSON.stringify(brief, null, 2) : render(brief));
 }

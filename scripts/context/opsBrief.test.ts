@@ -1,6 +1,6 @@
 // Operations brief (scripts/context/ops-brief.mjs): pure classification only, no GitHub.
 import { describe, expect, it } from "vitest";
-import { classifyPrs, classifyRuns, classifyTasks, summarize, render, LIMITS } from "./ops-brief.mjs";
+import { classifyPrs, classifyRuns, classifyTasks, smokeFindings, summarize, render, LIMITS } from "./ops-brief.mjs";
 
 const NOW = Date.parse("2026-12-16T20:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60000).toISOString();
@@ -47,6 +47,15 @@ describe("classifyRuns", () => {
     const deps = [{ created_at: ago(60) }, { created_at: ago(23 * 60) }, { created_at: ago(25 * 60) }];
     expect(classifyRuns([], deps, { sha: "b".repeat(40), created_at: ago(60) }, NOW)).toMatchObject({ previewsToday: 2, cap: null, capReached: false, lastPreviewSha: "b".repeat(40) });
     expect(classifyRuns([], deps, null, NOW, 2).capReached).toBe(true);
+  });
+});
+
+describe("smokeFindings", () => {
+  it("reports a failed browser smoke step even though the run is green (continue-on-error)", () => {
+    const jobs = [{ steps: [{ name: "Deploy (scripts/deployments/deploy.mjs preview)", conclusion: "success" }, { name: "Preview smoke", conclusion: "failure" }] }];
+    expect(smokeFindings(jobs, 7)).toEqual([expect.objectContaining({ kind: "preview-smoke-failed", who: "agent", runs: [7] })]);
+    expect(smokeFindings([{ steps: [{ name: "Preview smoke", conclusion: "skipped" }] }], 7)).toEqual([]);
+    expect(smokeFindings([], null)).toEqual([]);
   });
 });
 

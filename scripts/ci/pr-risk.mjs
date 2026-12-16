@@ -122,8 +122,18 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   let files = [];
   if (args.includes("--pr")) {
-    const { ghGet, repoFromArgs } = await import("./github-read.mjs");
-    files = ghGet(`repos/${repoFromArgs(args)}/pulls/${Number(args[args.indexOf("--pr") + 1])}/files`, { maxPages: 30 });
+    // Not github-read.mjs: it imports merge-readiness.mjs, which imports this module while its top-level await is still
+    // pending → Node ends with "unsettled top-level await" (exit 13) and `--pr` never printed a result (2026-12-16).
+    const { execFileSync } = await import("node:child_process");
+    const i = args.indexOf("--repo");
+    const repo = i >= 0 ? args[i + 1] : process.env.GITHUB_REPOSITORY || "oyueo-mm/mju-lost-found";
+    const n = Number(args[args.indexOf("--pr") + 1]);
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "") || !Number.isInteger(n) || n <= 0) { console.error("usage: pr-risk.mjs --pr <n> [--repo owner/name] [--json]"); process.exit(2); }
+    for (let page = 1; page <= 30; page += 1) {
+      const rows = JSON.parse(execFileSync("gh", ["api", "-X", "GET", `repos/${repo}/pulls/${n}/files?per_page=100&page=${page}`], { encoding: "utf8", maxBuffer: 64 << 20 }));
+      files.push(...rows);
+      if (rows.length < 100) break;
+    }
   } else {
     try { files = JSON.parse(readFileSync(args[0] && args[0] !== "-" ? args[0] : 0, "utf8")); } catch { files = []; }
   }

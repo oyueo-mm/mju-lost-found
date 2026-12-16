@@ -82,11 +82,21 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 
 감지 도구만으로는 아무도 실행하지 않으면 소용이 없다. 이 저장소의 GitHub `schedule`은 실행이 크게 늦거나 빠진다(AUTO-MERGE 실측) — 예약 Actions는 믿을 수 없다. 대안은 Claude 예약 작업(claude.ai 프로젝트의 scheduled task)이 총괄 세션을 몇 시간마다 깨워 `ops-brief.mjs`를 돌리고, 에이전트 조치가 있을 때만 움직이며 없으면 말없이 끝내는 것이다. 이 PR이 병합된 뒤 총괄이 만든다. 비용은 한 번에 짧은 조회와 판단이므로, 간격은 3~4시간에서 시작해 변화가 없으면 늘린다(7장).
 
-## 5. Preview 실제 화면 확인을 PC 밖으로 (설계, 소유자 병합 필요)
+## 5. Preview 실제 화면 확인을 PC 밖으로 (소유자 병합 PR)
 
-현재 실제 Preview 화면 확인과 스크린샷은 소유자 Chrome(인증된 Claude in Chrome 또는 Remote Control)에 의존한다. Preview 배포는 Vercel 배포 보호가 걸려 있고, 클라우드 세션은 비밀값 없는 원칙에 따라 `*.vercel.app`과 우회 키를 갖지 않는다.
+현재 실제 Preview 화면 확인은 소유자 Chrome(인증된 Claude in Chrome 또는 Remote Control)에 의존한다. Preview 배포는 Vercel 배포 보호가 걸려 있고, 클라우드 세션은 비밀값 없는 원칙에 따라 `*.vercel.app`과 우회 키를 갖지 않는다.
 
-대안: `preview` 환경에서 도는 Actions 작업이 프로젝트 한정 토큰으로 `mju-find-preview`의 자동화 우회 키를 읽어(기존 hosted 회귀 스크립트와 같은 방식), 로그인 없는 화면을 Playwright로 열고 상태 코드·콘솔 오류·가로 넘침·`/api/version` 커밋 일치를 확인한 뒤 스크린샷을 아티팩트로 남긴다. 워크플로·시크릿 사용 범위 변경이라 high 독립 검증 뒤 소유자 병합 대상이다. 상태는 작업 기록 `CLOUD-ONLY`의 남은 일로 관리한다. 로그인한 화면(Google OAuth)은 이 방법으로도 대체하지 않는다(실제 계정 세션을 Actions에 두지 않는다).
+대안(보호 워크플로 변경이라 high 독립 검증 뒤 소유자 병합): `deploy-preview.yml`의 배포 작업 끝에서, 방금 배포·커밋 확인을 마친 그 배포 URL을 `scripts/e2e/preview-smoke.mjs`가 Chromium으로 연다. 로그인 없는 화면 7개(홈·분실·습득·검색·안내·처리방침·약관)를 휴대폰 320·다크 390·데스크톱 1440에서 열어 상태 코드, 페이지 예외, 콘솔 오류 수, 가로 넘침, `/api/version` 커밋 일치를 확인한다.
+
+- 우회 키는 그 Preview 프로젝트 한정 토큰으로 프로젝트 정보에서 읽는다(기존 hosted 회귀 스크립트와 같은 원천). 키를 읽은 **뒤에** Playwright를 설치하고, 그 뒤 단계에는 시크릿을 주지 않는다. 키는 `mju-find-preview` 호스트에만 보낸다(`checkBase`).
+- 배포는 이미 끝났으므로 확인 단계는 `continue-on-error`다(배포 기록이 실패로 바뀌지 않게). 실패는 `ops-brief.mjs`가 마지막 Deploy Preview 실행의 단계 결과로 찾는다(`preview-smoke-failed`).
+- 스크린샷·화면 글은 올리지 않는다. 공개 저장소라 Actions 로그·아티팩트를 누구나 볼 수 있고, Preview에는 테스트 게시글이 있다. 로그에는 상태와 개수만 남긴다. 눈으로 보는 화면 비교는 지금처럼 클라우드 세션의 로컬 에뮬레이션 캡처(`release-check.mjs`, 프로젝트 파일)로 한다.
+- 비용: 배포마다 21회 렌더(Vercel Active CPU, Production과 같은 계정 한도). 그래서 저장소 변수 `MJU_PREVIEW_SMOKE=on`을 소유자가 켜기 전에는 돌지 않는다. 첫 실행에서 오탐(외부 스크립트 콘솔 오류 등)을 보정한다.
+- 검증하지 못한 가정: 프로젝트 한정 토큰의 프로젝트 조회에 `protectionBypass`가 들어 있는지. 없으면 단계가 안내만 남기고 건너뛴다(소유자가 Vercel에서 Protection Bypass for Automation 생성).
+
+로그인한 화면(Google OAuth)은 이 방법으로도 대체하지 않는다(실제 계정 세션을 Actions에 두지 않는다).
+
+같은 PR에서 고친 기존 결함: `node scripts/ci/pr-risk.mjs --pr N`이 순환 import(`github-read` → `merge-readiness` → `pr-risk`) 때문에 최상위 await가 풀리지 않아(exit 13) 아무것도 출력하지 않았다. AGENTS.md가 위험도 판정 도구로 가리키는 명령이다. 회귀 시험 `entryPoint.test.ts`.
 
 ## 6. 반드시 소유자에게 남는 것
 
