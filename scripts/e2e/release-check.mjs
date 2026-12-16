@@ -667,6 +667,30 @@ try {
     return `buttons ≥44px, no overflow (320·다크 390·1440); 알림 link prefilled "${words}" (습득물) and saved; MetricDaily ${JSON.stringify(got)}; no metric holds the words`;
   });
 
+  // 단계 4 S-5: a 0건 search with a campus filter offers the same search without it.
+  await check("zero-result-relax", "0건 조건 완화 버튼(캠퍼스 해제), 320/다크 390/1440", async () => {
+    const words = `${marker.slice(-6)} 없는물건`;
+    const path = `/found?q=${encodeURIComponent(words)}&campus=${encodeURIComponent("자연캠퍼스")}`;
+    for (const profile of ["mobile-320", "dark-390", "desktop-1440"]) {
+      const ctx = await context(profile);
+      const page = await ctx.newPage();
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+      const box = page.locator("[data-zero-result-relax]");
+      await box.waitFor({ timeout: 15000 });
+      const links = await box.locator("a").all();
+      expect(links.length === 1, `${profile}: expected one relax button, got ${links.length}`);
+      expect(((await links[0].boundingBox())?.height ?? 0) >= 44, `${profile} relax button under 44px`);
+      const over = await overflow(page);
+      expect(over <= 1, `${profile} horizontal overflow ${over}px`);
+      if (profile === "mobile-320") await shot(page, `${profile}-zero-result-relax`);
+      await links[0].click();
+      await page.waitForURL((u) => !u.search.includes("campus"), { timeout: 15000 });
+      expect(new URL(page.url()).searchParams.get("q") === words, `${profile}: search words lost after relaxing`);
+      await ctx.close();
+    }
+    return "relax button ≥44px, no overflow (320·다크 390·1440); campus removed, words kept";
+  });
+
   // 단계 4 G-1·G-2: the home JSON-LD names the operator team and site search, and
   // /guide opens without signing in, with every internal link answering.
   await check("guide", "분실물 찾는 법 안내(/guide)와 홈 구조화 데이터, 320/다크 390/1440", async () => {

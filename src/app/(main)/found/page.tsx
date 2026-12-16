@@ -134,7 +134,7 @@ export default async function FoundListPage({
                 )
               }
             />
-            <ZeroResultActions q={raw.q} type="found" />
+            <ZeroResultActions q={raw.q} type="found" basePath="/found" params={raw} />
           </div>
         ) : (
           <div className={BOARD_RESULTS_GRID_CLASS}>

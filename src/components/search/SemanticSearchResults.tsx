@@ -43,7 +43,7 @@ export function SemanticSearchResults({ params, basePath, board = false, image }
         <div className="flex flex-col gap-4">
           <EmptyState title={t("search.empty.title")} description={t("search.empty.description")} />
           {/* AI search takes sentences: its words are not an alert keyword */}
-          <ZeroResultActions q={params.mode === "semantic" ? undefined : params.q} type={params.type} />
+          <ZeroResultActions q={params.mode === "semantic" ? undefined : params.q} type={params.type} basePath={image ? undefined : basePath} params={params} />
         </div>
       ) : (
         <div className={board ? BOARD_RESULTS_GRID_CLASS : SEARCH_RESULTS_GRID_CLASS}>
