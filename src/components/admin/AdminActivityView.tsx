@@ -129,7 +129,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 const Count = ({ n, partial }: { n: number; partial: boolean }) => (
   <>
-    {n === 0 ? <span className="text-muted-foreground/70">0</span> : fmt(n)}
+    {n === 0 ? <span className="text-muted-foreground">0</span> : fmt(n)}
     {partial && (
       <span className="text-muted-foreground" title="일부 미측정">
         *
@@ -290,7 +290,7 @@ function DayHeatmap({ ctx, rows, caption }: { ctx: Ctx; rows: DayRow[]; caption:
           <span className="inline-block size-2.5 rounded-[3px] border border-dotted border-foreground/50" /> 일부 미측정
         </span>
       </div>
-      <div className="relative overflow-x-auto rounded-lg border border-border">
+      <div tabIndex={0} className="relative overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-primary">
         <table className={`w-full border-separate border-spacing-0.5 text-center text-[10px] leading-none tabular-nums ${view.days.length > 7 ? "min-w-[40rem]" : ""}`}>
           <caption className="sr-only">{caption}. 칸을 누르면 그날의 타임라인을 봅니다.</caption>
           <thead className="text-muted-foreground">
@@ -319,16 +319,17 @@ function DayHeatmap({ ctx, rows, caption }: { ctx: Ctx; rows: DayRow[]; caption:
                   const ring = day === selected ? "ring-2 ring-primary" : "";
                   if (v === null)
                     return (
-                      <td key={day} title={title} className={`chart-hatch h-7 min-w-5 rounded-[3px] bg-muted/60 ${ring}`}>
+                      <td key={day} title={title} className={`chart-hatch h-7 min-w-6 rounded-[3px] bg-muted/60 ${ring}`}>
                         <span className="sr-only">{title}</span>
                       </td>
                     );
                   return (
-                    <td key={day} className={`h-7 min-w-5 rounded-[3px] p-0 ${v === 0 ? "bg-muted" : ""} ${r.partial[i] ? "border border-dotted border-foreground/50" : ""} ${ring}`} style={v > 0 ? heatStyle(v, max) : undefined}>
+                    <td key={day} className={`h-7 min-w-6 rounded-[3px] p-0 ${v === 0 ? "bg-muted" : ""} ${r.partial[i] ? "border border-dotted border-foreground/50" : ""} ${ring}`} style={v > 0 ? heatStyle(v, max) : undefined}>
                       <Link
                         href={hrefOf(ctx, { a: ctx.all ? r.adminId : null, day }, "#timeline")}
                         title={title}
-                        className="flex h-7 items-center justify-center font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        // X-5 후속: 칸 링크 24px 이상(WCAG 2.5.8 target-size). 좁은 화면에서는 표가 가로로 스크롤된다.
+                        className="flex h-7 min-w-6 items-center justify-center font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <span aria-hidden>{v > 0 ? fmt(v) : ""}</span>
                         <span className="sr-only">{title}</span>

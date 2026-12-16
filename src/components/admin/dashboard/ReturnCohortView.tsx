@@ -42,7 +42,7 @@ function Row({ label, s }: { label: string; s: CohortStats }) {
 
 function CohortTable({ caption, first, rows }: { caption: string; first: string; rows: { label: string; s: CohortStats }[] }) {
   return (
-    <div className="overflow-x-auto">
+    <div tabIndex={0} className="overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-primary">
       <table className="w-full min-w-[560px] whitespace-nowrap text-xs tabular-nums">
         <caption className="mb-1 text-left text-xs font-semibold text-foreground">{caption}</caption>
         <thead className="text-muted-foreground">

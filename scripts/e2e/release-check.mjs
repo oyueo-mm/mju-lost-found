@@ -797,11 +797,13 @@ try {
   // 단계 4 X-5: axe-core WCAG 2.x A·AA (2.2 target-size 포함) on the main public
   // and signed-in screens. critical/serious fail; moderate/minor are recorded.
   await check("a11y", "접근성 자동 점검(axe WCAG 2.2 AA, 주요 화면 × 모바일 390·다크 390·1440)", async () => {
-    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["guide", "/guide"], ["login", "/login"], ["lost-new", "/lost/new"], ["found-new", "/found/new"]];
-    const signedIn = [["me", "/me"], ["keyword-alerts", "/me/keyword-alerts"]];
+    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["guide", "/guide"], ["login", "/login"], ["lost-new", "/lost/new"], ["found-new", "/found/new"],
+      ["items", "/items"], ["organizations", "/organizations"], ["privacy", "/policy/privacy"], ["terms", "/policy/terms"], ["community", "/policy/community"]];
+    const signedIn = [["me", "/me"], ["keyword-alerts", "/me/keyword-alerts"], ["posts-mine", "/posts/mine"], ["notifications", "/notifications"], ["chat", "/chat"], ["feedback", "/feedback"], ["me-thanks", "/me/thanks"], ["me-comments", "/me/comments"]];
+    const adminPages = [["admin", "/admin"], ["admin-stats", "/admin/stats"], ["admin-stats-users", "/admin/stats?tab=users"], ["admin-stats-admins", "/admin/stats?tab=admins"], ["admin-stats-dev", "/admin/stats?tab=dev"], ["admin-utm", "/admin/utm"],["admin-posts", "/admin/posts"], ["admin-reports", "/admin/reports"], ["admin-users", "/admin/users"]];
     const rows = [];
     for (const profile of ["mobile-390", "dark-390", "desktop-1440"]) {
-      for (const [list, token] of [[pages, null], [signedIn, member.token]]) {
+      for (const [list, token] of [[pages, null], [signedIn, member.token], [adminPages, admin.token]]) {
         // Reduced motion: ScrollReveal keeps below-the-fold sections at opacity 0 until
         // scrolled into view, and axe would score that transient state (1.05:1) instead
         // of the colors a reader actually sees once the section has arrived.
