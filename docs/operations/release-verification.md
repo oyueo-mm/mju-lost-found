@@ -36,10 +36,10 @@ node scripts/e2e/release-check.mjs --only search-text-private,admin-stats-sectio
 
 - 화면: 홈, 분실물, 습득물, 검색(`지갑`), 게시글 상세, 분실물 작성. 각 화면을 빈 캐시의 새 컨텍스트로 연다(처음 들어온 사람).
 - 조건: 390×844 모바일 에뮬레이션, Chromium CDP로 CPU 4배 감속, RTT 150ms, 내려받기 1.6Mbps, 올리기 675kbps(Lighthouse 모바일 기본값 수준). 값은 `scripts/e2e/mobilePerf.mjs`.
-- 측정: LCP는 첫 입력 전 마지막 `largest-contentful-paint`. INP는 첫 글상자를 터치하고 영문 6글자를 친 뒤(글상자가 없으면 Tab 2번) 상호작용별 최대 지속 시간의 최댓값(상호작용 50개 미만이면 web-vitals도 최댓값을 쓴다). 8ms 단위.
+- 측정: LCP는 첫 입력 전 마지막 `largest-contentful-paint`. INP는 첫 글상자를 터치하고 영문 6글자를 친 뒤(글상자가 없으면 Tab 2번) 상호작용별 최대 지속 시간의 최댓값(상호작용 50개 미만이면 web-vitals도 최댓값을 쓴다). 8ms 단위. 16ms 미만 event는 보고되지 않아 `first-input`(길이와 무관하게 보고)을 함께 넣는다. 그래서 입력이 모두 빨라도 값이 비지 않는다.
 - 예산: LCP ≤ 2500ms, INP ≤ 200ms(web.dev "좋음" 기준). 기본 실행은 수치와 **초과 화면 수**를 기록만 하고, `--perf-strict`를 주면 초과 시 실패한다. 측정하지 못한 값(null)은 항상 실패다.
 - 결과: `report.md`의 mobile-perf 줄과 `mobile-perf.json`(예산·감속 조건·화면별 수치).
-- 한계: 클라우드 컨테이너 에뮬레이션 수치라 실제 저사양 휴대폰과 같지 않다. 같은 기계에서 화면끼리, 릴리스끼리 비교하는 용도다. WebKit 실행에서는 건너뛴다(skip). 사진 업로드·Realtime 같은 외부 의존 구간은 측정하지 않는다.
+- 한계: 클라우드 컨테이너 에뮬레이션 수치라 실제 저사양 휴대폰과 같지 않다. 같은 기계에서 화면끼리, 릴리스끼리 비교하는 용도다. 서버도 같은 기계의 로컬이라 RTT 150ms 감속은 실제 모바일망·Vercel 왕복보다 낙관적일 수 있다. WebKit 실행에서는 건너뛴다(skip). 사진 업로드·Realtime 같은 외부 의존 구간은 측정하지 않는다.
 - 기준 수치(2026-12-16, 클라우드 컨테이너): 홈 LCP 1552ms/INP 32ms, 분실물 1044/56, 습득물 944/32, 검색 844/32, 상세 1028/24, 작성 840/40. 초과 0/6. 다른 실행에서는 홈 검색창 터치 한 번이 INP 120ms, 홈 LCP가 1372ms로 실행마다 수백 ms 흔들린다. 예산 근처 값은 두세 번 재서 본다.
 
 ## 2. 실제 Preview (Claude in Chrome, 소유자 Chrome)
