@@ -552,16 +552,52 @@ try {
       results.push(profile);
       await ctx.close();
     }
-    // A plain new found post (no 연속 등록, no organization) keeps its order and starts empty.
-    const ctx = await context("mobile-390", member.token);
+    // A plain new found post (no 연속 등록, no organization) starts empty. On a
+    // computer it keeps the photos last; on a phone it starts from them (X-1).
+    const ctx = await context("desktop-1440", member.token, { userAgent: DESKTOP_UA });
     const page = await ctx.newPage();
     await page.goto(`${BASE}/found/new`, { waitUntil: "networkidle" });
     const plainFirst = await page.evaluate(() => document.querySelector("form section")?.hasAttribute("data-photo-section") ?? false);
-    expect(!plainFirst, "a plain found post should keep the photos last");
+    expect(!plainFirst, "a plain found post on a computer should keep the photos last");
     expect((await page.getByRole("button", { name: "기관에 맡김" }).getAttribute("aria-pressed")) === "false", "a plain found post must start with no 보관 상태");
     await ctx.close();
     await db.query(`DELETE FROM "FoundPost" WHERE id = $1 AND user_id = $2`, [prev.id, member.user.id]);
-    return `?after=${prev.id} (기관에 맡김·학생지원팀): ${results.join(", ")} -- notice names 보관 상태, photos first with the masking hint, 기관에 맡김 + place filled, title empty, previous draft not shown and cleared, receipt cleared without a redirect; plain /found/new unchanged`;
+    return `?after=${prev.id} (기관에 맡김·학생지원팀): ${results.join(", ")} -- notice names 보관 상태, photos first with the masking hint, 기관에 맡김 + place filled, title empty, previous draft not shown and cleared, receipt cleared without a redirect; plain /found/new on a computer keeps photos last`;
+  });
+
+  // 단계 4 X-1: a plain found post from a phone starts from the photos (camera
+  // button first on screen, masking hint next to it); the lost form keeps its order.
+  await check("photo-first-mobile", "휴대폰 습득물 등록은 사진 먼저(촬영 버튼·가리기 안내), 분실물·PC는 기존 순서, 320/다크 390", async () => {
+    const PHONE_UA = "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const seen = [];
+    for (const profile of ["mobile-320", "dark-390"]) {
+      for (const token of [member.token, null]) {
+        const ctx = await context(profile, token, { userAgent: PHONE_UA });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(`${BASE}/found/new`, { waitUntil: "networkidle" });
+        const first = await page.evaluate(() => document.querySelector("form section")?.hasAttribute("data-photo-section") ?? false);
+        expect(first, `${profile}${token ? "" : " (signed out)"}: the photo section is not first`);
+        expect(await page.locator("[data-photo-first-hint]").isVisible(), `${profile}: no masking hint next to the photos`);
+        const camera = page.locator('label:has(input[capture="environment"])').first();
+        const cameraBox = await camera.boundingBox();
+        const titleBox = await page.locator('input[name="title"]').boundingBox();
+        expect(cameraBox && titleBox && cameraBox.y < titleBox.y, `${profile}: camera button is not above the title`);
+        expect(cameraBox.height >= 44, `${profile}: camera button ${cameraBox.height}px tall (want >= 44)`);
+        expect((await overflow(page)) <= 1, `${profile}: horizontal overflow`);
+        expect(errors.length === 0, `${profile} page errors: ${errors.join(" | ")}`);
+        if (token) {
+          await shot(page, `${profile}-photo-first-found`);
+          await page.goto(`${BASE}/lost/new`, { waitUntil: "networkidle" });
+          const lostFirst = await page.evaluate(() => document.querySelector("form section")?.hasAttribute("data-photo-section") ?? false);
+          expect(!lostFirst, `${profile}: the lost form should keep the photos last`);
+        }
+        seen.push(`${profile}${token ? "" : "(비로그인)"}`);
+        await ctx.close();
+      }
+    }
+    return `${seen.join(", ")}: phone UA → photos first, camera button above the title (>= 44px), masking hint shown, no overflow; /lost/new keeps photos last`;
   });
 
   // 단계 4 R-3: the daily cron sends one in-app "찾으셨나요?" per open post at 14/30 days.
@@ -761,11 +797,13 @@ try {
   // 단계 4 X-5: axe-core WCAG 2.x A·AA (2.2 target-size 포함) on the main public
   // and signed-in screens. critical/serious fail; moderate/minor are recorded.
   await check("a11y", "접근성 자동 점검(axe WCAG 2.2 AA, 주요 화면 × 모바일 390·다크 390·1440)", async () => {
-    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["guide", "/guide"], ["login", "/login"], ["lost-new", "/lost/new"], ["found-new", "/found/new"]];
-    const signedIn = [["me", "/me"], ["keyword-alerts", "/me/keyword-alerts"]];
+    const pages = [["home", "/"], ["lost", "/lost"], ["found", "/found"], ["search", "/search?q=%EC%A7%80%EA%B0%91"], ["post", `/post/${publicPost.id}?type=lost`], ["guide", "/guide"], ["login", "/login"], ["lost-new", "/lost/new"], ["found-new", "/found/new"],
+      ["items", "/items"], ["organizations", "/organizations"], ["privacy", "/policy/privacy"], ["terms", "/policy/terms"], ["community", "/policy/community"]];
+    const signedIn = [["me", "/me"], ["keyword-alerts", "/me/keyword-alerts"], ["posts-mine", "/posts/mine"], ["notifications", "/notifications"], ["chat", "/chat"], ["feedback", "/feedback"], ["me-thanks", "/me/thanks"], ["me-comments", "/me/comments"]];
+    const adminPages = [["admin", "/admin"], ["admin-stats", "/admin/stats"], ["admin-stats-users", "/admin/stats?tab=users"], ["admin-stats-admins", "/admin/stats?tab=admins"], ["admin-stats-dev", "/admin/stats?tab=dev"], ["admin-utm", "/admin/utm"],["admin-posts", "/admin/posts"], ["admin-reports", "/admin/reports"], ["admin-users", "/admin/users"]];
     const rows = [];
     for (const profile of ["mobile-390", "dark-390", "desktop-1440"]) {
-      for (const [list, token] of [[pages, null], [signedIn, member.token]]) {
+      for (const [list, token] of [[pages, null], [signedIn, member.token], [adminPages, admin.token]]) {
         // Reduced motion: ScrollReveal keeps below-the-fold sections at opacity 0 until
         // scrolled into view, and axe would score that transient state (1.05:1) instead
         // of the colors a reader actually sees once the section has arrived.

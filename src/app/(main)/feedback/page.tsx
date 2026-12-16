@@ -60,7 +60,7 @@ export default async function FeedbackPage() {
                 </div>
                 <p className="font-medium text-foreground">{f.title}</p>
                 <p className="whitespace-pre-wrap text-muted-foreground">{f.content}</p>
-                <p className="text-xs text-muted-foreground/70">{formatDate(f.createdAt, locale)}</p>
+                <p className="text-xs text-muted-foreground">{formatDate(f.createdAt, locale)}</p>
               </div>
             ))}
           </div>

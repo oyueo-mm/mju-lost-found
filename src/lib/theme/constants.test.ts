@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ACCENT_COLORS, DEFAULT_ACCENT, accentSchemeVars, normalizeCustomAccent, resolveStoredAccent, themeInitScript } from "./constants";
 
@@ -74,5 +74,49 @@ describe("accent contrast adaptation", () => {
     const script = themeInitScript();
     expect(script).toContain("--accent-l");
     expect(() => new Function(script)).not.toThrow();
+  });
+
+  // X-5 follow-up: the default accent used to keep the stylesheet's 4.5:1 pair
+  // even with high contrast on, so 명지 블루 text stayed at 5.0:1 there.
+  describe("default accent with high contrast", () => {
+    const run = (stored: Record<string, string>) => {
+      const props: Record<string, string> = {};
+      const attrs: Record<string, string> = {};
+      const root = {
+        style: { setProperty: (k: string, v: string) => { props[k] = v; }, removeProperty: (k: string) => { delete props[k]; } },
+        setAttribute: (k: string, v: string) => { attrs[k] = v; },
+        removeAttribute: (k: string) => { delete attrs[k]; },
+      };
+      const storage = { getItem: (k: string) => stored[k] ?? null, setItem: (k: string, v: string) => { stored[k] = v; }, removeItem: (k: string) => { delete stored[k]; } };
+      return { root, storage, props, attrs };
+    };
+
+    it("the init script adapts the default accent to 7:1 only when high contrast is on", () => {
+      const on = run({ "mju-accent-color": "mjuBlue", "mju-high-contrast": "true" });
+      new Function("localStorage", "document", themeInitScript())(on.storage, { documentElement: on.root });
+      expect(on.attrs["data-contrast"]).toBe("high");
+      expect(ratio(on.props["--accent-l"], "#f6f8fa")).toBeGreaterThanOrEqual(7);
+      expect(ratio(on.props["--accent-d"], "#1c1f27")).toBeGreaterThanOrEqual(7);
+      expect(on.props["--ring"]).toBeUndefined();
+
+      const off = run({ "mju-accent-color": "mjuBlue", "mju-high-contrast": "false" });
+      new Function("localStorage", "document", themeInitScript())(off.storage, { documentElement: off.root });
+      expect(off.props).toEqual({});
+    });
+
+    it("applyTheme does the same for a live change, and clears it again when high contrast is turned off", async () => {
+      const { applyTheme } = await import("./constants");
+      const env = run({});
+      vi.stubGlobal("document", { documentElement: env.root });
+      vi.stubGlobal("localStorage", env.storage);
+      try {
+        applyTheme("light", DEFAULT_ACCENT, true);
+        expect(ratio(env.props["--accent-l"], "#f6f8fa")).toBeGreaterThanOrEqual(7);
+        applyTheme("light", DEFAULT_ACCENT, false);
+        expect(env.props["--accent-l"]).toBeUndefined();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

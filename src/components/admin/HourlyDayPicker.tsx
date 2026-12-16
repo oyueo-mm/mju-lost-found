@@ -290,7 +290,7 @@ export function HourlyDayPicker({
                       ? `bg-primary font-semibold text-primary-foreground ${previewing ? "opacity-70 ring-2 ring-primary/40" : ""}`
                       : previewing
                         ? "bg-muted font-medium text-muted-foreground line-through ring-2 ring-border"
-                        : `hover:bg-muted ${inMonth ? "text-foreground" : "text-muted-foreground/60"}`,
+                        : `hover:bg-muted ${inMonth ? "text-foreground" : "text-muted-foreground"}`,
                   day === today && !on ? "ring-1 ring-primary/60" : "",
                 ].join(" ")}
               >

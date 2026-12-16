@@ -168,7 +168,7 @@ export function themeInitScript(): string {
     if(accent==='custom'&&!match){accent='mjuBlue';}
     var hex=accent==='custom'?custom:swatches[accent];
     var vars=(${accentSchemeVars.toString()})(hex,contrast==='true'?7:4.5);
-    if(accent!=='mjuBlue'){for(var name in vars){if(name==='--ring'&&contrast==='true')continue;root.style.setProperty(name,vars[name]);}}
+    if(accent!=='mjuBlue'||contrast==='true'){for(var name in vars){if(name==='--ring'&&contrast==='true')continue;root.style.setProperty(name,vars[name]);}}
     if(mode==='light'||mode==='dark'){root.setAttribute('data-theme',mode);}
     root.setAttribute('data-accent',accent);
     if(contrast==='true'){root.setAttribute('data-contrast','high');}
@@ -185,9 +185,11 @@ export function applyTheme(mode: ThemeMode, accent: AccentColor, highContrast: b
   else root.setAttribute("data-theme", mode);
   root.setAttribute("data-accent", accent);
   const accentHex = accent === "custom" ? customAccent : presetSwatch(accent);
-  // The default accent is the stylesheet's own light/dark pair (already
-  // contrast-checked), so it needs no inline variables.
-  if (accentHex && accent !== DEFAULT_ACCENT) {
+  // The default accent is the stylesheet's own light/dark pair (checked for
+  // 4.5:1), so it needs no inline variables -- except in high contrast, where
+  // that pair (5.0:1 light) falls short of 7:1 and is adapted like any other
+  // accent (X-5 follow-up).
+  if (accentHex && (accent !== DEFAULT_ACCENT || highContrast)) {
     applyAccentTokens(root, accentHex, highContrast);
   } else {
     clearAccentVars(root);

@@ -83,7 +83,7 @@ export function OrganizationJoinRequestQueue({ organizationId, requests }: { org
               </span>
             </div>
             {request.message && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{request.message}</p>}
-            <span className="text-xs text-muted-foreground/70">{t("organization.requestDate", { date: formatDate(request.createdAt, locale) })}</span>
+            <span className="text-xs text-muted-foreground">{t("organization.requestDate", { date: formatDate(request.createdAt, locale) })}</span>
             {request.status === "rejected" && request.rejectionReason && (
               <span className="text-xs text-destructive">{t("organization.rejectionReason")}: {request.rejectionReason}</span>
             )}
