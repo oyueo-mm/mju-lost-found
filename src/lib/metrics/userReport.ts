@@ -63,6 +63,21 @@ const zeros = (n: number) => Array.from({ length: n }, () => 0);
 export const NEW_MEMBER_DAYS = 7;
 // 재방문: active again on one of the 7 days after the sign-up day.
 export const RETURN_WINDOW_DAYS = 7;
+// U-4: the same sign-up cohort judged over a longer window (30 days after
+// the sign-up day). Same marks, same exclusions; only the window differs.
+export const LONG_RETURN_WINDOW_DAYS = 30;
+
+export type Retention = {
+  windowDays: number; // the return window judged (RETURN_WINDOW_DAYS or LONG_RETURN_WINDOW_DAYS)
+  cohort: number;
+  eligible: number;
+  returned: number;
+  pending: number;
+  beforeCollection: number;
+  expired: number;
+  withdrawn: number;
+  nextReadyDay: string | null; // first day the earliest pending sign-up can be judged
+};
 
 export type UserReport = {
   range: ReportRange;
@@ -121,16 +136,9 @@ export type UserReport = {
     // beforeCollection / expired (it reaches days without ActivityDay:
     // before it began, or past retention -- 미측정 even when over),
     // withdrawn (their marks were deleted at 회원탈퇴).
-    retention: {
-      cohort: number;
-      eligible: number;
-      returned: number;
-      pending: number;
-      beforeCollection: number;
-      expired: number;
-      withdrawn: number;
-      nextReadyDay: string | null; // first day the earliest pending sign-up can be judged
-    } | null;
+    retention: Retention | null;
+    // U-4: the same cohort over LONG_RETURN_WINDOW_DAYS.
+    retention30: Retention | null;
   };
   hourly: {
     memberPvSince: string | null; // "YYYY-MM-DD HH:MM", or the day alone when only known from the data
@@ -189,10 +197,10 @@ export function sinceCoverage(since: Since | null, from: string, until: string):
 const hhmm = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const sinceText = (since: Since | null) => (!since ? null : since.minute === null ? since.day : `${since.day} ${hhmm(since.minute)}`);
 
-// Why sign-ups' 7-day return can't be judged (yet), by reason; only reasons that apply.
-export function retentionExclusions(ret: NonNullable<UserReport["activity"]["retention"]>): string[] {
+// Why sign-ups' return can't be judged (yet), by reason; only reasons that apply.
+export function retentionExclusions(ret: Retention): string[] {
   return [
-    ret.pending ? `집계 대기 ${ret.pending}명(${RETURN_WINDOW_DAYS}일이 아직 안 지남${ret.nextReadyDay ? `, ${ret.nextReadyDay}부터 산출` : ""})` : null,
+    ret.pending ? `집계 대기 ${ret.pending}명(${ret.windowDays}일이 아직 안 지남${ret.nextReadyDay ? `, ${ret.nextReadyDay}부터 산출` : ""})` : null,
     ret.beforeCollection ? `미측정 ${ret.beforeCollection}명(재방문 기간에 활동 기록 시작 전 날짜 포함)` : null,
     ret.expired ? `미측정 ${ret.expired}명(보관기한 400일이 지나 활동 기록 삭제)` : null,
     ret.withdrawn ? `탈퇴 ${ret.withdrawn}명(탈퇴로 활동 기록 삭제)` : null,
@@ -361,18 +369,6 @@ export async function loadUserReport(range: ReportRange, { now = new Date() } = 
   const perActorDays = new Map<string, number>();
   for (const r of inRangeMarks) perActorDays.set(r.actor, (perActorDays.get(r.actor) ?? 0) + 1);
   const cohort = members.filter((m) => inRange(signupDay.get(m.id)!));
-  const windowStatus = (m: MemberRow) => {
-    if (m.withdrawnAt) return "withdrawn" as const;
-    const first = addPeriods(signupDay.get(m.id)!, "day", 1);
-    if (first < [ACTIVITY_FIRST_FULL_DAY, addPeriods(activitySince, "day", 1)].sort().at(-1)!) return "beforeCollection" as const;
-    if (first < retainedFrom) return "expired" as const;
-    if (addPeriods(first, "day", RETURN_WINDOW_DAYS - 1) >= today) return "pending" as const;
-    return "eligible" as const;
-  };
-  const statusOf = new Map(cohort.map((m) => [m.id, windowStatus(m)]));
-  const countStatus = (s: ReturnType<typeof windowStatus>) => cohort.filter((m) => statusOf.get(m.id) === s).length;
-  const eligible = cohort.filter((m) => statusOf.get(m.id) === "eligible");
-  const pendingDays = cohort.filter((m) => statusOf.get(m.id) === "pending").map((m) => signupDay.get(m.id)!).sort();
   const activeDaysByMember = new Map<number, Set<string>>();
   for (const r of marks) {
     if (r.member === null) continue;
@@ -380,13 +376,42 @@ export async function loadUserReport(range: ReportRange, { now = new Date() } = 
     if (!set) activeDaysByMember.set(r.member, (set = new Set()));
     set.add(r.day);
   }
-  const returned = eligible.filter((m) => {
-    const day = signupDay.get(m.id)!;
-    const set = activeDaysByMember.get(m.id);
-    if (!set) return false;
-    for (let k = 1; k <= RETURN_WINDOW_DAYS; k++) if (set.has(addPeriods(day, "day", k))) return true;
-    return false;
-  }).length;
+  // 재방문 over `windowDays` days after the sign-up day. Marks are loaded up to
+  // today, so any window that is over is fully loaded.
+  const retentionOf = (windowDays: number): Retention | null => {
+    if (!cohort.length) return null;
+    const windowStatus = (m: MemberRow) => {
+      if (m.withdrawnAt) return "withdrawn" as const;
+      const first = addPeriods(signupDay.get(m.id)!, "day", 1);
+      if (first < [ACTIVITY_FIRST_FULL_DAY, addPeriods(activitySince, "day", 1)].sort().at(-1)!) return "beforeCollection" as const;
+      if (first < retainedFrom) return "expired" as const;
+      if (addPeriods(first, "day", windowDays - 1) >= today) return "pending" as const;
+      return "eligible" as const;
+    };
+    const statusOf = new Map(cohort.map((m) => [m.id, windowStatus(m)]));
+    const countStatus = (s: ReturnType<typeof windowStatus>) => cohort.filter((m) => statusOf.get(m.id) === s).length;
+    const eligible = cohort.filter((m) => statusOf.get(m.id) === "eligible");
+    const pendingDays = cohort.filter((m) => statusOf.get(m.id) === "pending").map((m) => signupDay.get(m.id)!).sort();
+    const returned = eligible.filter((m) => {
+      const day = signupDay.get(m.id)!;
+      const set = activeDaysByMember.get(m.id);
+      if (!set) return false;
+      for (let k = 1; k <= windowDays; k++) if (set.has(addPeriods(day, "day", k))) return true;
+      return false;
+    }).length;
+    return {
+      windowDays,
+      cohort: cohort.length,
+      eligible: eligible.length,
+      returned,
+      pending: pendingDays.length,
+      beforeCollection: countStatus("beforeCollection"),
+      expired: countStatus("expired"),
+      withdrawn: countStatus("withdrawn"),
+      // the window of a sign-up on day D ends with D + windowDays
+      nextReadyDay: pendingDays.length ? addPeriods(pendingDays[0], "day", windowDays + 1) : null,
+    };
+  };
   const windows = refDay
     ? {
         dau: covered(refDay, addPeriods(refDay, "day", 1)),
@@ -460,19 +485,8 @@ export async function loadUserReport(range: ReportRange, { now = new Date() } = 
       memberDaysByDow,
       daysByDow,
       repeat: activityCoverage === "none" ? null : { active: perActorDays.size, multiDay: [...perActorDays.values()].filter((n) => n >= 2).length },
-      retention: cohort.length
-        ? {
-            cohort: cohort.length,
-            eligible: eligible.length,
-            returned,
-            pending: pendingDays.length,
-            beforeCollection: countStatus("beforeCollection"),
-            expired: countStatus("expired"),
-            withdrawn: countStatus("withdrawn"),
-            // the window of a sign-up on day D ends with D + RETURN_WINDOW_DAYS
-            nextReadyDay: pendingDays.length ? addPeriods(pendingDays[0], "day", RETURN_WINDOW_DAYS + 1) : null,
-          }
-        : null,
+      retention: retentionOf(RETURN_WINDOW_DAYS),
+      retention30: retentionOf(LONG_RETURN_WINDOW_DAYS),
     },
     hourly: {
       memberPvSince: sinceText(pvSince),
