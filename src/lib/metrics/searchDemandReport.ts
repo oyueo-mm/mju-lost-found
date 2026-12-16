@@ -90,7 +90,9 @@ const addDays = (day: string, n: number) => dayOf(new Date(dateOf(day).getTime()
 
 // `from` inclusive, `until` exclusive (KST days); `today` for the retention
 // cut-off (term totals before it are already deleted or about to be).
-export async function loadSearchDemand(from: string, until: string, today: string): Promise<SearchDemandReport> {
+// `limit` caps terms/unmet (default 50, the admin table); the S-4 digest asks
+// for every unmet term so found-board words are never pushed out by lost ones.
+export async function loadSearchDemand(from: string, until: string, today: string, { limit }: { limit?: number } = {}): Promise<SearchDemandReport> {
   try {
     const first = await prisma.metricDaily.findFirst({
       where: { metric: { startsWith: STORED_PREFIX + SEARCH_DEMAND_PREFIX } },
@@ -117,7 +119,7 @@ export async function loadSearchDemand(from: string, until: string, today: strin
         : Promise.resolve([]),
     ]);
     const totals = [...boardRows, ...termRows].map((r): [string, number] => [r.metric, r._sum.value ?? 0]);
-    return searchDemandReportOf(totals, { since, termsFrom: termsFrom < until ? termsFrom : null });
+    return searchDemandReportOf(totals, { since, termsFrom: termsFrom < until ? termsFrom : null, limit });
   } catch {
     return searchDemandReportOf([]);
   }
