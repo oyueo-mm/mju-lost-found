@@ -11,6 +11,7 @@
 | [QR 발급·설치 등록부](qr-registry.csv) | QR별 URL, 승인된 장소, 발급 준비·설치·회수 상태 |
 | [확정 건물 코드](buildings.json) | 운영자가 학생지원팀 확인 결과로 확정한 8개 코드 |
 | [포스터 절차](poster-workflow.md) | 생성, 검증, 인쇄, 배부, 점검 |
+| [기관 담당자 지정·온보딩](officer-onboarding.md) | 소유자 지정 절차, 담당자 접속 QR, 담당자용 1쪽 안내 |
 | [배포·검증·롤백](deployment.md) | 환경 분리, Preview 검증, 배포 기록과 복구 |
 | [D-1 Production 최종 검증](release-d1-production-2026-11-16.md) | 배포 SHA·롤백 대상·사용자 검증·백업 실패 별도 기록 |
 | [D-2 초기 상세 계획](release-d2-plan-2026-11-16.md) | 최초 설계 근거. 이후 승인된 구현·Preview 결과는 아래 별도 문서 |
