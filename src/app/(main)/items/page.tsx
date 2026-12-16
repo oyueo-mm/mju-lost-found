@@ -12,6 +12,7 @@ import { kstDay } from "@/lib/metrics/record";
 import { addDays } from "@/lib/metrics/daySelection";
 import { LONG_TERM_CUSTODY_DAY_OPTIONS, custodyDaysElapsed, custodyStartedAt, parseLongTermDays } from "@/lib/posts/longTermCustody";
 import { CUSTODY_STARTED_SQL, longTermCustodySql } from "@/lib/posts/longTermCustodySql";
+import { loadUnmetDemandDigest } from "@/lib/metrics/unmetDemandDigest";
 
 export default async function ItemManagementPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; place?: string; sort?: string; org?: string; page?: string; days?: string }> }) {
   const user = await requireReadyUser("write", "/items");
@@ -39,7 +40,7 @@ export default async function ItemManagementPage({ searchParams }: { searchParam
     ${p.place ? Prisma.sql`AND p.custody->>'place' ILIKE ${"%" + p.place.slice(0, 200) + "%"}` : Prisma.empty}`;
   const since = new Date(`${addDays(kstDay(), -29)}T00:00:00+09:00`);
   const base = org ? { custodyOrganizationId: org } : { custodyOrganizationId: { not: null } };
-  const [ids, stored, incoming, returned, activity, institutions, longTermCount] = await Promise.all([
+  const [ids, stored, incoming, returned, activity, institutions, longTermCount, unmet] = await Promise.all([
     prisma.$queryRaw<{ id: number; total: bigint }[]>`SELECT p.id, count(*) OVER() AS total FROM "FoundPost" p WHERE ${condition}
       ORDER BY ${view === "longterm" ? Prisma.sql`${CUSTODY_STARTED_SQL} ASC` : p.sort === "received" ? Prisma.sql`p.custody->>'confirmedAt' DESC NULLS LAST` : Prisma.sql`p.created_at DESC`}, p.id DESC LIMIT 20 OFFSET ${(page - 1) * 20}`,
     prisma.foundPost.count({ where: { ...base, status: "KEEPING", removedAt: null, tempHiddenAt: null } }),
@@ -48,6 +49,7 @@ export default async function ItemManagementPage({ searchParams }: { searchParam
     prisma.postStatusChange.findMany({ where: { ...(org && { OR: [{ organizationId: org }, { targetOrganizationId: org }] }), organizationId: { not: null } }, orderBy: { id: "desc" }, take: 10, select: { id: true, postId: true, action: true, institution: true, createdAt: true, fromStatus: true, toStatus: true } }),
     scope.platform ? prisma.organization.findMany({ where: { managementCampus: { not: null } }, select: { id: true, name: true } }) : [],
     prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "FoundPost" p WHERE ${owned} AND ${keeping} AND ${longTerm}`,
+    view === "stored" ? loadUnmetDemandDigest(now) : null,
   ]);
   const items = await prisma.foundPost.findMany({ where: { id: { in: ids.map((i) => i.id) } }, select: { id: true, title: true, custody: true, createdAt: true, custodyOrganization: { select: { name: true } }, pendingTransferOrganization: { select: { name: true } } } });
   items.sort((a, b) => ids.findIndex((r) => r.id === a.id) - ids.findIndex((r) => r.id === b.id));
@@ -59,6 +61,12 @@ export default async function ItemManagementPage({ searchParams }: { searchParam
   return <div className="space-y-5"><div><h1 className="text-xl font-semibold">물품 관리</h1><p className="text-sm text-muted-foreground">{scope.platform ? "전체 관리자 · 전체 기관" : `${scope.institution}${scope.facility ? ` · ${scope.facility}` : ""}`} · 실제 접수한 물품을 보관·인계·반환합니다. 가능한 작업: {scope.permissions.map((k) => PERMISSION_INFO[k].label).join(", ")}</p></div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{[["보관 중", stored], ["수령 확인 대기", incoming], ["최근 30일 반환", returned]].map(([label, n]) => <div key={label} className="rounded-card border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{label}</p><b className="text-xl">{n}</b></div>)}<Link href={`/items?view=longterm&days=${days}${orgQuery}`} className="rounded-card border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{days}일 이상 보관</p><b className={`text-xl ${Number(longTermCount[0]?.n ?? 0) > 0 ? "text-destructive" : ""}`}>{Number(longTermCount[0]?.n ?? 0)}</b></Link></div>
     <nav className="flex flex-wrap gap-2" aria-label="물품 구분">{[["stored", "접수·보관 물품"], ["longterm", "장기 보관"], ["completed", "반환 완료"], ["transferring", "인계 요청 중"], ["incoming", "인계 수령 대기"], ["candidates", "접수 전 공개 습득물"]].map(([v, label]) => <Link key={v} href={`/items?view=${v}${v === "longterm" ? `&days=${days}` : ""}${orgQuery}`} aria-current={view === v ? "page" : undefined} className={`rounded-full border border-border px-3 py-2 text-sm ${view === v ? "bg-primary text-primary-foreground" : "bg-card"}`}>{label}</Link>)}</nav>
+    {unmet?.measured && unmet.items.length > 0 && <section aria-labelledby="unmet-demand" className="space-y-2 rounded-card border border-border bg-card p-4 text-sm">
+      <h2 id="unmet-demand" className="font-medium">최근 7일 찾았지만 결과가 없던 물건</h2>
+      <p className="text-muted-foreground">습득물을 찾는 검색에서 결과가 0건이던 물건입니다. 보관 중인데 아직 올리지 않은 물건이 있다면 등록해주세요. 검색한 사람은 알 수 없고, 정해진 물건 낱말만 3회 이상일 때 보입니다.</p>
+      <ul className="flex flex-wrap gap-2">{unmet.items.map((u) => <li key={u.term} className="rounded-full border border-border px-3 py-1">{u.term} <span className="text-muted-foreground">{u.zero}회</span></li>)}</ul>
+      <Link href="/found/new" className="inline-block rounded-lg bg-primary px-3 py-2 text-primary-foreground">습득물 등록</Link>
+    </section>}
     {view === "candidates" && <p className="text-sm text-muted-foreground">공개 습득물 검색입니다. 실제 물품을 수령한 경우에만 게시글에서 접수 확인을 해주세요. 발견 캠퍼스와 수령 기관이 달라도 접수할 수 있습니다.</p>}
     {view === "longterm" && <section aria-labelledby="long-term-notice" className="space-y-2 rounded-card border border-border bg-card p-4 text-sm">
       <h2 id="long-term-notice" className="font-medium">오래 보관 중인 물품 · 경찰 제출 검토</h2>
