@@ -145,7 +145,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     }
     // A still-suspended account, or one whose hold is open, keeps the
     // records about it and their evidence: the matter is not over.
-    const sanctionOpen = w._count.withdrawnIdentities > 0 || isCurrentlySuspended(w);
+    const sanctionOpen = w._count.withdrawnIdentities > 0 || isCurrentlySuspended(w, now);
     const evidenceFree = (type: ReportTargetType, id: number) => {
       const reports = reportsOn.get(key(type, id));
       if (!reports) return true; // never reported: not evidence
@@ -217,7 +217,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
       const subject = subjectId ? await prisma.user.findUnique({ where: { id: subjectId }, select: {
         isSuspended: true, suspendedUntil: true, _count: { select: { withdrawnIdentities: true } },
       } }) : null;
-      if (subject && (isCurrentlySuspended(subject) || subject._count.withdrawnIdentities > 0)) {
+      if (subject && (isCurrentlySuspended(subject, now) || subject._count.withdrawnIdentities > 0)) {
         result.reportSnapshotsDeferred++;
         continue;
       }
@@ -295,7 +295,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     const recentViews =
       (await prisma.adminAccessLog.count({ where: { reportId: r.id, accessedAt: { gt: accessLogCutoff } } })) +
       (await prisma.identityAccessLog.count({ where: { reportId: r.id, accessedAt: { gt: accessLogCutoff } } }));
-    if ((subject && (isCurrentlySuspended(subject) || subject._count.withdrawnIdentities > 0)) || recentViews > 0) {
+    if ((subject && (isCurrentlySuspended(subject, now) || subject._count.withdrawnIdentities > 0)) || recentViews > 0) {
       result.reportSnapshotsDeferred++;
       continue;
     }

@@ -483,6 +483,7 @@ export const mn: Dictionary = {
   "notification.delete": "Мэдэгдлийг устгах",
   "notification.deleteFailed": "Устгаж чадсангүй.",
 
+  "arrival.everytime.title": "Everytime-аас ирсэн үү?", "arrival.everytime.body": "Эхлээд хайж буй эд зүйлээ хайгаарай. Хэрэв одоогоор байхгүй бол түлхүүр үгийн мэдэгдэл тохируулбал тохирох шинэ нийтлэл гарахад мэдэгдэнэ.", "arrival.everytime.search": "Эд зүйл хайх", "arrival.everytime.alert": "Түлхүүр үгийн мэдэгдэл авах", "arrival.everytime.close": "Зөвлөгөөг хаах",
   "keywordAlert.title": "Түлхүүр үгийн мэдэгдэл",
   "keywordAlert.description": "Сонирхсон түлхүүр үгээ бүртгүүлбэл, нөхцөлд тохирсон шинэ нийтлэл гарах үед мэдэгдэнэ.", "search.zero.title": "Одоогоор тохирох зүйл алга", "search.zero.description": "Эдгээр үгтэй шинэ нийтлэл гарвал танд мэдэгдэж болно.", "search.zero.alert": "Шинэ нийтлэлийн мэдэгдэл авах", "search.zero.lostPost": "Гээсэн эд зүйлийн нийтлэл оруулах", "search.zero.relax.title": "Шүүлтүүрийг багасгаад дахин хайх уу?", "search.zero.relax.category": "Ангилалгүйгээр хайх", "search.zero.relax.campus": "Кампусгүйгээр хайх", "search.zero.relax.period": "Хугацаагүйгээр хайх", "keywordAlert.prefill.notice": "Таны хайсан үгийг бөглөсөн. Шалгаад мэдэгдэл нэмбэл тохирох нийтлэл гарахад мэдэгдэнэ.", "keywordAlert.prefill.empty": "Түлхүүр үгээ эд зүйлийн нэр шиг нэг хоёр үгээр оруулна уу. Тохирох шинэ нийтлэл гарахад мэдэгдэнэ.",
   "keywordAlert.notifications.settingsLink": "Түлхүүр үгийн мэдэгдэл тохиргоо",

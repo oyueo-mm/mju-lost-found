@@ -62,8 +62,9 @@ export function weeklyFoundDigestLink(): string {
 }
 
 export function weeklyFoundDigestText(digest: WeeklyFoundDigest, link: string = weeklyFoundDigestLink()): string {
-  const head = `[명지대학교 분실물 센터] 이번 주 새 습득물 ${digest.total}건 (${md(digest.from)}~${md(digest.to)})`;
-  if (!digest.total) return [head, "이번 주에는 새로 올라온 습득물이 없어요. 지난 습득물도 게시판에서 찾아볼 수 있어요.", link].join("\n");
+  // "보관 중인": only KEEPING posts are counted (already returned ones are left out).
+  const head = `[명지대학교 분실물 센터] 이번 주 새로 올라와 보관 중인 습득물 ${digest.total}건 (${md(digest.from)}~${md(digest.to)})`;
+  if (!digest.total) return [head, "이번 주에는 새로 올라와 보관 중인 습득물이 없어요. 지난 습득물도 게시판에서 찾아볼 수 있어요.", link].join("\n");
   const lines = digest.campuses.map((c) => `${c.campus} ${c.total}건: ${c.categories.map((x) => `${x.label} ${x.n}`).join(", ")}`);
   return [head, ...lines, "잃어버린 물건이 있다면 습득물 게시판에서 확인해 보세요.", link].join("\n");
 }

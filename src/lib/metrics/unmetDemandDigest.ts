@@ -37,6 +37,8 @@ export function unmetDemandDigestOf(report: SearchDemandReport, from: string, to
 export async function loadUnmetDemandDigest(now: Date = new Date()): Promise<UnmetDemandDigest> {
   const today = kstDay(now);
   const from = addDays(today, 1 - UNMET_DIGEST_DAYS);
-  const report = await loadSearchDemand(from, addDays(today, 1), today);
+  // every unmet term: the report's top-50 mixes boards, and lost-board words
+  // (dropped below) could otherwise crowd the found ones out
+  const report = await loadSearchDemand(from, addDays(today, 1), today, { limit: Number.POSITIVE_INFINITY });
   return unmetDemandDigestOf(report, from, today);
 }

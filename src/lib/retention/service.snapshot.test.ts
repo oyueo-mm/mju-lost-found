@@ -115,6 +115,17 @@ describe("runRetention: report snapshots (release C)", () => {
     expect(result.reportSnapshotsDeferred).toBe(3);
   });
 
+  it("judges a timed suspension at the run's own `now`, not the system clock", async () => {
+    // System clock is past the suspension's end, but the run is pinned to NOW
+    // (before it): the run's instant decides, so the snapshot is kept.
+    vi.setSystemTime(new Date("2026-12-20T00:00:00Z"));
+    due = [{ id: 7, targetSnapshot: snap(2) }];
+    users = { 2: { ...active, isSuspended: true, suspendedUntil: new Date("2026-12-01T00:00:00Z") } };
+    const result = await runRetention(NOW);
+    expect(purgeReportSnapshot).not.toHaveBeenCalled();
+    expect(result.reportSnapshotsDeferred).toBe(1);
+  });
+
   it("an expired timed suspension no longer holds it", async () => {
     due = [{ id: 7, targetSnapshot: snap(2) }];
     users = { 2: { ...active, isSuspended: true, suspendedUntil: new Date("2026-01-01T00:00:00Z") } };
