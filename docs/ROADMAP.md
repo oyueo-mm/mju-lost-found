@@ -72,7 +72,7 @@
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
 - Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7) 검토: 워크플로 변경이라 high. 독립 검증 후 소유자 병합.
 - 토큰 사용량 기준선: transcript를 얻을 수 있는 환경(로컬 CLI 등)에서 `token-usage.mjs`로 측정. 프로젝트 스레드는 transcript가 없어 미측정.
-- `isCurrentlySuspended()`가 실제 시계를 읽는 구조: 보유기간 정리처럼 `now`를 받는 호출부와 일관되게 시각 인자 지원 검토.
+- ~~`isCurrentlySuspended()`가 실제 시계를 읽는 구조~~: 시각 인자(`now`, 기본 현재 시각) 추가, 보유기간 정리(`runRetention(now)`)가 같은 시각으로 판단(2026-12-16).
 - 쓰지 않는 `imageEmbeddingDino` 컬럼·인덱스 제거(마이그레이션, 승인 필요).
 - 오래된 로컬 worktree·브랜치 정리(`hotfix/callback-url-backslash` 등).
 - 공지 등 운영 문서에 남은 오래된 환경 가정(`.env` 기반 명령 예시) 정리.

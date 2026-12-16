@@ -21,6 +21,14 @@ describe("isCurrentlySuspended", () => {
     expect(isCurrentlySuspended({ isSuspended: true, suspendedUntil: past })).toBe(false);
   });
 
+  it("judges against a given instant instead of the clock when one is passed", () => {
+    const until = new Date("2026-12-01T00:00:00Z");
+    const user = { isSuspended: true, suspendedUntil: until };
+    expect(isCurrentlySuspended(user, new Date("2026-11-30T23:59:59Z"))).toBe(true);
+    expect(isCurrentlySuspended(user, until)).toBe(false);
+    expect(isCurrentlySuspended({ isSuspended: true, suspendedUntil: null }, new Date(0))).toBe(true);
+  });
+
   it("ignores a stale suspendedUntil once isSuspended itself is false", () => {
     // Mirrors the legacy is_user_suspended(): an expired/cleared suspension
     // is read-time only -- isSuspended is the real gate, suspendedUntil on
