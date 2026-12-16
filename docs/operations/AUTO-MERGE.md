@@ -297,7 +297,9 @@ merge-guard 완료(성공) · 30분 schedule · merge-test 완료 → auto-merge
 
 ### 9-8. 미실측·남은 위험
 
-- GitHub가 `GITHUB_TOKEN`으로 시작한 merge-test 실행의 완료를 `workflow_run`으로 넘겨주는지 확인하지 않았다. 넘겨주지 않으면 실행기는 30분 schedule에서 결과를 읽는다(병합이 최대 30분 늦어질 뿐).
+- (실측 2026-12-16) `GITHUB_TOKEN`으로 시작한 merge-test 실행이 끝나도 `workflow_run`으로 Auto merge가 깨어나지 않는다(#77, run 49764424782 성공 뒤 후속 실행 없음). 그래서 merge-test를 시작한 실행기 작업이 그 검사를 30초 간격으로 읽으며 기다린 뒤(한 번 최대 25분, 실행 전체 50분: App 토큰 수명 60분) 이어서 병합한다(`awaitMergeTest`). 큐 순서가 실행마다 바뀌어도(가드가 잠깐 pending) 이미 통과한 조합, 진행 중인 조합을 먼저 처리해 시험을 낭비하지 않는다(실측: 10:30 실행이 merge-test를 통과한 #77 대신 #49의 merge-test를 새로 시작).
+- (실측 2026-12-16) 이 저장소에서 GitHub schedule은 믿을 수 없다(09:53 Auto merge·09:41 Merge guard 예약 실행이 시작되지 않음, 주간 Dependabot cleanup은 16시간 늦게 실행). 그래서 병합 뒤 `vercel` push CI 완료(App 토큰 병합이라 `workflow_run`이 깨어남)도 실행기를 깨운다. schedule은 예비 경로로만 남는다.
+- (실측 2026-12-16) GitHub가 PR의 병합 커밋(`refs/pull/N/merge`)을 base가 바뀐 뒤 다시 만들지 않으면, 그 PR의 `pull_request` 이벤트(라벨 등)는 옛 base의 워크플로로 판정된다. #81 이전에 만든 병합 커밋에는 `pr-events.yml`이 없어 #77의 라벨 변경이 중계되지 않았다. PR 브랜치에 새 커밋이 들어오면 해소된다.
 - `workflow_run` `requested` 이벤트로 새 HEAD를 몇 초 안에 pending 처리하는 동작, 중계 워크플로 경로, App 병합 뒤 Preview 연쇄는 이 PR 병합 뒤 첫 PR에서 확인한다.
 - 병합과 merge-test 사이에 소유자가 손으로 다른 PR을 병합하면 실행기는 다음 라운드에서 새 `vercel` 끝으로 다시 시험한다. `vercel` 끝 재확인과 병합 API 호출 사이 1초 안팎의 경합은 남는다(병합 API가 base SHA 고정을 지원하지 않음).
 - 워크플로 YAML은 `workflowPolicy.test.ts`가 js-yaml로 파싱해 `${{ }}`가 잘리지 않았는지 검사한다(PR #81 검증에서 ` #`가 주석으로 잘려 `ci.yml`이 무효가 된 사례). js-yaml은 eslint를 통해 설치되는 패키지라 새 의존성을 추가하지 않았다.

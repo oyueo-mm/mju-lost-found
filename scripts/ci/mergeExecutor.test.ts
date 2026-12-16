@@ -9,7 +9,7 @@ import { auditWorkflow, writeScopes, workflowEvents } from "./workflow-audit.mjs
 import { guardDecision, irreversibleDataChanges, ownerMergeReasons } from "./merge-guard.mjs";
 import { dependsOn, evaluate } from "./merge-readiness.mjs";
 import { findVerification } from "./verification.mjs";
-import { mergeTestName, planActions, postedNotices, runIdFromCheck, trustedMergeTestRun } from "./merge-executor.mjs";
+import { awaitMergeTest, mergeTestName, pickMergeTest, planActions, postedNotices, runIdFromCheck, trustedMergeTestRun } from "./merge-executor.mjs";
 
 const SHA = "a".repeat(40);
 const TIP = "c".repeat(40);
@@ -191,6 +191,14 @@ describe("auto-merge executor plan", () => {
     const running = planActions([item(71), item(75)], ctx({ behind: { 71: 2, 75: 0 }, mergeTests: { 71: { status: "in_progress", conclusion: null } } }));
     expect(running.actions).toEqual([]);
     expect(running.wait).toMatch(/#71: merge-test 진행 중/);
+    expect(running.running).toEqual({ number: 71, head: "1".repeat(40) });
+    // queue order flipped between runs (#49 ahead of #77, measured 2026-12-16): the tested / running one still goes first
+    const tested = planActions([item(49), item(77)], ctx({ behind: { 49: 3, 77: 3 }, mergeTests: { 77: { status: "completed", conclusion: "success" } } }));
+    expect(tested.actions).toHaveLength(1);
+    expect(tested.actions[0]).toMatchObject({ kind: "merge", number: 77 });
+    const busy = planActions([item(49), item(77)], ctx({ behind: { 49: 3, 77: 3 }, mergeTests: { 77: { status: "queued", conclusion: null } } }));
+    expect(busy.actions).toEqual([]);
+    expect(busy.running).toEqual({ number: 77, head: "7".repeat(40) });
     expect(planActions([item(71)], ctx({ behind: { 71: 2 }, mergeTests: { 71: { status: "completed", conclusion: "success" } } })).actions[0]).toMatchObject({ kind: "merge", number: 71 });
   });
   it("a failed merge-test posts one notice and the queue moves on to the next PR", () => {
@@ -241,10 +249,28 @@ describe("auto-merge executor plan", () => {
     expect(runIdFromCheck({ details_url: "https://github.com/o/r/actions/runs/123/job/456" })).toBe(123);
     expect(runIdFromCheck({ details_url: "https://example.com" })).toBeNull();
   });
+  it("the applying job waits (bounded) for the merge-test it started: GITHUB_TOKEN runs wake no workflow_run", async () => {
+    let clock = 0;
+    const opts = { minutes: 2, pollSec: 30, sleep: async (ms: number) => { clock += ms; }, now: () => clock };
+    const states = ["queued", "in_progress", "completed"];
+    let i = 0;
+    const gh = async (path: string) => {
+      expect(path).toContain(`commits/${TIP}/check-runs?check_name=${encodeURIComponent(`merge-test #77 head=${SHA}`)}`);
+      const status = states[Math.min(i++, 2)];
+      return { check_runs: [{ app: { slug: "github-actions" }, started_at: "x", status, conclusion: status === "completed" ? "success" : null }] };
+    };
+    expect(await awaitMergeTest("o/r", gh, TIP, 77, SHA, opts)).toBe("success");
+    clock = 0;
+    expect(await awaitMergeTest("o/r", async () => ({ check_runs: [] }), TIP, 77, SHA, opts)).toBeNull(); // never appeared → timeout
+    clock = 0;
+    expect(await awaitMergeTest("o/r", async () => { throw new Error("502"); }, TIP, 77, SHA, opts)).toBeNull(); // read errors only end the wait
+  });
   it("a merge-test success counts only from vercel's ci.yml dispatched on the tip", () => {
     const repo = "oyueo-mm/mju-lost-found";
     const ok = { event: "workflow_dispatch", path: ".github/workflows/ci.yml", head_branch: "vercel", head_sha: TIP, repository: { full_name: repo }, head_repository: { full_name: repo } };
     expect(trustedMergeTestRun(ok, repo, TIP)).toBe(true);
+    expect(pickMergeTest([{ app: { slug: "evil" }, started_at: "2026-12-16T10:00:00Z" }, { app: { slug: "github-actions" }, started_at: "2026-12-16T09:00:00Z", id: 1 }])).toMatchObject({ id: 1 });
+    expect(pickMergeTest([])).toBeNull();
     expect(trustedMergeTestRun(null, repo, TIP)).toBe(false);
     expect(trustedMergeTestRun({ ...ok, event: "pull_request" }, repo, TIP)).toBe(false);
     expect(trustedMergeTestRun({ ...ok, path: ".github/workflows/evil.yml" }, repo, TIP)).toBe(false);

@@ -24,9 +24,13 @@ name: Auto merge
 
 on:
   workflow_run:
-    # Merge guard: a PR's decision changed. CI: a merge-test (workflow_dispatch on vercel) finished.
+    # Merge guard: a PR's decision changed. CI: vercel moved (push CI of a merge; the next PR needs a new merge-test)
+    # or a merge-test finished. A merge-test started by this workflow runs under GITHUB_TOKEN and wakes nothing, so
+    # the job that starts one waits for it (merge-executor.mjs awaitMergeTest).
     workflows: [Merge guard, CI]
     types: [completed]
+  # fallback only: GitHub delays or skips schedules on this repository (measured 2026-12-16: the 09:53 run never
+  # started; the weekly Dependabot cleanup ran 16 hours late)
   schedule:
     - cron: "23,53 * * * *"
   workflow_dispatch:
@@ -71,9 +75,13 @@ jobs:
       (github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.name == 'Merge guard' || github.event.workflow_run.event == 'workflow_dispatch')))
+      (github.event.workflow_run.name == 'Merge guard' || github.event.workflow_run.event == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel'))))
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # the job waits for the merge-tests it starts (merge-executor.mjs awaitMergeTest, whole run within RUN_BUDGET_MIN =
+    # 50 min because the App token expires after 60): a merge-test run under GITHUB_TOKEN does not wake this workflow
+    # through workflow_run when it ends
+    timeout-minutes: 60
     environment: automerge
     permissions:
       contents: read
