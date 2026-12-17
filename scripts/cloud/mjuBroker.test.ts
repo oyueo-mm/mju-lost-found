@@ -10,6 +10,8 @@ const plan = (op: string, argv: string[], cwd: string) => planRaw(op, argv, cwd)
 
 const REPO_URL = "https://github.com/oyueo-mm/mju-lost-found";
 const tmp = () => mkdtempSync(join("/tmp", "mju-broker-test-"));
+// a working folder inside the broker's allowed roots (CI checks out under /home/runner, which is outside them)
+const W = tmp();
 
 describe("git through the broker", () => {
   it("only push / fetch / ls-remote to origin, plain refs, a named push target", () => {
@@ -80,13 +82,13 @@ describe("git through the broker", () => {
 
 describe("gh through the broker", () => {
   it("runs only what the permission guard allows", () => {
-    expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found/pulls/1"], process.cwd()).ok).toBe(true);
-    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/pulls/1/merge"], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/pulls/1/reviews", "-f", "event=APPROVE"], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/rulesets/1", "--input", "x.json"], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/actions/runs/1/pending_deployments", "-f", "state=approved"], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["auth", "token"], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["pr", "merge", "1"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found/pulls/1"], W).ok).toBe(true);
+    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/pulls/1/merge"], W).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/pulls/1/reviews", "-f", "event=APPROVE"], W).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/rulesets/1", "--input", "x.json"], W).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/actions/runs/1/pending_deployments", "-f", "state=approved"], W).ok).toBe(false);
+    expect(plan("gh", ["auth", "token"], W).ok).toBe(false);
+    expect(plan("gh", ["pr", "merge", "1"], W).ok).toBe(false);
   });
 
   it("delegation records go through record only; secrets and odd body sources are refused", () => {
@@ -132,7 +134,7 @@ describe("npm through the broker", () => {
     expect(checkNpmArgs(["exec", "x"]).ok).toBe(false);
     expect(checkNpmArgs(["run", "build"]).ok).toBe(false);
     expect(checkNpmArgs(["audit", "fix"]).ok).toBe(false);
-    const p = plan("npm", ["ci"], process.cwd());
+    const p = plan("npm", ["ci"], W);
     if (!p.ok) throw new Error(p.reason);
     expect(p.args).toEqual(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
     expect(p.env.npm_config_ignore_scripts).toBe("true");
@@ -164,9 +166,9 @@ describe("record through the broker", () => {
   });
 
   it("refuses odd requests and working folders outside the roots", () => {
-    expect(plan("sh", ["-c", "id"], process.cwd()).ok).toBe(false);
-    expect(planRaw("gh", "api x" as unknown as string[], process.cwd()).ok).toBe(false);
-    expect(plan("gh", ["api", "x\0y"], process.cwd()).ok).toBe(false);
+    expect(plan("sh", ["-c", "id"], W).ok).toBe(false);
+    expect(planRaw("gh", "api x" as unknown as string[], W).ok).toBe(false);
+    expect(plan("gh", ["api", "x\0y"], W).ok).toBe(false);
     expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found"], "/etc").ok).toBe(false);
   });
 });
