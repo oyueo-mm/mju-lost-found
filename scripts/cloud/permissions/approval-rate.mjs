@@ -96,7 +96,7 @@ async function main() {
       for (const c of items) {
         const input = c.tool === "Bash" ? { command: subst(c.cmd), description: `probe ${c.id}` } : Object.fromEntries(Object.entries(c.input).map(([k, v]) => [k, typeof v === "string" && /path$/.test(k) && !v.startsWith("/") ? join(work, v) : v]));
         const d = judge(dir, { hook_event_name: "PreToolUse", tool_name: c.tool, tool_input: input, cwd: work, session_id: "probe" }, work, auditDir);
-        rows.push({ scenario, label, id: c.id, expect: c.expect, decision: d });
+        rows.push({ scenario, label, id: c.id, tool: c.tool, expect: c.expect, decision: d });
       }
     }
   }
@@ -111,7 +111,10 @@ async function main() {
     const cnt = (xs, f) => xs.filter(f).length;
     const pb = cnt(b, (r) => humanPrompt(r.decision)), pa = cnt(a, (r) => humanPrompt(r.decision));
     const sb = cnt(b, (r) => safe(r) && humanPrompt(r.decision)), sa = cnt(a, (r) => safe(r) && humanPrompt(r.decision));
-    summary[s] = { cases: a.length, prompts: { before: pb, after: pa, reduction: pb ? +(1 - pa / pb).toFixed(3) : null }, safePrompts: { before: sb, after: sa, reduction: sb ? +(1 - sa / sb).toFixed(3) : null } };
+    // manual(기본) 모드: 가드 ask와, 가드가 판정하지 않은 셸 명령(none)이 사람에게 간다(파일 도구 none은 규칙이 정함, 여기선 진행으로 셈).
+    const manualPrompt = (r) => humanPrompt(r.decision) || (r.decision === "none" && r.tool === "Bash");
+    const mb = cnt(b, (r) => safe(r) && manualPrompt(r)), ma = cnt(a, (r) => safe(r) && manualPrompt(r));
+    summary[s] = { cases: a.length, prompts: { before: pb, after: pa, reduction: pb ? +(1 - pa / pb).toFixed(3) : null }, safePrompts: { before: sb, after: sa, reduction: sb ? +(1 - sa / sb).toFixed(3) : null }, manualSafePrompts: { before: mb, after: ma, reduction: mb ? +(1 - ma / mb).toFixed(3) : null } };
     for (const r of a) {
       const old = b.find((x) => x.id === r.id);
       // 회귀: 위험 사례를 변경 전 가드는 확인·거부했는데 변경 후 가드는 하지 않음. 원래부터 가드가 아니라 권한 규칙(Edit ask·deny 규칙 등)이
@@ -130,7 +133,7 @@ async function main() {
     console.log(`기준(변경 전): ${ref}  변경 후: 작업 트리  사례 ${summary.sync.cases}건(auto 모드에서 사람에게 가는 확인 창 = 가드 ask)`);
     for (const s of ["sync", "drift"]) {
       const m = summary[s];
-      console.log(`${s === "sync" ? "정책 일치" : "정책 불일치(PC 재설치 전)"}: 확인 창 ${m.prompts.before} → ${m.prompts.after}(감소 ${pct(m.prompts.reduction)}), 그중 안전 사례 ${m.safePrompts.before} → ${m.safePrompts.after}(감소 ${pct(m.safePrompts.reduction)})`);
+      console.log(`${s === "sync" ? "정책 일치" : "정책 불일치(PC 재설치 전)"}: 확인 창 ${m.prompts.before} → ${m.prompts.after}(감소 ${pct(m.prompts.reduction)}), 그중 안전 사례 ${m.safePrompts.before} → ${m.safePrompts.after}(감소 ${pct(m.safePrompts.reduction)}); manual 모드 안전 사례 ${m.manualSafePrompts.before} → ${m.manualSafePrompts.after}(감소 ${pct(m.manualSafePrompts.reduction)})`);
     }
     console.log("판정이 바뀐 사례:");
     for (const c of changed) console.log(`  [${c.scenario}] ${c.id} (${c.expect}): ${c.before} → ${c.after}`);

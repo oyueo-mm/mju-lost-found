@@ -32,7 +32,7 @@
 | `merge` | `{state: not_applicable/waiting/ready/merged, blocked_by?}` | `waiting`이면 `blocked_by` |
 | `deploy` | `{target: none/preview/production, state: not_applicable/pending/blocked/deployed/rolled_back, blocked_by?}` | |
 | `wait` | `null` 또는 `{kind: ci/external_reply/dependency/user_action, detail, action?, on?[], since?}` | `user_action`은 사용자가 할 최소 조작 `action` 필수 |
-| `checkpoint`, `remaining`, `next_steps`, `decisions[{what,why}]` | | 마지막 체크포인트, 남은 일, 다음 단계, 자율 결정과 근거 |
+| `checkpoint`, `remaining`, `next_steps`, `decisions[{what,why}]` | | 마지막 체크포인트, 남은 일, 다음 단계, 자율 결정과 근거. 통합 운영 모델의 기술 판단은 `{at, by: "<세션>", model, what, why, verification, result}`로 남긴다([DECISION-AUTHORITY](../operations/DECISION-AUTHORITY.md) 8장) |
 | `metrics` | `{owner_questions, manual_interventions, usage?}` | 사용자 질문·개입 수, 사용량 측정 결과(실측/미측정과 출처) |
 | `updated_at` | ISO UTC | 10분 넘게 미래면 검사 실패 |
 

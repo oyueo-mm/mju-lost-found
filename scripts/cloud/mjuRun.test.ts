@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl } from "./managed/mju-run.mjs";
+import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl, recordLine, envSession, PR_BODY_FORBIDDEN } from "./managed/mju-run.mjs";
 import { writeAudit } from "./managed/permission-guard.mjs";
 
 const RUN = join(process.cwd(), "scripts/cloud/managed/mju-run.mjs");
@@ -343,12 +343,45 @@ describe("mju-run audit", () => {
   });
 });
 
+describe("mju-run record", () => {
+  const sha = "a".repeat(40);
+  const session = "session_01Verifier000001";
+  it("formats records the delegation parsers read back", async () => {
+    const { parseVerifyRecord, parseSecurity, parseDecision } = await import("../ci/delegation.mjs");
+    expect(parseVerifyRecord(recordLine("verify", { sha, session, risk: "high", result: "pass", blockers: "0", scope: "deep\nreview" }))).toMatchObject({ sha, risk: "high", result: "pass", session });
+    expect(parseSecurity(recordLine("security", { sha, session, result: "fail", blockers: "1", owner: "privacy", scope: "x" }))).toMatchObject({ owner: "privacy", blockers: 1, session });
+    expect(parseDecision(recordLine("decision", { sha, session, decision: "merge", owner: "none", model: "claude-opus-5-5", basis: "근거 요약" }))).toMatchObject({ decision: "merge", model: "claude-opus-5-5", session });
+  });
+  it("refuses bad values and an owner decision without a class", () => {
+    for (const [k, f] of [
+      ["verify", { sha: "abc", session, risk: "high", result: "pass", blockers: "0", scope: "x" }],
+      ["verify", { sha, session: "me", risk: "high", result: "pass", blockers: "0", scope: "x" }],
+      ["verify", { sha, session, risk: "high", result: "pass", blockers: "0", scope: " " }],
+      ["security", { sha, session, result: "pass", blockers: "0", owner: "everything", scope: "x" }],
+      ["decision", { sha, session, decision: "owner", owner: "none", model: "claude-opus-5-5", basis: "x" }],
+      ["decision", { sha, session, decision: "merge", owner: "none", model: "a b", basis: "x" }],
+      ["approve", { sha, session }],
+    ] as const) expect(() => recordLine(k, f as Record<string, string>), JSON.stringify(f)).toThrow();
+  });
+  it("takes the session from the cloud session environment", () => {
+    expect(envSession({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCdEfGhIjKlMn" })).toBe("session_01AbCdEfGhIjKlMn");
+    expect(envSession({ CLAUDE_CODE_REMOTE_SESSION_ID: "session_01AbCdEfGhIjKlMn" })).toBe("session_01AbCdEfGhIjKlMn");
+    expect(envSession({})).toBeNull();
+  });
+  it("refuses unknown flags and a missing PR number before any network call", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-run-record-"));
+    roots.push(root);
+    for (const a of [["verify"], ["verify", "--pr", "x"], ["verify", "--pr", "1", "--event", "APPROVE"], ["verify", "--pr"]]) expect(mju(root, "record", ...a).code, a.join(" ")).toBe(2);
+  });
+});
+
 describe("mju-run ci-rerun", () => {
   const repo = "oyueo-mm/mju-lost-found";
-  const ok = { repository: { full_name: repo }, head_repository: { full_name: repo }, path: ".github/workflows/ci.yml", head_branch: "claude/x", status: "completed", conclusion: "failure", run_attempt: 1 };
+  const head = "a".repeat(40);
+  const ok = { repository: { full_name: repo }, head_repository: { full_name: repo }, path: ".github/workflows/ci.yml", head_branch: "claude/x", status: "completed", conclusion: "failure", run_attempt: 1, head_sha: head };
   it("re-runs only this repository's failed CI on a claude/* branch, within the retry limit", () => {
-    expect(ciRerunRefusal(ok, repo)).toBeNull();
-    expect(ciRerunRefusal({ ...ok, conclusion: "cancelled", run_attempt: 2 }, repo)).toBeNull();
+    expect(ciRerunRefusal(ok, repo, head)).toBeNull();
+    expect(ciRerunRefusal({ ...ok, conclusion: "cancelled", run_attempt: 2 }, repo, head)).toBeNull();
     for (const bad of [
       { ...ok, path: ".github/workflows/deploy-preview.yml" },
       { ...ok, path: ".github/workflows/deploy-production.yml" },
@@ -362,12 +395,28 @@ describe("mju-run ci-rerun", () => {
       { ...ok, repository: { full_name: "someone/fork" } },
       { ...ok, head_repository: { full_name: "someone/fork" } },
       null,
-    ]) expect(ciRerunRefusal(bad, repo), JSON.stringify(bad)).not.toBeNull();
+    ]) expect(ciRerunRefusal(bad, repo, head), JSON.stringify(bad)).not.toBeNull();
+    // 옛 커밋의 실행(같은 concurrency group의 최신 실행을 취소할 수 있음)과 브랜치 끝을 모를 때는 거부
+    expect(ciRerunRefusal({ ...ok, head_sha: "b".repeat(40) }, repo, head)).not.toBeNull();
+    expect(ciRerunRefusal(ok, repo, null)).not.toBeNull();
     expect(repoFromRemoteUrl("https://github.com/oyueo-mm/mju-lost-found.git")).toBe(repo);
   });
   it("refuses a malformed run number before any network call", () => {
     const root = mkdtempSync(join(tmpdir(), "mju-run-rerun-"));
     roots.push(root);
     for (const a of [[], ["12a"], ["1", "2"]]) expect(mju(root, "ci-rerun", ...a).code).toBe(2);
+  });
+});
+
+// 2026-12-17 HARDENING: one command for a PR (base vercel, current claude/* branch), body from a file only.
+describe("mju-run pr-create", () => {
+  it("refuses delegation and approval markers in a PR body (records go through record / the App)", () => {
+    for (const t of ["MJU-FIND-VERIFY sha=x", "a\nMJU-FIND-DECISION decision=merge", "MJU-FIND-OWNER-APPROVED pr=1", "MJU-INTEGRITY clear run=1"]) expect(PR_BODY_FORBIDDEN.test(t), t).toBe(true);
+    expect(PR_BODY_FORBIDDEN.test("위임 체계 설명: 검증 기록은 PR 댓글로 남긴다")).toBe(false);
+  });
+  it("refuses bad arguments before any network call", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-run-pr-"));
+    roots.push(root);
+    for (const a of [[], ["--title", "x"], ["--body-file", "b.md"], ["--title", "x", "--body-file", "b.md", "--base", "main"]]) expect(mju(root, "pr-create", ...a).code, a.join(" ")).toBe(2);
   });
 });

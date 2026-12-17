@@ -17,14 +17,15 @@
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, lstatSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { realpathSync, existsSync, statSync, lstatSync, readlinkSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 const REPO = "oyueo-mm/mju-lost-found";
-const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
+// production: 릴리스 PR(소유자 병합)로만 바뀐다(2026-12-17 위임 체계 독립 검증 B2: 결정 없음 → 거부)
+const PROTECTED_BRANCHES = new Set(["vercel", "main", "production"]);
 
 // ── 셸 분해 ────────────────────────────────────────────────────────────────────────────────────────────────
 // 단순 명령 목록과 위험 신호(치환, 변수, 파일 리다이렉션, 해석 실패)를 돌려준다. 완전한 셸 파서는 아니며,
@@ -224,14 +225,16 @@ const OWNER_ONLY_ENDPOINTS = [
   [/(^|\/)(collaborators|invitations)(\/|$)/, "협업자 변경은 소유자가 한다"],
   [/\/actions\/permissions(\/|$)|\/actions\/oidc(\/|$)|^repos\/[^/]+\/[^/]+\/(hooks|keys|autolinks|transfer|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)(\/|$)/, "저장소 보안 설정 변경은 소유자가 한다"],
   [/^repos\/[^/]+\/[^/]+$/, "저장소 설정 변경·삭제는 소유자가 한다"],
-  [/\/git\/refs\/heads\/(vercel|main)$/, "vercel·main 참조 변경은 소유자가 한다"],
+  [/\/git\/refs\/heads\/(vercel|main|production)$/, "vercel·main·production 참조 변경은 소유자가 한다"],
+  // 2026-12-17 위임 체계 독립 검증 B2: 필수 상태(merge-guard·verify) 위조, 체크 실행 생성·변경은 사람·워크플로만 한다
+  [/(^|\/)(statuses|check-runs|check-suites)(\/|$)/, "커밋 상태·체크 실행은 워크플로가 쓴다(필수 상태 위조 방지)"],
   [/\/actions\/workflows\/(deploy-production|rollback-production)[^/]*\/(dispatches|enable|disable)$/, "Production 배포·롤백 워크플로 실행은 소유자가 한다"],
 ];
 const ASK_ENDPOINTS = [
   [/\/actions\/workflows\/[^/]+\/(dispatches|enable|disable)$|^repos\/[^/]+\/[^/]+\/dispatches$/, "워크플로 실행·설정은 확인이 필요하다"],
   [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음). claude/* CI 실패 재실행은 `mju-run ci-rerun <실행 번호>`로 확인 없이 한다"],
   [/\/ccr\/auto_merge$/, "자동 병합은 merge-watch.mjs enable(적격 검사 포함)로 켠다"],
-  [/\/git\/refs\//, "원격 참조 변경은 확인이 필요하다"],
+  [/\/git\/refs(\/|$)/, "원격 참조 만들기·변경은 확인이 필요하다"],
   [/^graphql$/, "GraphQL 변경 요청은 확인이 필요하다"],
 ];
 // 이 저장소에서 확인 없이 하는 일반 PR·이슈 작업(메서드, 경로 접미사)
@@ -300,6 +303,8 @@ export function classifyGhApi(args) {
   }
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
+  // 검증·보안·결정 기록(PR 댓글)을 지우면 이견이 사라진다(위임 체계 독립 검증 B2). 고칠 일은 새 댓글로 한다.
+  if (method === "DELETE" && /(^|\/)(issues|pulls)\/comments\/[^/]+$|(^|\/)comments\/[^/]+$/.test(endpoint)) return D("deny", "PR·이슈 댓글(검증·결정 기록)은 지우지 않는다. 바로잡을 내용은 새 댓글로 남긴다");
   if (/(^|\/)pulls\/[^/]+\/reviews$/.test(endpoint) && /^approve$/i.test(fields.event ?? "")) return D("deny", "리뷰 승인은 소유자가 한다");
   if (isRoutineDispatch(args)) return D("allow", "정책상 자율 처리하는 워크플로 실행(자동 병합 실행기·CI·Preview 배포)");
   for (const [re, why] of ASK_ENDPOINTS) if (re.test(endpoint)) return D("ask", why);
@@ -343,7 +348,8 @@ function currentBranch(cwd) {
   if (!cwd) return null;
   try {
     // 훅 입력의 cwd에서 현재 브랜치를 읽는다(읽기 전용).
-    return execFileSync(GIT_BIN, ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
+    // 가드 훅은 격리 밖에서 돈다: 저장소 설정이 명령을 실행하게 하는 fsmonitor는 끈다(rev-parse는 훅을 실행하지 않는다)
+    return execFileSync(GIT_BIN, ["-c", "core.fsmonitor=false", "rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
   } catch { return null; }
 }
 
@@ -448,7 +454,8 @@ export function classifyPrisma(args) {
 export function classifyScript(script, args) {
   const s = script.replace(/^\.\//, "");
   const has = (f) => args.includes(f);
-  if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
+  // production 인자 위치·--prod·--target production 어느 형태든 Production으로 본다(위임 체계 독립 검증 B2)
+  if (s === "scripts/deployments/deploy.mjs") return args.some((a, i) => a === "production" || /^--prod(uction)?$/.test(a) || /^--target=production$/.test(a) || (a === "--target" && args[i + 1] === "production")) ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
   // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
@@ -475,7 +482,7 @@ const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mj
 // ── 쓰기 대상·읽기 대상 경로 ─────────────────────────────────────────────────────────────────────────────────
 // 허용 규칙(cp·mv·echo 리다이렉션 등)으로 쓰기가 열려 있어도, 확인이 필요한 경로(Edit 규칙의 ask와 같은 곳)와
 // 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
-const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i];
+const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i, /^\/etc\/mju(\/|$)/, /^\/run\/mju(\/|$)/];
 const AUDIT_PATH_RE = /(^|[\\/])mju-guard([\\/]|$)/i;
 const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run"]);
 const PROTECTED_PATHS = [
@@ -509,6 +516,8 @@ function classifyGlobWrite(target, cwd) {
       const r = classifyWriteTarget(p, cwd, true);
       if (r.decision === "deny" || r.decision === "ask") return D(r.decision, `${r.reason} (와일드카드가 ${h} 를 가리킴)`);
     }
+    // 보호 경로의 조상(`rm -rf pris*`, 저장소 루트의 `rm -rf *`)도 확인한다(#96 독립 재검증 비차단: `prisma/*`는 ask인데 조상은 무판정이었다).
+    if (isAncestorOfProtected(nativePath(real))) return D("ask", `보호 경로를 담은 폴더 쓰기는 확인이 필요하다 (와일드카드가 ${h} 를 가리킴)`);
   }
   return NONE;
 }
@@ -1051,12 +1060,22 @@ function toolPath(p) {
   if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
   return nativePath(p);
 }
-function realish(p) {
+function realish(p, depth = 0) {
   // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
   let cur = p; const rest = [];
   for (let k = 0; k < 64; k++) {
     // Windows는 native realpath(긴 이름·실제 대소문자로 풂, 8.3 이름 포함)
     try { const r = process.platform === "win32" ? realpathSync.native(cur) : realpathSync(cur); return rest.length ? P.join(r, ...rest.reverse()) : r; } catch { /* 없음 */ }
+    // 매달린 링크(대상이 아직 없음): 쓰기는 링크를 따라 대상을 만든다(#96 독립 재검증 기존 결함: `echo x > tmp/c.log`가
+    // `../.claude/new.json`을 가리켜도 허용됐다). 링크 값을 따라 다시 푼다(순환은 깊이로 막고, 막히면 판정 불가로 원래 경로가 아닌 값을 준다).
+    try {
+      if (lstatSync(cur).isSymbolicLink()) {
+        if (depth >= 16) return "\0unresolvable-link";
+        const t = readlinkSync(cur);
+        const r = realish(P.resolve(P.dirname(cur), t), depth + 1);
+        return rest.length ? P.join(r, ...rest.reverse()) : r;
+      }
+    } catch { /* 없음 */ }
     const parent = P.dirname(cur);
     if (parent === cur) return p;
     rest.push(P.basename(cur)); cur = parent;
@@ -1074,6 +1093,9 @@ export function workRoots() {
   return rootsCache;
 }
 export function _setRootsForTest(roots) { rootsCache = roots; }
+// 시험용: 시스템 임시 폴더 목록을 바꾼다(시험 저장소가 /tmp 안에 있어도 "저장소 안 임시 폴더" 판정을 시험할 수 있게). null이면 기본.
+let tempRootsOverride = null;
+export function _setTempRootsForTest(roots) { tempRootsOverride = roots; }
 const inside = (p, r) => p === r || p.startsWith(r.endsWith(P.sep) ? r : r + P.sep);
 const inRoots = (p) => workRoots().some((r) => inside(p, r));
 const parts = (p) => p.split(/[\\/]+/).filter(Boolean);
@@ -1393,6 +1415,43 @@ function copyMove(c, o, kind) {
   return true;
 }
 SIMPLE.cp = { s: "rRapfnvuLPHxT", sv: "t", l: ["recursive", "archive", "force", "no-clobber", "verbose", "update", "dereference", "no-dereference", "one-file-system", "no-target-directory"], lv: ["target-directory"], lo: ["preserve"], run: (c, o) => copyMove(c, o, "cp") };
+// 임시 파일 정리(2026-12-16 소유자 지시 "임시 파일 정리는 승인 없이", #96 독립 재검증 비차단 1): rm은 대상이 모두 임시 위치일 때만
+// 허용한다. 임시 위치는 고정 목록이다(.gitignore처럼 에이전트가 바꿀 수 있는 파일로 정하지 않는다):
+//   · 시스템 임시 폴더(os.tmpdir(), /tmp) 안(그 폴더 자체는 아님)
+//   · git 저장소 최상위의 임시·생성물 폴더(TEMP_DIRS) 안이면서 그 경로에 git이 추적하는 파일이 없을 때
+// 대상 경로의 부모는 실제 경로로 풀어 본다(링크 폴더를 거쳐 다른 곳을 지우지 못하게). rm은 마지막 링크 자체만 지우고 따라가지 않는다.
+// 보호 경로·작업 루트 밖은 다른 쓰기와 같이 checkWrite가 거른다. 그 밖(추적 파일·일반 폴더)은 판정 없음(분류기·사람).
+const TEMP_DIRS = ["tmp", ".tmp", ".next", "coverage", ".e2e-artifacts", "test-results", "playwright-report", "blob-report", ".vitest", ".turbo"];
+const RM_MAX_TARGETS = 500;
+function realParent(abs) {
+  const base = P.basename(abs);
+  if (!base || base === "." || base === "..") return null;
+  try { return P.join(realpathSync(P.dirname(abs)), base); } catch { return null; }
+}
+function isTempTarget(abs, raw = "") {
+  // 끝에 `/`가 붙으면(`rm -rf link/`) rm은 링크를 따라가 대상 폴더의 내용을 지운다(실측) → 전체 경로를 실제 경로로 푼다.
+  let rp;
+  if (/[\\/]\.?$/.test(raw)) { try { rp = realpathSync(abs); } catch { return false; } } else rp = realParent(abs);
+  if (!rp) return false;
+  for (const t of new Set((tempRootsOverride ?? ["/tmp", tmpdir()]).flatMap((x) => { try { return [P.resolve(x), realpathSync(x)]; } catch { return [P.resolve(x)]; } }))) {
+    if (rp !== t && inside(rp, t)) return true;
+  }
+  let top;
+  try { top = realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: P.dirname(rp), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim()); } catch { return false; }
+  if (!inRoots(top)) return false;
+  const rel = P.relative(top, rp).split(P.sep).join("/");
+  if (!rel || rel.startsWith("..") || !TEMP_DIRS.some((d) => rel === d || rel.startsWith(`${d}/`))) return false;
+  try { return execFileSync(GIT_BIN, ["ls-files", "-z", "--", rel], { cwd: top, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }) === ""; } catch { return false; }
+}
+SIMPLE.rm = { s: "frRvd", l: ["force", "recursive", "verbose", "dir"], run: (c, o) => {
+  if (!o.pos.length || o.pos.length > RM_MAX_TARGETS) return false;
+  for (const p of o.pos) {
+    const abs = c.abs(p);
+    if (!isTempTarget(abs, p)) return false;
+    c.writes.push([abs, "rm"]);
+  }
+  return true;
+} };
 SIMPLE.mv = { s: "fnvuT", sv: "t", l: ["force", "no-clobber", "verbose", "update", "no-target-directory"], lv: ["target-directory"], run: (c, o) => copyMove(c, o, "mv") };
 
 // grep 계열·rg·sed·jq
@@ -1848,6 +1907,7 @@ function bootstrapArgsOk(a, c) {
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
+const MJU_RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function mjuRunArgsOk(a, c) {
   // 읽기 검사(c.reads)를 할 수 없으면 허용하지 않는다(2026-12-12 독립 검증: -F .env 가 커밋 메시지로 새던 문제).
   if (!c) return false;
@@ -1877,6 +1937,28 @@ function mjuRunArgsOk(a, c) {
       return false;
     }
     return true;
+  }
+  // 위임 체계 기록 게시(2026-12-17): 실행기가 현재 head·이 세션·구현 세션 여부·형식·비밀값을 확인하고 이 저장소 PR 댓글 하나만 쓴다.
+  if (sub === "record") {
+    const [kind, ...fl] = rest;
+    if (!["verify", "security", "decision"].includes(kind) || fl.length % 2 !== 0) return false;
+    for (let k = 0; k < fl.length; k += 2) {
+      if (!MJU_RECORD_FLAGS.has(fl[k])) return false;
+      if (fl[k] === "--details-file") c.reads.push([c.abs(fl[k + 1]), "mju-run record --details-file"]);
+    }
+    return true;
+  }
+  // PR 만들기(2026-12-17 코디네이터 사례 2: 명령 치환 체인이 확인 창): 실행기가 현재 claude/* 브랜치가 원격과 같은지 확인하고
+  // vercel 대상 PR 하나를 만든 뒤 소유자 지정·리뷰 요청(실패해도 계속). 본문 파일은 비밀값·개인정보·위임 기록 표식 검사.
+  if (sub === "pr-create") {
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      if (x === "--draft") continue;
+      if (x === "--title") { if (!rest[++k]) return false; continue; }
+      if (x === "--body-file") { const f = rest[++k]; if (!f) return false; c.reads.push([c.abs(f), "mju-run pr-create --body-file"]); continue; }
+      return false;
+    }
+    return rest.includes("--title") && rest.includes("--body-file");
   }
   if (sub === "migration-new") {
     const [name, flag, file, ...more] = rest;
@@ -1965,6 +2047,10 @@ function npxRun(c, args) {
   }
 }
 const BASH_SCRIPTS = { "scripts/ci/verify.sh": (a) => a.every((x) => ["--skip-install", "--skip-build"].includes(x)), "scripts/cloud/session-start.sh": (a) => a.length === 0 };
+// 이 가드가 (인자 조건만 맞으면) 확인 없이 실행하는 저장소 스크립트. 위임 체계(scripts/ci/delegation.mjs)는 이 파일들과 그
+// import를 예약(소유자 병합)으로 두고, scripts/ci/boundary.test.ts가 이 목록과 예약 목록이 어긋나지 않는지 시험한다
+// (2026-12-17 위임 체계 재검증 차단 2: 내용과 무관하게 무확인 실행되는 코드가 위임 병합되면 자기 우회 경로가 된다).
+export const AUTO_RUN_SCRIPTS = Object.freeze([...Object.keys(NODE_SCRIPTS), ...Object.keys(BASH_SCRIPTS)]);
 function bashRun(c, args) {
   if (!args.length || args[0].startsWith("-")) return false;
   const key = repoScript(c, args[0], BASH_SCRIPTS);
@@ -2898,11 +2984,20 @@ function judge(req) {
   else out.permissionDecisionReason = `MJU-GUARD ${r.decision}: ${r.reason}`;
   return { hookSpecificOutput: out };
 }
+// 세션 격리의 네트워크 중개자(HARDENING.md)가 죽었으면 다시 띄운다. 가드 훅은 관리 설정의 고정 명령이라 격리 밖에서 돈다
+// (mju-shell.sh). 확인은 pid 파일 하나라 싸다. 실패해도 판정에는 영향이 없다(중개자가 없으면 격리 안의 네트워크 명령만 실패).
+export function ensureBroker() {
+  const broker = "/opt/mju/mju-broker.mjs";
+  if (process.platform !== "linux" || process.env.MJU_SANDBOXED || !existsSync(broker) || existsSync("/etc/mju/sandbox-off")) return;
+  try { const pid = Number(readFileSync("/run/mju/broker.pid", "utf8")); if (pid > 0) { process.kill(pid, 0); if (existsSync("/run/mju/broker.sock")) return; } } catch { /* 다시 띄운다 */ }
+  try { spawnSync(process.execPath, [broker, "ensure"], { stdio: "ignore", timeout: 4000 }); } catch { /* 무시 */ }
+}
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   let req;
   try { req = JSON.parse(input); } catch { return; }
+  if (req?.hook_event_name === "PreToolUse" && req?.tool_name === "Bash") ensureBroker();
   const res = hookResponse(req);
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
   // 감사 기록은 판정을 내보낸 뒤에 남긴다(실패해도 판정은 그대로). 등록 프로젝트 밖(PC의 다른 프로젝트)은 남기지 않는다.

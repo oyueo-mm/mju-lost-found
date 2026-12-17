@@ -1,0 +1,120 @@
+# Owner approval (docs/operations/HARDENING.md, scripts/ci/owner-approval.mjs).
+#
+# Replaces the owner's former admin bypass. After the hardening setup no identity (the owner's included) can merge into
+# vercel or production without the auto-merge App's `merge-guard` status. When a PR is the owner's to merge, the
+# executor (auto-merge.yml) requests this workflow once per PR head; it stops at environment `owner-approval` (required
+# reviewer: the owner, no admin bypass, deployment branch vercel) and GitHub notifies the owner ("Review deployments").
+# Approving in GitHub web or mobile lets the App record the approval for exactly that head (merge), merge a release into
+# production (release), or lift an integrity freeze (clear). Rejecting, or a new head, ends the request.
+#
+# Trust: NO PR code runs here. Only vercel's copy of this file and of scripts/ci runs (dispatch on vercel only), with no
+# credentials in the checkout and no npm. Inputs pass through the environment and are validated (owner-approval.mjs).
+# The App key is only in environment automerge (deployment branch vercel) and only the last job, after the approval,
+# uses it. A session cannot approve: the cloud proxy refuses Actions approval paths, the session broker refuses
+# pending_deployments, and the required reviewer is the owner.
+name: Owner approval
+run-name: "소유자 승인 ${{ inputs.kind }} #${{ inputs.pr }}@${{ inputs.sha }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "merge | release | clear"
+        required: true
+        type: choice
+        options: [merge, release, clear]
+      pr:
+        description: "PR number (clear: integrity issue number)"
+        required: true
+        type: string
+      sha:
+        description: "PR head SHA (merge, release)"
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/vercel' && vars.MJU_GUARD_SOURCE == 'app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: What the owner approves (still valid?)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          INPUT_KIND: ${{ inputs.kind }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_SHA: ${{ inputs.sha }}
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+        run: node scripts/ci/owner-approval.mjs review
+
+  approve:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: owner-approval
+    permissions: {}
+    steps:
+      - name: Approved by the owner in environment owner-approval
+        run: echo "approved"
+
+  apply:
+    needs: approve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: automerge
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      issues: read
+      actions: write # start the executor once the approval is recorded
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Auto-merge App token (approval record, release merge)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MJU_AUTOMERGE_CLIENT_ID }}
+          private-key: ${{ secrets.MJU_AUTOMERGE_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-statuses: write
+          permission-issues: write
+      - name: Record the approval (re-checked first)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MJU_MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          INPUT_KIND: ${{ inputs.kind }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_SHA: ${{ inputs.sha }}
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+        run: node scripts/ci/owner-approval.mjs apply

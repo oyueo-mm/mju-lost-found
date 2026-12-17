@@ -35,8 +35,10 @@
 PR 댓글 한 줄(클라우드 세션은 소유자 계정으로 댓글을 쓰므로 `OWNER`로 인정된다):
 
 ```
-MJU-FIND-VERIFY sha=<40자리 HEAD> risk=<low|medium|high> result=pass blockers=0 scope=<검증_범위>
+MJU-FIND-VERIFY sha=<40자리 HEAD> risk=<low|medium|high> result=pass blockers=0 session=<검증 세션 ID> scope=<검증_범위>
 ```
+
+- 2026-12-17부터 `session=`(검증 스레드의 세션 ID)을 적는다. 구현 세션(커밋 `Claude-Session:` 트레일러)의 기록은 자기 검증으로 보류되고, 위임 병합에는 세션이 적힌 high 기록, 보안 검토 `MJU-FIND-SECURITY`, 운영 결정 `MJU-FIND-DECISION`이 함께 필요하다. 같은 HEAD에서 기록이 엇갈리면 재검증 또는 두 세션 tie-break 전까지 보류된다([DECISION-AUTHORITY.md](DECISION-AUTHORITY.md) 4·5장).
 
 - 구현과 검증은 다른 스레드가 한다. 검증자는 구현 보고서만 믿지 않고 대상 SHA의 코드·CI·재현으로 확인한다.
 - CI가 이미 수행한 같은 시험을 이유 없이 전부 반복하지 않는다. 검증자는 설계, 경계 조건, 재현, 보안, 요구사항 충족을 추가로 본다.

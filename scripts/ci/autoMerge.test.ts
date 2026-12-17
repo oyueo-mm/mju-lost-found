@@ -2,7 +2,7 @@
 // Pure functions only: no network, no gh.
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
-import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge } from "./merge-guard.mjs";
+import { guardDecision, ownerMergeReasons, automationArmed, stalledAutoMerge, dependentPrs, sameGuardStatus } from "./merge-guard.mjs";
 import { enableCandidates } from "./merge-watch.mjs";
 import { findVerification, parseVerification } from "./verification.mjs";
 import { judge, parseBump, compareVersions, actionPins } from "./dependabot-cleanup.mjs";
@@ -122,6 +122,34 @@ describe("stalled auto-merge re-check (scheduled merge-guard)", () => {
     expect(stalledAutoMerge([], now)).toEqual([]);
     expect(stalledAutoMerge(null as unknown as [], now)).toEqual([]);
     expect(stalledAutoMerge([pr(7, { updated_at: undefined })], now)).toEqual([]);
+  });
+});
+
+describe("dependent PR re-check after a prerequisite merges (merge-guard --dependents)", () => {
+  const now = Date.parse("2026-12-16T06:30:00Z");
+  const pr = (number: number, body: string | null, extra: object = {}) => ({
+    number, body, state: "open", draft: false, base: { ref: "vercel" }, auto_merge: null, updated_at: "2026-12-16T05:00:00Z", ...extra,
+  });
+  it("on a vercel push: every open, non-draft vercel PR that names a prerequisite, auto-merge on or off", () => {
+    expect(dependentPrs([
+      pr(105, "변경\n\nDepends-on: #104"),
+      pr(115, "Depends-on: #113", { auto_merge: { merge_method: "merge" } }),
+      pr(1, "no prerequisite"),
+      pr(2, null),
+      pr(3, "Depends-on: #3"),
+      pr(4, "Depends-on: #104", { draft: true }),
+      pr(5, "Depends-on: #104", { base: { ref: "main" } }),
+      pr(6, "Depends-on: #104", { state: "closed" }),
+      pr(7, "선행 PR: #104"),
+    ])).toEqual([105, 115, 7]);
+  });
+  it("scheduled: only those quiet for 20 minutes", () => {
+    expect(dependentPrs([
+      pr(105, "Depends-on: #104"),
+      pr(8, "Depends-on: #104", { updated_at: "2026-12-16T06:20:00Z" }),
+      pr(9, "Depends-on: #104", { updated_at: undefined }),
+    ], now)).toEqual([105]);
+    expect(dependentPrs(null as unknown as [], now)).toEqual([]);
   });
 });
 
@@ -323,6 +351,21 @@ describe("merge-guard runtime: what it writes, where, and when (threat checks)",
     const t = setup();
     await run(t, false);
     expect(t.calls).toEqual([]);
+  });
+  it("dependent re-checks skip an unchanged status (1,000 statuses per commit) but post a changed one", async () => {
+    const t = setup();
+    const posted: { state: string; description: string }[] = [];
+    await guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => [], retryDelayMs: 0, write: { ...t.write, postGuardStatus: (_r: string, _s: string, s: { state: string; description: string }) => posted.push(s) } });
+    const cur = { context: "merge-guard", state: posted[0].state, description: posted[0].description, creator: { login: "github-actions[bot]" } };
+    const quiet = (statuses: unknown[]) => guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => statuses, write: t.write, retryDelayMs: 0, skipUnchanged: true });
+    expect(await quiet([cur, { context: "merge-guard", state: "pending", description: "older" }])).toMatch(/unchanged, not re-posted/);
+    expect(t.calls).toEqual([]);
+    await quiet([{ ...cur, state: "pending" }]);
+    await quiet([{ ...cur, context: "other" }]);
+    await quiet([{ ...cur, creator: { login: "someone" } }]); // another writer's status is overwritten
+    await guardOne(REPO, 11, { apply: true, loadPr: t.loadPr, ghGetAsync: async () => { throw new Error("502"); }, write: t.write, retryDelayMs: 0, skipUnchanged: true });
+    expect(t.calls).toEqual(["status a success", "status a success", "status a success", "status a success"]);
+    expect(sameGuardStatus(null as unknown as [], cur)).toBe(false);
   });
   it("fork PRs are never written to (required status stays missing)", async () => {
     const t = setup({ head: { sha: SHA, repo: { full_name: "someone/fork" } } });

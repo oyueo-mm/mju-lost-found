@@ -63,6 +63,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          # technical decision delegation (docs/operations/DECISION-AUTHORITY.md): on unless the owner sets it to off
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
         run: node scripts/ci/merge-executor.mjs
 
   apply:
@@ -73,7 +79,8 @@ jobs:
     if: >-
       vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' &&
       (github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && github.triggering_actor == github.repository_owner) ||
+      (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner ||
+      (vars.MJU_GUARD_SOURCE == 'app' && github.triggering_actor == 'github-actions[bot]'))) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       (github.event.workflow_run.name == 'Merge guard' || github.event.workflow_run.event == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel'))))
@@ -86,7 +93,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # notices (PR comments)
-      actions: write # merge-test dispatch of ci.yml, re-run of a cancelled/timed-out first CI attempt
+      actions: write # merge-test dispatch of ci.yml, re-run of a cancelled/timed-out first CI attempt, owner approval request
       checks: read
       statuses: read
       issues: read
@@ -108,6 +115,10 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
+          # hardening (docs/operations/HARDENING.md): the App also posts the required merge-guard status (the ruleset
+          # requires it from this App's integration id; a GITHUB_TOKEN status could come from any pushed workflow).
+          # Empty until the owner's setup switches MJU_GUARD_SOURCE to app (an empty input requests nothing).
+          permission-statuses: ${{ vars.MJU_GUARD_SOURCE == 'app' && 'write' || '' }}
 
       - name: Merge eligible PRs (scripts/ci/merge-executor.mjs)
         env:
@@ -115,5 +126,11 @@ jobs:
           MJU_MERGE_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           MJU_AUTOMERGE: ${{ vars.MJU_AUTOMERGE }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
         run: node scripts/ci/merge-executor.mjs --apply

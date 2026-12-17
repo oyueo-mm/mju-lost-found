@@ -57,5 +57,12 @@ if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
   exit 1
 fi
 run "unit tests" npx --no-install vitest run --maxWorkers=2
+# Session sandbox (docs/operations/HARDENING.md 2장): no network, and `next build` needs it (next/font/google and the
+# model download; Turbopack's next/font has no offline mode, measured 2026-12-17). The build is left to CI's required
+# `verify` and said so, never reported as passed.
+if [ "$build" = 1 ] && [ "${MJU_SANDBOXED:-}" = 1 ]; then
+  echo "skipped: build (session sandbox has no network: CI verify runs the build)"
+  build=0
+fi
 if [ "$build" = 1 ]; then run "build" npm run build; fi
 echo "verify.sh: all checks passed"

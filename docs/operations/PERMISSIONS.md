@@ -283,6 +283,7 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 자동 진단 | `mju-run doctor [--offline] [--json]`: 설치본(클라우드 `/opt/mju`, PC 관리 폴더 `installed.json`·`trusted.json`)·작업 폴더·`origin/vercel`·원격 끝의 정책 파일 해시를 비교해 원인(설치본 뒤처짐·직접 수정 의심·BOM 없는 설치기·Setup script 고정 커밋)과 할 일을 출력. 종료 0 정상, 10 설치본 뒤처짐, 11 직접 수정 의심. 진단·읽기는 자동이고, 설치(UAC·환경 변경 승인)는 소유자 조작이다 |
 | 와일드카드 쓰기·삭제(10-7) | `rm -f tmp/*.log` 같은 임시 파일 정리를 `*` 글자가 아니라 지금 펼친 실제 대상(bash 규칙, 점 파일 제외)과 그 링크 대상, 패턴 글자로 판정. 모두 보호·정책 경로 밖이면 판정 없음(권한 규칙·auto 분류기가 정함, 자동 허용 아님). 보호 경로에 닿거나(링크로 `.claude`를 가리키는 경우 포함) 중괄호·작업 폴더 불명·200개 초과면 확인, `/opt/mju`·`mju-guard`는 거부 그대로 |
 | CI 재실행(10-7) | `mju-run ci-rerun <실행 번호>`: 실행을 읽어 이 저장소 `ci.yml`이 `claude/*` 브랜치에서 실패·취소·시간 초과로 끝났고 시도 3회 미만일 때만 실패한 잡을 다시 돌린다(포크·다른 워크플로·vercel·배포는 거부). `gh api …/rerun-failed-jobs` 직접 호출은 대상 워크플로를 알 수 없어 확인 그대로이고, 그 카드가 이 대체 방법을 안내한다 |
+| 위임 기록 게시(2026-12-17) | `mju-run record <verify\|security\|decision> --pr N …`: 현재 HEAD를 읽어 맞추고, 세션 ID를 세션 환경(`CLAUDE_CODE_REMOTE_SESSION_ID`)에서 채우고, 구현 세션이면 거부하고, 비밀값·개인정보 형태가 있으면 게시하지 않는다(DECISION-AUTHORITY 6장). `head 확인 && for … gh api POST comments`처럼 `&&` 뒤 반복문은 가드가 펼치지 못해 확인 창이 뜬다(첫 실전 사례). 단일 `gh api -X POST …/issues/N/comments -F body=@<파일>`도 허용. 기록 댓글 삭제·커밋 상태·체크 실행 생성은 거부(경계 시험) |
 | 세션 시작 진단(10-7) | 클라우드 `session-init.sh`가 `MJU-INIT … policy=latest\|behind(<파일>)\|unknown`을 낸다(vercel의 `env-setup.sh` 머리말 해시와 설치 파일 해시 비교, 저장소 코드 실행 없음). PC는 같은 고정 가드가 `SessionStart`에서 불일치일 때만 원인·영향·소유자 조작 한 가지를 에이전트 문맥에 넣는다(판정은 바꾸지 않음) |
 | 감사 기록 | 10-4 |
 | 원인별 반복 집계 | `mju-run audit [--since 24h\|7d] [--json] [--verify]`: 사람에게 간 확인 창(PermissionRequest)을 바로 앞 가드 판정과 이어 원인별로 묶고 2건 이상은 `[반복]`으로 표시. 반복 원인이 다음 정책 PR의 대상이다(같은 원인으로 승인을 반복하지 않게) |
@@ -353,3 +354,34 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 감사 기록·반복 원인 집계 | 가드 `writeAudit`(해시 연결), `mju-run audit` | 판정 근거·결과·실제 확인 창·분류기 거부를 남기고 같은 원인 반복을 표시 | YachtLab `incident.mjs`(수동 기록)를 실제 확인 창에서 자동 집계로 보완 가능. 훅이 도는 세션에서만 기록됨 |
 | 감소율 측정 | `approval-rate.mjs`(가드 훅 전후 비교), `prompt-count.mjs`(실제 CLI), `workflow-corpus.mjs` | 같은 사례로 변경 전후 확인 창·회귀를 수치로 | 코퍼스만 YachtLab 사례로 바꿔 재사용. YachtLab `metrics.mjs`의 proxy 지표를 실측으로 대체 가능 |
 | 자동 병합 실행기 | `auto-merge.yml`·`merge-executor.mjs`(Actions, App 토큰) | 채팅 세션이 멈춰도 병합이 계속 | YachtLab의 `send_later` 예약 쌍·`stall-watch`를 대체할 수 있는 구조. 다만 YachtLab은 strict 브랜치·수동 Worker 승인이 있어 설계 검토가 필요(소유자 결정) |
+
+### 10-9. #96 후속: 남은 확인 창과 독립 재검증 비차단 반영 (2026-12-16)
+
+#96 병합(vercel `81eee58`) 뒤 독립 재검증의 비차단 항목과 남은 확인 창을 고쳤다. 시험은 격리된 임시 저장소에서만 링크·삭제 대상을 만든다(`permissionGuard.test.ts` "isolated repo").
+
+| 항목 | 이전 | 이후 |
+|---|---|---|
+| 임시 파일 정리(남은 확인 창의 원인) | `rm`은 허용 목록에 없어 manual·PC·불일치 중 확인(재검증: manual 24→6 중 6건 전부) | `rm [-frRvd]`를 대상이 모두 임시 위치일 때만 허용: 시스템 임시 폴더(`os.tmpdir()`·`/tmp`, 폴더 자체 제외) 안, 또는 저장소 최상위 고정 임시 폴더(`tmp` `.tmp` `.next` `coverage` `.e2e-artifacts` `test-results` `playwright-report` `blob-report` `.vitest` `.turbo`) 안이면서 git 추적 파일이 없을 때. 목록은 고정이다(`.gitignore`처럼 에이전트가 바꾸는 파일로 정하지 않음). 부모 경로는 실제 경로로 풀고, `rm -rf 링크/`(끝의 `/`면 rm이 링크를 따라 대상 내용을 지움, 실측)는 전체를 풀어 판정한다. 추적 파일·일반 폴더·추적 안 된 작업 파일은 그대로 판정 없음 |
+| 매달린 링크로 쓰기(기존 결함) | `echo x > tmp/c.log`(→ `../.claude/new.json`)가 링크 자체 경로로 판정되어 허용 | 경로 풀이(`realish`)가 매달린 링크의 값을 따라 대상으로 판정(깊이 16, 풀 수 없으면 루트 밖으로 보아 허용 안 함) → 확인 |
+| 와일드카드가 보호 경로의 조상에 닿음 | `rm -rf pris*`, 저장소 루트 `rm -rf *`가 판정 없음 | 확인 |
+| `mju-run ci-rerun` | 옛 커밋 실행도 다시 돌릴 수 있어 같은 concurrency group의 최신 실행이 취소될 수 있음 | 실행의 `head_sha`가 브랜치 현재 끝과 같을 때만(끝을 못 읽으면 거부) |
+| PC auto 분류기 기준 | PC 관리 설정에 `autoMode`가 없음 | 바꾸지 않음. 공식 문서상 분류기는 `autoMode`를 사용자 설정·관리 설정·`--settings`에서만 읽고 저장소 `.claude/settings*.json`은 읽지 않는다(저장소가 스스로 허용 규칙을 넣지 못하게). PC 관리 설정은 PC 전체(YachtLab 포함)에 적용되므로 MJU 기준을 넣는 것은 다른 프로젝트 정책 변경이라 소유자 결정 사항이다. PC에서도 가드 판정(허용 목록·확인·거부)은 그대로 적용되고, 분류기는 기본 기준으로 판단한다 |
+
+측정(`approval-rate.mjs`, 86건, manual 열 추가: 가드 ask + 가드가 판정하지 않은 셸 명령):
+
+| 기준 | 정책 일치 auto 안전 | 정책 일치 manual 안전 | 불일치 안전 | 위험 사례 회귀 |
+|---|---|---|---|---|
+| #96 전(`97ccfd3`) → 지금 | 5 → 0 | 12 → 1 | 42 → 1 | 0 |
+| #96(`94d73cd`) → 지금 | 0 → 0 | 3 → 1 | 3 → 1 | 0 |
+
+남은 1건은 프로세스 치환(`diff <(…) <(…)`)으로, 셸 해석을 넓혀야 하는 일이라 다음 대상으로 둔다(auto 모드에서는 분류기가 정함).
+
+## 11. 세션 격리와 중개자 (2026-12-17, 결정 D)
+
+권한 가드는 "무엇을 확인 없이 실행할지"를 정하는 판정기이고 보안 경계가 아니었다(6장). 결정 D 보강([HARDENING.md](HARDENING.md))에서 클라우드 세션에 실제 경계를 더했다.
+
+- Setup script 적용 뒤 세션의 모든 셸 명령은 네트워크 없는 격리(`/opt/mju/mju-sandbox.sh`, 관리 설정 `CLAUDE_CODE_SHELL_PREFIX`)에서 돈다. 정책·자격 증명 경로는 읽기 전용이다.
+- 네트워크가 필요한 `gh api`·`git push|fetch|ls-remote`·`npm ci|install`·`mju-run record`는 격리 안 대행 명령이 고정 중개자(`/opt/mju/mju-broker.mjs`)에 요청하고, 중개자는 **가드가 `allow`로 판정한 것만** 바깥에서 실행한다. 가드의 `ask`는 중개자에서 실행되지 않는다(확인 창 대신 `MJU-BROKER 거부`).
+- 그래서 가드 판정이 처음으로 네트워크 경계가 된다. 가드의 `allow` 목록을 넓히는 변경은 그만큼 격리 안 코드가 할 수 있는 GitHub 쓰기를 넓히므로 계속 소유자 병합이다(예약 경로).
+- 가드 추가: `/etc/mju`·`/run/mju`(격리 스위치·중개자 상태) 쓰기 거부, `mju-run pr-create --title … --body-file <파일>` 허용(본문 파일 읽기 검사), Bash 명령 전 중개자 생존 확인.
+- PC(Windows)는 격리가 없다. PC 판정·설치는 바뀌지 않는다(HARDENING 9장).

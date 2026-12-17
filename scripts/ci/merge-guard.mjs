@@ -22,8 +22,9 @@
  * no status means the required check is missing, which blocks the merge (fail-closed).
  */
 import { appendFileSync } from "node:fs";
-import { evaluate } from "./merge-readiness.mjs";
+import { dependsOn, evaluate } from "./merge-readiness.mjs";
 import { auditWorkflow, WORKFLOW_DIR } from "./workflow-audit.mjs";
+import { delegationOn, describeDelegation, evaluateDelegation, loadDelegationInput, manifestIssues, privacyReviewReasons, requiredAttests, reservedReasons, splitOwnerReasons } from "./delegation.mjs";
 
 /**
  * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
@@ -37,7 +38,7 @@ export const AUTO_AUTHORS = new Set(["oyueo-mm"]);
 export const OWNER_MERGE_PATHS = [
   /^(AGENTS|CLAUDE)\.md$/,
   /^docs\/CI_CD\.md$/,
-  /^docs\/operations\/(DELIVERY-POLICY|AI-RESOURCE-POLICY|TOKEN-EFFICIENCY|AUTO-MERGE|PREVIEW-ISOLATION)\.md$/,
+  /^docs\/operations\/(DELIVERY-POLICY|AI-RESOURCE-POLICY|TOKEN-EFFICIENCY|AUTO-MERGE|PREVIEW-ISOLATION|DECISION-AUTHORITY)\.md$/,
 ];
 
 /**
@@ -277,15 +278,27 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null, 
   const auditedOk = (p) => WORKFLOW_DIR.test(p) && Array.isArray(workflows) && !workflows.some((w) => String(w).endsWith(`:${p}`) || /:unreadable:/.test(String(w)));
   if (Array.isArray(workflows)) reasons.push(...workflows);
   reasons.push(...irreversibleDataChanges(files));
+  const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)) && !auditedOk(p));
+  const infraReason = () => `high:infra:${infra[0]}${infra.length > 1 ? `+${infra.length - 1}` : ""}`;
   if (readiness.risk === "high") {
     if (!isolation) reasons.push("high");
     else {
-      const infra = names.filter((p) => INFRA_PATHS.some((re) => re.test(p)) && !auditedOk(p));
       const partial = !names.length || (readiness.riskReasons ?? []).some((r) => /개만 읽음/.test(String(r)));
       if (partial) reasons.push("high:file-list-incomplete");
-      else if (infra.length) reasons.push(`high:infra:${infra[0]}${infra.length > 1 ? `+${infra.length - 1}` : ""}`);
+      else if (infra.length) reasons.push(infraReason());
     }
+  } else if (infra.length) {
+    // 2026-12-17 (DECISION-AUTHORITY.md): an infrastructure path is never an ordinary merge, whatever pr-risk says
+    // (scripts/dev|context changes were classified medium and needed nothing beyond a medium verification).
+    reasons.push(infraReason());
   }
+  // Reserved paths outside the lists above (delegation.mjs RESERVED_PATHS: test gate config, DB TLS...): the owner's
+  // merge whatever the risk.
+  const listed = (p) => [...INFRA_PATHS, ...OWNER_MERGE_PATHS].some((re) => re.test(p));
+  reasons.push(...reservedReasons(files).filter((r) => !listed(r.split(":").slice(2).join(":"))));
+  // Privacy documents and personal-data fields (owner guideline 10장): never an ordinary merge; with delegation on they
+  // clear through the delegated path with the reviewer's attestation, with it off they are the owner's.
+  reasons.push(...privacyReviewReasons(files));
   const policy = names.filter((p) => OWNER_MERGE_PATHS.some((re) => re.test(p)));
   if (policy.length) reasons.push(`policy:${policy[0]}${policy.length > 1 ? `+${policy.length - 1}` : ""}`);
   if (!AUTO_AUTHORS.has(author ?? "")) reasons.push(`author:${author ?? "unknown"}`);
@@ -301,18 +314,46 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null, 
 /**
  * Pure. `readiness` = merge-readiness.evaluate(...).
  * @param {any} readiness
- * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any }} opts
+ * `delegation` (DECISION-AUTHORITY.md): delegation.loadDelegationInput() result when delegation is on (MJU_DELEGATION
+ * is not "off"), else null (the pre-2026-12-17 rules: every owner reason is the owner's). With it, owner reasons are
+ * split into reserved (still the owner's) and delegable ones; delegable ones clear only with the operations decision,
+ * an independent high verification and a security review (evaluateDelegation). Any PR, delegated or not, is held by a
+ * standing operations hold or an unresolved disagreement, and goes to the owner when a reviewer or the operations
+ * decision names an owner class.
+ * @param {{ author?: string | null, files?: any[], approvals?: string[] | null, isolation?: boolean, workflows?: any, delegation?: any }} opts
  */
-export function guardDecision(readiness, { author, files, approvals = null, isolation = false, workflows = null }) {
-  const owner = ownerMergeReasons(readiness, { author, files, approvals, isolation, workflows });
+export function guardDecision(readiness, { author, files, approvals = null, isolation = false, workflows = null, delegation = null }) {
+  let owner = ownerMergeReasons(readiness, { author, files, approvals, isolation, workflows });
+  let ops = [], delegated = null, judged = null;
+  if (delegation) {
+    const split = splitOwnerReasons(owner, files, { infra: INFRA_PATHS, policy: OWNER_MERGE_PATHS });
+    // Reserved paths count whatever ownerMergeReasons emitted for them (2026-12-17 independent verification B1: with
+    // isolation off only `high` was emitted and reserved paths slipped into the delegated path). Dependency changes
+    // carry a mechanical floor: registry sources with integrity, no scripts/overrides/source swaps in package.json.
+    const deps = owner.some((r) => r.startsWith("high:infra:") || r === "high") || (files ?? []).some((f) => /(^|\/)package(-lock)?\.json$/.test(f.filename ?? ""))
+      ? [...manifestIssues(files), ...(delegation.dependencies ?? [])].map((x) => `reserved:boundary:dependency:${x}`) : [];
+    const reserved = [...new Set([...split.reserved, ...reservedReasons(files), ...deps])];
+    const delegable = reserved.length === 0 && split.delegable.length > 0;
+    judged = evaluateDelegation({ records: delegation.records, shas: delegation.shas, implementers: delegation.implementers, delegable, attests: requiredAttests(split.delegable), unattributed: delegation.unattributed ?? 0 });
+    if (delegation.commentsComplete === false && delegable) judged.pending.push("ops:comments-unreadable");
+    owner = [...(reserved.length ? [...new Set([...owner, ...reserved])] : []), ...judged.escalated];
+    // pending reasons hold any PR (disagreement, self-verification); missing records only matter for delegable ones
+    ops = [...judged.hold, ...judged.pending];
+    if (delegable && !judged.escalated.length && !ops.length) delegated = { reasons: split.delegable, ...judged.basis };
+  }
   const codes = (list) => list.map((x) => x.code).join(",");
   let state, description;
   if (readiness.blockers.length) { state = "failure"; description = `차단: ${codes(readiness.blockers)}`; }
   else if (owner.length) { state = "pending"; description = `소유자 병합 필요: ${owner.join(", ")}${readiness.waiting.length ? ` / 대기: ${codes(readiness.waiting)}` : ""}`; }
+  else if (ops.length) { state = "pending"; description = `운영 판단 대기: ${ops.join(", ")}${readiness.waiting.length ? ` / 대기: ${codes(readiness.waiting)}` : ""}`; }
   else if (readiness.waiting.length) { state = "pending"; description = `대기: ${codes(readiness.waiting)}`; }
+  else if (delegated) { state = "success"; description = `운영 위임 병합 가능 risk=${readiness.risk} decision=${String(delegated.decision?.session ?? "").slice(-6)}`; }
   else { state = "success"; description = `자동 병합 가능 risk=${readiness.risk}${readiness.verification.record ? ` verified=${readiness.verification.record.sha.slice(0, 7)}` : ""}`; }
-  const autoEligible = !readiness.blockers.length && !owner.length && readiness.waiting.every((w) => ENABLE_WAITS.has(w.code));
-  return { state, description: `${description} (head ${String(readiness.head ?? "").slice(0, 7)})`, owner, autoEligible };
+  const autoEligible = !readiness.blockers.length && !owner.length && !ops.length && readiness.waiting.every((w) => ENABLE_WAITS.has(w.code));
+  const head = ` (head ${String(readiness.head ?? "").slice(0, 7)})`;
+  // GitHub keeps 140 characters of a status description: keep the head visible
+  const text = description.length + head.length > 140 ? `${description.slice(0, 139 - head.length)}…` : description;
+  return { state, description: `${text}${head}`, owner, ops, delegated, autoEligible, delegation: judged ? describeDelegation(judged) : null };
 }
 
 /**
@@ -369,7 +410,34 @@ export function stalledAutoMerge(prs, now, minMinutes = 20) {
     .map((p) => p.number);
 }
 
-export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false }) {
+/**
+ * Dependent PRs (2026-12-16, PR #105): a PR whose body names `Depends-on: #N` stays `pending` (dependency-open) until
+ * something re-judges it after #N merges. The merge executor merges with its App token, not through GitHub auto-merge,
+ * so such a PR has auto-merge off and stalledAutoMerge never picked it: #105 waited 35 minutes after #104 merged until
+ * a person posted a comment. Re-judged on every push CI of `vercel` (a merge landed: --dependents) and, as a fallback,
+ * by the scheduled run when quiet for `minMinutes`. The same decision code runs, so a PR whose prerequisite is still
+ * open stays pending. Pure.
+ * @param {any[]} prs  `GET pulls?state=open` items @param {number | null} [now] @param {number} [minMinutes]
+ */
+export function dependentPrs(prs, now = null, minMinutes = 20) {
+  return (prs ?? [])
+    .filter((p) => p?.state === "open" && !p.draft && p.base?.ref === "vercel" && dependsOn(p.body, p.number).length > 0)
+    .filter((p) => now === null || (now - Date.parse(p.updated_at ?? "")) / 60000 >= minMinutes)
+    .map((p) => p.number);
+}
+
+/**
+ * Pure. The newest `merge-guard` status in a commit's status list (GitHub returns newest first) already says this.
+ * Dependent PRs are re-judged on every vercel push and every 30 minutes; re-posting an unchanged status would spend
+ * GitHub's limit of 1,000 statuses per commit and context.
+ */
+export function sameGuardStatus(statuses, d, context = "merge-guard") {
+  const cur = (statuses ?? []).find((s) => s?.context === context);
+  // only this workflow's own status counts: anyone else's newest merge-guard status is overwritten
+  return Boolean(cur) && cur.creator?.login === "github-actions[bot]" && cur.state === d.state && cur.description === d.description;
+}
+
+export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retryDelayMs = 4000, isolation = false, skipUnchanged = false, delegationEnabled = false }) {
   let loaded = await loadPr(repo, n);
   // GitHub computes mergeability lazily: a first read often says null. Re-read a few times (bounded, inside Actions)
   // so the status does not stay pending only because nobody asked again.
@@ -383,11 +451,21 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   const r = evaluate(loaded);
   const approvals = await loadApprovalChanges(repo, pr, files, ghGetAsync);
   const workflows = await loadWorkflowAudit(repo, pr, files, ghGetAsync);
-  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation, workflows });
+  const delegation = delegationEnabled ? await loadDelegationInput(repo, loaded, ghGetAsync) : null;
+  const d = guardDecision(r, { author: pr.user?.login, files, approvals, isolation, workflows, delegation });
   const disable = pr.auto_merge != null && !d.autoEligible;
-  const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}`;
+  // the step summary is the decision log of this run: every record the decision rested on (DECISION-AUTHORITY.md 6장)
+  const line = `#${n} ${d.state}: ${d.description}${disable ? " → auto-merge off" : ""}${d.delegation ? ` | ${d.delegation}` : ""}`;
   if (!apply) return `${line} (dry run)`;
-  write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null });
+  // an unreadable status list means "post it" (fail toward a fresh status, never toward silence)
+  const statuses = skipUnchanged && !disable ? await ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`).catch(() => null) : null;
+  // MJU_GUARD_SOURCE=app (HARDENING.md): this GITHUB_TOKEN decision is `merge-guard/decision`; the required
+  // `merge-guard` comes from the auto-merge App (merge-executor.mjs), which re-makes the decision with the same code
+  const context = typeof write.decisionContext === "function" ? write.decisionContext() : "merge-guard";
+  if (statuses && sameGuardStatus(statuses, d, context)) {
+    return `${line} (unchanged, not re-posted)`;
+  }
+  write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null, context });
   if (disable) write.disableAutoMerge(repo, pr.node_id);
   return line;
 }
@@ -401,21 +479,35 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const switchOn = process.env.MJU_MERGE_GUARD === "on";
   const apply = args.includes("--apply") && switchOn;
   let numbers = [];
+  // dependent PRs only get a status when it changed; stalled auto-merge PRs are re-posted on purpose (GitHub re-checks)
+  let quiet = new Set();
   if (val("--pr")) numbers = [Number(val("--pr"))];
   else if (args.includes("--stalled")) {
     // scheduled re-check of PRs whose auto-merge GitHub left hanging (stalledAutoMerge)
-    numbers = stalledAutoMerge(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`), Date.now());
+    const open = await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`);
+    const stalled = stalledAutoMerge(open, Date.now());
+    quiet = new Set(dependentPrs(open, Date.now()).filter((n) => !stalled.includes(n)));
+    numbers = [...new Set([...stalled, ...quiet])];
+  } else if (args.includes("--dependents")) {
+    // a commit landed on vercel (a PR merged): re-judge every open PR that names a prerequisite (dependentPrs)
+    numbers = dependentPrs(await ghGetAsync(`repos/${repo}/pulls?state=open&base=vercel&per_page=100`));
+    quiet = new Set(numbers);
   } else if (/^[0-9a-f]{40}$/.test(val("--sha") ?? "")) {
     const sha = val("--sha");
     const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
     numbers = (prs ?? []).filter((p) => p.state === "open" && p.head?.sha === sha && p.base?.ref === "vercel").map((p) => p.number);
-  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled [--apply] [--repo owner/name]"); process.exit(2); }
+  } else { console.error("usage: merge-guard.mjs --pr <n> | --sha <40-hex> | --stalled | --dependents [--apply] [--repo owner/name]"); process.exit(2); }
   if (!numbers.every((x) => Number.isInteger(x) && x > 0)) { console.error("bad PR number"); process.exit(2); }
   const lines = [];
   const isolation = await readIsolation(repo, ghGetAsync);
   if (isolation) lines.push("Preview isolation on: high application changes may merge with a current high verification (PREVIEW-ISOLATION.md 4장)");
-  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation }));
-  if (!numbers.length) lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : "no open PR for this commit");
+  // kill switch: repository variable MJU_DELEGATION=off restores the pre-delegation rules (DECISION-AUTHORITY.md 7장)
+  const delegationEnabled = delegationOn(process.env.MJU_DELEGATION);
+  if (!delegationEnabled) lines.push("delegation off (MJU_DELEGATION=off): every owner reason is the owner's merge");
+  for (const n of numbers) lines.push(await guardOne(repo, n, { apply, loadPr, ghGetAsync, write, isolation, skipUnchanged: quiet.has(n), delegationEnabled }));
+  if (!numbers.length) {
+    lines.push(args.includes("--stalled") ? "no stalled auto-merge PR" : args.includes("--dependents") ? "no open PR names a prerequisite" : "no open PR for this commit");
+  }
   if (args.includes("--apply") && !switchOn) lines.push("dry run: repository variable MJU_MERGE_GUARD is not 'on' (permission change not applied)");
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### merge-guard", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));

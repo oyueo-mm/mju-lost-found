@@ -36,6 +36,8 @@ export const KEY_NAME = "MJU_AUTOMERGE_APP_KEY"; // the environment secret's nam
 export const CLIENT_VAR = "MJU_AUTOMERGE_CLIENT_ID";
 export const SWITCH = "MJU_AUTOMERGE";
 export const PERMISSIONS = { contents: "write", pull_requests: "write", workflows: "write", metadata: "read" };
+/** Added by .github/tools/setup/hardening-setup.mjs (docs/operations/HARDENING.md): App-sourced merge-guard and records. */
+export const HARDENING_PERMISSIONS = { statuses: "write", issues: "write" };
 
 // ---------------------------------------------------------------- pure (tested)
 
@@ -57,7 +59,8 @@ export function installationProblems(inst, repos) {
   if (names.length !== 1 || names[0] !== REPO) out.push(`repositories ${JSON.stringify(names)} (expected only ${REPO})`);
   const perms = inst?.permissions ?? {};
   for (const [k, v] of Object.entries(PERMISSIONS)) if (perms[k] !== v) out.push(`permission ${k}=${perms[k] ?? "none"} (expected ${v})`);
-  for (const [k, v] of Object.entries(perms)) if (!(k in PERMISSIONS)) out.push(`extra permission ${k}=${v}`);
+  // the hardening setup (hardening-setup.mjs) adds exactly these two: the App posts merge-guard and its approval records
+  for (const [k, v] of Object.entries(perms)) if (!(k in PERMISSIONS) && HARDENING_PERMISSIONS[k] !== v) out.push(`extra permission ${k}=${v}`);
   return out;
 }
 
