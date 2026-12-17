@@ -12,6 +12,15 @@
  *   dispatchMergeTest ci.yml merge-test of a PR head on the current vercel tip    (auto-merge.yml, GITHUB_TOKEN)
  *   rerunFailedJobs   re-run a cancelled / timed-out first CI attempt             (auto-merge.yml, GITHUB_TOKEN)
  *
+ * Hardening (docs/operations/HARDENING.md, MJU_GUARD_SOURCE=app):
+ *   postAppGuardStatus    required `merge-guard` from the App (ruleset pins its integration id) (auto-merge.yml, App)
+ *   dispatchOwnerApproval owner-approval.yml run that waits in environment `owner-approval`    (auto-merge.yml, GITHUB_TOKEN)
+ *   dispatchClear         owner-approval.yml kind=clear for an integrity freeze               (integrity-watch.yml, GITHUB_TOKEN)
+ *   dispatchExecutor      start auto-merge.yml once more after an owner approval              (owner-approval.yml, GITHUB_TOKEN)
+ *   postAppComment        MJU-FIND-OWNER-APPROVED / MJU-INTEGRITY clear record, as the App    (owner-approval.yml, App)
+ *   postIntegrityAlert    mju-integrity issue + MJU-INTEGRITY freeze record                   (integrity-watch.yml, GITHUB_TOKEN)
+ * With MJU_GUARD_SOURCE=app, merge-guard.yml posts `merge-guard/decision` (informational) instead of `merge-guard`.
+ *
  * Nothing here approves, pushes, updates a branch, approves a deployment or touches settings, rulesets, environments,
  * secrets or collaborators. Merges happen only in auto-merge.yml, with the decision re-made there by vercel's code
  * (merge-executor.mjs) and GitHub's ruleset still enforcing `verify` + `merge-guard`. Auto-merge is never turned on
@@ -37,12 +46,24 @@ function rest(method, path, body) {
   return gh(["-X", method, path, "--input", "-"], JSON.stringify(body ?? {}));
 }
 
-/** state: success | pending | failure | error. Description is cut to GitHub's 140 characters. */
-export function postGuardStatus(repo, sha, { state, description, targetUrl = null }) {
+/**
+ * Where the required `merge-guard` status comes from (docs/operations/HARDENING.md). With MJU_GUARD_SOURCE=app (set by
+ * the owner's one-time hardening setup together with the ruleset that requires `merge-guard` from the auto-merge App's
+ * integration id), the executor posts `merge-guard` with the App token and merge-guard.yml's GITHUB_TOKEN decision moves
+ * to `merge-guard/decision`: a workflow pushed on any branch also holds a GITHUB_TOKEN that can post statuses as
+ * GitHub Actions, so only the App's status can be required. Before the switch nothing changes.
+ */
+export const DECISION_CONTEXT = "merge-guard/decision";
+export const guardSourceApp = (env = process.env) => env.MJU_GUARD_SOURCE === "app";
+export const decisionContext = (env = process.env) => (guardSourceApp(env) ? DECISION_CONTEXT : GUARD_CONTEXT);
+
+/** state: success | pending | failure | error. Description is cut to GitHub's 140 characters. GITHUB_TOKEN. */
+export function postGuardStatus(repo, sha, { state, description, targetUrl = null, context = GUARD_CONTEXT }) {
   assertRepo(repo);
   if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error(`bad sha ${sha}`);
   if (!["success", "pending", "failure", "error"].includes(state)) throw new Error(`bad state ${state}`);
-  const body = { state, context: GUARD_CONTEXT, description: String(description ?? "").slice(0, 140) };
+  if (![GUARD_CONTEXT, DECISION_CONTEXT].includes(context)) throw new Error(`bad context ${context}`);
+  const body = { state, context, description: String(description ?? "").slice(0, 140) };
   if (targetUrl) body.target_url = targetUrl;
   return rest("POST", `repos/${repo}/statuses/${sha}`, body);
 }
@@ -157,4 +178,66 @@ export function closeSuperseded(repo, pr, comment) {
   if (pr?.user?.login !== "dependabot[bot]") throw new Error(`#${pr?.number}: only Dependabot PRs are closed automatically`);
   rest("POST", `repos/${repo}/issues/${pr.number}/comments`, { body: comment });
   return rest("PATCH", `repos/${repo}/pulls/${pr.number}`, { state: "closed" });
+}
+
+// ------------------------------------------------------------------ hardening (docs/operations/HARDENING.md)
+// App-sourced merge-guard, owner approval through environment `owner-approval`, integrity freeze. Actions only.
+
+/**
+ * The required `merge-guard` status, posted with the auto-merge App token (MJU_GUARD_SOURCE=app). The ruleset requires
+ * it from the App's integration id, so neither a session (owner identity, Claude App) nor any workflow's GITHUB_TOKEN can
+ * stand in for it. The state is the executor's own decision, re-made by vercel's code.
+ */
+export function postAppGuardStatus(repo, sha, { state, description, targetUrl = null }) {
+  assertRepo(repo);
+  actionsOnly("postAppGuardStatus");
+  if (!sha40(sha)) throw new Error(`bad sha ${sha}`);
+  if (!["success", "pending", "failure"].includes(state)) throw new Error(`bad state ${state}`);
+  const body = { state, context: GUARD_CONTEXT, description: String(description ?? "").slice(0, 140) };
+  if (targetUrl) body.target_url = targetUrl;
+  return ghApp(["-X", "POST", `repos/${repo}/statuses/${sha}`, "--input", "-"], JSON.stringify(body));
+}
+
+/** Owner approval request (owner-approval.yml waits for the owner in environment `owner-approval`). GITHUB_TOKEN. */
+export function dispatchOwnerApproval(repo, n, sha, kind = "merge") {
+  assertRepo(repo);
+  actionsOnly("dispatchOwnerApproval");
+  if (!Number.isInteger(n) || n <= 0 || !sha40(sha) || !["merge", "release"].includes(kind)) throw new Error("bad owner approval request");
+  return rest("POST", `repos/${repo}/actions/workflows/owner-approval.yml/dispatches`, { ref: "vercel", inputs: { kind, pr: String(n), sha } });
+}
+
+/** Ask the owner to lift an integrity freeze (owner-approval.yml kind=clear on the alert issue). GITHUB_TOKEN. */
+export function dispatchClear(repo, issue) {
+  assertRepo(repo);
+  actionsOnly("dispatchClear");
+  if (!Number.isInteger(issue) || issue <= 0) throw new Error("bad issue number");
+  return rest("POST", `repos/${repo}/actions/workflows/owner-approval.yml/dispatches`, { ref: "vercel", inputs: { kind: "clear", pr: String(issue), sha: "" } });
+}
+
+/** Start the executor once more (after an owner approval). GITHUB_TOKEN. */
+export function dispatchExecutor(repo) {
+  assertRepo(repo);
+  actionsOnly("dispatchExecutor");
+  return rest("POST", `repos/${repo}/actions/workflows/auto-merge.yml/dispatches`, { ref: "vercel" });
+}
+
+/**
+ * One comment written as the auto-merge App (owner approval and integrity clear records). Only owner-approval.yml's
+ * job after the environment approval calls it; the executor trusts these markers only from the App's bot account.
+ */
+export function postAppComment(repo, n, body) {
+  assertRepo(repo);
+  actionsOnly("postAppComment");
+  if (!Number.isInteger(n) || n <= 0) throw new Error("bad issue number");
+  if (!/^MJU-(FIND-OWNER-APPROVED|INTEGRITY) /.test(String(body ?? ""))) throw new Error("App comments carry an owner approval or integrity record only");
+  return ghApp(["-X", "POST", `repos/${repo}/issues/${n}/comments`, "--input", "-"], JSON.stringify({ body }));
+}
+
+/** Integrity alert (integrity-watch.mjs): open or reuse the alert issue and add a freeze record. GITHUB_TOKEN. */
+export function postIntegrityAlert(repo, issue, title, body) {
+  assertRepo(repo);
+  actionsOnly("postIntegrityAlert");
+  if (!/^MJU-INTEGRITY freeze /.test(String(body ?? ""))) throw new Error("integrity alerts carry a freeze record");
+  if (issue) return rest("POST", `repos/${repo}/issues/${issue}/comments`, { body });
+  return rest("POST", `repos/${repo}/issues`, { title: String(title).slice(0, 200), body, labels: ["mju-integrity"], assignees: [repo.split("/")[0]] });
 }

@@ -1,4 +1,7 @@
 {
+  "env": {
+    "CLAUDE_CODE_SHELL_PREFIX": "/opt/mju/mju-shell.sh"
+  },
   "permissions": {
     "additionalDirectories": ["/home/user", "/tmp", "/mnt/project-files"],
     "allow": [
@@ -39,6 +42,7 @@
       "MJU Find project threads: the git repository at /home/user/mju-lost-found (origin github.com/oyueo-mm/mju-lost-found, default branch vercel) is the trusted workspace. Working on claude/* branches, pushing them to origin, and opening or updating pull requests to vercel are routine.",
       "/tmp and /mnt/project-files (the project's shared files folder) are trusted scratch and deliverable locations.",
       "Owner-only, never without the user's explicit approval in this conversation: production deployment or rollback, production database changes, reading or changing secrets or credentials, changing GitHub settings, rulesets, environments or collaborators, approving deployments, merging or approving pull requests through the API, force pushes, and pushes to vercel or main.",
+      "Session sandbox: every shell command of this session runs through /opt/mju/mju-shell.sh in an offline sandbox (no network, policy files read-only, no outside privileges). gh api, git push/fetch/ls-remote/pull and npm ci/install/view/audit are carried out by the pinned network broker (/opt/mju/mju-broker.mjs) only when the MJU permission guard allows them. Running tests, builds, type generation and local scripts inside this sandbox is routine; it cannot reach GitHub or change the installed policy.",
       "Layering: the managed deny and ask rules and the MJU permission guard hook (/opt/mju/permission-guard.mjs) decide first and cannot be overridden by this classifier. Only actions they leave undecided reach the classifier. The guard writes every decision and result to an audit log (mju-guard)."
     ],
     "allow": [

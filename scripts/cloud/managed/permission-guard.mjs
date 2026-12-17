@@ -348,7 +348,8 @@ function currentBranch(cwd) {
   if (!cwd) return null;
   try {
     // 훅 입력의 cwd에서 현재 브랜치를 읽는다(읽기 전용).
-    return execFileSync(GIT_BIN, ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
+    // 가드 훅은 격리 밖에서 돈다: 저장소 설정이 명령을 실행하게 하는 fsmonitor는 끈다(rev-parse는 훅을 실행하지 않는다)
+    return execFileSync(GIT_BIN, ["-c", "core.fsmonitor=false", "rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
   } catch { return null; }
 }
 
@@ -481,7 +482,7 @@ const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mj
 // ── 쓰기 대상·읽기 대상 경로 ─────────────────────────────────────────────────────────────────────────────────
 // 허용 규칙(cp·mv·echo 리다이렉션 등)으로 쓰기가 열려 있어도, 확인이 필요한 경로(Edit 규칙의 ask와 같은 곳)와
 // 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
-const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i];
+const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i, /^\/etc\/mju(\/|$)/, /^\/run\/mju(\/|$)/];
 const AUDIT_PATH_RE = /(^|[\\/])mju-guard([\\/]|$)/i;
 const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run"]);
 const PROTECTED_PATHS = [
@@ -1895,6 +1896,18 @@ function mjuRunArgsOk(a, c) {
     }
     return true;
   }
+  // PR 만들기(2026-12-17 코디네이터 사례 2: 명령 치환 체인이 확인 창): 실행기가 현재 claude/* 브랜치가 원격과 같은지 확인하고
+  // vercel 대상 PR 하나를 만든 뒤 소유자 지정·리뷰 요청(실패해도 계속). 본문 파일은 비밀값·개인정보·위임 기록 표식 검사.
+  if (sub === "pr-create") {
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      if (x === "--draft") continue;
+      if (x === "--title") { if (!rest[++k]) return false; continue; }
+      if (x === "--body-file") { const f = rest[++k]; if (!f) return false; c.reads.push([c.abs(f), "mju-run pr-create --body-file"]); continue; }
+      return false;
+    }
+    return rest.includes("--title") && rest.includes("--body-file");
+  }
   if (sub === "migration-new") {
     const [name, flag, file, ...more] = rest;
     if (!/^[a-z0-9_]{1,80}$/.test(name ?? "") || flag !== "-F" || !file) return false;
@@ -2919,11 +2932,20 @@ function judge(req) {
   else out.permissionDecisionReason = `MJU-GUARD ${r.decision}: ${r.reason}`;
   return { hookSpecificOutput: out };
 }
+// 세션 격리의 네트워크 중개자(HARDENING.md)가 죽었으면 다시 띄운다. 가드 훅은 관리 설정의 고정 명령이라 격리 밖에서 돈다
+// (mju-shell.sh). 확인은 pid 파일 하나라 싸다. 실패해도 판정에는 영향이 없다(중개자가 없으면 격리 안의 네트워크 명령만 실패).
+export function ensureBroker() {
+  const broker = "/opt/mju/mju-broker.mjs";
+  if (process.platform !== "linux" || process.env.MJU_SANDBOXED || !existsSync(broker) || existsSync("/etc/mju/sandbox-off")) return;
+  try { const pid = Number(readFileSync("/run/mju/broker.pid", "utf8")); if (pid > 0) { process.kill(pid, 0); if (existsSync("/run/mju/broker.sock")) return; } } catch { /* 다시 띄운다 */ }
+  try { spawnSync(process.execPath, [broker, "ensure"], { stdio: "ignore", timeout: 4000 }); } catch { /* 무시 */ }
+}
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   let req;
   try { req = JSON.parse(input); } catch { return; }
+  if (req?.hook_event_name === "PreToolUse" && req?.tool_name === "Bash") ensureBroker();
   const res = hookResponse(req);
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
   // 감사 기록은 판정을 내보낸 뒤에 남긴다(실패해도 판정은 그대로). 등록 프로젝트 밖(PC의 다른 프로젝트)은 남기지 않는다.

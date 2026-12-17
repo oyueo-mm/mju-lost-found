@@ -500,6 +500,17 @@ describe("routine commands found in real threads", () => {
     expect(d("mju-run record verify --pr 111 --scope x --details-file .env")).toBe("deny");
     for (const cmd of [`gh api -X DELETE ${R}/issues/comments/1`, `gh api -X DELETE ${R}/pulls/comments/1`, `gh api -X POST ${R}/statuses/${"a".repeat(40)} -f state=success -f context=merge-guard`]) expect(d(cmd), cmd).toBe("deny");
   });
+  it("opens a PR with one allowed command (mju-run pr-create); the body file is read-checked", () => {
+    for (const cmd of [
+      'mju-run pr-create --title "위임 체계" --body-file /tmp/pr-body.md',
+      "node scripts/cloud/managed/mju-run.mjs pr-create --title x --body-file /tmp/pr-body.md --draft",
+    ]) expect(d(cmd), cmd).toBe("allow");
+    for (const cmd of ["mju-run pr-create --title x", "mju-run pr-create --title x --body-file /tmp/b.md --base main", "mju-run pr-create --title x --body-file"]) expect(d(cmd), cmd).not.toBe("allow");
+    expect(d("mju-run pr-create --title x --body-file .env")).toBe("deny");
+  });
+  it("2026-12-17 HARDENING: the sandbox's run state and switches are policy (no writes)", () => {
+    for (const cmd of ["touch /etc/mju/sandbox-off", "rm -f /run/mju/broker.sock", "cp x /opt/mju/mju-broker.mjs", "echo 1 > /run/mju/broker.pid"]) expect(d(cmd), cmd).toBe("deny");
+  });
   it("lets mju-run doctor / audit / migration-new run without a prompt", () => {
     for (const cmd of [
       "node scripts/cloud/managed/mju-run.mjs doctor",

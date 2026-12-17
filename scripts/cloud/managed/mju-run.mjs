@@ -25,6 +25,8 @@
 //          verify   --risk low|medium|high --result pass|fail --blockers <n> --scope "<요약>"
 //          security --result pass|fail --blockers <n> --owner none|<등급,…> --scope "<요약>"
 //          decision --decision merge|hold|owner --owner none|<등급,…> --model <모델> --basis "<근거>"
+//   mju-run pr-create --title "<제목>" --body-file <파일> [--draft]
+//        현재 claude/* 브랜치가 원격과 같을 때 vercel 대상 PR 하나를 만들고 소유자를 지정한다(리뷰 요청은 가능하면). 본문 검사.
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
@@ -527,6 +529,11 @@ export function envSession(env = process.env) {
 }
 export const RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function cmdRecord(args) {
+  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 고정 중개자가 바깥에서 이 고정본으로 다시 실행한다(진짜 세션 ID로).
+  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
+    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  }
   const [kind, ...rest] = args;
   const f = {};
   for (let k = 0; k < rest.length; k += 2) {
@@ -564,6 +571,40 @@ function cmdRecord(args) {
   out(`record ok ${kind} pr=${f.pr} sha=${f.sha.slice(0, 7)} session=${f.session} ${p.out.trim()}`);
 }
 
+// ── pr-create ──────────────────────────────────────────────────────────────────────────────────────────────
+// 현재 claude/* 브랜치(원격 SHA = HEAD)에서 vercel 대상 PR 하나. 같은 head의 열린 PR이 있으면 그 PR을 알려 준다.
+// 본문은 파일로만 받고 비밀값·개인정보·위임 기록 표식을 검사한다. 소유자 지정과 리뷰 요청은 실패해도 계속(자기 PR 리뷰 요청은 422).
+export const PR_BODY_FORBIDDEN = /MJU-FIND-(VERIFY|SECURITY|DECISION|OWNER-APPROVED)\b|MJU-INTEGRITY /;
+function cmdPrCreate(args) {
+  const f = { draft: false };
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === "--draft") { f.draft = true; continue; }
+    if (args[k] === "--title" || args[k] === "--body-file") { f[args[k].slice(2)] = args[++k]; continue; }
+    die(2, `알 수 없는 인자: ${args[k]} (사용: mju-run pr-create --title "<제목>" --body-file <파일> [--draft])`);
+  }
+  if (!f.title || !f["body-file"]) die(2, "사용: mju-run pr-create --title \"<제목>\" --body-file <파일> [--draft]");
+  const cwd = process.cwd();
+  const b = currentClaudeBranch(cwd);
+  const body = readFileSync(f["body-file"], "utf8");
+  if (PR_BODY_FORBIDDEN.test(body) || PR_BODY_FORBIDDEN.test(f.title)) die(4, "PR 본문에 위임 기록·승인 표식을 넣지 않는다(기록은 mju-run record)");
+  for (const [what, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(body) || re.test(f.title)) die(4, `PR 본문에 ${what} 형태가 있어 만들지 않는다(값은 출력하지 않음)`);
+  const head = git(["rev-parse", "HEAD"], cwd).out.trim();
+  const remote = git(["ls-remote", "origin", `refs/heads/${b}`], cwd).out.split(/\s+/)[0];
+  if (remote !== head) die(3, `원격 ${b}(${remote || "없음"})가 HEAD(${head.slice(0, 7)})와 다르다: 먼저 mju-run push`);
+  const repo = repoFromRemoteUrl(REMOTE);
+  const owner = repo.split("/")[0];
+  const ex = run(["gh", "api", `repos/${repo}/pulls?state=open&head=${owner}:${b}`, "--jq", ".[0].html_url // empty"], { cwd });
+  if (ex.code === 0 && ex.out.trim()) { out(`pr exists ${ex.out.trim()}`); return; }
+  const c = run(["gh", "api", "-X", "POST", `repos/${repo}/pulls`, "-f", `title=${f.title}`, "-f", `head=${b}`, "-f", "base=vercel", "-F", `body=@${f["body-file"]}`, ...(f.draft ? ["-F", "draft=true"] : []), "--jq", "[.number, .html_url] | @tsv"], { cwd });
+  if (c.code !== 0) { show(c.err); process.exit(c.code); }
+  const [num, url] = c.out.trim().split("\t");
+  const a = run(["gh", "api", "-X", "POST", `repos/${repo}/issues/${num}/assignees`, "-f", `assignees[]=${owner}`], { cwd });
+  if (a.code !== 0) err(`mju-run: 담당자 지정 실패(계속): ${a.err.split("\n")[0].slice(0, 120)}`);
+  const r = run(["gh", "api", "-X", "POST", `repos/${repo}/pulls/${num}/requested_reviewers`, "-f", `reviewers[]=${owner}`], { cwd });
+  if (r.code !== 0) err("mju-run: 리뷰 요청 생략(자기 PR이면 GitHub가 거부한다)");
+  out(`pr ok #${num} ${url}`);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -577,6 +618,7 @@ if (isMain) {
     case "migration-new": cmdMigrationNew(args); break;
     case "ci-rerun": cmdCiRerun(args); break;
     case "record": cmdRecord(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record (파일 머리말 참고)");
+    case "pr-create": cmdPrCreate(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record | pr-create (파일 머리말 참고)");
   }
 }

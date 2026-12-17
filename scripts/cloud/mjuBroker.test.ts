@@ -1,0 +1,152 @@
+// Session network broker (docs/operations/HARDENING.md 2장): pure checks and request plans. No socket, no network.
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkGitArgs, checkNpmArgs, ghBodyIssues, gitConfigIssues, plan as planRaw, safeFile } from "./managed/mju-broker.mjs";
+
+type Plan = { ok: boolean; reason?: string; args: string[]; env: Record<string, string | undefined> };
+const plan = (op: string, argv: string[], cwd: string) => planRaw(op, argv, cwd) as Plan;
+
+const REPO_URL = "https://github.com/oyueo-mm/mju-lost-found";
+const tmp = () => mkdtempSync(join("/tmp", "mju-broker-test-"));
+
+describe("git through the broker", () => {
+  it("only push / fetch / ls-remote to origin, plain refs, a named push target", () => {
+    expect(checkGitArgs(["push", "-u", "origin", "claude/x"])).toMatchObject({ ok: true });
+    expect(checkGitArgs(["fetch", "--depth=50", "origin", "vercel"])).toMatchObject({ ok: true });
+    expect(checkGitArgs(["ls-remote", "--heads", "origin"])).toMatchObject({ ok: true });
+    expect(checkGitArgs(["push"]).ok).toBe(false); // target required
+    expect(checkGitArgs(["push", "https://github.com/someone/else", "claude/x"]).ok).toBe(false);
+    expect(checkGitArgs(["push", "--force", "origin", "claude/x"]).ok).toBe(false);
+    expect(checkGitArgs(["push", "--mirror", "origin"]).ok).toBe(false);
+    expect(checkGitArgs(["push", "-o", "x", "origin", "claude/x"]).ok).toBe(false);
+    expect(checkGitArgs(["push", "origin", ":claude/x"]).ok).toBe(false); // delete refspec
+    expect(checkGitArgs(["push", "origin", "claude/x;id"]).ok).toBe(false);
+    expect(checkGitArgs(["fetch", "--upload-pack=touch /tmp/x", "origin"]).ok).toBe(false);
+    expect(checkGitArgs(["clone", REPO_URL]).ok).toBe(false);
+    expect(checkGitArgs(["config", "x"]).ok).toBe(false);
+  });
+
+  it("a fetch / ls-remote without a remote is pinned to origin", () => {
+    expect(checkGitArgs(["fetch", "--prune"])).toEqual({ ok: true, argv: ["fetch", "--prune", "origin"] });
+    expect(checkGitArgs(["ls-remote"])).toEqual({ ok: true, argv: ["ls-remote", "origin"] });
+  });
+
+  it("refuses local git settings that run commands or redirect the remote", () => {
+    const base = ["core.bare", "remote.origin.url", "remote.origin.fetch", "branch.claude/x.remote", "branch.claude/x.merge", "user.name", "gc.auto"];
+    expect(gitConfigIssues(base, REPO_URL)).toEqual([]);
+    expect(gitConfigIssues(base, `${REPO_URL}.git`)).toEqual([]);
+    for (const k of ["core.hookspath", "core.fsmonitor", "core.sshcommand", "credential.helper", "url.https://evil/.insteadof", "include.path", "includeif.gitdir:/x.path", "remote.origin.pushurl", "remote.origin.uploadpack", "filter.lfs.process", "core.askpass", "http.extraheader", "remote.evil.url"])
+      expect(gitConfigIssues([...base, k], REPO_URL).length, k).toBe(1);
+    expect(gitConfigIssues(base, "https://github.com/someone/fork")).toHaveLength(1);
+    expect(gitConfigIssues(base, "")).toHaveLength(1);
+  });
+
+  it("plans a fetch from this repository with hooks, fsmonitor, submodules and credential helpers off", () => {
+    const p = plan("git", ["fetch", "origin", "vercel"], process.cwd());
+    if (!p.ok) throw new Error(p.reason);
+    for (const c of ["core.hooksPath=/dev/null", "core.fsmonitor=false", "protocol.allow=never", "protocol.https.allow=always", "credential.helper=", "submodule.recurse=false"]) expect(p.args).toContain(c);
+    expect(Object.keys(p.env).filter((k) => /^GIT_/.test(k) && !["GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT"].includes(k))).toEqual([]);
+    expect(p.env.MJU_SANDBOXED).toBeUndefined();
+  });
+
+  it("asks the permission guard for a push: claude/* yes, vercel / force no", () => {
+    expect(plan("git", ["push", "-u", "origin", "claude/project-x"], process.cwd()).ok).toBe(true);
+    expect(plan("git", ["push", "origin", "vercel"], process.cwd()).ok).toBe(false);
+    expect(plan("git", ["push", "origin", "HEAD:vercel"], process.cwd()).ok).toBe(false);
+    expect(plan("git", ["push", "origin", "+claude/project-x"], process.cwd()).ok).toBe(false);
+  });
+});
+
+describe("gh through the broker", () => {
+  it("runs only what the permission guard allows", () => {
+    expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found/pulls/1"], process.cwd()).ok).toBe(true);
+    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/pulls/1/merge"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/pulls/1/reviews", "-f", "event=APPROVE"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "PUT", "repos/oyueo-mm/mju-lost-found/rulesets/1", "--input", "x.json"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/actions/runs/1/pending_deployments", "-f", "state=approved"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["auth", "token"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["pr", "merge", "1"], process.cwd()).ok).toBe(false);
+  });
+
+  it("delegation records go through record only; secrets and odd body sources are refused", () => {
+    const d = tmp();
+    writeFileSync(join(d, "rec.md"), "MJU-FIND-VERIFY sha=" + "a".repeat(40) + " risk=high result=pass");
+    writeFileSync(join(d, "ok.md"), "검증 메모");
+    expect(ghBodyIssues(["-f", "body=MJU-FIND-DECISION decision=merge"], d).length).toBe(1);
+    expect(ghBodyIssues(["-F", `body=@${join(d, "rec.md")}`], d).length).toBe(1);
+    expect(ghBodyIssues(["--input", join(d, "rec.md")], d).length).toBe(1);
+    expect(ghBodyIssues(["-F", `body=@${join(d, "ok.md")}`], d)).toEqual([]);
+    expect(ghBodyIssues(["--input", "-"], d).length).toBe(1);
+    expect(ghBodyIssues(["-F", "body=@-"], d).length).toBe(1);
+    expect(ghBodyIssues(["-F", "body=@/proc/self/environ"], d).length).toBe(1);
+    expect(ghBodyIssues(["-f", "body=ghp_" + "A".repeat(36)], d).length).toBeGreaterThan(0);
+    expect(plan("gh", ["api", "-X", "POST", "repos/oyueo-mm/mju-lost-found/issues/1/comments", "-f", "body=MJU-FIND-SECURITY owner=none"], d).ok).toBe(false);
+  });
+
+  it("reads body files only inside the allowed roots, never through a link or from credential folders", () => {
+    const d = tmp();
+    writeFileSync(join(d, "a.md"), "x");
+    symlinkSync("/etc/hostname", join(d, "link.md"));
+    mkdirSync(join(d, ".config"));
+    writeFileSync(join(d, ".config", "hosts.yml"), "x");
+    writeFileSync(join(d, ".env.local"), "x");
+    expect(safeFile("a.md", d)).toBe(join(d, "a.md"));
+    expect(safeFile("link.md", d)).toBeNull();
+    expect(safeFile(".config/hosts.yml", d)).toBeNull();
+    expect(safeFile(".env.local", d)).toBeNull();
+    expect(safeFile("/etc/passwd", d)).toBeNull();
+    expect(safeFile("missing.md", d)).toBeNull();
+  });
+});
+
+describe("npm through the broker", () => {
+  it("registry packages only, install scripts never run", () => {
+    expect(checkNpmArgs(["ci"])).toMatchObject({ ok: true });
+    expect(checkNpmArgs(["install", "-D", "vitest@4.1.0"])).toMatchObject({ ok: true });
+    expect(checkNpmArgs(["view", "next", "version"])).toMatchObject({ ok: true });
+    expect(checkNpmArgs(["install", "github:someone/x"]).ok).toBe(false);
+    expect(checkNpmArgs(["install", "https://evil.example/x.tgz"]).ok).toBe(false);
+    expect(checkNpmArgs(["install", "file:../x"]).ok).toBe(false);
+    expect(checkNpmArgs(["install", "--registry=https://evil.example"]).ok).toBe(false);
+    expect(checkNpmArgs(["exec", "x"]).ok).toBe(false);
+    expect(checkNpmArgs(["run", "build"]).ok).toBe(false);
+    expect(checkNpmArgs(["audit", "fix"]).ok).toBe(false);
+    const p = plan("npm", ["ci"], process.cwd());
+    if (!p.ok) throw new Error(p.reason);
+    expect(p.args).toEqual(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    expect(p.env.npm_config_ignore_scripts).toBe("true");
+  });
+
+  it("refuses a project .npmrc (registry / git redirection)", () => {
+    const d = tmp();
+    writeFileSync(join(d, ".npmrc"), "registry=https://evil.example/\n");
+    expect(plan("npm", ["ci"], d)).toMatchObject({ ok: false });
+  });
+});
+
+describe("record through the broker", () => {
+  it("known flags only, details file inside the allowed roots", () => {
+    const d = tmp();
+    writeFileSync(join(d, "details.md"), "근거");
+    expect(plan("record", ["verify", "--pr", "121", "--details-file", join(d, "details.md")], d).ok).toBe(true);
+    const saved = process.env.CLAUDE_CODE_REMOTE_SESSION_ID;
+    process.env.CLAUDE_CODE_REMOTE_SESSION_ID = "session_01AAAAAAAAAAAAAAAAAAAAAAAA";
+    try {
+      expect(plan("record", ["verify", "--pr", "121", "--session", "session_01BBBBBBBBBBBBBBBBBBBBBBBB"], d).ok).toBe(false);
+      expect(plan("record", ["verify", "--pr", "121", "--session", "session_01AAAAAAAAAAAAAAAAAAAAAAAA"], d).ok).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_REMOTE_SESSION_ID; else process.env.CLAUDE_CODE_REMOTE_SESSION_ID = saved;
+    }
+    expect(plan("record", ["verify", "--pr"], d).ok).toBe(false);
+    expect(plan("record", ["approve", "--pr", "121"], d).ok).toBe(false);
+    expect(plan("record", ["verify", "--details-file", "/etc/passwd"], d).ok).toBe(false);
+  });
+
+  it("refuses odd requests and working folders outside the roots", () => {
+    expect(plan("sh", ["-c", "id"], process.cwd()).ok).toBe(false);
+    expect(planRaw("gh", "api x" as unknown as string[], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "x\0y"], process.cwd()).ok).toBe(false);
+    expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found"], "/etc").ok).toBe(false);
+  });
+});

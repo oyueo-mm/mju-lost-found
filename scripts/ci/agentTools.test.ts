@@ -16,8 +16,10 @@ const SHA2 = "b".repeat(40);
 const file = (filename: string, patch = "+x", status = "modified") => ({ filename, patch, status });
 
 describe("pr-risk (MJU paths)", () => {
-  it("docs and tests only are low", () => {
-    expect(classifyRisk([file("docs/ROADMAP.md"), file("src/lib/x.test.ts")]).risk).toBe("low");
+  it("docs only are low; a test change gets an independent (medium) verification, a comment-only test change stays low", () => {
+    expect(classifyRisk([file("docs/ROADMAP.md")]).risk).toBe("low");
+    expect(classifyRisk([file("docs/ROADMAP.md"), file("src/lib/x.test.ts")]).risk).toBe("medium");
+    expect(classifyRisk([file("src/lib/x.test.ts", "+  // explains the case")]).risk).toBe("low");
   });
   it("AGENTS.md / CLAUDE.md are never low", () => {
     expect(classifyRisk([file("AGENTS.md")]).risk).toBe("medium");

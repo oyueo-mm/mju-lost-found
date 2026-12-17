@@ -38,6 +38,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 하네스 분석 도구·시험(세션이 자동·일상적으로 실행하는 코드, `scripts/cloud/managed/`, `scripts/context|dev|ci/`, `next.config.ts`, Setup script·PC 설치본은 예약), 의존성(레지스트리 버전만, 스크립트·overrides·다른 출처는 예약), 감사 통과 워크플로는 같은 HEAD의 `MJU-FIND-VERIFY risk=high … session=`, `MJU-FIND-SECURITY … owner=none session=`, 그 뒤의 `MJU-FIND-DECISION decision=merge … model=<Opus> session=`이 서로 다른 세션(구현 세션 제외)에서 나오면 병합 실행기가 병합한다(`node scripts/ci/decision.mjs brief --pr N`). 기록은 `mju-run record <verify|security|decision> --pr N …` 한 명령으로 게시한다(현재 HEAD·세션 자동, 자기 PR 거부).
 - 이견은 그 세션의 재검증 pass나 독립 두 세션의 tie-break로만 풀고, 아니면 보류한다. 기록이 예약 등급을 지목하면 소유자에게 간다. 기록에는 자기 세션 ID를 적고, 자기 PR을 검증·검토·결정하지 않는다.
 - 비PR 기술 판단은 작업 기록 `decisions[]`에 근거와 함께 남긴다. 위임 체계·경계 목록·게이트를 스스로 바꾸거나 우회하지 않는다(그런 변경은 소유자 병합).
+- 결정 D 보강([HARDENING](docs/operations/HARDENING.md)): 클라우드 세션의 셸 명령은 네트워크 없는 격리에서 돌고 GitHub·npm은 고정 중개자를 거친다. 소유자 1회 설정 뒤에는 Ruleset 우회가 없고 `merge-guard`는 자동 병합 App만 게시하며, 소유자 병합 대상은 환경 `owner-approval`의 Approve로 병합된다. 무결성 감시가 검사 없는 병합을 감지하면 실행기가 동결된다. 에이전트는 이 장치를 끄거나 피하지 않는다.
 
 # AI 자원·전달 정책 (영구, 2026-12-08)
 

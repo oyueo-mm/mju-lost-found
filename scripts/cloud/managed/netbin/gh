@@ -1,0 +1,4 @@
+#!/bin/sh
+# MJU 격리 대행 명령: gh는 네트워크 중개자가 실행한다(gh api만, 권한 가드 allow 판정만). mju-broker.mjs 머리말.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+exec "$N" /opt/mju/mju-broker.mjs client gh "$@"

@@ -114,6 +114,11 @@ export function classifyRisk(files) {
       if (typeof f.patch !== "string") { raise("medium", `시험 차이를 읽지 못해 low로 보지 않음: ${p}`); continue; }
       const added = String(f.patch).split("\n").filter((l) => /^\+(?!\+\+)/.test(l)).map((l) => l.slice(1));
       if (added.some((l) => !COMMENT_ONLY.test(l) && SESSION_EXEC.test(l))) raise("high", `세션에서 실행되는 시험의 프로세스·네트워크 호출: ${p}`);
+      // SESSION_EXEC is a heuristic (2026-12-17 fourth verification: 11 of 13 evasions passed it, e.g. an imported
+      // helper, a computed dynamic import, vm, AsyncFunction, createRequire). A test change that is not purely comments
+      // is never low: it gets an independent (medium) verification. The session sandbox (HARDENING.md) is the actual
+      // control: test code there runs offline.
+      else if (added.some((l) => !COMMENT_ONLY.test(l)) || changedLines(f.patch).some((l) => !COMMENT_ONLY.test(l))) raise("medium", `시험 코드 변경(독립 검증 필요): ${p}`);
       continue;
     }
     if (isDocPath(p)) continue;

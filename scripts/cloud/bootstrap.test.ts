@@ -74,7 +74,7 @@ describe("bootstrap status", () => {
     const installed = Object.fromEntries(Object.keys(exp).map((k) => [k, join(dir, k)]));
     expect(status({ remote: w.bare, cwd: w.work, installed }).state).toBe("missing");
     // 원본에서 같은 내용을 꺼내 설치된 것처럼 둔다
-    const src: Record<string, string> = { "managed-settings": "scripts/cloud/managed/managed-settings.json", "session-init": "scripts/cloud/managed/session-init.sh", "permission-guard": "scripts/cloud/managed/permission-guard.mjs", "mju-run": "scripts/cloud/managed/mju-run.mjs" };
+    const src: Record<string, string> = { "managed-settings": "scripts/cloud/managed/managed-settings.json", "session-init": "scripts/cloud/managed/session-init.sh", "permission-guard": "scripts/cloud/managed/permission-guard.mjs", "mju-run": "scripts/cloud/managed/mju-run.mjs", "mju-broker": "scripts/cloud/managed/mju-broker.mjs", "mju-sandbox": "scripts/cloud/managed/mju-sandbox.sh", "mju-shell": "scripts/cloud/managed/mju-shell.sh" };
     for (const k of Object.keys(exp)) writeFileSync(installed[k], readFileSync(join(SRC, src[k])));
     expect(status({ remote: w.bare, cwd: w.work, installed }).state).toBe("latest");
     writeFileSync(installed["permission-guard"], "// old\n");

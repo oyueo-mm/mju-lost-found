@@ -354,3 +354,13 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 감사 기록·반복 원인 집계 | 가드 `writeAudit`(해시 연결), `mju-run audit` | 판정 근거·결과·실제 확인 창·분류기 거부를 남기고 같은 원인 반복을 표시 | YachtLab `incident.mjs`(수동 기록)를 실제 확인 창에서 자동 집계로 보완 가능. 훅이 도는 세션에서만 기록됨 |
 | 감소율 측정 | `approval-rate.mjs`(가드 훅 전후 비교), `prompt-count.mjs`(실제 CLI), `workflow-corpus.mjs` | 같은 사례로 변경 전후 확인 창·회귀를 수치로 | 코퍼스만 YachtLab 사례로 바꿔 재사용. YachtLab `metrics.mjs`의 proxy 지표를 실측으로 대체 가능 |
 | 자동 병합 실행기 | `auto-merge.yml`·`merge-executor.mjs`(Actions, App 토큰) | 채팅 세션이 멈춰도 병합이 계속 | YachtLab의 `send_later` 예약 쌍·`stall-watch`를 대체할 수 있는 구조. 다만 YachtLab은 strict 브랜치·수동 Worker 승인이 있어 설계 검토가 필요(소유자 결정) |
+
+## 11. 세션 격리와 중개자 (2026-12-17, 결정 D)
+
+권한 가드는 "무엇을 확인 없이 실행할지"를 정하는 판정기이고 보안 경계가 아니었다(6장). 결정 D 보강([HARDENING.md](HARDENING.md))에서 클라우드 세션에 실제 경계를 더했다.
+
+- Setup script 적용 뒤 세션의 모든 셸 명령은 네트워크 없는 격리(`/opt/mju/mju-sandbox.sh`, 관리 설정 `CLAUDE_CODE_SHELL_PREFIX`)에서 돈다. 정책·자격 증명 경로는 읽기 전용이다.
+- 네트워크가 필요한 `gh api`·`git push|fetch|ls-remote`·`npm ci|install`·`mju-run record`는 격리 안 대행 명령이 고정 중개자(`/opt/mju/mju-broker.mjs`)에 요청하고, 중개자는 **가드가 `allow`로 판정한 것만** 바깥에서 실행한다. 가드의 `ask`는 중개자에서 실행되지 않는다(확인 창 대신 `MJU-BROKER 거부`).
+- 그래서 가드 판정이 처음으로 네트워크 경계가 된다. 가드의 `allow` 목록을 넓히는 변경은 그만큼 격리 안 코드가 할 수 있는 GitHub 쓰기를 넓히므로 계속 소유자 병합이다(예약 경로).
+- 가드 추가: `/etc/mju`·`/run/mju`(격리 스위치·중개자 상태) 쓰기 거부, `mju-run pr-create --title … --body-file <파일>` 허용(본문 파일 읽기 검사), Bash 명령 전 중개자 생존 확인.
+- PC(Windows)는 격리가 없다. PC 판정·설치는 바뀌지 않는다(HARDENING 9장).

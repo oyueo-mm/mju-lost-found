@@ -32,6 +32,10 @@ import { evaluate } from "./merge-readiness.mjs";
 import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { planQueue } from "./merge-queue.mjs";
 import { delegationOn, loadDelegationInput } from "./delegation.mjs";
+import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, frozenState, ownerApprovedRun, rulesProblems, withOwnerApproval } from "./hardening.mjs";
+
+/** Hardening switch (HARDENING.md): the App posts the required merge-guard and owner approvals go through the environment. */
+export const appSource = (env = process.env) => env.MJU_GUARD_SOURCE === "app" && Boolean(env.MJU_AUTOMERGE_BOT_LOGIN);
 
 export const BASE = "vercel";
 export const GUARD_CONTEXT = "merge-guard";
@@ -183,8 +187,15 @@ export async function loadState(repo, gh) {
     const readiness = evaluate(l);
     readiness.title = p.title;
     const delegation = delegationOn(process.env.MJU_DELEGATION) ? await loadDelegationInput(repo, l, ghGetAsync) : null;
-    const guard = guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows, delegation });
-    const status = await ghGetAsync(`repos/${repo}/commits/${l.pr.head.sha}/status`).catch(() => null);
+    let guard = guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows, delegation });
+    const app = appSource();
+    const bot = process.env.MJU_AUTOMERGE_BOT_LOGIN;
+    // owner approval (HARDENING.md): the App's record for exactly this head satisfies the owner reasons
+    if (app) guard = withOwnerApproval(guard, readiness, ownerApprovedRun(l.comments, l.pr.number, l.pr.head.sha, bot));
+    const status = app
+      ? { statuses: await ghGetAsync(`repos/${repo}/commits/${l.pr.head.sha}/statuses?per_page=100`).catch(() => null) }
+      : await ghGetAsync(`repos/${repo}/commits/${l.pr.head.sha}/status`).catch(() => null);
+    const appStatus = app ? appGuardStatus(status?.statuses, bot) : null;
     const verify = (l.checkRuns ?? []).filter((c) => c.name === "verify").sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
     let ciRun = null;
     if (verify?.status === "completed" && RERUN_CONCLUSIONS.has(verify.conclusion) && runIdFromCheck(verify)) {
@@ -195,7 +206,10 @@ export async function loadState(repo, gh) {
       number: l.pr.number, head: l.pr.head.sha, base: l.pr.base?.ref, title: p.title,
       sameRepo: l.pr.head?.repo?.full_name === repo, author: l.pr.user?.login ?? null,
       readiness, guard, files: (l.files ?? []).map((f) => f.filename),
-      guardStatus: (status?.statuses ?? []).find((s) => s.context === GUARD_CONTEXT)?.state ?? null,
+      guardStatus: app ? appStatus?.state ?? null : (status?.statuses ?? []).find((s) => s.context === GUARD_CONTEXT)?.state ?? null,
+      appStatus, ownerOnly: app && awaitsOwnerOnly(guard, readiness),
+      // release PR (base production): the owner approves it in the environment; the App merges it after the approval
+      release: app && l.pr.base?.ref === "production" && !l.pr.draft && verify?.status === "completed" && verify?.conclusion === "success",
       notices: postedNotices(l.comments), ciRun, ciCompletedAt: verify?.completed_at ?? null,
     };
   });
@@ -229,14 +243,28 @@ export async function loadState(repo, gh) {
   return { items, ctx: { tip, now: Date.now(), behind, mergeTests, containedBases }, isolation };
 }
 
-/** The vercel rules GitHub enforces right now must still require both checks, or the executor refuses to merge. */
-export async function rulesInForce(repo, ghGetAsync) {
+/**
+ * The vercel rules GitHub enforces right now must still require both checks, or the executor refuses to merge. With the
+ * App as status source, `merge-guard` must be required from the App's integration id (else anyone's status would do).
+ */
+export async function rulesInForce(repo, ghGetAsync, env = process.env) {
   try {
     const rules = await ghGetAsync(`repos/${repo}/rules/branches/${BASE}`);
+    if (appSource(env)) return rulesProblems(rules, env.MJU_AUTOMERGE_APP_ID).length === 0;
     const checks = (Array.isArray(rules) ? rules : []).filter((r) => r.type === "required_status_checks").flatMap((r) => r.parameters?.required_status_checks ?? []).map((c) => c.context);
     const pr = (Array.isArray(rules) ? rules : []).some((r) => r.type === "pull_request");
     return pr && checks.includes("verify") && checks.includes(GUARD_CONTEXT);
   } catch { return false; }
+}
+
+/** Integrity freeze (integrity-watch.mjs): read the alert issues and their records. Unreadable = frozen (fail closed). */
+export async function readFreeze(repo, ghGetAsync, bot) {
+  try {
+    const issues = await ghGetAsync(`repos/${repo}/issues?labels=mju-integrity&state=all&per_page=20`);
+    const withComments = [];
+    for (const is of issues ?? []) withComments.push({ ...is, comments: await ghGetAsync(`repos/${repo}/issues/${is.number}/comments?per_page=100`) });
+    return frozenState(withComments, bot);
+  } catch (e) { return { frozen: true, freeze: { key: `unreadable:${String(e?.message ?? e).slice(0, 60)}` } }; }
 }
 
 const explain = (a) => a.kind === "merge" ? `#${a.number} 병합 (head ${a.head.slice(0, 7)}, ${a.why})`
@@ -253,14 +281,38 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const wantApply = args.includes("--apply");
   let apply = wantApply && process.env.MJU_AUTOMERGE === "on" && Boolean(process.env.MJU_MERGE_TOKEN);
   if (wantApply && !apply) lines.push("dry run: MJU_AUTOMERGE가 on이 아니거나 자동 병합 App 토큰이 없음");
-  if (apply && !(await rulesInForce(repo, gh.ghGetAsync))) { apply = false; lines.push("중지: vercel 규칙이 PR + verify + merge-guard를 더 이상 요구하지 않음(설정 변경 확인 필요)"); }
+  if (apply && !(await rulesInForce(repo, gh.ghGetAsync))) { apply = false; lines.push("중지: vercel 규칙이 PR + verify + merge-guard(App)를 더 이상 요구하지 않음(설정 변경 확인 필요)"); }
+  if (apply && appSource()) {
+    const fz = await readFreeze(repo, gh.ghGetAsync, process.env.MJU_AUTOMERGE_BOT_LOGIN);
+    if (fz.frozen) { apply = false; lines.push(`중지: 무결성 경보로 동결됨(${fz.freeze?.key ?? "-"}, 이슈 #${fz.freeze?.issue ?? "-"}). 해제는 소유자 승인(owner-approval.yml kind=clear)`); }
+  }
   const write = apply ? await import("./github-write.mjs") : null;
+  const approvalRuns = apply && appSource() ? ((await gh.ghGetAsync(`repos/${repo}/actions/workflows/owner-approval.yml/runs?per_page=100`).catch(() => null))?.workflow_runs ?? null) : null;
   // the App installation token lives 60 minutes: the whole run (waits included) stays inside RUN_BUDGET_MIN
   let merges = 0, waits = 0;
   const runEnds = Date.now() + RUN_BUDGET_MIN * 60000;
   // a round either merges or waits for one merge-test; a merge-test and its merge are two rounds
   for (let round = 0; round <= 2 * MAX_MERGES + 1; round += 1) {
     const { items, ctx } = await loadState(repo, gh);
+    // App-sourced merge-guard (HARDENING.md): post the executor's own decision where the App's status differs, then plan
+    // with it; request the owner's approval once per head for PRs that only the owner may merge
+    if (apply && appSource()) {
+      for (const it of items) {
+        if (!it.sameRepo || !["vercel", "production"].includes(it.base)) continue;
+        const want = it.base === "production" ? { state: "pending", description: `소유자 승인 필요: 릴리스 (head ${it.head.slice(0, 7)})` } : it.guard;
+        // a release the owner approved (owner-approval.mjs posts success right before its merge) is never reset to pending
+        const releaseApproved = it.base === "production" && it.appStatus?.state === "success" && /^소유자 승인 릴리스 /.test(String(it.appStatus?.description ?? ""));
+        if (!releaseApproved && appStatusChanged(it.appStatus, want)) {
+          try { write.postAppGuardStatus(repo, it.head, { state: want.state, description: want.description, targetUrl: process.env.RUN_URL || null }); it.guardStatus = want.state; }
+          catch (e) { lines.push(`#${it.number} App 상태 게시 실패: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`); }
+        }
+        const kind = it.ownerOnly ? "merge" : it.release ? "release" : null;
+        if (kind && approvalRuns && !approvalRequested(approvalRuns, kind, it.number, it.head)) {
+          try { write.dispatchOwnerApproval(repo, it.number, it.head, kind); approvalRuns.push({ display_title: `소유자 승인 ${kind} #${it.number}@${it.head.slice(0, 7)}` }); lines.push(`#${it.number} 소유자 승인 요청(${kind})`); }
+          catch (e) { lines.push(`#${it.number} 소유자 승인 요청 실패: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`); }
+        }
+      }
+    }
     const { actions, wait, running } = planActions(items, ctx);
     if (round === 0) for (const it of items) lines.push(`#${it.number} guard=${it.guard.state}${it.guard.owner.length ? `(소유자: ${it.guard.owner.join(",")})` : ""} status=${it.guardStatus ?? "없음"}`);
     let merged = false;

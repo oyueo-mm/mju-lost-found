@@ -21,6 +21,10 @@ export const INSTALLED = {
   "session-init": "/opt/mju/session-init.sh",
   "permission-guard": "/opt/mju/permission-guard.mjs",
   "mju-run": "/opt/mju/mju-run.mjs",
+  // 2026-12-17 결정 D: 세션 격리 실행기·네트워크 중계기(docs/operations/HARDENING.md)
+  "mju-broker": "/opt/mju/mju-broker.mjs",
+  "mju-sandbox": "/opt/mju/mju-sandbox.sh",
+  "mju-shell": "/opt/mju/mju-shell.sh",
 };
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");

@@ -22,6 +22,7 @@
 | [D-3 상세 계획](release-d3-plan-2026-11-16.md) | Auth.js 연결·private 수신·참여자 권한·읽음 검증·이벤트 합치기, 미구현 |
 | [보안 후속 항목](security-followups.md) | 삭제 이미지 CDN 잔존·백업 snapshot 일관성 문제 |
 | [기술 의사결정 위임](DECISION-AUTHORITY.md) | 통합 운영 모델의 판단 범위, 소유자 예약 범위(헌법), 위임 병합 기록·이견·보류·상향, 경계 회귀 시험, 개인정보 문서 통상 개정 위임, 소유자 결정 A~D·요청 형식 |
+| [위임 체계 근본 보강](HARDENING.md) | 결정 D: 클라우드 세션 오프라인 격리·네트워크 중개자, App 출처 merge-guard·Ruleset 우회 제거, 환경 `owner-approval` 승인 병합(휴대폰), 무결성 감시·동결, 소유자 1회 설정·되돌리기·남은 위험 |
 | [Production 자동 배포 설계](PRODUCTION-AUTODEPLOY-DESIGN.md) | 설계만(비활성): 변경 등급 P0~P4, 사전 점검, 마이그레이션 동반 릴리스(M-3), 배포 뒤 관찰·자동 롤백·중지, 활성화 절차 |
 | [인수인계](handover.md) | **현재 배포·DB·브랜치 상태**, 운영 이슈, 승인 대기, 계정·등록부·현장 미결 사항 |
 | [프로젝트 맥락](../PROJECT_CONTEXT.md) · [로드맵](../ROADMAP.md) | 새 세션 진입점, 우선순위와 백로그 |

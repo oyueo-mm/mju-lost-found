@@ -431,8 +431,8 @@ export function dependentPrs(prs, now = null, minMinutes = 20) {
  * Dependent PRs are re-judged on every vercel push and every 30 minutes; re-posting an unchanged status would spend
  * GitHub's limit of 1,000 statuses per commit and context.
  */
-export function sameGuardStatus(statuses, d) {
-  const cur = (statuses ?? []).find((s) => s?.context === "merge-guard");
+export function sameGuardStatus(statuses, d, context = "merge-guard") {
+  const cur = (statuses ?? []).find((s) => s?.context === context);
   // only this workflow's own status counts: anyone else's newest merge-guard status is overwritten
   return Boolean(cur) && cur.creator?.login === "github-actions[bot]" && cur.state === d.state && cur.description === d.description;
 }
@@ -459,10 +459,13 @@ export async function guardOne(repo, n, { apply, loadPr, ghGetAsync, write, retr
   if (!apply) return `${line} (dry run)`;
   // an unreadable status list means "post it" (fail toward a fresh status, never toward silence)
   const statuses = skipUnchanged && !disable ? await ghGetAsync(`repos/${repo}/commits/${pr.head.sha}/statuses?per_page=100`).catch(() => null) : null;
-  if (statuses && sameGuardStatus(statuses, d)) {
+  // MJU_GUARD_SOURCE=app (HARDENING.md): this GITHUB_TOKEN decision is `merge-guard/decision`; the required
+  // `merge-guard` comes from the auto-merge App (merge-executor.mjs), which re-makes the decision with the same code
+  const context = typeof write.decisionContext === "function" ? write.decisionContext() : "merge-guard";
+  if (statuses && sameGuardStatus(statuses, d, context)) {
     return `${line} (unchanged, not re-posted)`;
   }
-  write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null });
+  write.postGuardStatus(repo, pr.head.sha, { state: d.state, description: d.description, targetUrl: process.env.RUN_URL || null, context });
   if (disable) write.disableAutoMerge(repo, pr.node_id);
   return line;
 }

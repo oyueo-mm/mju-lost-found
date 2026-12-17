@@ -39,6 +39,9 @@ export const PROTECTED_WORKFLOWS = new Set([
   ".github/workflows/deploy-production.yml",
   ".github/workflows/rollback-production.yml",
   ".github/workflows/dependabot-cleanup.yml",
+  // hardening (docs/operations/HARDENING.md): the owner's approval gate and the integrity watch
+  ".github/workflows/owner-approval.yml",
+  ".github/workflows/integrity-watch.yml",
 ]);
 
 /** Events a workflow change may add without the owner (they run without secrets and with the default read token). */

@@ -3,9 +3,11 @@
 # claude.ai/code > 환경 > Setup script 에 이 파일 전체를 붙여 넣는다. root로 세션 전에 실행된다.
 # 하는 일: (1) Node 24 확인·설치 (2) 고정된 관리 설정 /etc/claude-code/managed-settings.json 설치
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
-#          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
+#          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run
+#          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
+#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm}, loopback 도우미 lo-up.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=0ce956c2867d permission-guard sha256(12)=bb92dd42e36e mju-run sha256(12)=a517bd313c89
+# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=d5e7a9f8fb8b permission-guard sha256(12)=1c8f9cefd743 mju-run sha256(12)=403d6bf93dbd mju-broker sha256(12)=4457edf1c9ad mju-sandbox sha256(12)=b95dab282ab4 mju-shell sha256(12)=25eaa43f5422
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -52,6 +54,9 @@ fi
 install -d -m 755 /etc/claude-code /opt/mju
 cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
 {
+  "env": {
+    "CLAUDE_CODE_SHELL_PREFIX": "/opt/mju/mju-shell.sh"
+  },
   "permissions": {
     "additionalDirectories": ["/home/user", "/tmp", "/mnt/project-files"],
     "allow": [
@@ -92,6 +97,7 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "MJU Find project threads: the git repository at /home/user/mju-lost-found (origin github.com/oyueo-mm/mju-lost-found, default branch vercel) is the trusted workspace. Working on claude/* branches, pushing them to origin, and opening or updating pull requests to vercel are routine.",
       "/tmp and /mnt/project-files (the project's shared files folder) are trusted scratch and deliverable locations.",
       "Owner-only, never without the user's explicit approval in this conversation: production deployment or rollback, production database changes, reading or changing secrets or credentials, changing GitHub settings, rulesets, environments or collaborators, approving deployments, merging or approving pull requests through the API, force pushes, and pushes to vercel or main.",
+      "Session sandbox: every shell command of this session runs through /opt/mju/mju-shell.sh in an offline sandbox (no network, policy files read-only, no outside privileges). gh api, git push/fetch/ls-remote/pull and npm ci/install/view/audit are carried out by the pinned network broker (/opt/mju/mju-broker.mjs) only when the MJU permission guard allows them. Running tests, builds, type generation and local scripts inside this sandbox is routine; it cannot reach GitHub or change the installed policy.",
       "Layering: the managed deny and ask rules and the MJU permission guard hook (/opt/mju/permission-guard.mjs) decide first and cannot be overridden by this classifier. Only actions they leave undecided reach the classifier. The guard writes every decision and result to an audit log (mju-guard)."
     ],
     "allow": [
@@ -187,13 +193,20 @@ cat > /opt/mju/session-init.sh <<'MJU_EOF'
 #!/usr/bin/env bash
 # MJU Find 클라우드 세션 초기화(고정본). 환경 Setup script가 /opt/mju/session-init.sh로 설치하고
 # 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않는다
-# 단 prisma generate·next typegen은 저장소 의존성 코드를 실행한다(npm ci는 --ignore-scripts로 설치 스크립트 차단).
-# (저장소 변경이 곧바로 세션 시작 코드가 되지 않게). 비밀값을 읽지 않으며 항상 exit 0.
+# (저장소 변경이 곧바로 세션 시작 코드가 되지 않게). 저장소 코드를 실행하는 단계(prisma generate·next typegen)는
+# 세션 격리(mju-sandbox.sh: 오프라인·정책 파일 읽기 전용)에서 돌린다. 네트워크가 필요한 단계(npm ci --ignore-scripts,
+# git fetch)는 네트워크 중개자와 같은 검사(mju-broker.mjs exec)로 바깥에서 돌린다. 비밀값을 읽지 않으며 항상 exit 0.
 # 출력은 요약 한 블록이다. 상세 로그는 /tmp/mju-init/*.log.
 set -uo pipefail
 LOG=/tmp/mju-init; mkdir -p "$LOG"
 res=()
 note() { res+=("$1"); }
+
+# 0) 세션 격리·네트워크 중개자(docs/operations/HARDENING.md). 이 스크립트가 격리 안에서 돌면 설정이 잘못된 것이다.
+if [ "${MJU_SANDBOXED:-}" = "1" ]; then echo "MJU-INIT sandbox=MISCONFIGURED(초기화 훅이 격리 안에서 실행됨: 중개자를 시작할 수 없다)"; fi
+SBX=/opt/mju/mju-sandbox.sh
+BRK=/opt/mju/mju-broker.mjs
+sandbox() { if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then bash "$SBX" "$1"; else bash -c "$1"; fi; }
 
 # 1) Node 24
 if [ -x /opt/node24/bin/node ]; then
@@ -213,21 +226,29 @@ cd "$repo" || exit 0
 note "repo=$repo"
 echo 'export MJU_REPO="'"$repo"'"' >> "${CLAUDE_ENV_FILE:-/dev/null}"
 
-# 3) 의존성(lockfile 해시가 같으면 생략)
+# 2-1) 네트워크 중개자 시작(격리 안의 gh·git push·npm install은 이것을 거친다) + 오프라인 네임스페이스 준비
+if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then
+  node "$BRK" ensure >/dev/null 2>&1 && note "broker=ok" || note "broker=FAIL"
+  sandbox "true" >/dev/null 2>&1 && note "sandbox=on" || note "sandbox=FAIL"
+elif [ -e /etc/mju/sandbox-off ]; then note "sandbox=off(소유자 설정)"; else note "sandbox=missing"; fi
+net() { if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then node "$BRK" exec "$@"; else "$@"; fi; }
+
+# 3) 의존성(lockfile 해시가 같으면 생략). 저장소 .npmrc가 있으면 설치하지 않는다(레지스트리·git 경로 변경 방지).
 stamp=node_modules/.mju-lock-sha256
 want=$(cat package-lock.json package.json | sha256sum | cut -d' ' -f1)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then note "npm_ci=skip"
-elif npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
+elif [ -e .npmrc ]; then note "npm_ci=SKIP(.npmrc 있음)"
+elif net npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
 else note "npm_ci=FAIL(log $LOG/npm-ci.log)"; echo "MJU-INIT ${res[*]}"; tail -5 "$LOG/npm-ci.log"; exit 0; fi
 
-# 4) 전체 git 이력(정책 보관 테스트가 과거 커밋을 읽음)
-if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-  git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1 && note "history=unshallowed" || note "history=FAIL"
+# 4) 전체 git 이력(정책 보관 테스트가 과거 커밋을 읽음). 중개자 검사(로컬 git 설정 허용 목록, 훅 끔)를 거친다.
+if [ "$(git -c core.fsmonitor=false rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+  if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then node "$BRK" exec git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; else git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; fi && note "history=unshallowed" || note "history=FAIL"
 else note "history=full"; fi
 
-# 5) 생성물
-npx --no-install prisma generate --config prisma7.config.ts >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
-npx --no-install next typegen >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
+# 5) 생성물(저장소 의존성 코드 실행: 격리 안에서)
+sandbox "cd '$repo' && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
+sandbox "cd '$repo' && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
 if [ -f /etc/claude-code/managed-settings.json ]; then note "managed=$(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12)"; else note "managed=missing"; fi
@@ -238,7 +259,7 @@ if [ -f /opt/mju/permission-guard.mjs ]; then note "guard=$(sha256sum /opt/mju/p
 hdr=$(git show origin/vercel:scripts/cloud/env-setup.sh 2>/dev/null | grep -m1 '^# managed-settings sha256(12)=')
 if [ -n "$hdr" ]; then
   stale=()
-  for pair in managed-settings:/etc/claude-code/managed-settings.json session-init:/opt/mju/session-init.sh permission-guard:/opt/mju/permission-guard.mjs mju-run:/opt/mju/mju-run.mjs; do
+  for pair in managed-settings:/etc/claude-code/managed-settings.json session-init:/opt/mju/session-init.sh permission-guard:/opt/mju/permission-guard.mjs mju-run:/opt/mju/mju-run.mjs mju-broker:/opt/mju/mju-broker.mjs mju-sandbox:/opt/mju/mju-sandbox.sh mju-shell:/opt/mju/mju-shell.sh; do
     k=${pair%%:*}; f=${pair#*:}
     want=$(printf '%s\n' "$hdr" | grep -o "$k sha256(12)=[0-9a-f]\{12\}" | cut -d= -f2)
     have=""; [ -f "$f" ] && have=$(sha256sum "$f" | cut -c1-12)
@@ -603,7 +624,8 @@ function currentBranch(cwd) {
   if (!cwd) return null;
   try {
     // 훅 입력의 cwd에서 현재 브랜치를 읽는다(읽기 전용).
-    return execFileSync(GIT_BIN, ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
+    // 가드 훅은 격리 밖에서 돈다: 저장소 설정이 명령을 실행하게 하는 fsmonitor는 끈다(rev-parse는 훅을 실행하지 않는다)
+    return execFileSync(GIT_BIN, ["-c", "core.fsmonitor=false", "rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim();
   } catch { return null; }
 }
 
@@ -736,7 +758,7 @@ const NPM_SCRIPTS = { "operations:production": "scripts/db/approved-operation.mj
 // ── 쓰기 대상·읽기 대상 경로 ─────────────────────────────────────────────────────────────────────────────────
 // 허용 규칙(cp·mv·echo 리다이렉션 등)으로 쓰기가 열려 있어도, 확인이 필요한 경로(Edit 규칙의 ask와 같은 곳)와
 // 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
-const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i];
+const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i, /^\/etc\/mju(\/|$)/, /^\/run\/mju(\/|$)/];
 const AUDIT_PATH_RE = /(^|[\\/])mju-guard([\\/]|$)/i;
 const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run"]);
 const PROTECTED_PATHS = [
@@ -2150,6 +2172,18 @@ function mjuRunArgsOk(a, c) {
     }
     return true;
   }
+  // PR 만들기(2026-12-17 코디네이터 사례 2: 명령 치환 체인이 확인 창): 실행기가 현재 claude/* 브랜치가 원격과 같은지 확인하고
+  // vercel 대상 PR 하나를 만든 뒤 소유자 지정·리뷰 요청(실패해도 계속). 본문 파일은 비밀값·개인정보·위임 기록 표식 검사.
+  if (sub === "pr-create") {
+    for (let k = 0; k < rest.length; k++) {
+      const x = rest[k];
+      if (x === "--draft") continue;
+      if (x === "--title") { if (!rest[++k]) return false; continue; }
+      if (x === "--body-file") { const f = rest[++k]; if (!f) return false; c.reads.push([c.abs(f), "mju-run pr-create --body-file"]); continue; }
+      return false;
+    }
+    return rest.includes("--title") && rest.includes("--body-file");
+  }
   if (sub === "migration-new") {
     const [name, flag, file, ...more] = rest;
     if (!/^[a-z0-9_]{1,80}$/.test(name ?? "") || flag !== "-F" || !file) return false;
@@ -3174,11 +3208,20 @@ function judge(req) {
   else out.permissionDecisionReason = `MJU-GUARD ${r.decision}: ${r.reason}`;
   return { hookSpecificOutput: out };
 }
+// 세션 격리의 네트워크 중개자(HARDENING.md)가 죽었으면 다시 띄운다. 가드 훅은 관리 설정의 고정 명령이라 격리 밖에서 돈다
+// (mju-shell.sh). 확인은 pid 파일 하나라 싸다. 실패해도 판정에는 영향이 없다(중개자가 없으면 격리 안의 네트워크 명령만 실패).
+export function ensureBroker() {
+  const broker = "/opt/mju/mju-broker.mjs";
+  if (process.platform !== "linux" || process.env.MJU_SANDBOXED || !existsSync(broker) || existsSync("/etc/mju/sandbox-off")) return;
+  try { const pid = Number(readFileSync("/run/mju/broker.pid", "utf8")); if (pid > 0) { process.kill(pid, 0); if (existsSync("/run/mju/broker.sock")) return; } } catch { /* 다시 띄운다 */ }
+  try { spawnSync(process.execPath, [broker, "ensure"], { stdio: "ignore", timeout: 4000 }); } catch { /* 무시 */ }
+}
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   let req;
   try { req = JSON.parse(input); } catch { return; }
+  if (req?.hook_event_name === "PreToolUse" && req?.tool_name === "Bash") ensureBroker();
   const res = hookResponse(req);
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
   // 감사 기록은 판정을 내보낸 뒤에 남긴다(실패해도 판정은 그대로). 등록 프로젝트 밖(PC의 다른 프로젝트)은 남기지 않는다.
@@ -3219,6 +3262,8 @@ cat > /opt/mju/mju-run.mjs <<'MJU_EOF'
 //          verify   --risk low|medium|high --result pass|fail --blockers <n> --scope "<요약>"
 //          security --result pass|fail --blockers <n> --owner none|<등급,…> --scope "<요약>"
 //          decision --decision merge|hold|owner --owner none|<등급,…> --model <모델> --basis "<근거>"
+//   mju-run pr-create --title "<제목>" --body-file <파일> [--draft]
+//        현재 claude/* 브랜치가 원격과 같을 때 vercel 대상 PR 하나를 만들고 소유자를 지정한다(리뷰 요청은 가능하면). 본문 검사.
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
@@ -3721,6 +3766,11 @@ export function envSession(env = process.env) {
 }
 export const RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function cmdRecord(args) {
+  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 고정 중개자가 바깥에서 이 고정본으로 다시 실행한다(진짜 세션 ID로).
+  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
+    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  }
   const [kind, ...rest] = args;
   const f = {};
   for (let k = 0; k < rest.length; k += 2) {
@@ -3758,6 +3808,40 @@ function cmdRecord(args) {
   out(`record ok ${kind} pr=${f.pr} sha=${f.sha.slice(0, 7)} session=${f.session} ${p.out.trim()}`);
 }
 
+// ── pr-create ──────────────────────────────────────────────────────────────────────────────────────────────
+// 현재 claude/* 브랜치(원격 SHA = HEAD)에서 vercel 대상 PR 하나. 같은 head의 열린 PR이 있으면 그 PR을 알려 준다.
+// 본문은 파일로만 받고 비밀값·개인정보·위임 기록 표식을 검사한다. 소유자 지정과 리뷰 요청은 실패해도 계속(자기 PR 리뷰 요청은 422).
+export const PR_BODY_FORBIDDEN = /MJU-FIND-(VERIFY|SECURITY|DECISION|OWNER-APPROVED)\b|MJU-INTEGRITY /;
+function cmdPrCreate(args) {
+  const f = { draft: false };
+  for (let k = 0; k < args.length; k++) {
+    if (args[k] === "--draft") { f.draft = true; continue; }
+    if (args[k] === "--title" || args[k] === "--body-file") { f[args[k].slice(2)] = args[++k]; continue; }
+    die(2, `알 수 없는 인자: ${args[k]} (사용: mju-run pr-create --title "<제목>" --body-file <파일> [--draft])`);
+  }
+  if (!f.title || !f["body-file"]) die(2, "사용: mju-run pr-create --title \"<제목>\" --body-file <파일> [--draft]");
+  const cwd = process.cwd();
+  const b = currentClaudeBranch(cwd);
+  const body = readFileSync(f["body-file"], "utf8");
+  if (PR_BODY_FORBIDDEN.test(body) || PR_BODY_FORBIDDEN.test(f.title)) die(4, "PR 본문에 위임 기록·승인 표식을 넣지 않는다(기록은 mju-run record)");
+  for (const [what, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(body) || re.test(f.title)) die(4, `PR 본문에 ${what} 형태가 있어 만들지 않는다(값은 출력하지 않음)`);
+  const head = git(["rev-parse", "HEAD"], cwd).out.trim();
+  const remote = git(["ls-remote", "origin", `refs/heads/${b}`], cwd).out.split(/\s+/)[0];
+  if (remote !== head) die(3, `원격 ${b}(${remote || "없음"})가 HEAD(${head.slice(0, 7)})와 다르다: 먼저 mju-run push`);
+  const repo = repoFromRemoteUrl(REMOTE);
+  const owner = repo.split("/")[0];
+  const ex = run(["gh", "api", `repos/${repo}/pulls?state=open&head=${owner}:${b}`, "--jq", ".[0].html_url // empty"], { cwd });
+  if (ex.code === 0 && ex.out.trim()) { out(`pr exists ${ex.out.trim()}`); return; }
+  const c = run(["gh", "api", "-X", "POST", `repos/${repo}/pulls`, "-f", `title=${f.title}`, "-f", `head=${b}`, "-f", "base=vercel", "-F", `body=@${f["body-file"]}`, ...(f.draft ? ["-F", "draft=true"] : []), "--jq", "[.number, .html_url] | @tsv"], { cwd });
+  if (c.code !== 0) { show(c.err); process.exit(c.code); }
+  const [num, url] = c.out.trim().split("\t");
+  const a = run(["gh", "api", "-X", "POST", `repos/${repo}/issues/${num}/assignees`, "-f", `assignees[]=${owner}`], { cwd });
+  if (a.code !== 0) err(`mju-run: 담당자 지정 실패(계속): ${a.err.split("\n")[0].slice(0, 120)}`);
+  const r = run(["gh", "api", "-X", "POST", `repos/${repo}/pulls/${num}/requested_reviewers`, "-f", `reviewers[]=${owner}`], { cwd });
+  if (r.code !== 0) err("mju-run: 리뷰 요청 생략(자기 PR이면 GitHub가 거부한다)");
+  out(`pr ok #${num} ${url}`);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -3771,7 +3855,8 @@ if (isMain) {
     case "migration-new": cmdMigrationNew(args); break;
     case "ci-rerun": cmdCiRerun(args); break;
     case "record": cmdRecord(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record (파일 머리말 참고)");
+    case "pr-create": cmdPrCreate(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record | pr-create (파일 머리말 참고)");
   }
 }
 MJU_EOF
@@ -3780,7 +3865,454 @@ cat > /usr/local/bin/mju-run <<'MJU_EOF'
 if [ -x /opt/node24/bin/node ]; then exec /opt/node24/bin/node /opt/mju/mju-run.mjs "$@"; fi
 exec node /opt/mju/mju-run.mjs "$@"
 MJU_EOF
-chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs
-chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run
-echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12)"
+install -d -m 755 /opt/mju/netbin
+cat > /opt/mju/mju-shell.sh <<'MJU_EOF'
+#!/usr/bin/env bash
+# MJU Find 셸 접두어(고정본, Setup script가 /opt/mju/mju-shell.sh로 설치). 관리 설정 env의 CLAUDE_CODE_SHELL_PREFIX.
+# Claude Code는 세션이 실행하는 모든 셸 명령(Bash 도구, 백그라운드 작업, 훅)을 문자열 하나로 이 스크립트에 넘긴다.
+#   · 관리 설정의 고정 훅 두 개(세션 초기화, 권한 가드)는 문자열이 정확히 같을 때만 격리 없이 실행한다. 둘 다 /opt/mju의
+#     잠긴 파일이고, 초기화는 의존성 설치·중개자 시작에, 가드는 감사 기록·중개자 살리기에 바깥 권한이 필요하다.
+#     Bash 도구 명령은 Claude Code가 셸 준비 문장으로 감싸서 넘기므로 같은 글자가 될 수 없다.
+#   · 나머지는 모두 mju-sandbox.sh(오프라인·읽기 전용 정책 파일·바깥 권한 없음)에서 실행한다.
+# 끄기: 환경 Setup script가 /etc/mju/sandbox-off를 만들면(소유자 결정) 종전처럼 격리 없이 실행한다. 세션은 /etc를 쓸 수 없다.
+cmd=${1-}
+case "$cmd" in
+  "bash /opt/mju/session-init.sh"|"node /opt/mju/permission-guard.mjs") exec /bin/bash -c "$cmd" ;;
+esac
+if [ -e /etc/mju/sandbox-off ]; then exec /bin/bash -c "$cmd"; fi
+exec /bin/bash /opt/mju/mju-sandbox.sh "$cmd"
+MJU_EOF
+cat > /opt/mju/mju-sandbox.sh <<'MJU_EOF'
+#!/usr/bin/env bash
+# MJU Find 세션 격리 실행기(고정본, Setup script가 /opt/mju/mju-sandbox.sh로 설치). 사용: mju-sandbox.sh '<셸 명령>'
+# 관리 설정의 CLAUDE_CODE_SHELL_PREFIX(/opt/mju/mju-shell.sh)가 세션의 모든 Bash 명령을 이 스크립트로 넘긴다.
+#
+# 격리(docs/operations/SESSION-SANDBOX.md):
+#   네트워크  모든 명령이 공유 오프라인 네트워크 네임스페이스(/run/mju/net, loopback만)에서 돈다. 클라우드 프록시가
+#             소유자 GitHub 자격 증명을 넣어 주는 바깥 네트워크에는 닿지 않는다. 네트워크가 필요한 gh·git·npm은
+#             PATH 앞의 /opt/mju/netbin 대행 명령이 중개자(/run/mju/broker.sock, mju-broker.mjs)에 요청하고, 중개자가
+#             권한 가드의 허용 판정을 받은 명령만 바깥에서 실행한다.
+#   권한      새 사용자 네임스페이스(바깥 root 권한 없음)라 다른 네임스페이스로 돌아가거나(setns) 마운트를 풀 수 없다.
+#   파일      정책·실행 파일(/etc /usr /opt /bin /lib* /run/mju, 감사 기록, ~/.claude, gh·git·npm 설정, 프록시 설정)은
+#             읽기 전용으로 잠긴다. 저장소·/tmp·/mnt/project-files·~/.npm 캐시는 그대로 쓴다.
+#   프로세스  새 PID 네임스페이스(바깥 프로세스를 보거나 ptrace할 수 없다). 셸 스냅숏 폴더만 쓰기 허용.
+# 네임스페이스를 만들 수 없으면 실행하지 않는다(실패 닫힘, 종료 코드 125).
+set -u
+cmd=${1-}
+RUN=/run/mju
+NET=$RUN/net
+LOUP=/opt/mju/lo-up.py
+
+fail() { echo "MJU-SANDBOX: $1" >&2; exit 125; }
+[ -n "$cmd" ] || fail "실행할 명령이 없다"
+command -v unshare >/dev/null && command -v nsenter >/dev/null || fail "unshare·nsenter가 없어 격리할 수 없다"
+
+# 공유 오프라인 네트워크 네임스페이스(처음 한 번). 백그라운드 서버(localhost)를 다음 명령이 쓸 수 있게 공유한다.
+if ! mountpoint -q "$NET" 2>/dev/null; then
+  install -d -m 700 "$RUN" 2>/dev/null
+  exec 9>"$RUN/net.lock" || fail "$RUN/net.lock을 열 수 없다"
+  flock 9
+  if ! mountpoint -q "$NET" 2>/dev/null; then
+    : > "$NET" && unshare --net="$NET" true || fail "오프라인 네트워크 네임스페이스를 만들지 못했다"
+    if [ -f "$LOUP" ]; then nsenter --net="$NET" python3 "$LOUP" >/dev/null 2>&1 || echo "MJU-SANDBOX: loopback을 켜지 못했다(localhost 서버 불가)" >&2; fi
+  fi
+  exec 9>&-
+fi
+
+# 읽기 전용으로 잠글 경로. 새 마운트 네임스페이스에서 바깥 권한으로 잠근 뒤 사용자 네임스페이스로 들어가므로
+# 안에서는 다시 쓰기 가능으로 바꾸거나(remount) 풀(umount) 수 없다(MNT_LOCK_READONLY).
+RO="/etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log/mju-guard /root/.claude /root/.claude.json \
+/root/.config/gh /root/.config/git /root/.gitconfig /root/.npmrc /root/.ccr /root/.ssh /root/.netrc /root/.git-credentials \
+/root/.bashrc /root/.profile /root/.bash_profile /usr/local/bin"
+RW="/root/.claude/shell-snapshots"
+
+export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW"
+# shellcheck disable=SC2016
+exec unshare -m --propagation private -- /bin/bash -c '
+set -u
+for p in $MJU_SANDBOX_RO; do
+  [ -e "$p" ] || continue
+  r=$(readlink -f -- "$p") || continue
+  mount --bind "$r" "$r" 2>/dev/null && mount -o remount,bind,ro "$r" 2>/dev/null || { echo "MJU-SANDBOX: $p 잠금 실패" >&2; exit 125; }
+done
+for p in $MJU_SANDBOX_RW; do
+  [ -d "$p" ] || continue
+  mount --bind "$p" "$p" 2>/dev/null && mount -o remount,bind,rw "$p" 2>/dev/null || true
+done
+c=$MJU_SANDBOX_CMD
+unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW
+export PATH="/opt/mju/netbin:${PATH:-/usr/bin:/bin}"
+exec nsenter --net=/run/mju/net -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+'
+MJU_EOF
+cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'
+#!/usr/bin/env node
+// MJU Find 네트워크 중개자(고정본, Setup script가 /opt/mju/mju-broker.mjs로 설치). docs/operations/SESSION-SANDBOX.md.
+//
+// 세션의 명령은 모두 오프라인 격리(mju-sandbox.sh)에서 돈다. 클라우드 프록시는 GitHub 요청에 소유자 자격 증명을 넣으므로
+// 격리 안의 코드(시험·빌드·의존성 설치 스크립트·세션이 만든 스크립트)는 GitHub에 닿으면 안 된다. 네트워크가 필요한 일은
+// 격리 안의 대행 명령(/opt/mju/netbin/gh·git·npm)이 이 중개자에 요청하고, 중개자가 바깥에서 다음만 실행한다.
+//   gh api …      권한 가드(permission-guard.mjs)가 allow로 판정한 호출만. 판정 없음·확인(ask)·거부는 실행하지 않는다.
+//                 위임 기록(MJU-FIND-VERIFY·SECURITY·DECISION) 본문은 직접 게시하지 못하고 record로만 게시한다.
+//   git push|fetch|ls-remote   origin이 이 저장소이고 로컬 git 설정이 허용 목록 안일 때만, 훅·fsmonitor·하위 모듈을 끄고.
+//                 push는 가드가 allow한 것만(claude/* 브랜치, 강제 아님).
+//   npm ci|install|… 공개 레지스트리에서 받기만(--ignore-scripts). 저장소에 .npmrc가 있으면 거부.
+//   record        고정본 mju-run record를 중개자 환경(진짜 세션 ID)으로 실행. 세션 ID를 격리 안에서 바꿀 수 없다.
+// 사용:
+//   node mju-broker.mjs serve                  소켓 서버(세션 초기화·가드가 시작)
+//   node mju-broker.mjs ensure                 살아 있지 않으면 시작
+//   node mju-broker.mjs client <op> [인자…]    격리 안 대행 명령이 쓰는 클라이언트(op: gh git git-pull npm record)
+//   node mju-broker.mjs exec <op> [인자…]      바깥의 신뢰된 호출자(세션 초기화)가 같은 검사로 직접 실행
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { decideFull } from "./permission-guard.mjs";
+import { envSession, RECORD_FLAGS, SECRET_PATTERNS } from "./mju-run.mjs";
+
+// MJU_RUN_DIR: 시험용(격리 안의 코드가 바꿔도 자기 클라이언트가 다른 소켓을 찾을 뿐 네트워크는 얻지 못한다).
+export const RUN_DIR = process.env.MJU_RUN_DIR || "/run/mju";
+export const SOCKET = join(RUN_DIR, "broker.sock");
+const PIDFILE = join(RUN_DIR, "broker.pid");
+const LOGFILE = join(RUN_DIR, "broker.log");
+const SELF = fileURLToPath(import.meta.url);
+const HERE = dirname(SELF);
+export const REPO = "oyueo-mm/mju-lost-found";
+export const REPO_URLS = new Set([`https://github.com/${REPO}`, `https://github.com/${REPO}.git`]);
+const RECORD_MARK = /MJU-FIND-(VERIFY|SECURITY|DECISION)\b/;
+const ALLOWED_ROOTS = ["/home/user", "/tmp", "/mnt/project-files", "/root"];
+const TIMEOUT_MS = 15 * 60 * 1000;
+
+// ── 실행 파일(격리용 대행 명령이 없는 실제 경로) ──────────────────────────────────────────────────────────────
+const realPath = () => (process.env.PATH || "/usr/bin:/bin").split(":").filter((p) => p && !p.startsWith("/opt/mju/netbin")).join(":");
+function which(name) {
+  for (const d of realPath().split(":")) { const f = join(d, name); try { if (statSync(f).isFile()) return f; } catch { /* 다음 */ } }
+  return null;
+}
+
+// ── 검사 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const deny = (reason) => ({ ok: false, reason });
+const quote = (argv) => argv.map((x) => (/^[A-Za-z0-9._\/:=@,%+^-]+$/.test(x) ? x : `'${String(x).replace(/'/g, "'\\''")}'`)).join(" ");
+
+/** 경로가 허용 루트 안의 일반 파일인지(심볼릭 링크 거부). 반환: 실제 경로 또는 null */
+export function safeFile(p, cwd, { maxBytes = 1024 * 1024 } = {}) {
+  try {
+    const abs = resolve(cwd, p);
+    const st = lstatSync(abs);
+    if (!st.isFile() || st.size > maxBytes) return null;
+    const real = realpathSync(abs);
+    if (!ALLOWED_ROOTS.some((r) => real === r || real.startsWith(r + sep))) return null;
+    if (/(^|\/)\.(config|ssh|gnupg|claude|ccr|netrc|git-credentials|npmrc)(\/|$)/.test(real) || /(^|\/)\.env(\.|$)/.test(real)) return null;
+    return real;
+  } catch { return null; }
+}
+
+/** gh api 인자에서 본문 원천(필드 값, @파일, --input 파일)을 읽어 위임 기록 표식·비밀값 형태를 찾는다. */
+export function ghBodyIssues(args, cwd) {
+  const issues = [];
+  const scan = (text, what) => {
+    if (RECORD_MARK.test(text)) issues.push(`${what}: 위임 기록은 mju-run record로만 게시한다`);
+    for (const [name, re] of SECRET_PATTERNS) if (re.test(text)) issues.push(`${what}: ${name} 형태`);
+  };
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    let v = null, kind = null;
+    const m = /^(-f|-F|--raw-field|--field|--input)(=(.*))?$/.exec(a);
+    if (m) { v = m[3] ?? args[k + 1]; kind = m[1]; if (m[3] === undefined) k++; }
+    else if (/^-[fF].+/.test(a)) { v = a.slice(2); kind = a.slice(0, 2); }
+    if (v == null) continue;
+    if (kind === "--input") {
+      if (v === "-") { issues.push("--input -: 표준 입력 본문은 받지 않는다"); continue; }
+      const f = safeFile(v, cwd); if (!f) { issues.push(`--input ${v}: 허용된 위치의 일반 파일이 아니다`); continue; }
+      scan(readFileSync(f, "utf8"), v); continue;
+    }
+    const eq = v.indexOf("=");
+    const val = eq >= 0 ? v.slice(eq + 1) : "";
+    if ((kind === "-F" || kind === "--field") && val.startsWith("@")) {
+      const p = val.slice(1);
+      if (p === "-") { issues.push(`${v}: 표준 입력 본문은 받지 않는다`); continue; }
+      const f = safeFile(p, cwd); if (!f) { issues.push(`${v}: 허용된 위치의 일반 파일이 아니다`); continue; }
+      scan(readFileSync(f, "utf8"), p); continue;
+    }
+    scan(val, "필드");
+  }
+  return issues;
+}
+
+/** 로컬 git 설정 키 허용 목록. 명령을 실행하거나 주소를 바꾸는 설정(훅·자격 증명 도우미·insteadOf·include·filter·
+ *  sshCommand·fsmonitor·pushurl 등)이 하나라도 있으면 중개자는 git 네트워크 명령을 실행하지 않는다. */
+export const GIT_LOCAL_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)|gc\.auto|remote\.origin\.(url|fetch|tagopt|prune)|branch\.[^\s]+\.(remote|merge|rebase|description)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|fetch\.prune|advice\.[a-z]+|init\.defaultbranch|merge\.conflictstyle|rerere\.enabled|color\.[a-z.]+|diff\.renames|extensions\.objectformat|maintenance\.[a-z]+|lfs\.[a-z.]+)$/i;
+
+export function gitConfigIssues(keys, originUrl) {
+  const bad = keys.filter((k) => !GIT_LOCAL_KEYS.test(k));
+  const out = bad.map((k) => `로컬 git 설정 ${k}은 중개자가 허용하지 않는다(git config --local --unset ${k})`);
+  if (!REPO_URLS.has(String(originUrl ?? "").trim())) out.push(`origin이 ${REPO}가 아니다`);
+  return out;
+}
+
+const GIT_FLAGS = {
+  push: new Set(["-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--porcelain", "-n", "--dry-run", "--no-verify", "--progress", "--no-progress"]),
+  fetch: new Set(["-q", "--quiet", "-v", "--verbose", "-p", "--prune", "--unshallow", "--no-tags", "--tags", "--progress", "--no-progress", "--update-shallow"]),
+  "ls-remote": new Set(["--heads", "--tags", "--refs", "-q", "--quiet", "--exit-code", "-h", "-t", "--branches"]),
+};
+const REFLIKE = /^\+?[A-Za-z0-9._\/@-]+(:[A-Za-z0-9._\/-]+)?$/;
+
+/** git 인자 검사(순수). 반환 { ok, reason } */
+export function checkGitArgs(argv) {
+  const [sub, ...rest] = argv;
+  const flags = GIT_FLAGS[sub];
+  if (!flags) return deny(`git ${sub ?? ""}: 중개자는 push·fetch·ls-remote만 실행한다(나머지는 격리 안에서 바로)`);
+  const pos = [];
+  for (let k = 0; k < rest.length; k++) {
+    const a = rest[k];
+    if (a.startsWith("-")) {
+      if (sub === "fetch" && /^--depth=\d{1,6}$/.test(a)) continue;
+      if (sub === "fetch" && a === "--depth" && /^\d{1,6}$/.test(rest[k + 1] ?? "")) { k++; continue; }
+      if (!flags.has(a)) return deny(`git ${sub} ${a}: 허용하지 않는 옵션`);
+      continue;
+    }
+    pos.push(a);
+  }
+  if (pos.length && pos[0] !== "origin") return deny(`git ${sub}: 원격은 origin만`);
+  for (const r of pos.slice(1)) if (!REFLIKE.test(r) || r.includes("..")) return deny(`git ${sub}: 참조 ${r} 형식`);
+  if (sub === "push" && pos.length < 2) return deny("git push: 대상 브랜치를 적는다(git push -u origin claude/<이름>)");
+  // 원격을 적지 않은 fetch·ls-remote도 origin으로 고정한다(branch.<이름>.remote 값이 다른 주소를 가리키지 못하게).
+  return { ok: true, argv: pos.length ? argv : [...argv, "origin"] };
+}
+
+export const NPM_NET = new Set(["ci", "install", "i", "add", "update", "view", "info", "show", "outdated", "audit"]);
+const NPM_FLAGS = new Set(["--save-dev", "-D", "--save-exact", "-E", "--no-save", "--save", "-S", "--save-optional", "-O", "--legacy-peer-deps", "--no-audit", "--no-fund", "--prefer-offline", "--json", "--omit=dev", "--omit=optional", "--include=dev", "--ignore-scripts", "--dry-run", "--package-lock-only", "--workspaces=false"]);
+const NPM_PKG = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+(@[A-Za-z0-9.^~<>=*|+ -]+)?$/;
+export function checkNpmArgs(argv) {
+  const [sub, ...rest] = argv;
+  if (!NPM_NET.has(sub)) return deny(`npm ${sub ?? ""}: 중개자가 실행하지 않는 명령(격리 안에서 바로 실행된다)`);
+  for (const a of rest) {
+    if (a.startsWith("-")) {
+      if (NPM_FLAGS.has(a) || /^--audit-level=(low|moderate|high|critical)$/.test(a)) continue;
+      return deny(`npm ${sub} ${a}: 허용하지 않는 옵션`);
+    }
+    if (["view", "info", "show"].includes(sub) && /^[A-Za-z0-9._\[\]-]+$/.test(a)) continue;
+    if (!NPM_PKG.test(a)) return deny(`npm ${sub} ${a}: 공개 레지스트리 패키지 이름이 아니다(git·파일·URL 의존성 거부)`);
+  }
+  if (sub === "audit" && rest.some((a) => a === "fix")) return deny("npm audit fix는 실행하지 않는다");
+  return { ok: true };
+}
+
+function gitOut(args, cwd) {
+  const r = spawnSync(which("git") ?? "git", ["-c", "core.fsmonitor=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
+  return r.status === 0 ? r.stdout : null;
+}
+function gitEnv() {
+  const env = { ...process.env, PATH: realPath() };
+  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  env.GIT_CONFIG_GLOBAL = existsSync("/root/.gitconfig") ? "/root/.gitconfig" : "/dev/null";
+  env.GIT_TERMINAL_PROMPT = "0";
+  return env;
+}
+
+/** 요청 하나를 검사해 실행 계획을 만든다. 반환 { ok:false, reason } | { ok:true, file, args, cwd, env } */
+export function plan(op, argv, cwd0) {
+  if (!Array.isArray(argv) || argv.some((x) => typeof x !== "string" || x.length > 20000 || x.includes("\0"))) return deny("인자 형식");
+  let cwd;
+  try { cwd = realpathSync(cwd0 || "/"); } catch { return deny("작업 폴더가 없다"); }
+  if (!ALLOWED_ROOTS.some((r) => cwd === r || cwd.startsWith(r + sep))) return deny(`작업 폴더 ${cwd}는 허용 범위 밖`);
+  const env = { ...process.env, PATH: realPath(), GH_PROMPT_DISABLED: "1", GH_PAGER: "", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
+  delete env.MJU_SANDBOXED;
+  switch (op) {
+    case "gh": {
+      if (argv[0] !== "api") return deny("gh: 중개자는 gh api만 실행한다");
+      const d = decideFull(`gh ${quote(argv)}`, { cwd });
+      if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
+      const issues = ghBodyIssues(argv.slice(1), cwd);
+      if (issues.length) return deny(issues.join("; "));
+      const gh = which("gh"); if (!gh) return deny("gh가 없다");
+      return { ok: true, file: gh, args: argv, cwd, env };
+    }
+    case "git": {
+      const c = checkGitArgs(argv); if (!c.ok) return c;
+      const top = gitOut(["rev-parse", "--show-toplevel"], cwd)?.trim();
+      if (!top) return deny("git 저장소 안에서 실행한다");
+      const keys = (gitOut(["config", "--local", "--list", "--name-only"], top) ?? "").split("\n").filter(Boolean);
+      const wt = gitOut(["config", "--worktree", "--list", "--name-only"], top);
+      if (wt && wt.trim()) keys.push(...wt.split("\n").filter(Boolean));
+      const issues = gitConfigIssues(keys, gitOut(["config", "--local", "--get", "remote.origin.url"], top));
+      if (issues.length) return deny(issues.join("; "));
+      if (argv[0] === "push") {
+        const d = decideFull(`git ${quote(argv)}`, { cwd: top });
+        if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
+      }
+      const git = which("git"); if (!git) return deny("git이 없다");
+      const hard = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+        "-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false", "-c", "credential.helper=", "-c", "core.askPass=", "-c", "core.sshCommand=false"];
+      return { ok: true, file: git, args: [...hard, ...c.argv], cwd: top, env: gitEnv() };
+    }
+    case "npm": {
+      const c = checkNpmArgs(argv); if (!c.ok) return c;
+      const top = gitOut(["rev-parse", "--show-toplevel"], cwd)?.trim() ?? cwd;
+      for (let d = cwd; ; d = dirname(d)) { if (existsSync(join(d, ".npmrc"))) return deny(`${join(d, ".npmrc")}가 있어 npm을 실행하지 않는다(레지스트리·git 경로 변경 방지)`); if (d === top || d === dirname(d)) break; }
+      const npm = which("npm"); if (!npm) return deny("npm이 없다");
+      const extra = ["ci", "install", "i", "add", "update"].includes(argv[0]) ? ["--ignore-scripts", "--no-audit", "--no-fund"] : [];
+      return { ok: true, file: npm, args: [...argv.filter((a) => a !== "--ignore-scripts"), ...extra], cwd, env: { ...env, npm_config_ignore_scripts: "true", npm_config_userconfig: existsSync("/root/.npmrc") ? "/root/.npmrc" : "/dev/null" } };
+    }
+    case "record": {
+      const [kind, ...rest] = argv;
+      if (!["verify", "security", "decision"].includes(kind) || rest.length % 2) return deny("record 인자");
+      for (let k = 0; k < rest.length; k += 2) {
+        if (!RECORD_FLAGS.has(rest[k])) return deny(`record ${rest[k]}: 알 수 없는 인자`);
+        if (rest[k] === "--details-file" && !safeFile(rest[k + 1], cwd, { maxBytes: 200 * 1024 })) return deny("--details-file: 허용된 위치의 일반 파일이 아니다");
+        // 세션 ID는 중개자 환경의 값이 기준이다(격리 안에서 다른 세션을 사칭하지 못한다). mju-run record도 같은 검사를 한다.
+        if (rest[k] === "--session" && envSession() && rest[k + 1] !== envSession()) return deny("--session: 이 세션의 ID가 아니다");
+      }
+      const node = which("node"); if (!node) return deny("node가 없다");
+      return { ok: true, file: node, args: [join(HERE, "mju-run.mjs"), "record", ...argv], cwd, env: { ...env, MJU_BROKER_CHILD: "1" } };
+    }
+    default: return deny(`알 수 없는 요청 ${op}`);
+  }
+}
+
+function log(entry) {
+  try { appendFileSync(LOGFILE, JSON.stringify({ t: new Date().toISOString(), ...entry }).slice(0, 2000) + "\n", { mode: 0o600 }); } catch { /* 무시 */ }
+}
+
+// ── 서버 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+function serve() {
+  mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
+  try { unlinkSync(SOCKET); } catch { /* 없음 */ }
+  const server = net.createServer((sock) => {
+    let buf = "", started = false;
+    const send = (o) => { try { sock.write(JSON.stringify(o) + "\n"); } catch { /* 끊김 */ } };
+    sock.on("error", () => {});
+    sock.on("data", (d) => {
+      if (started) return;
+      buf += d.toString("utf8");
+      if (buf.length > 256 * 1024) { sock.destroy(); return; }
+      const nl = buf.indexOf("\n");
+      if (nl < 0) return;
+      started = true;
+      let req; try { req = JSON.parse(buf.slice(0, nl)); } catch { send({ t: "deny", m: "요청 형식" }); sock.end(); return; }
+      const p = plan(req.op, req.argv, req.cwd);
+      log({ op: req.op, argv: (req.argv ?? []).slice(0, 12).map((x) => String(x).slice(0, 120)), cwd: req.cwd, ok: p.ok, reason: p.reason });
+      if (!p.ok) { send({ t: "deny", m: p.reason }); sock.end(); return; }
+      const child = spawn(p.file, p.args, { cwd: p.cwd, env: p.env, stdio: ["ignore", "pipe", "pipe"] });
+      const timer = setTimeout(() => child.kill("SIGKILL"), TIMEOUT_MS);
+      child.stdout.on("data", (b) => send({ t: "o", d: b.toString("base64") }));
+      child.stderr.on("data", (b) => send({ t: "e", d: b.toString("base64") }));
+      child.on("error", (e) => { clearTimeout(timer); send({ t: "e", d: Buffer.from(`${e.message}\n`).toString("base64") }); send({ t: "x", c: 127 }); sock.end(); });
+      child.on("close", (code, sig) => { clearTimeout(timer); log({ op: req.op, exit: code, sig }); send({ t: "x", c: code ?? 128 }); sock.end(); });
+      sock.on("close", () => { if (child.exitCode === null) child.kill("SIGTERM"); });
+    });
+  });
+  server.listen(SOCKET, () => { writeFileSync(PIDFILE, String(process.pid), { mode: 0o600 }); log({ op: "serve", pid: process.pid }); });
+}
+
+export function alive() {
+  try { const pid = Number(readFileSync(PIDFILE, "utf8")); if (!pid) return false; process.kill(pid, 0); return existsSync(SOCKET); } catch { return false; }
+}
+export function ensure() {
+  if (alive()) return true;
+  mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
+  const fd = openSync(LOGFILE, "a", 0o600);
+  const child = spawn(process.execPath, [SELF, "serve"], { detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, PATH: realPath() } });
+  child.unref(); closeSync(fd);
+  const until = Date.now() + 3000;
+  while (Date.now() < until) { if (existsSync(SOCKET)) return true; spawnSync("sleep", ["0.05"]); }
+  return existsSync(SOCKET);
+}
+
+// ── 클라이언트(격리 안) ───────────────────────────────────────────────────────────────────────────────────────
+function client(op, argv) {
+  return new Promise((done) => {
+    const sock = net.connect(SOCKET);
+    let buf = "", code = null;
+    sock.on("error", (e) => { process.stderr.write(`MJU-SANDBOX: 네트워크 중개자에 연결하지 못했다(${e.code}). 다음 명령 때 권한 가드가 다시 시작한다\n`); done(125); });
+    sock.on("connect", () => sock.write(JSON.stringify({ v: 1, op, argv, cwd: process.cwd() }) + "\n"));
+    sock.on("data", (d) => {
+      buf += d.toString("utf8");
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        let f; try { f = JSON.parse(line); } catch { continue; }
+        if (f.t === "o") process.stdout.write(Buffer.from(f.d, "base64"));
+        else if (f.t === "e") process.stderr.write(Buffer.from(f.d, "base64"));
+        else if (f.t === "x") code = f.c;
+        else if (f.t === "deny") { process.stderr.write(`MJU-BROKER 거부: ${f.m}\n`); code = 126; }
+      }
+    });
+    sock.on("close", () => done(code ?? 125));
+  });
+}
+
+/** git pull = 중개자 fetch + 격리 안 merge/rebase(로컬). 지원: git pull [--rebase|--no-rebase|--ff-only|-q] [origin [브랜치]] */
+async function gitPull(argv) {
+  const opts = argv.filter((a) => a.startsWith("-")), pos = argv.filter((a) => !a.startsWith("-"));
+  if (opts.some((o) => !["--rebase", "--no-rebase", "--ff-only", "-q", "--quiet", "--no-edit"].includes(o))) { process.stderr.write("MJU-BROKER: git pull 옵션은 --rebase --no-rebase --ff-only -q만\n"); return 2; }
+  const fetchArgs = ["fetch", ...(opts.includes("-q") || opts.includes("--quiet") ? ["-q"] : []), ...(pos.length ? pos : [])];
+  const f = await client("git", fetchArgs);
+  if (f !== 0) return f;
+  const git = which("git") ?? "git";
+  const local = opts.includes("--rebase") ? ["rebase", "FETCH_HEAD"] : ["merge", "--no-edit", ...(opts.includes("--ff-only") ? ["--ff-only"] : []), "FETCH_HEAD"];
+  return spawnSync(git, local, { stdio: "inherit" }).status ?? 1;
+}
+
+async function main() {
+  const [cmd, op, ...argv] = process.argv.slice(2);
+  if (cmd === "serve") return serve();
+  if (cmd === "ensure") { process.exit(ensure() ? 0 : 1); }
+  if (cmd === "client") process.exit(op === "git-pull" ? await gitPull(argv) : await client(op, argv));
+  if (cmd === "exec") {
+    if (process.env.MJU_SANDBOXED) { process.stderr.write("MJU-BROKER: exec는 격리 밖의 신뢰된 호출자만\n"); process.exit(126); }
+    const p = plan(op, argv, process.cwd());
+    if (!p.ok) { process.stderr.write(`MJU-BROKER 거부: ${p.reason}\n`); process.exit(126); }
+    process.exit(spawnSync(p.file, p.args, { cwd: p.cwd, env: p.env, stdio: "inherit" }).status ?? 1);
+  }
+  process.stderr.write("사용: mju-broker.mjs serve | ensure | client <op> … | exec <op> …\n");
+  process.exit(2);
+}
+const isMain = (() => { try { return realpathSync(process.argv[1]) === realpathSync(SELF); } catch { return false; } })();
+if (isMain) main();
+MJU_EOF
+cat > /opt/mju/lo-up.py <<'MJU_EOF'
+# MJU Find: 격리 네트워크 네임스페이스의 loopback(lo)을 켠다(iproute2 없이). mju-sandbox.sh가 네임스페이스를 처음 만들 때 실행한다.
+import fcntl
+import socket
+import struct
+
+SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 0x1
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+flags = struct.unpack("16sH", fcntl.ioctl(s, SIOCGIFFLAGS, struct.pack("16sH", b"lo", 0)))[1]
+fcntl.ioctl(s, SIOCSIFFLAGS, struct.pack("16sH", b"lo", flags | IFF_UP))
+print("lo up")
+MJU_EOF
+cat > /opt/mju/netbin/gh <<'MJU_EOF'
+#!/bin/sh
+# MJU 격리 대행 명령: gh는 네트워크 중개자가 실행한다(gh api만, 권한 가드 allow 판정만). mju-broker.mjs 머리말.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+exec "$N" /opt/mju/mju-broker.mjs client gh "$@"
+MJU_EOF
+cat > /opt/mju/netbin/git <<'MJU_EOF'
+#!/bin/sh
+# MJU 격리 대행 명령: 네트워크가 필요한 git push·fetch·ls-remote·pull만 중개자로 보내고 나머지는 진짜 git을 바로 실행한다.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+case "${1-}" in
+  push|fetch|ls-remote) exec "$N" /opt/mju/mju-broker.mjs client git "$@" ;;
+  pull) shift; exec "$N" /opt/mju/mju-broker.mjs client git-pull "$@" ;;
+esac
+exec /usr/bin/git "$@"
+MJU_EOF
+cat > /opt/mju/netbin/npm <<'MJU_EOF'
+#!/bin/sh
+# MJU 격리 대행 명령: 레지스트리가 필요한 npm 명령(ci·install·view·audit 등)은 중개자가 --ignore-scripts로 실행하고
+# 나머지(npm test·run 등)는 격리 안에서 진짜 npm을 바로 실행한다.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+case "${1-}" in
+  ci|install|i|add|update|view|info|show|outdated|audit) exec "$N" /opt/mju/mju-broker.mjs client npm "$@" ;;
+esac
+PATH=$(printf '%s' "$PATH" | sed 's#/opt/mju/netbin:##g'); export PATH
+exec npm "$@"
+MJU_EOF
+chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py
+chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh /opt/mju/netbin/gh /opt/mju/netbin/git /opt/mju/netbin/npm
+echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12), sandbox $(sha256sum /opt/mju/mju-sandbox.sh | cut -c1-12), broker $(sha256sum /opt/mju/mju-broker.mjs | cut -c1-12)"
+for t in unshare nsenter mountpoint flock python3; do command -v "$t" >/dev/null || echo "WARN: $t 없음(세션 격리가 실패 닫힘으로 명령을 거부한다)"; done
 exit 0

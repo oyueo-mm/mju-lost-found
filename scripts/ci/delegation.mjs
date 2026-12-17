@@ -37,14 +37,21 @@ export const OWNER_CLASSES = ["boundary", "data", "cost", "privacy", "production
  * Paths only the owner may merge, whatever the records say. [pattern, class, why]. Changing this list is itself a
  * change to scripts/ci/ (reserved).
  */
+/** Marks reserved entries that only existed because session-run code held the owner's credentials (see below). */
+export const SANDBOX_LIFTED = "sandbox-lifted";
+/** The session sandbox is in force (repository variable set by the owner's hardening setup after the Setup script). */
+export const sessionSandboxOn = (env = process.env) => env.MJU_SESSION_SANDBOX === "on";
 export const RESERVED_PATHS = [
   [/^scripts\/ci\//, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
   // Code agent sessions run routinely (heartbeat ops-brief, decision brief, gh helpers, type generation and build) runs
   // with the session's GitHub credentials, which the cloud proxy attaches to every request whatever the environment
   // (measured 2026-12-17: an unauthenticated request reached api.github.com as the owner). Stripping tokens cannot help,
   // so this code stays the owner's merge (2026-12-17 third re-verification). Tests are judged by pr-risk SESSION_EXEC.
-  [/^scripts\/(context|dev)\//, "boundary", "세션이 일상적으로 실행하는 운영 도구(세션 자격 증명)"],
-  [/^next\.config\.ts$/, "boundary", "세션의 타입 생성·빌드가 실행하는 설정(세션 자격 증명)"],
+  // With the session sandbox in force (MJU_SESSION_SANDBOX=on, HARDENING.md: every session command runs offline, only
+  // the pinned broker reaches GitHub under the guard's allow rules) this code no longer holds credentials: the entries
+  // marked SANDBOX_LIFTED are delegable again. Until the owner's setup switches it on they stay reserved.
+  [/^scripts\/(context|dev)\//, "boundary", "세션이 일상적으로 실행하는 운영 도구(세션 자격 증명)", SANDBOX_LIFTED],
+  [/^next\.config\.ts$/, "boundary", "세션의 타입 생성·빌드가 실행하는 설정(세션 자격 증명)", SANDBOX_LIFTED],
   // The cloud Setup script (runs as root; the owner approves a commit and a hash, not the content) and the PC installer
   [/^scripts\/cloud\/([^/]+\.sh|windows\/)/, "boundary", "Setup script·PC 설치본(소유자가 내용 검토 없이 커밋 단위 승인)"],
   // Code that runs with the owner's credentials without anyone being asked (2026-12-17 re-verification blocker 2): the
@@ -52,8 +59,8 @@ export const RESERVED_PATHS = [
   // prompt, with their local imports. scripts/ci/boundary.test.ts checks this list against the guard's AUTO_RUN_SCRIPTS
   // and their imports, so a guard change that auto-runs a new script fails CI until the owner reserves it here.
   [/^scripts\/cloud\/managed\//, "boundary", "권한 가드·실행기·세션 시작(확인 없이 실행)"],
-  [/^scripts\/cloud\/(session-start\.sh|bootstrap\.mjs|build-env-setup\.mjs|permissions\/(harness|prompt-count)\.mjs)$/, "boundary", "가드가 확인 없이 실행하는 스크립트"],
-  [/^scripts\/(dev\/gh-get|context\/(task-state|token-usage))\.mjs$/, "boundary", "가드가 확인 없이 실행하는 스크립트"],
+  [/^scripts\/cloud\/(bootstrap\.mjs|build-env-setup\.mjs|permissions\/(harness|prompt-count)\.mjs)$/, "boundary", "가드가 확인 없이 실행하는 스크립트", SANDBOX_LIFTED],
+  [/^scripts\/(dev\/gh-get|context\/(task-state|token-usage))\.mjs$/, "boundary", "가드가 확인 없이 실행하는 스크립트", SANDBOX_LIFTED],
   // .github outside workflows: CODEOWNERS and the owner's setup tools. dependabot.yml (update cadence) is delegable.
   [/^\.github\/(?!(workflows\/|dependabot\.ya?ml$))/, "boundary", ".github 설정·소유자 설정 도구"],
   [/^\.claude\//, "boundary", "에이전트 권한 경계(.claude)"],
@@ -93,8 +100,9 @@ const POLICY_PAGES = /^src\/app\/\(policy\)\//;
 export const PRIVACY_ATTESTS = { routine: "privacy=routine", covered: "privacy-policy=covered" };
 
 /** Pure. [class, why] when a path is reserved, else null. */
-export function reservedPath(p) {
-  const hit = RESERVED_PATHS.find(([re]) => re.test(String(p ?? "")));
+export function reservedPath(p, env = process.env) {
+  const lifted = sessionSandboxOn(env);
+  const hit = RESERVED_PATHS.find(([re, , , flag]) => re.test(String(p ?? "")) && !(lifted && flag === SANDBOX_LIFTED));
   return hit ? [hit[1], hit[2]] : null;
 }
 

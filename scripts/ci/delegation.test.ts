@@ -11,6 +11,7 @@ import {
   namesPersonalData, parseDecision, parseSecurity, parseVerifyRecord, privacyReviewReasons, reservedPath, reservedReasons, splitOwnerReasons,
   unattributedCommits,
 } from "./delegation.mjs";
+import { PROTECTED_WORKFLOWS } from "./workflow-audit.mjs";
 
 const SHA = "b".repeat(40);
 const OLD = "c".repeat(40);
@@ -262,7 +263,7 @@ describe("regression: bypass attempts and misjudgments (owner guideline 4장, in
     expect(manifestIssues([file("package.json", '+    "evil-pkg@1.0.0": true,')])).toEqual(["manifest-allow-scripts:evil-pkg"]);
     expect(classifyRisk([file("src/lib/search/query.test.ts", '+  execFileSync("gh", ["api", "-X", "PUT", "repos/o/r/pulls/1/merge"]);')]).risk).toBe("high");
     expect(classifyRisk([file("src/lib/search/query.test.ts", "+  await fetch(url);")]).risk).toBe("high");
-    expect(classifyRisk([file("src/lib/search/query.test.ts", "+  expect(parse(q)).toEqual([]);")]).risk).toBe("low");
+    expect(classifyRisk([file("src/lib/search/query.test.ts", "+  expect(parse(q)).toEqual([]);")]).risk).toBe("medium"); // 2026-12-17: test code is never low (heuristic SESSION_EXEC, HARDENING.md)
     expect(manifestIssues([file("package.json", '-    "sharp@0.35.4": false,\n+    "sharp@0.35.5": true,')])).toEqual(["manifest-allow-scripts:sharp"]);
     expect(judge([file("package.json", '+    "lint": "true",')], full()).owner).toContain("reserved:boundary:dependency:manifest-change:lint");
     expect(judge(deps, full(), { dependencies: ["lockfile-source:node_modules/x"] }).owner).toContain("reserved:boundary:dependency:lockfile-source:node_modules/x");
@@ -299,5 +300,30 @@ describe("executor and workflows", () => {
     for (const k of ["MJU-FIND-VERIFY", "MJU-FIND-SECURITY", "MJU-FIND-DECISION"]) expect(guardYml).toContain(`'${k}'`);
     expect(guardYml).toContain("MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}");
     expect(readFileSync(".github/workflows/auto-merge.yml", "utf8").match(/MJU_DELEGATION: \$\{\{ vars\.MJU_DELEGATION \}\}/g)).toHaveLength(2);
+  });
+});
+
+// 2026-12-17 결정 D (HARDENING.md): with every session command offline in the sandbox (MJU_SESSION_SANDBOX=on, set by the
+// owner's hardening setup after the Setup script) the code a session runs without a prompt no longer reaches the
+// owner's credentials, so those entries are delegable again. Policy, the guard, the gates and the sandbox itself stay reserved.
+describe("session sandbox lift", () => {
+  const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
+  const on = env({ MJU_SESSION_SANDBOX: "on" });
+  it("lifts only the session-run tools; the sandbox, guard, gates and workflows stay reserved", () => {
+    for (const p of ["scripts/dev/gh-get.mjs", "scripts/context/task-state.mjs", "scripts/context/new-tool.mjs", "next.config.ts", "scripts/cloud/bootstrap.mjs", "scripts/cloud/permissions/harness.mjs"]) {
+      expect(reservedPath(p, env({})), p).not.toBeNull();
+      expect(reservedPath(p, on), p).toBeNull();
+    }
+    for (const p of ["scripts/cloud/managed/mju-broker.mjs", "scripts/cloud/managed/mju-sandbox.sh", "scripts/cloud/managed/mju-shell.sh", "scripts/cloud/managed/netbin/gh",
+      "scripts/cloud/managed/permission-guard.mjs", "scripts/cloud/env-setup.sh", "scripts/cloud/session-start.sh", "scripts/ci/verify.sh", "scripts/ci/hardening.mjs",
+      ".github/tools/setup/hardening-setup.mjs", ".claude/settings.json", "AGENTS.md", "vercel.json"])
+      expect(reservedPath(p, on), p).not.toBeNull();
+    // the hardening workflows are protected (owner merge) through the workflow audit, like auto-merge.yml
+    for (const w of ["owner-approval.yml", "integrity-watch.yml", "auto-merge.yml", "merge-guard.yml"]) expect(PROTECTED_WORKFLOWS.has(`.github/workflows/${w}`), w).toBe(true);
+    expect(reservedPath("scripts/context/task-state.mjs", env({ MJU_SESSION_SANDBOX: "yes" }))).not.toBeNull(); // only the exact switch
+  });
+  it("the workflows that judge delegation read the switch", () => {
+    for (const w of ["merge-guard.yml", "auto-merge.yml", "owner-approval.yml"])
+      expect(readFileSync(`.github/workflows/${w}`, "utf8"), w).toContain("MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}");
   });
 });

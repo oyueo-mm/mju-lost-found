@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl, recordLine, envSession } from "./managed/mju-run.mjs";
+import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl, recordLine, envSession, PR_BODY_FORBIDDEN } from "./managed/mju-run.mjs";
 import { writeAudit } from "./managed/permission-guard.mjs";
 
 const RUN = join(process.cwd(), "scripts/cloud/managed/mju-run.mjs");
@@ -401,5 +401,18 @@ describe("mju-run ci-rerun", () => {
     const root = mkdtempSync(join(tmpdir(), "mju-run-rerun-"));
     roots.push(root);
     for (const a of [[], ["12a"], ["1", "2"]]) expect(mju(root, "ci-rerun", ...a).code).toBe(2);
+  });
+});
+
+// 2026-12-17 HARDENING: one command for a PR (base vercel, current claude/* branch), body from a file only.
+describe("mju-run pr-create", () => {
+  it("refuses delegation and approval markers in a PR body (records go through record / the App)", () => {
+    for (const t of ["MJU-FIND-VERIFY sha=x", "a\nMJU-FIND-DECISION decision=merge", "MJU-FIND-OWNER-APPROVED pr=1", "MJU-INTEGRITY clear run=1"]) expect(PR_BODY_FORBIDDEN.test(t), t).toBe(true);
+    expect(PR_BODY_FORBIDDEN.test("위임 체계 설명: 검증 기록은 PR 댓글로 남긴다")).toBe(false);
+  });
+  it("refuses bad arguments before any network call", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-run-pr-"));
+    roots.push(root);
+    for (const a of [[], ["--title", "x"], ["--body-file", "b.md"], ["--title", "x", "--body-file", "b.md", "--base", "main"]]) expect(mju(root, "pr-create", ...a).code, a.join(" ")).toBe(2);
   });
 });

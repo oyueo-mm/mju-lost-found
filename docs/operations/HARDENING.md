@@ -1,0 +1,88 @@
+# 위임 체계 근본 보강 (소유자 결정 D, 2026-12-17)
+
+소유자 지시(2026-12-17 19:27 KST): 관리자 우회 권한, 클라우드 세션 자격 증명 분리, 시험·빌드 환경 격리, 검사 없는 병합 탐지·예방을 근본적으로 해결한 뒤 위임 체계([DECISION-AUTHORITY](DECISION-AUTHORITY.md))를 한 번에 완성한다. 이 문서는 그 설계, 소유자 1회 조작, 되돌리기, 남은 위험을 적는다. 위임 체계 PR #121에 통합했다.
+
+## 1. 문제와 대책 한눈에
+
+| 결정 D 항목 | 전 | 후 |
+| --- | --- | --- |
+| 관리자 우회 | `vercel`·`production` Ruleset이 관리자 역할에 PR 우회 허용. 세션 자격 증명이 소유자(관리자)라 세션에서 돈 코드가 병합 API로 검사를 건너뛸 수 있었다 | 두 Ruleset 우회 0. 소유자 병합 대상은 환경 `owner-approval`의 **Approve**(GitHub 웹·모바일)로만 병합된다 |
+| 필수 상태 위조 | `merge-guard`·`verify`가 "GitHub Actions" 출처면 충족 → 아무 워크플로의 GITHUB_TOKEN이 위조 가능 | `merge-guard`는 자동 병합 App 출처만 인정(Ruleset이 App ID를 고정). App 키는 환경 `automerge`(vercel 브랜치만)에만 있다 |
+| 세션 자격 증명 | 클라우드 프록시가 GitHub 요청에 소유자 자격 증명을 넣는다. 세션이 실행한 시험·빌드·설치 스크립트도 그대로 GitHub에 닿는다 | 세션의 모든 셸 명령이 **네트워크 없는 격리**에서 돈다. GitHub·npm은 고정 중개자가 권한 가드 `allow` 판정만 바깥에서 실행한다 |
+| 검사 없는 병합 | 사후 확인 수단 없음 | 무결성 감시가 `vercel`·`production`의 모든 커밋을 검사(App이 병합한 PR의 병합 커밋인지, 규칙이 그대로인지). 이상이면 경보 이슈 + 실행기 동결, 소유자 Approve로만 해제 |
+
+## 2. 세션 격리 (클라우드)
+
+구성(Setup script가 `/opt/mju`에 고정 설치, 저장소 사본은 `scripts/cloud/managed/`):
+
+- `managed-settings.json` `env.CLAUDE_CODE_SHELL_PREFIX=/opt/mju/mju-shell.sh`. Claude Code는 모든 셸 명령(Bash 도구, 훅)을 이 접두 실행기에 한 인자(셸 문자열)로 넘긴다(2.1.351 실측).
+- `mju-shell.sh`: 관리 설정의 훅 두 개(`bash /opt/mju/session-init.sh`, `node /opt/mju/permission-guard.mjs`)와 정확히 같은 문자열만 격리 밖에서 실행하고, 나머지는 `mju-sandbox.sh`로 보낸다. `/etc/mju/sandbox-off`(루트 소유, 세션은 가드가 거부)가 있으면 격리를 끈다(장애 복구용).
+- `mju-sandbox.sh`: 새 마운트 이름공간에서 시스템·정책·자격 증명 경로(`/etc /usr /opt /run/mju /root/.claude /root/.config/gh /root/.gitconfig /root/.npmrc /root/.ccr …`)를 읽기 전용으로 다시 붙인 뒤, 미리 만든 **빈 네트워크 이름공간**(`/run/mju/net`, 루프백만)으로 들어가 사용자·PID 이름공간을 하나 더 만든다(`unshare -r -p -f --mount-proc`). 사용자 이름공간 뒤라 읽기 전용 마운트를 풀 수 없고(실측: remount·umount 실패), 바깥 프로세스·네트워크 이름공간에도 들어갈 수 없다(실측: `nsenter /proc/1/ns/net` 거부, curl 실패). 실패하면 명령을 실행하지 않고 125로 끝난다(fail closed).
+- `mju-broker.mjs`(중개자): 바깥에서 도는 소켓 서버(`/run/mju/broker.sock`). 격리 안의 `gh`·`git`·`npm`은 `/opt/mju/netbin`의 대행 명령이 중개자에게 요청한다. 중개자가 실행하는 것:
+  - `gh api …`: 권한 가드가 `allow`로 판정한 것만. 위임 기록 표식·비밀값 형태가 든 본문, 표준 입력 본문, 허용 루트 밖·링크·자격 증명 폴더의 파일 본문은 거부.
+  - `git push|fetch|ls-remote`: 원격 `origin`(이 저장소 URL)만, 허용 옵션·참조 형식만, push는 가드 `allow`(claude/*, 강제 아님)만. 로컬 git 설정이 허용 목록 밖이면(훅·자격 증명 도우미·insteadOf·include·fsmonitor·pushurl 등) 거부. 훅·fsmonitor·하위 모듈·자격 증명 도우미를 끈 `-c`로 실행. 원격 없는 fetch는 origin으로 고정.
+  - `npm ci|install|…`: 공개 레지스트리 이름만, 항상 `--ignore-scripts`. 저장소에 `.npmrc`가 있으면 거부.
+  - `record`: 고정본 `mju-run record`를 중개자 환경(진짜 세션 ID)으로. `--session`이 다르면 거부.
+  - 그 밖은 거부. 기록은 `/run/mju/broker.log`.
+- `session-init.sh`: 중개자를 띄우고(`broker=ok`), 격리를 시험하고(`sandbox=on`), `npm ci`는 중개자로, `prisma generate`·`next typegen`은 격리 안에서 실행한다. 권한 가드도 Bash 명령 전마다 중개자가 살아 있는지 확인한다.
+
+세션에서 달라지는 것: `gh pr`(GraphQL)은 원래 막혀 있었고, `gh api`·`git push`·`npm install`은 그대로 쓴다(중개자 경유, 출력 같음). `curl` 등 직접 네트워크는 실패한다. `bash scripts/ci/verify.sh`는 격리 안에서 build를 "skipped"로 표시하고 나머지(타입·린트·시험)를 실행한다. `next build`는 Google 글꼴·모델 다운로드에 네트워크가 필요하고, Turbopack의 `next/font`는 오프라인 대체(`NEXT_FONT_GOOGLE_MOCKED_RESPONSES`)로도 글꼴 파일을 받으려 해 실패했다(2026-12-17 실측). 빌드는 필수 `verify` CI가 한다. 웹 검색·문서 도구 같은 Claude 도구는 셸이 아니라 영향 없다.
+
+격리 덕분에 위임이 넓어지는 것(`delegation.mjs SANDBOX_LIFTED`, 저장소 변수 `MJU_SESSION_SANDBOX=on`일 때만): 세션이 확인 없이 실행하는 운영 도구(`scripts/context|dev/`, `next.config.ts`, `bootstrap.mjs` 등)가 다시 위임 대상이 된다. 정책·가드·게이트·격리 자체(`scripts/cloud/managed/`, `scripts/ci/`, `.claude/`, Setup script, 보호 워크플로)는 계속 예약이다.
+
+## 3. App 출처 `merge-guard`
+
+- 저장소 변수 `MJU_GUARD_SOURCE=app`이면 자동 병합 실행기(`merge-executor.mjs`, `vercel` 사본)가 각 PR HEAD에 자기 판정을 App 토큰으로 `merge-guard` 상태로 게시한다(바뀔 때만). `merge-guard.yml`은 같은 판정을 정보용 `merge-guard/decision`으로 게시한다.
+- Ruleset은 `merge-guard`를 App의 integration id로 고정한다. 세션(소유자 자격 증명·Claude App)도, 어떤 워크플로의 GITHUB_TOKEN도 이 상태를 만들 수 없다. `verify`는 종전처럼 GitHub Actions 출처다.
+- 실행기는 규칙이 그대로인지(`rulesInForce`: PR·verify·App merge-guard·강제 Push 금지·삭제 금지) 매 실행 확인하고, 아니면 병합하지 않는다. `MJU_AUTOMERGE=on`이 전제다(꺼지면 아무것도 병합되지 않는다: 안전한 방향).
+
+## 4. 소유자 승인 (`owner-approval.yml`)
+
+- 소유자 병합 대상(예약 경로·정책·소유자 등급)이고 그 밖에 막힌 것이 없는 PR이면, 실행기가 HEAD마다 한 번 "Owner approval" 실행을 요청한다. 실행은 환경 `owner-approval`(검토자 = 소유자, 관리자 우회 불가, vercel 브랜치만)에서 멈추고 GitHub가 소유자에게 알린다.
+- **소유자 조작**: GitHub 앱(모바일) 또는 웹 → 알림 또는 Actions → "소유자 승인 merge #N@…" → Review deployments → `owner-approval` 체크 → Approve. 거절하면 그 HEAD는 다시 묻지 않는다(PR이 바뀌면 다시 요청).
+- 승인 뒤 App이 `MJU-FIND-OWNER-APPROVED pr= sha= run=`를 남기고 실행기를 깨운다. 실행기는 그 HEAD에 대해서만 소유자 사유를 충족으로 보고, 종전처럼 최신 `vercel`과 merge-test 뒤 SHA 고정 병합한다. 기록은 App 계정 것만 인정한다(소유자 계정 댓글 = 세션도 쓸 수 있으므로 무효).
+- 릴리스(`production` 대상 PR): 실행기가 App 상태를 "소유자 승인 필요"로 두고 `kind=release` 승인을 요청한다. 승인하면 App이 그 HEAD에 성공 상태를 게시하고 production에 병합한다. 배포는 종전대로 소유자 PC 절차다(Production 보류 정책 유지).
+- 세션은 승인할 수 없다: 프록시가 Actions 승인 경로를 막고, 가드·중개자가 `pending_deployments`를 거부하며, 환경 검토자는 소유자뿐이다.
+
+## 5. 무결성 감시 (`integrity-watch.yml`)
+
+- `vercel` 푸시 CI 시작 때와 30분마다: `MJU_GUARD_SOURCE_SINCE` 이후 `vercel`·`production`의 모든 first-parent 커밋이 App이 병합한 PR의 병합 커밋인지, 두 브랜치 규칙이 그대로인지 확인한다.
+- 이상(`no-pr`, `merged-by-<계정>`, `not-merge-commit`, 규칙 문제)이면 경보 이슈(라벨 `mju-integrity`, 소유자 지정)에 `MJU-INTEGRITY freeze` 기록을 남기고 즉시 "소유자 승인 clear"를 요청한다. 동결 중 실행기는 아무것도 병합·게시하지 않는다.
+- 동결 기록은 누가 써도 유효(안전한 방향), 해제는 소유자 Approve 뒤 App의 `MJU-INTEGRITY clear`만. "이미 경보한 발견"은 감시 자신의 기록만 센다.
+
+## 6. 소유자 병합 대상이 줄어드는 것
+
+| 대상 | 전 | 후 |
+| --- | --- | --- |
+| 세션 실행 운영 도구(`scripts/context|dev/`, `next.config.ts` 등) | 소유자 병합 | 세 기록 위임(`MJU_SESSION_SANDBOX=on` 뒤) |
+| 시험 코드만 바뀐 PR | low(휴리스틱) | medium(독립 검증 뒤 자동). 주석만이면 low |
+| 소유자 병합 대상 전부 | GitHub에서 관리자 병합(우회) | 휴대폰 Approve 한 번(실행기가 merge-test·병합) |
+| 릴리스 PR | 코드 소유자 리뷰 + 관리자 병합 | Approve 한 번(App 병합). 배포 절차 불변 |
+
+## 7. 소유자 1회 조작 (최종, 순서대로)
+
+1. **PR #121 병합**(GitHub 웹, 마지막 관리자 우회 병합). 다른 대기 PR은 병합하지 않는다: 설정 뒤 실행기가 위임 병합하거나 Approve 요청을 보낸다.
+2. **클라우드 Setup script 갱신 승인 1회**: 병합 커밋으로 `node scripts/cloud/bootstrap.mjs loader`가 만든 로더를 운영 모델이 환경 갱신으로 제안한다. 승인 뒤 새 세션의 `MJU-INIT` 줄에 `sandbox=on broker=ok`가 보이면 격리가 켜진 것이다.
+3. **PC에서**(PowerShell, `gh auth login` 상태):
+   ```
+   git pull
+   node .github/tools/setup/hardening-setup.mjs          # 확인만(바꾸지 않음)
+   node .github/tools/setup/hardening-setup.mjs apply    # 적용
+   ```
+   `apply` 중 할 일: 브라우저 두 화면(App 권한 페이지에서 Commit statuses·Issues를 Read and write로 Save, 설치 화면에서 Accept), y/N 두 번(2번을 마쳤으면 세션 격리 y, Preview 스모크 y 권장). 도구가 실행기 시험(App 상태 게시)에 실패하면 변수를 되돌리고 멈춘다(Ruleset은 그대로).
+4. PC 정책(`install-managed.ps1 -Apply`)은 이번 변경으로 다시 설치할 필요가 없다(Windows 관리 설정·가드 판정 변화 없음. 가드의 `pr-create` 허용은 다음 설치 때 함께 반영).
+
+## 8. 되돌리기·중지
+
+- 전부 되돌리기: `node .github/tools/setup/hardening-setup.mjs restore`(적용한 폴더에서, `hardening-undo.json` 사용). Ruleset과 변수가 이전으로 돌아가 관리자 우회가 복구된다.
+- 자동 병합만 멈춤: `automerge-setup.mjs off`(`MJU_AUTOMERGE=off`). 강화 뒤에는 이때 아무것도 병합되지 않는다.
+- 세션 격리만 끔(장애 시): Setup script를 이전 커밋으로 되돌리거나, 환경 Setup script에 `touch /etc/mju/sandbox-off`. 그 경우 `MJU_SESSION_SANDBOX`도 지워야 위임 범위가 원래대로 돌아간다.
+
+## 9. 남은 위험 (정직하게)
+
+- **소유자 PC 세션은 격리되지 않는다**(Windows에 같은 이름공간이 없다). PC에서 Claude Code가 실행한 코드는 소유자 `gh` 자격 증명에 닿는다. 강화 뒤에도 소유자 자격 증명은 Ruleset을 바꿀 수 있다(관리자). 예방은 못 하고 무결성 감시가 규칙 변경·검사 없는 병합을 감지해 동결한다. 권장: 개발은 클라우드 스레드에서.
+- 클라우드 프록시가 세션에 소유자 자격 증명을 주는 구조 자체는 바꿀 수 없다(제품 설정). 격리는 "세션 안의 코드가 그 자격 증명에 닿지 못하게" 하는 대책이다. 격리 밖에서 도는 것은 고정 설치본(`/opt/mju`)과 Claude Code 자체뿐이다.
+- 중개자는 가드 `allow`를 그대로 믿는다. 가드가 허용하는 GitHub 쓰기(이 저장소 PR·댓글·claude/* Push 등)는 격리 안 코드도 할 수 있다. 병합·승인·규칙·변수·시크릿·상태 게시는 가드가 거부한다.
+- `npm ci`는 lockfile의 `resolved` 주소를 따른다(프록시 허용 호스트만). 의존성 PR은 종전처럼 `lockfileIssues`가 레지스트리 출처만 허용한다.
+- 시험 실행 검증 상태: 이름공간·읽기 전용 바인드·소켓·오프라인 `prisma generate`·`next typegen`·`vitest`는 원형으로 이 컨테이너에서 실측했다. 설치된 형태(`mju-sandbox.sh`+중개자) 전체 실행은 이 세션에서 자동 모드 분류기가 막아(필수 아님, 우회하지 않음) Setup script 적용 뒤 첫 세션의 `MJU-INIT … sandbox=on broker=ok`와 `mju-run doctor`로 확인한다. 실패하면 `sandbox=FAIL`이 보이고 명령은 125로 멈춘다(fail closed) → 8장 중지 절차.
+- `model=` 자기 신고 한계는 그대로다(DECISION-AUTHORITY 7장). 다만 `record`가 중개자를 거치므로 격리 안 코드가 다른 세션을 사칭할 수 없다.

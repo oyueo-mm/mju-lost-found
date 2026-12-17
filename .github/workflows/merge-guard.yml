@@ -91,6 +91,10 @@ jobs:
           MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
           # technical decision delegation (docs/operations/DECISION-AUTHORITY.md): on unless the owner sets it to off
           MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          # app (owner's hardening setup, docs/operations/HARDENING.md): this decision is posted as merge-guard/decision and
+          # the required merge-guard comes from the auto-merge App (auto-merge.yml); a GITHUB_TOKEN status is forgeable
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}

@@ -148,9 +148,25 @@ describe("workflow policy", () => {
     expect(run.split("\n")[1].trim()).toBe("node scripts/ci/merge-guard.mjs --stalled --apply");
   });
 
-  it("only the three automation scripts import the write helpers", () => {
+  it("only the automation scripts import the write helpers (2026-12-17: + owner-approval, integrity-watch, protected workflows)", () => {
     const dir = join(process.cwd(), "scripts", "ci");
     const users = readdirSync(dir).filter((f) => /\.mjs$/.test(f) && f !== "github-write.mjs" && /github-write\.mjs/.test(readFileSync(join(dir, f), "utf8"))).sort();
-    expect(users).toEqual(["dependabot-cleanup.mjs", "merge-executor.mjs", "merge-guard.mjs", "merge-watch.mjs"]);
+    expect(users).toEqual(["dependabot-cleanup.mjs", "integrity-watch.mjs", "merge-executor.mjs", "merge-guard.mjs", "merge-watch.mjs", "owner-approval.mjs"]);
+  });
+
+  it("hardening workflows: owner approval waits in environment owner-approval before any App write; integrity watch only reads, alerts and asks", () => {
+    const oa = code(workflows.find((w) => w.name === "owner-approval.yml")!.text);
+    expect(oa).toMatch(/workflow_dispatch:/);
+    expect(oa).not.toMatch(/pull_request_target|pull_request:|push:/);
+    const approve = oa.slice(oa.indexOf("\n  approve:"), oa.indexOf("\n  apply:"));
+    expect(approve).toMatch(/environment:\s*owner-approval/);
+    const apply = oa.slice(oa.indexOf("\n  apply:"));
+    expect(apply).toMatch(/needs:\s*\[?\s*approve/);
+    expect(apply).toMatch(/environment:\s*automerge/);
+    // nothing before the approval job holds the App key
+    expect(oa.slice(0, oa.indexOf("\n  apply:"))).not.toMatch(/MJU_AUTOMERGE_APP_KEY/);
+    const iw = code(workflows.find((w) => w.name === "integrity-watch.yml")!.text);
+    expect(iw).not.toMatch(/MJU_AUTOMERGE_APP_KEY|environment:/);
+    expect(iw).not.toMatch(/contents:\s*write|pull-requests:\s*write|statuses:\s*write/);
   });
 });

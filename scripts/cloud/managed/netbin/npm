@@ -1,0 +1,9 @@
+#!/bin/sh
+# MJU 격리 대행 명령: 레지스트리가 필요한 npm 명령(ci·install·view·audit 등)은 중개자가 --ignore-scripts로 실행하고
+# 나머지(npm test·run 등)는 격리 안에서 진짜 npm을 바로 실행한다.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+case "${1-}" in
+  ci|install|i|add|update|view|info|show|outdated|audit) exec "$N" /opt/mju/mju-broker.mjs client npm "$@" ;;
+esac
+PATH=$(printf '%s' "$PATH" | sed 's#/opt/mju/netbin:##g'); export PATH
+exec npm "$@"
