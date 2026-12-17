@@ -779,6 +779,7 @@ model FoundPost {
   // See LostPost.images's own comment -- identical shape/reasoning.
   images          PostImage[]
   categoryReview  PostCategoryReview?
+  ownershipCheck  OwnershipCheck?
 
   @@index([userId], map: "idx_foundpost_user_id")
   @@index([custodyOrganizationId, status], map: "idx_foundpost_custody_org")
@@ -2207,6 +2208,9 @@ model ThankNote {
   adminHiddenAt  DateTime?   @map("admin_hidden_at")
   publishedAt    DateTime? @map("published_at")
   hiddenAt       DateTime? @map("hidden_at")
+  // U-5: the writer agreed to show this note, without names, in the public
+  // collection (/thanks). null = not agreed; clearing it withdraws the note.
+  senderPublicAt DateTime? @map("sender_public_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
   @@unique([postType, postId, senderUserId], map: "uq_thanknote_post_sender")
@@ -2236,6 +2240,11 @@ model PostReturn {
   finder            User        @relation("PostReturnFinder", fields: [finderUserId], references: [id], onDelete: Restrict)
   createdAt         DateTime    @default(now()) @map("created_at")
   revokedAt         DateTime?   @map("revoked_at")
+  // R-5: the return partner (not completedBy) confirmed the return happened.
+  confirmedAt       DateTime?   @map("confirmed_at")
+  // N-7: one optional fixed choice per side ("good" | "okay" | "bad").
+  ownerRating       String?     @map("owner_rating")
+  finderRating      String?     @map("finder_rating")
   thankNotes        ThankNote[]
 
   @@index([postType, postId], map: "idx_postreturn_post")
@@ -2352,4 +2361,37 @@ model UploadIntent {
   @@index([userId, createdAt], map: "UploadIntent_user_open")
   @@index([createdAt], map: "UploadIntent_open")
   @@map("UploadIntent")
+}
+
+// ---------- 단계 5 (migration 20261217000000_stage5_ownership_feedback) ----------
+
+// N-1 소유 확인 질문: one fixed question per found post and the finder's own
+// private memo of the expected answer (shown to the author only).
+// Never decides anything by itself -- a wrong answer never blocks a chat or a
+// return (lib/posts/ownershipCheck.ts).
+model OwnershipCheck {
+  foundPostId Int       @id @map("found_post_id")
+  foundPost   FoundPost @relation(fields: [foundPostId], references: [id], onDelete: Cascade)
+  question    String
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("OwnershipCheck")
+}
+
+// M-5 추천 피드백: a recommended post marked "not it" by the source post's
+// author. Post pair only, no user column.
+model RecommendationFeedback {
+  id            Int      @id @default(autoincrement())
+  sourceType    String   @map("source_type")
+  sourceId      Int      @map("source_id")
+  candidateType String   @map("candidate_type")
+  candidateId   Int      @map("candidate_id")
+  verdict       String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([sourceType, sourceId, candidateType, candidateId], map: "uq_recfeedback_pair")
+  @@index([createdAt], map: "RecommendationFeedback_created")
+  @@map("RecommendationFeedback")
 }

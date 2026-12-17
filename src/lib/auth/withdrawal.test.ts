@@ -38,6 +38,7 @@ describe("clearPostInTx", () => {
       postImage: { findMany: vi.fn().mockResolvedValue([{ imageUrl: "https://x/a.jpg" }]), deleteMany: vi.fn() },
       lostPost: { findUnique: vi.fn().mockResolvedValue({ imageUrl: "https://x/cover.jpg" }), update: vi.fn() },
       foundPost: { findUnique: vi.fn().mockResolvedValue({ imageUrl: null }), update: vi.fn() },
+      ownershipCheck: { deleteMany: vi.fn() },
       $executeRaw: vi.fn(),
     };
   }
@@ -59,6 +60,8 @@ describe("clearPostInTx", () => {
     await clearPostInTx(t as never, "found", 9, new Date());
 
     expect(deletePostDerivedDataInTx).toHaveBeenCalledWith(t, "found", 9);
+    // N-1: the finder's private ownership memo goes with the content.
+    expect(t.ownershipCheck.deleteMany).toHaveBeenCalledWith({ where: { foundPostId: 9 } });
   });
 });
 
