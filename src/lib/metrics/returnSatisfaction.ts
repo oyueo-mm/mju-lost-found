@@ -9,8 +9,9 @@ import { activityActor } from "./record";
 // 이용·이후 재방문과 만족도의 관계를 *합계로만* 낸다.
 //  - 출력에는 사용자·게시글·반환·채팅방 식별자가 없다. 재방문은 기존 가명 표식
 //    (ActivityDay.actor = 계정 번호의 HMAC, metrics/record.ts)으로만 확인한다.
-//  - 응답이 MIN_ROW건 미만인 칸은 숫자를 보이지 않는다(작은 표본으로 한
-//    사람의 답이 짐작되지 않게, R-2 반환 경로와 같은 기준).
+//    가명처리일 뿐 익명은 아니다: 키(AUTH_SECRET)를 가진 운영자는 되돌릴 수 있다.
+//  - 응답이 MIN_ROW건 미만인 칸은 숫자를 보이지 않고, 다른 표와의 차이로 풀리지
+//    않게 2차로도 가린다(suppressedBuckets, R-2 반환 경로와 같은 기준 5건).
 //  - 화면은 관리자 운영 통계 권한(stats.operations)으로만 연다.
 
 export const SATISFACTION_MIN_ROW = 5;
@@ -32,7 +33,8 @@ export type SatisfactionPoint = {
   revisit: RevisitBucket;
 };
 
-export type SatisfactionRow = { bucket: string; n: number; counts: Record<ReturnRating, number> | null };
+// n and counts are both null for a hidden cell (see suppressedBuckets).
+export type SatisfactionRow = { bucket: string; n: number | null; counts: Record<ReturnRating, number> | null };
 export type SatisfactionReport = {
   total: number;
   bySide: SatisfactionRow[];
@@ -52,13 +54,38 @@ export function durationBucket(postCreatedAt: Date, returnedAt: Date): DurationB
   return "d8_plus";
 }
 
+// Which buckets of one dimension to hide. Every dimension covers the same
+// answers, so a fully shown dimension gives the overall distribution, and
+// "overall - shown cells of this dimension" gives the distribution of its
+// hidden cells taken together. Hiding only the small cells would let that
+// difference rebuild a small group exactly (e.g. the 3 finders). So:
+//  1) primary: hide every cell under MIN_ROW;
+//  2) secondary: while the hidden cells hold 1..MIN_ROW-1 answers in total,
+//     also hide the smallest shown cell -- the difference then covers at
+//     least MIN_ROW answers, never fewer.
+// Hidden cells show no n either (n + the difference would pin them down).
+export function suppressedBuckets(sizes: ReadonlyMap<string, number>): Set<string> {
+  const hidden = new Set([...sizes].filter(([, n]) => n < SATISFACTION_MIN_ROW).map(([b]) => b));
+  const hiddenTotal = () => [...hidden].reduce((s, b) => s + sizes.get(b)!, 0);
+  while (hiddenTotal() > 0 && hiddenTotal() < SATISFACTION_MIN_ROW) {
+    const shown = [...sizes].filter(([b]) => !hidden.has(b)).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    if (!shown.length) break;
+    hidden.add(shown[0][0]);
+  }
+  return hidden;
+}
+
 function rows(points: SatisfactionPoint[], key: (p: SatisfactionPoint) => string, order?: readonly string[]): SatisfactionRow[] {
   const groups = new Map<string, SatisfactionPoint[]>();
   for (const p of points) groups.set(key(p), [...(groups.get(key(p)) ?? []), p]);
-  const buckets = order ? order.filter((b) => groups.has(b)) : [...groups.keys()].sort((a, b) => groups.get(b)!.length - groups.get(a)!.length || a.localeCompare(b));
+  const hidden = suppressedBuckets(new Map([...groups].map(([b, g]) => [b, g.length])));
+  // Hidden category names sort last and alphabetically, so their order does not hint at their size.
+  const buckets = order
+    ? order.filter((b) => groups.has(b))
+    : [...groups.keys()].sort((a, b) => Number(hidden.has(a)) - Number(hidden.has(b)) || (hidden.has(a) ? 0 : groups.get(b)!.length - groups.get(a)!.length) || a.localeCompare(b));
   return buckets.map((bucket) => {
     const g = groups.get(bucket)!;
-    if (g.length < SATISFACTION_MIN_ROW) return { bucket, n: g.length, counts: null };
+    if (hidden.has(bucket)) return { bucket, n: null, counts: null };
     const counts = Object.fromEntries(RETURN_RATINGS.map((r) => [r, g.filter((p) => p.rating === r).length])) as Record<ReturnRating, number>;
     return { bucket, n: g.length, counts };
   });

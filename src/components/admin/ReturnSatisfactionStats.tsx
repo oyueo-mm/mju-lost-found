@@ -35,7 +35,7 @@ function Table({ title, rows, kind }: { title: string; rows: SatisfactionRow[]; 
             {rows.map((r) => (
               <tr key={r.bucket}>
                 <th scope="row" className="py-1.5 pr-3 font-normal text-foreground">{(kind && LABELS[kind][r.bucket]) ?? r.bucket}</th>
-                {r.counts ? (
+                {r.counts && r.n !== null ? (
                   <>
                     <td className="py-1.5 pr-3">{r.n}</td>
                     <td className="py-1.5 pr-3">{pct(r.counts.good, r.n)}</td>
@@ -44,7 +44,7 @@ function Table({ title, rows, kind }: { title: string; rows: SatisfactionRow[]; 
                   </>
                 ) : (
                   <td colSpan={4} className="py-1.5 text-muted-foreground">
-                    응답 {SATISFACTION_MIN_ROW}건 미만이라 표시하지 않습니다
+                    응답이 적은 칸을 보호하려고 가렸습니다
                   </td>
                 )}
               </tr>
@@ -65,7 +65,8 @@ export function ReturnSatisfactionStats({ report }: { report: SatisfactionReport
         description={
           <p>
             반환 기록과 연결하는 데 따로 동의한 만족도만 셉니다(전체 {report.total}건, 기간과 관계없이 지금까지). 사람·게시글 단위 목록은 없고, 응답이{" "}
-            {SATISFACTION_MIN_ROW}건 미만인 칸은 숫자를 숨깁니다. 재방문은 반환 다음 날부터 {REVISIT_DAYS}일 안에 로그인 상태로 이용했는지를 가명 표식으로 확인합니다.
+            {SATISFACTION_MIN_ROW}건 미만인 칸과, 다른 표와 비교해 그 칸이 계산되지 않도록 함께 가린 칸은 응답 수까지 숨깁니다. 재방문은 반환 다음 날부터{" "}
+            {REVISIT_DAYS}일 안에 로그인 상태로 이용했는지를 가명 표식으로 확인합니다. 추천 이용 여부는 추천 카드에서 채팅을 열었는지를 기록한 값이라 참고용입니다.
           </p>
         }
       >

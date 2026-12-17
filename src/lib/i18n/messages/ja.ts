@@ -349,7 +349,7 @@ export const ja: Dictionary = {
   "recommend.title": "おすすめ", "recommend.description": "この投稿に似た{board}の投稿です。同じ物かどうかはチャットで確認してください。", "recommend.error": "おすすめの読み込み中に問題が発生しました。", "recommend.pending": "おすすめを準備しています。しばらくすると自動で表示されます。", "recommend.empty.title": "おすすめできる{board}はまだありません。", "recommend.empty.description": "関連する{board}が投稿されると、ここに表示されます。",
   "recommend.notIt": "この物ではありません", "recommend.notItHint": "違う物として表示すると、この投稿のおすすめから外れ、おすすめの精度向上にのみ使われます。", "recommend.notItFailed": "保存できませんでした。しばらくしてからもう一度お試しください。",
   "return.confirm.owner": "物を受け取りました", "return.confirm.finder": "物を渡しました", "return.confirm.done": "返却を確認しました。", "return.rating.question": "返却はいかがでしたか？（任意）", "return.rating.good": "よかった", "return.rating.okay": "ふつう", "return.rating.bad": "いまひとつ", "return.error": "保存できませんでした。しばらくしてからもう一度お試しください。",
-  "return.rating.consent": "（任意）評価をこの返却記録（物の分類・返却までの時間・返却方法・おすすめ利用の有無・その後の再訪の有無）と結び付けてサービス改善の分析に使うことに同意します。分析結果は合計でのみ確認し、同意しなくても利用に制限はありません。", "return.rating.withdrawHint": "選んだ評価をもう一度押すと削除され、同意も取り消されます。",
+  "return.rating.consent": "（任意）評価をこの返却記録（物の分類・返却までの時間・返却方法・おすすめ利用の有無・その後の再訪の有無）と結び付けてサービス改善の分析に使うことに同意します。評価と同意は、自分で削除するか退会するか返却が取り消されるまで保管し、その時点で削除します。分析結果は合計でのみ確認し、同意しなくても利用に制限はありません。", "return.rating.withdrawHint": "選んだ評価をもう一度押すと削除され、同意も取り消されます。",
   "return.confirm.partnerDone": "相手が返却を確認しました。",
   "chat.loadError": "チャット一覧を読み込めませんでした。しばらくしてからもう一度お試しください。", "chat.empty.description": "投稿詳細の「チャットする」または「団体に問い合わせる」から会話を始められます。",
   "time.justNow": "たった今", "time.minutesAgo": "{count}分前", "time.hoursAgo": "{count}時間前", "time.daysAgo": "{count}日前", "time.monthsAgo": "{count}か月前", "time.yearsAgo": "{count}年前",

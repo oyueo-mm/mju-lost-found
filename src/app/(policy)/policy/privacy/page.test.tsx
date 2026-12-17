@@ -112,8 +112,10 @@ describe("개인정보처리방침: 이용 통계", () => {
     expect(section(1)).toContain("AI 추천 게시글에서 시작됐는지 여부");
     expect(section(2)).toContain("반환 만족도는 별도 동의를 받아야");
     expect(section(2)).toContain("반환까지 걸린 기간, 물품 종류, 반환 경로");
-    expect(section(2)).toContain("가명 값으로만");
-    expect(section(2)).toContain("응답 5건 미만 칸을 가린 집계로만");
-    expect(section(2)).toContain("동의도 함께 철회되어 분석에서 빠지고");
+    expect(section(2)).toContain("별도로 관리하는 키 없이는 계정과 연결할 수 없는 가명 값");
+    expect(section(2)).not.toContain("되돌릴 수 없는 가명");
+    expect(section(2)).toContain("함께 가린 칸을 숨긴 집계로만");
+    expect(section(2)).toContain("탈퇴하거나 반환이 취소될 때까지 보관하며, 그때 함께 삭제되어 분석에서 빠집니다");
+    expect(section(3)).toContain("탈퇴 즉시 본인의 만족도와 동의가 삭제");
   });
 });
