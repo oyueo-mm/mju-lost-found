@@ -63,7 +63,7 @@ const TEXT = {
   verify: "자동 병합 대기: CI는 통과했지만 이 HEAD의 독립 검증 기록(`MJU-FIND-VERIFY`)이 없거나 낡았거나 위험도가 낮습니다.",
   "merge-test": "자동 병합 보류: 이 HEAD를 최신 `vercel`에 합친 merge-test가 실패했습니다. `vercel`을 병합해 고친 뒤 다시 판정합니다.",
   "merge-failed": "자동 병합 실패: GitHub가 병합을 거부했습니다(실행 기록 참고). 다음 실행에서 다시 판정합니다.",
-  ops: "운영 판단 대기: CI는 통과했고 소유자 결정 대상은 아닙니다. 통합 운영 모델의 결정(`MJU-FIND-DECISION`)·독립 검증·보안 검토 기록이 필요하거나, 검증 이견·보류가 남아 있습니다(docs/operations/DECISION-AUTHORITY.md, `node scripts/ci/delegation.mjs brief --pr <번호>`).",
+  ops: "운영 판단 대기: CI는 통과했고 소유자 결정 대상은 아닙니다. 통합 운영 모델의 결정(`MJU-FIND-DECISION`)·독립 검증·보안 검토 기록이 필요하거나, 검증 이견·보류가 남아 있습니다(docs/operations/DECISION-AUTHORITY.md, `node scripts/ci/decision.mjs brief --pr <번호>`, 기록 게시는 `mju-run record`).",
 };
 
 /** Pure. The execution record posted on a PR the executor merged under delegation (DECISION-AUTHORITY.md 6장). */

@@ -72,7 +72,10 @@ async function enable(repo, numbers, apply) {
   for (const n of numbers) {
     const loaded = await loadPr(repo, n);
     const r = evaluate(loaded);
-    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync), isolation, workflows: await loadWorkflowAudit(repo, loaded.pr, loaded.files, ghGetAsync) });
+    // with the delegation records too, so an operations hold or an escalation is seen here as in merge-guard
+    // (2026-12-17 independent verification, recommendation 7)
+    const delegation = delegationOn(process.env.MJU_DELEGATION) ? await loadDelegationInput(repo, loaded, ghGetAsync) : null;
+    const d = guardDecision(r, { author: loaded.pr.user?.login, files: loaded.files, approvals: await loadApprovalChanges(repo, loaded.pr, loaded.files, ghGetAsync), isolation, workflows: await loadWorkflowAudit(repo, loaded.pr, loaded.files, ghGetAsync), delegation });
     if (!d.autoEligible) { out.push(`#${n} not eligible: ${d.description}`); continue; }
     if (!apply || !arm.armed) { out.push(`#${n} eligible: would switch auto-merge on (dry run) — ${d.description}`); continue; }
     enableAutoMerge(repo, n);

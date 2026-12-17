@@ -10,7 +10,8 @@
  * it), and merge-guard/merge-executor always run vercel's copy, so a PR cannot widen what it decides about itself.
  *
  * A PR whose ONLY owner-merge reasons are delegable (merge-guard ownerMergeReasons: `high` without isolation,
- * `high:infra:` on non-reserved paths, `policy:` on non-reserved documents) merges without the owner when, at the
+ * `high:infra:` on non-reserved paths, `policy:` on non-reserved documents, `privacy-review:` on privacy documents and
+ * personal-data fields, the last with the reviewer's attestation) merges without the owner when, at the
  * current head (or a head whose PR diff is proven identical, github-read.inheritedRecord):
  *   1. MJU-FIND-VERIFY  risk=high result=pass blockers=0 session=<V>      independent deep verification
  *   2. MJU-FIND-SECURITY result=pass blockers=0 owner=none session=<S>    security review (no reserved class found)
@@ -37,9 +38,17 @@ export const OWNER_CLASSES = ["boundary", "data", "cost", "privacy", "production
  * change to scripts/ci/ (reserved).
  */
 export const RESERVED_PATHS = [
-  [/^scripts\/ci\//, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
-  [/^\.github\/(?!workflows\/)/, "boundary", ".github 설정·소유자 설정 도구"],
+  // scripts/ci: everything is the gate except the read-only reporting tools listed here (allow-list, so a new file in
+  // scripts/ci is reserved until the owner's merge lists it). The gate code, the tools that run with write or deploy
+  // credentials (merge-watch, dependabot-cleanup, auto-preview, install-deploy-tools, trusted-commit, verify.sh) and
+  // the tests that pin the boundary stay reserved.
+  [/^scripts\/ci\/(?!(ci-digest|delivery-metrics|pr-events|decision)\.mjs$)/, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
+  // .github outside workflows: CODEOWNERS and the owner's setup tools. dependabot.yml (update cadence) is delegable.
+  [/^\.github\/(?!(workflows\/|dependabot\.ya?ml$))/, "boundary", ".github 설정·소유자 설정 도구"],
   [/^\.claude\//, "boundary", "에이전트 권한 경계(.claude)"],
+  // the managed settings' deny/ask lists and autoMode rules are what block an action when the guard has no decision
+  // (2026-12-17 independent verification B2). The guard itself stays delegable: boundary.test.ts pins it to deny/ask.
+  [/^scripts\/cloud\/managed\/managed-settings\.json$/, "boundary", "관리 설정(deny·ask·autoMode 경계)"],
   [/^(AGENTS|CLAUDE)\.md$/, "boundary", "에이전트 최상위 지침·승인 정책"],
   [/^docs\/operations\/(DECISION-AUTHORITY|AUTO-MERGE|DELIVERY-POLICY|PREVIEW-ISOLATION)\.md$/, "boundary", "위임·병합·검증 정책 문서"],
   [/^vitest\.config\.[cm]?[jt]s$/, "boundary", "테스트 게이트 범위(vitest 설정)"],
@@ -54,9 +63,23 @@ export const RESERVED_PATHS = [
   [/^src\/lib\/devstats\/vercelDeployment\.mjs$/, "production", "배포 도구가 토큰과 함께 실행하는 코드"],
   [/^scripts\/(db|backup)\//, "data", "DB·백업 도구"],
   [/^vercel\.(json|ts|mts|js|mjs|cjs|toml)$/, "cost", "Vercel 설정(크론·함수·지역)"],
-  [/^src\/app\/\(policy\)\//, "privacy", "개인정보처리방침·이용약관"],
-  [/^src\/app\/\(auth\)\/privacy-consent\/consentText\.ts$/, "privacy", "개인정보 수집 동의 문구"],
 ];
+
+/**
+ * Privacy documents and personal-data fields (owner guideline 10장, 2026-12-17): routine revisions are delegated, only
+ * a substantive expansion (new purpose, new third-party provision, collection beyond the stated items, a major change
+ * to user rights, unresolved legal doubt) is the owner's. So these are not reserved: they are `privacy-review:` reasons
+ * that clear only through the delegated path (independent high verification + security review + operations decision),
+ * and the security review must attest what the harness cannot judge (PRIVACY_ATTESTS). A reviewer who finds a
+ * substantive expansion posts owner=privacy and the PR goes to the owner.
+ */
+export const PRIVACY_REVIEW_PATHS = [
+  /^src\/app\/\(policy\)\//,
+  /^src\/app\/\(auth\)\/privacy-consent\/consentText\.ts$/,
+];
+const POLICY_PAGES = /^src\/app\/\(policy\)\//;
+/** Tokens the security record's scope must carry for privacy-review reasons. */
+export const PRIVACY_ATTESTS = { routine: "privacy=routine", covered: "privacy-policy=covered" };
 
 /** Pure. [class, why] when a path is reserved, else null. */
 export function reservedPath(p) {
@@ -65,8 +88,8 @@ export function reservedPath(p) {
 }
 
 /**
- * New personal-data fields (owner class privacy): added schema or migration lines that name a personal attribute.
- * A mechanical backstop under the security review, which judges collection in application code.
+ * New personal-data fields: added schema or migration lines that name a personal attribute. A mechanical backstop under
+ * the security review, which judges collection in application code.
  */
 const PII_WORDS = new Set(["email", "phone", "mobile", "birth", "birthday", "birthdate", "address", "ip", "passport", "resident", "ssn"]);
 const PII_PAIRS = new Set(["student id", "student no", "student number", "real name", "device id", "user agent", "e mail"]);
@@ -78,7 +101,7 @@ export function namesPersonalData(line) {
   return words.some((w, i) => PII_WORDS.has(w) || PII_PAIRS.has(`${w} ${words[i + 1]}`));
 }
 
-/** Pure. Reserved-path and personal-data reasons for a PR's files: `reserved:<class>:<path>`. */
+/** Pure. Reserved-path reasons for a PR's files (renames count by both names): `reserved:<class>:<path>`. */
 export function reservedReasons(files) {
   const out = [];
   for (const f of files ?? []) {
@@ -86,18 +109,92 @@ export function reservedReasons(files) {
       const r = reservedPath(n);
       if (r) out.push(`reserved:${r[0]}:${n}`);
     }
-    if (SCHEMA_FILE.test(f.filename ?? "")) {
-      if (typeof f.patch !== "string") out.push(`reserved:privacy:unreadable:${f.filename}`);
-      else if (f.patch.split("\n").some((l) => /^\+(?!\+\+)/.test(l) && !/^\+\s*(--|\/\/)/.test(l) && namesPersonalData(l.slice(1)))) out.push(`reserved:privacy:${f.filename}`);
-    }
   }
   return [...new Set(out)];
 }
 
 /**
+ * Pure. Privacy review reasons (delegable, see PRIVACY_REVIEW_PATHS): `privacy-review:<path>` for the policy pages and
+ * the consent text, `privacy-review:field:<file>` for added personal-data lines, `privacy-review:unreadable:<file>` when
+ * a schema patch cannot be read, and `privacy-review:policy-unchanged` when fields are added and no policy page changes
+ * (a feature/policy mismatch the security review must explicitly clear with privacy-policy=covered).
+ */
+export function privacyReviewReasons(files) {
+  const out = [];
+  let fields = false, policyChanged = false;
+  for (const f of files ?? []) {
+    for (const n of [f.filename, f.previous_filename].filter(Boolean)) {
+      if (PRIVACY_REVIEW_PATHS.some((re) => re.test(n))) out.push(`privacy-review:${n}`);
+      if (POLICY_PAGES.test(n)) policyChanged = true;
+    }
+    if (SCHEMA_FILE.test(f.filename ?? "")) {
+      if (typeof f.patch !== "string") { out.push(`privacy-review:unreadable:${f.filename}`); fields = true; }
+      else if (f.patch.split("\n").some((l) => /^\+(?!\+\+)/.test(l) && !/^\+\s*(--|\/\/)/.test(l) && namesPersonalData(l.slice(1)))) {
+        out.push(`privacy-review:field:${f.filename}`); fields = true;
+      }
+    }
+  }
+  if (fields && !policyChanged) out.push("privacy-review:policy-unchanged");
+  return [...new Set(out)];
+}
+
+/** Pure. Tokens the security review must attest for these delegable reasons. */
+export function requiredAttests(delegable) {
+  const list = delegable ?? [];
+  const out = [];
+  if (list.some((r) => r.startsWith("privacy-review:"))) out.push(PRIVACY_ATTESTS.routine);
+  if (list.includes("privacy-review:policy-unchanged")) out.push(PRIVACY_ATTESTS.covered);
+  return out;
+}
+
+// ── dependencies (delegated with the three records, plus a mechanical floor) ─────────────────────────────────────
+const REGISTRY = "https://registry.npmjs.org/";
+const DEP_SECTIONS = new Set(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]);
+const RANGE = /^(\*|latest|[\^~]?(>=?|<=?|=)?\s*v?\d[\w.+-]*(\s*(\|\||-|\s)\s*[\^~]?(>=?|<=?|=)?\s*v?\d[\w.+-]*)*)$/;
+
+/** Pure. Problems in a package-lock.json text: a source other than the npm registry, a missing integrity hash. */
+export function lockfileIssues(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return ["lockfile-unparsable"]; }
+  const out = [];
+  for (const [k, v] of Object.entries(j?.packages ?? {})) {
+    if (!k || v?.link || v?.inBundle) continue;
+    if (typeof v?.resolved !== "string" || !v.resolved.startsWith(REGISTRY)) out.push(`lockfile-source:${k}`);
+    else if (!/^sha(512|384|256|1)-/.test(String(v?.integrity ?? ""))) out.push(`lockfile-integrity:${k}`);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+/**
+ * Pure. package.json changes beyond dependency versions: lifecycle and other scripts, overrides, a package source that
+ * is not a registry range (npm:, git, file:, URL, GitHub shorthand). Those run code at `npm ci` or swap the toolchain,
+ * so they stay the owner's (boundary).
+ */
+export function manifestIssues(files) {
+  const out = [];
+  for (const f of files ?? []) {
+    if (!/(^|\/)package\.json$/.test(f.filename ?? "")) continue;
+    if (typeof f.patch !== "string") { out.push(`manifest-unreadable:${f.filename}`); continue; }
+    for (const l of f.patch.split("\n")) {
+      if (!/^[+-](?![+-]{2})/.test(l)) continue;
+      const line = l.slice(1).trim();
+      if (!line || /^[{}\],]+,?$/.test(line)) continue;
+      const obj = /^"([^"]+)"\s*:\s*\{\s*$/.exec(line);
+      if (obj) { if (!DEP_SECTIONS.has(obj[1])) out.push(`manifest-section:${obj[1]}`); continue; }
+      const kv = /^"([^"]+)"\s*:\s*"([^"]*)",?$/.exec(line);
+      if (kv && ["version", "description"].includes(kv[1])) continue;
+      if (kv && RANGE.test(kv[2].trim())) continue;
+      out.push(`manifest-change:${kv ? kv[1] : line.slice(0, 40)}`);
+    }
+  }
+  return [...new Set(out)].slice(0, 5);
+}
+
+/**
  * Pure. Split merge-guard owner reasons into reserved (owner) and delegable (operations decision). `infra` and `policy`
  * are merge-guard's INFRA_PATHS and OWNER_MERGE_PATHS (passed in, so this module never imports merge-guard).
- * Unknown reasons are reserved (fail-closed).
+ * Unknown reasons, and `high` (isolation off or unreadable), are reserved (fail-closed).
  * @param {string[]} reasons @param {any[]} files @param {{ infra?: RegExp[], policy?: RegExp[] }} [lists]
  */
 export function splitOwnerReasons(reasons, files, { infra = [], policy = [] } = {}) {
@@ -110,7 +207,9 @@ export function splitOwnerReasons(reasons, files, { infra = [], policy = [] } = 
     }
   };
   for (const r of reasons ?? []) {
-    if (r === "high") delegable.push("high");
+    // `high` alone means Preview isolation is off or unreadable: the pre-delegation rule (owner) stands, fail-closed
+    // (2026-12-17 independent verification B1). With isolation on, merge-guard names the infra paths instead.
+    if (r.startsWith("privacy-review:")) delegable.push(r);
     else if (r.startsWith("high:infra:")) perPath(infra, "infra");
     else if (r.startsWith("policy:")) perPath(policy, "policy");
     else reserved.push(r);
@@ -182,9 +281,12 @@ export function collectRecords(comments) {
   for (const c of comments ?? []) {
     if (c.author_association !== "OWNER") continue;
     const edited = Boolean(c.updated_at && c.created_at && c.updated_at !== c.created_at);
-    for (const parse of [parseVerifyRecord, parseSecurity, parseDecision]) {
+    for (const [marker, parse] of [["MJU-FIND-VERIFY", parseVerifyRecord], ["MJU-FIND-SECURITY", parseSecurity], ["MJU-FIND-DECISION", parseDecision]]) {
       const r = parse(c.body);
-      if (r) out.push({ ...r, edited, at: c.created_at, url: c.html_url ?? null, id: c.id ?? null });
+      const meta = { edited, at: c.created_at, url: c.html_url ?? null, id: c.id ?? null };
+      if (r) out.push({ ...r, ...meta });
+      // a record line that does not parse (missing session, bad owner class...) may be a dissent: never ignore it silently
+      else if (new RegExp(`^${marker}\\b`, "m").test(String(c.body ?? ""))) out.push({ kind: "malformed", marker, sha: /\bsha=([0-9a-f]{40})\b/.exec(String(c.body))?.[1] ?? null, ...meta });
     }
   }
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -195,6 +297,14 @@ export function implementerSessions(commits) {
   const out = new Set();
   for (const c of commits ?? []) for (const m of String(c?.commit?.message ?? "").matchAll(/claude\.ai\/code\/(session_[A-Za-z0-9]{8,64})/g)) out.add(m[1]);
   return out;
+}
+
+/**
+ * Pure. Non-merge commits without a Claude-Session trailer: their author is unknown, so "not an implementer" cannot be
+ * checked (2026-12-17 independent verification, recommendation 1).
+ */
+export function unattributedCommits(commits) {
+  return (commits ?? []).filter((c) => (c?.parents?.length ?? 1) < 2 && !/claude\.ai\/code\/session_[A-Za-z0-9]{8,64}/.test(String(c?.commit?.message ?? ""))).length;
 }
 
 /** Pure. A record that qualifies toward a delegated merge (verify must be risk=high; edited records never). */
@@ -213,21 +323,23 @@ const escalation = (r) => !r.edited && ((r.kind === "decision" && r.decision ===
  * @returns {{ ok: boolean, escalated: string[], hold: string[], pending: string[], basis: any }}
  *   escalated → owner merge; hold → operations hold (any PR); pending → what a delegated PR still needs.
  */
-export function evaluateDelegation({ records, shas, implementers, delegable }) {
-  const here = [...(records ?? [])].filter((r) => shas.includes(r.sha)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+export function evaluateDelegation({ records, shas, implementers, delegable, attests = [], unattributed = 0 }) {
+  const all = [...(records ?? [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const here = all.filter((r) => shas.includes(r.sha));
   const pending = [];
   // newest record per (kind, session). Decision and security records always carry a session (parsers require it);
   // a verify record without one counts for readiness (merge-readiness) but never here.
-  const newest = new Map();
-  for (const r of here) {
-    if (!r.session) continue;
-    const k = `${r.kind}|${r.session}`;
-    if (!newest.has(k)) newest.set(k, r);
-  }
-  const live = [...newest.values()];
-  // an escalation or a hold stands until the SAME session posts a newer record of that kind without it
-  const escalated = [...new Set(live.filter(escalation).map((r) => `escalated:${r.kind}:${r.owner !== "none" ? r.owner : "owner"}`))];
-  const hold = live.filter((r) => r.kind === "decision" && r.decision === "hold" && !r.edited).map((r) => `ops:hold:${r.session}`);
+  const newestOf = (list) => {
+    const m = new Map();
+    for (const r of list) if (r.session && r.kind !== "malformed" && !m.has(`${r.kind}|${r.session}`)) m.set(`${r.kind}|${r.session}`, r);
+    return [...m.values()];
+  };
+  const live = newestOf(here);
+  // an escalation or a hold stands, across pushes, until the SAME session posts a newer record of that kind without it
+  // (2026-12-17 independent verification, recommendation 4: a push must not erase owner=privacy or decision=hold)
+  const standing = newestOf(all);
+  const escalated = [...new Set(standing.filter(escalation).map((r) => `escalated:${r.kind}:${r.owner !== "none" ? r.owner : "owner"}`))];
+  const hold = standing.filter((r) => r.kind === "decision" && r.decision === "hold" && !r.edited).map((r) => `ops:hold:${r.session}`);
 
   const impl = implementers ?? new Set();
   const independent = (s) => s && !impl.has(s);
@@ -248,10 +360,22 @@ export function evaluateDelegation({ records, shas, implementers, delegable }) {
 
   if (delegable) {
     if (implementers === null) pending.push("ops:implementers-unreadable");
+    else if (unattributed > 0) pending.push("ops:implementers-unknown");
+    // a dissent the parsers cannot attribute still holds: a record line that does not parse, or a failing verification
+    // without session=, at this head (or naming no sha), unless a valid record of that kind follows it here
+    const kindOf = { "MJU-FIND-VERIFY": "verify", "MJU-FIND-SECURITY": "security", "MJU-FIND-DECISION": "decision" };
+    for (const m of all.filter((r) => r.kind === "malformed" && (r.sha === null || shas.includes(r.sha)))) {
+      if (!here.some((r) => r.kind === kindOf[m.marker] && r.at > m.at)) pending.push(`ops:malformed-record:${kindOf[m.marker]}`);
+    }
+    for (const v of here.filter((r) => r.kind === "verify" && !r.session && !clean(r))) {
+      if (!here.some((r) => r.kind === "verify" && clean(r) && r.at > v.at)) pending.push("ops:disputed:verify:no-session");
+    }
     const verify = live.filter((r) => r.kind === "verify" && passes(r) && independent(r.session) && r.session !== D);
     const security = live.filter((r) => r.kind === "security" && passes(r) && independent(r.session) && r.session !== D);
     if (!verify.length) pending.push("ops:verify-high-session-missing");
     if (!security.length) pending.push("ops:security-missing");
+    // what the harness cannot judge (routine vs substantive privacy change, policy coverage) the reviewer attests in scope
+    else for (const t of attests) if (!security.some((r) => String(r.scope ?? "").split(/[\s,;]+/).includes(t))) pending.push(`ops:attest-missing:${t}`);
     if (!deciders.length) pending.push("ops:decision-missing");
     else if (!decision) pending.push("ops:decision-model");
     else {
@@ -278,12 +402,22 @@ export const delegationOn = (value) => value !== "off";
 export async function loadDelegationInput(repo, loaded, ghGetAsync) {
   const { pr, comments, inherited, commentsComplete } = loaded;
   const shas = [pr.head.sha, ...(inherited?.sha ? [inherited.sha] : [])];
-  let implementers = null;
+  let implementers = null, unattributed = 0;
   try {
     const commits = await ghGetAsync(`repos/${repo}/pulls/${pr.number}/commits?per_page=100`, { maxPages: 3 });
-    if (Array.isArray(commits) && (!Number.isInteger(pr.commits) || commits.length >= pr.commits)) implementers = implementerSessions(commits);
+    if (Array.isArray(commits) && (!Number.isInteger(pr.commits) || commits.length >= pr.commits)) { implementers = implementerSessions(commits); unattributed = unattributedCommits(commits); }
   } catch { implementers = null; }
-  return { records: commentsComplete === false ? [] : collectRecords(comments), shas, implementers, commentsComplete: commentsComplete !== false };
+  // the lockfile at the head (its patch is usually too large for the files API): every package from the npm registry
+  // with an integrity hash (2026-12-17 independent verification, recommendation 5)
+  let dependencies = [];
+  const lock = (loaded.files ?? []).find((f) => f.filename === "package-lock.json" && f.status !== "removed");
+  if (lock) {
+    try {
+      const blob = await ghGetAsync(`repos/${repo}/git/blobs/${lock.sha}`);
+      dependencies = lockfileIssues(Buffer.from(String(blob?.content ?? ""), "base64").toString("utf8"));
+    } catch { dependencies = ["lockfile-unreadable"]; }
+  }
+  return { records: commentsComplete === false ? [] : collectRecords(comments), shas, implementers, unattributed, dependencies, commentsComplete: commentsComplete !== false };
 }
 
 /** Pure. One line for the step summary and the ledger. */

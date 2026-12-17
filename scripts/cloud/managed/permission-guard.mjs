@@ -24,7 +24,8 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 const REPO = "oyueo-mm/mju-lost-found";
-const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
+// production: 릴리스 PR(소유자 병합)로만 바뀐다(2026-12-17 위임 체계 독립 검증 B2: 결정 없음 → 거부)
+const PROTECTED_BRANCHES = new Set(["vercel", "main", "production"]);
 
 // ── 셸 분해 ────────────────────────────────────────────────────────────────────────────────────────────────
 // 단순 명령 목록과 위험 신호(치환, 변수, 파일 리다이렉션, 해석 실패)를 돌려준다. 완전한 셸 파서는 아니며,
@@ -224,14 +225,16 @@ const OWNER_ONLY_ENDPOINTS = [
   [/(^|\/)(collaborators|invitations)(\/|$)/, "협업자 변경은 소유자가 한다"],
   [/\/actions\/permissions(\/|$)|\/actions\/oidc(\/|$)|^repos\/[^/]+\/[^/]+\/(hooks|keys|autolinks|transfer|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)(\/|$)/, "저장소 보안 설정 변경은 소유자가 한다"],
   [/^repos\/[^/]+\/[^/]+$/, "저장소 설정 변경·삭제는 소유자가 한다"],
-  [/\/git\/refs\/heads\/(vercel|main)$/, "vercel·main 참조 변경은 소유자가 한다"],
+  [/\/git\/refs\/heads\/(vercel|main|production)$/, "vercel·main·production 참조 변경은 소유자가 한다"],
+  // 2026-12-17 위임 체계 독립 검증 B2: 필수 상태(merge-guard·verify) 위조, 체크 실행 생성·변경은 사람·워크플로만 한다
+  [/(^|\/)(statuses|check-runs|check-suites)(\/|$)/, "커밋 상태·체크 실행은 워크플로가 쓴다(필수 상태 위조 방지)"],
   [/\/actions\/workflows\/(deploy-production|rollback-production)[^/]*\/(dispatches|enable|disable)$/, "Production 배포·롤백 워크플로 실행은 소유자가 한다"],
 ];
 const ASK_ENDPOINTS = [
   [/\/actions\/workflows\/[^/]+\/(dispatches|enable|disable)$|^repos\/[^/]+\/[^/]+\/dispatches$/, "워크플로 실행·설정은 확인이 필요하다"],
   [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음). claude/* CI 실패 재실행은 `mju-run ci-rerun <실행 번호>`로 확인 없이 한다"],
   [/\/ccr\/auto_merge$/, "자동 병합은 merge-watch.mjs enable(적격 검사 포함)로 켠다"],
-  [/\/git\/refs\//, "원격 참조 변경은 확인이 필요하다"],
+  [/\/git\/refs(\/|$)/, "원격 참조 만들기·변경은 확인이 필요하다"],
   [/^graphql$/, "GraphQL 변경 요청은 확인이 필요하다"],
 ];
 // 이 저장소에서 확인 없이 하는 일반 PR·이슈 작업(메서드, 경로 접미사)
@@ -300,6 +303,8 @@ export function classifyGhApi(args) {
   }
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
+  // 검증·보안·결정 기록(PR 댓글)을 지우면 이견이 사라진다(위임 체계 독립 검증 B2). 고칠 일은 새 댓글로 한다.
+  if (method === "DELETE" && /(^|\/)(issues|pulls)\/comments\/[^/]+$|(^|\/)comments\/[^/]+$/.test(endpoint)) return D("deny", "PR·이슈 댓글(검증·결정 기록)은 지우지 않는다. 바로잡을 내용은 새 댓글로 남긴다");
   if (/(^|\/)pulls\/[^/]+\/reviews$/.test(endpoint) && /^approve$/i.test(fields.event ?? "")) return D("deny", "리뷰 승인은 소유자가 한다");
   if (isRoutineDispatch(args)) return D("allow", "정책상 자율 처리하는 워크플로 실행(자동 병합 실행기·CI·Preview 배포)");
   for (const [re, why] of ASK_ENDPOINTS) if (re.test(endpoint)) return D("ask", why);
@@ -448,7 +453,8 @@ export function classifyPrisma(args) {
 export function classifyScript(script, args) {
   const s = script.replace(/^\.\//, "");
   const has = (f) => args.includes(f);
-  if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
+  // production 인자 위치·--prod·--target production 어느 형태든 Production으로 본다(위임 체계 독립 검증 B2)
+  if (s === "scripts/deployments/deploy.mjs") return args.some((a, i) => a === "production" || /^--prod(uction)?$/.test(a) || /^--target=production$/.test(a) || (a === "--target" && args[i + 1] === "production")) ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
   // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
@@ -1848,6 +1854,7 @@ function bootstrapArgsOk(a, c) {
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
+const MJU_RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function mjuRunArgsOk(a, c) {
   // 읽기 검사(c.reads)를 할 수 없으면 허용하지 않는다(2026-12-12 독립 검증: -F .env 가 커밋 메시지로 새던 문제).
   if (!c) return false;
@@ -1875,6 +1882,16 @@ function mjuRunArgsOk(a, c) {
       if (x === "--since") { if (!/^\d{1,4}[hd]$/.test(rest[++k] ?? "")) return false; continue; }
       if (x === "--dir") { const d = rest[++k]; if (!d) return false; c.reads.push([c.abs(d), "mju-run audit --dir"]); continue; }
       return false;
+    }
+    return true;
+  }
+  // 위임 체계 기록 게시(2026-12-17): 실행기가 현재 head·이 세션·구현 세션 여부·형식·비밀값을 확인하고 이 저장소 PR 댓글 하나만 쓴다.
+  if (sub === "record") {
+    const [kind, ...fl] = rest;
+    if (!["verify", "security", "decision"].includes(kind) || fl.length % 2 !== 0) return false;
+    for (let k = 0; k < fl.length; k += 2) {
+      if (!MJU_RECORD_FLAGS.has(fl[k])) return false;
+      if (fl[k] === "--details-file") c.reads.push([c.abs(fl[k + 1]), "mju-run record --details-file"]);
     }
     return true;
   }

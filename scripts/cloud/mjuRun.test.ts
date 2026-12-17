@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl } from "./managed/mju-run.mjs";
+import { redact, scanAddedLines, ciRerunRefusal, repoFromRemoteUrl, recordLine, envSession } from "./managed/mju-run.mjs";
 import { writeAudit } from "./managed/permission-guard.mjs";
 
 const RUN = join(process.cwd(), "scripts/cloud/managed/mju-run.mjs");
@@ -340,6 +340,38 @@ describe("mju-run audit", () => {
     writeFileSync(f, readFileSync(f, "utf8").replace("python3 x.py", "python3 y.py"));
     expect(JSON.parse(mju(root, "audit", "--dir", root, "--json", "--verify").out).integrity).not.toBe("ok");
     expect(existsSync(f)).toBe(true);
+  });
+});
+
+describe("mju-run record", () => {
+  const sha = "a".repeat(40);
+  const session = "session_01Verifier000001";
+  it("formats records the delegation parsers read back", async () => {
+    const { parseVerifyRecord, parseSecurity, parseDecision } = await import("../ci/delegation.mjs");
+    expect(parseVerifyRecord(recordLine("verify", { sha, session, risk: "high", result: "pass", blockers: "0", scope: "deep\nreview" }))).toMatchObject({ sha, risk: "high", result: "pass", session });
+    expect(parseSecurity(recordLine("security", { sha, session, result: "fail", blockers: "1", owner: "privacy", scope: "x" }))).toMatchObject({ owner: "privacy", blockers: 1, session });
+    expect(parseDecision(recordLine("decision", { sha, session, decision: "merge", owner: "none", model: "claude-opus-5-5", basis: "근거 요약" }))).toMatchObject({ decision: "merge", model: "claude-opus-5-5", session });
+  });
+  it("refuses bad values and an owner decision without a class", () => {
+    for (const [k, f] of [
+      ["verify", { sha: "abc", session, risk: "high", result: "pass", blockers: "0", scope: "x" }],
+      ["verify", { sha, session: "me", risk: "high", result: "pass", blockers: "0", scope: "x" }],
+      ["verify", { sha, session, risk: "high", result: "pass", blockers: "0", scope: " " }],
+      ["security", { sha, session, result: "pass", blockers: "0", owner: "everything", scope: "x" }],
+      ["decision", { sha, session, decision: "owner", owner: "none", model: "claude-opus-5-5", basis: "x" }],
+      ["decision", { sha, session, decision: "merge", owner: "none", model: "a b", basis: "x" }],
+      ["approve", { sha, session }],
+    ] as const) expect(() => recordLine(k, f as Record<string, string>), JSON.stringify(f)).toThrow();
+  });
+  it("takes the session from the cloud session environment", () => {
+    expect(envSession({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AbCdEfGhIjKlMn" })).toBe("session_01AbCdEfGhIjKlMn");
+    expect(envSession({ CLAUDE_CODE_REMOTE_SESSION_ID: "session_01AbCdEfGhIjKlMn" })).toBe("session_01AbCdEfGhIjKlMn");
+    expect(envSession({})).toBeNull();
+  });
+  it("refuses unknown flags and a missing PR number before any network call", () => {
+    const root = mkdtempSync(join(tmpdir(), "mju-run-record-"));
+    roots.push(root);
+    for (const a of [["verify"], ["verify", "--pr", "x"], ["verify", "--pr", "1", "--event", "APPROVE"], ["verify", "--pr"]]) expect(mju(root, "record", ...a).code, a.join(" ")).toBe(2);
   });
 });
 

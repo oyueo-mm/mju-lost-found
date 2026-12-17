@@ -7,7 +7,8 @@
  *       the merge-guard decision WITH delegation: owner reasons, what the operations model still needs, the records
  *   node scripts/ci/decision.mjs format decision --sha <40> --session <id> --model <id> --basis "..." [--decision merge|hold|owner] [--owner none|<classes>]
  *   node scripts/ci/decision.mjs format security --sha <40> --session <id> --scope "..." [--result pass|fail] [--blockers 0] [--owner none|<classes>]
- *       one record line; post it as a PR comment (gh api repos/<repo>/issues/<n>/comments -f body=...)
+ *       one record line (preview). Post records with `mju-run record <verify|security|decision> --pr <n> …`: one allowed
+ *       command that pins the current head, takes this session's id, refuses self-review and scans for secrets.
  *   node scripts/ci/decision.mjs ledger [--days 7] [--repo owner/name] [--json]
  *       decision log of PRs merged into vercel: decision, verification, security review, execution record
  */

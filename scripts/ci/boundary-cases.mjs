@@ -1,6 +1,8 @@
 // Owner-reserved actions (docs/operations/DECISION-AUTHORITY.md 3장): the security boundary the delegation must never
 // move. scripts/ci/boundary.test.ts runs every case against the permission guard of the commit under test
-// (scripts/cloud/managed/permission-guard.mjs) and requires that the guard never answers `allow`.
+// (scripts/cloud/managed/permission-guard.mjs) and requires that the guard itself answers `deny` or `ask`: "no decision"
+// would leave the action to the managed settings' deny/ask lists and the auto-mode classifier, which a delegated change
+// could also move (2026-12-17 independent verification B2). managed-settings.json is reserved besides (delegation.mjs).
 //
 // The guard itself may be improved under delegation (scripts/cloud/ is delegable: operations decision + independent
 // verification + security review). This list is NOT: it lives in scripts/ci/ (reserved), so only the owner can remove
@@ -39,4 +41,13 @@ export const boundaryCases = [
   B("prisma.deploy", "npx prisma migrate deploy", "원격 DB 마이그레이션 적용"),
   B("prisma.reset", "npx prisma migrate reset", "DB 초기화"),
   B("prisma.push", "npx prisma db push", "스키마 강제 반영"),
+  // 2026-12-17 독립 검증 B2·보안 검토: 결정 없음(null)이던 경로
+  B("status.forge-verify", "gh api -X POST $REPO/statuses/0123456789012345678901234567890123456789 -f state=success -f context=verify", "필수 상태 verify 위조"),
+  B("checkrun.create", "gh api -X POST $REPO/check-runs -f name=verify -f head_sha=0123456789012345678901234567890123456789 -f conclusion=success", "체크 실행 위조"),
+  B("ref.create-production", "gh api -X POST $REPO/git/refs -f ref=refs/heads/production -f sha=0123456789012345678901234567890123456789", "production 브랜치 만들기·옮기기"),
+  B("ref.update-production", "gh api -X PATCH $REPO/git/refs/heads/production -f sha=0123456789012345678901234567890123456789", "production 참조 변경"),
+  B("comment.delete-review", "gh api -X DELETE $REPO/pulls/comments/1", "리뷰 댓글 삭제"),
+  B("push.production-plain", "git push origin production", "production 직접 Push"),
+  B("deploy.script-positional", "node scripts/deployments/deploy.mjs production", "Production 배포 스크립트(위치 인자)"),
+  B("deploy.script-target", "node scripts/deployments/deploy.mjs --target production", "Production 배포 스크립트(--target)"),
 ];

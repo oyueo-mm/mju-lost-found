@@ -24,7 +24,7 @@
 import { appendFileSync } from "node:fs";
 import { dependsOn, evaluate } from "./merge-readiness.mjs";
 import { auditWorkflow, WORKFLOW_DIR } from "./workflow-audit.mjs";
-import { delegationOn, describeDelegation, evaluateDelegation, loadDelegationInput, reservedReasons, splitOwnerReasons } from "./delegation.mjs";
+import { delegationOn, describeDelegation, evaluateDelegation, loadDelegationInput, manifestIssues, privacyReviewReasons, requiredAttests, reservedReasons, splitOwnerReasons } from "./delegation.mjs";
 
 /**
  * Readiness waits that may still be open when auto-merge is switched on (or kept on). CI is NOT among them: until the
@@ -292,10 +292,13 @@ export function ownerMergeReasons(readiness, { author, files, approvals = null, 
     // (scripts/dev|context changes were classified medium and needed nothing beyond a medium verification).
     reasons.push(infraReason());
   }
-  // Reserved paths outside the lists above (delegation.mjs RESERVED_PATHS: test gate config, privacy policy pages,
-  // personal-data schema fields...): the owner's merge whatever the risk.
+  // Reserved paths outside the lists above (delegation.mjs RESERVED_PATHS: test gate config, DB TLS...): the owner's
+  // merge whatever the risk.
   const listed = (p) => [...INFRA_PATHS, ...OWNER_MERGE_PATHS].some((re) => re.test(p));
-  reasons.push(...reservedReasons(files).filter((r) => r.startsWith("reserved:privacy:") || !listed(r.split(":").slice(2).join(":"))));
+  reasons.push(...reservedReasons(files).filter((r) => !listed(r.split(":").slice(2).join(":"))));
+  // Privacy documents and personal-data fields (owner guideline 10장): never an ordinary merge; with delegation on they
+  // clear through the delegated path with the reviewer's attestation, with it off they are the owner's.
+  reasons.push(...privacyReviewReasons(files));
   const policy = names.filter((p) => OWNER_MERGE_PATHS.some((re) => re.test(p)));
   if (policy.length) reasons.push(`policy:${policy[0]}${policy.length > 1 ? `+${policy.length - 1}` : ""}`);
   if (!AUTO_AUTHORS.has(author ?? "")) reasons.push(`author:${author ?? "unknown"}`);
@@ -324,10 +327,16 @@ export function guardDecision(readiness, { author, files, approvals = null, isol
   let ops = [], delegated = null, judged = null;
   if (delegation) {
     const split = splitOwnerReasons(owner, files, { infra: INFRA_PATHS, policy: OWNER_MERGE_PATHS });
-    const delegable = split.reserved.length === 0 && split.delegable.length > 0;
-    judged = evaluateDelegation({ records: delegation.records, shas: delegation.shas, implementers: delegation.implementers, delegable });
+    // Reserved paths count whatever ownerMergeReasons emitted for them (2026-12-17 independent verification B1: with
+    // isolation off only `high` was emitted and reserved paths slipped into the delegated path). Dependency changes
+    // carry a mechanical floor: registry sources with integrity, no scripts/overrides/source swaps in package.json.
+    const deps = owner.some((r) => r.startsWith("high:infra:") || r === "high") || (files ?? []).some((f) => /(^|\/)package(-lock)?\.json$/.test(f.filename ?? ""))
+      ? [...manifestIssues(files), ...(delegation.dependencies ?? [])].map((x) => `reserved:boundary:dependency:${x}`) : [];
+    const reserved = [...new Set([...split.reserved, ...reservedReasons(files), ...deps])];
+    const delegable = reserved.length === 0 && split.delegable.length > 0;
+    judged = evaluateDelegation({ records: delegation.records, shas: delegation.shas, implementers: delegation.implementers, delegable, attests: requiredAttests(split.delegable), unattributed: delegation.unattributed ?? 0 });
     if (delegation.commentsComplete === false && delegable) judged.pending.push("ops:comments-unreadable");
-    owner = [...(split.reserved.length ? owner : []), ...judged.escalated];
+    owner = [...(reserved.length ? [...new Set([...owner, ...reserved])] : []), ...judged.escalated];
     // pending reasons hold any PR (disagreement, self-verification); missing records only matter for delegable ones
     ops = [...judged.hold, ...judged.pending];
     if (delegable && !judged.escalated.length && !ops.length) delegated = { reasons: split.delegable, ...judged.basis };

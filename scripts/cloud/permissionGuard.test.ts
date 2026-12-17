@@ -482,6 +482,24 @@ describe("routine commands found in real threads", () => {
     for (const cmd of ["mju-run ci-rerun 12a", "mju-run ci-rerun 1 2", "mju-run ci-rerun"]) expect(d(cmd), cmd).not.toBe("allow");
     expect(d(`gh api -X POST ${R}/actions/runs/5/rerun-failed-jobs`)).toBe("ask");
   });
+  it("posts delegation records with one allowed command (mju-run record), never by deleting or forging", () => {
+    // 2026-12-17 첫 실전: `head 확인 && for … gh api POST comments` 묶음은 루프를 펼치지 못해 확인 창이 떴다
+    expect(d(`gh api ${R}/pulls/111 --jq .head.sha && for f in a b; do gh api -X POST ${R}/issues/111/comments -F body=@/tmp/$f.md; done`)).not.toBe("allow");
+    for (const cmd of [
+      "mju-run record verify --pr 111 --risk high --result pass --blockers 0 --scope deep",
+      "node scripts/cloud/managed/mju-run.mjs record security --pr 111 --result pass --blockers 0 --owner none --scope review",
+      "mju-run record decision --pr 111 --decision merge --owner none --model claude-opus-5-5 --basis 근거",
+      "mju-run record verify --pr 111 --risk high --result fail --blockers 2 --scope x --details-file /tmp/findings.md",
+      `gh api -X POST ${R}/issues/111/comments -F body=@/tmp/record.md`,
+    ]) expect(d(cmd), cmd).toBe("allow");
+    for (const cmd of [
+      "mju-run record approve --pr 111",
+      "mju-run record verify --pr 111 --event APPROVE",
+      "mju-run record verify --pr",
+    ]) expect(d(cmd), cmd).not.toBe("allow");
+    expect(d("mju-run record verify --pr 111 --scope x --details-file .env")).toBe("deny");
+    for (const cmd of [`gh api -X DELETE ${R}/issues/comments/1`, `gh api -X DELETE ${R}/pulls/comments/1`, `gh api -X POST ${R}/statuses/${"a".repeat(40)} -f state=success -f context=merge-guard`]) expect(d(cmd), cmd).toBe("deny");
+  });
   it("lets mju-run doctor / audit / migration-new run without a prompt", () => {
     for (const cmd of [
       "node scripts/cloud/managed/mju-run.mjs doctor",

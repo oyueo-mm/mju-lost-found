@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=0ce956c2867d permission-guard sha256(12)=af1ad94c06f1 mju-run sha256(12)=a3513550da0b
+# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=0ce956c2867d permission-guard sha256(12)=94303b6fb150 mju-run sha256(12)=a517bd313c89
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -279,7 +279,8 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
 const REPO = "oyueo-mm/mju-lost-found";
-const PROTECTED_BRANCHES = new Set(["vercel", "main"]);
+// production: 릴리스 PR(소유자 병합)로만 바뀐다(2026-12-17 위임 체계 독립 검증 B2: 결정 없음 → 거부)
+const PROTECTED_BRANCHES = new Set(["vercel", "main", "production"]);
 
 // ── 셸 분해 ────────────────────────────────────────────────────────────────────────────────────────────────
 // 단순 명령 목록과 위험 신호(치환, 변수, 파일 리다이렉션, 해석 실패)를 돌려준다. 완전한 셸 파서는 아니며,
@@ -479,14 +480,16 @@ const OWNER_ONLY_ENDPOINTS = [
   [/(^|\/)(collaborators|invitations)(\/|$)/, "협업자 변경은 소유자가 한다"],
   [/\/actions\/permissions(\/|$)|\/actions\/oidc(\/|$)|^repos\/[^/]+\/[^/]+\/(hooks|keys|autolinks|transfer|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)(\/|$)/, "저장소 보안 설정 변경은 소유자가 한다"],
   [/^repos\/[^/]+\/[^/]+$/, "저장소 설정 변경·삭제는 소유자가 한다"],
-  [/\/git\/refs\/heads\/(vercel|main)$/, "vercel·main 참조 변경은 소유자가 한다"],
+  [/\/git\/refs\/heads\/(vercel|main|production)$/, "vercel·main·production 참조 변경은 소유자가 한다"],
+  // 2026-12-17 위임 체계 독립 검증 B2: 필수 상태(merge-guard·verify) 위조, 체크 실행 생성·변경은 사람·워크플로만 한다
+  [/(^|\/)(statuses|check-runs|check-suites)(\/|$)/, "커밋 상태·체크 실행은 워크플로가 쓴다(필수 상태 위조 방지)"],
   [/\/actions\/workflows\/(deploy-production|rollback-production)[^/]*\/(dispatches|enable|disable)$/, "Production 배포·롤백 워크플로 실행은 소유자가 한다"],
 ];
 const ASK_ENDPOINTS = [
   [/\/actions\/workflows\/[^/]+\/(dispatches|enable|disable)$|^repos\/[^/]+\/[^/]+\/dispatches$/, "워크플로 실행·설정은 확인이 필요하다"],
   [/\/actions\/(runs|jobs)\/[^/]+\/(rerun|rerun-failed-jobs|cancel|force-cancel)$/, "워크플로 재실행·취소는 확인이 필요하다(배포 워크플로일 수 있음). claude/* CI 실패 재실행은 `mju-run ci-rerun <실행 번호>`로 확인 없이 한다"],
   [/\/ccr\/auto_merge$/, "자동 병합은 merge-watch.mjs enable(적격 검사 포함)로 켠다"],
-  [/\/git\/refs\//, "원격 참조 변경은 확인이 필요하다"],
+  [/\/git\/refs(\/|$)/, "원격 참조 만들기·변경은 확인이 필요하다"],
   [/^graphql$/, "GraphQL 변경 요청은 확인이 필요하다"],
 ];
 // 이 저장소에서 확인 없이 하는 일반 PR·이슈 작업(메서드, 경로 접미사)
@@ -555,6 +558,8 @@ export function classifyGhApi(args) {
   }
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
+  // 검증·보안·결정 기록(PR 댓글)을 지우면 이견이 사라진다(위임 체계 독립 검증 B2). 고칠 일은 새 댓글로 한다.
+  if (method === "DELETE" && /(^|\/)(issues|pulls)\/comments\/[^/]+$|(^|\/)comments\/[^/]+$/.test(endpoint)) return D("deny", "PR·이슈 댓글(검증·결정 기록)은 지우지 않는다. 바로잡을 내용은 새 댓글로 남긴다");
   if (/(^|\/)pulls\/[^/]+\/reviews$/.test(endpoint) && /^approve$/i.test(fields.event ?? "")) return D("deny", "리뷰 승인은 소유자가 한다");
   if (isRoutineDispatch(args)) return D("allow", "정책상 자율 처리하는 워크플로 실행(자동 병합 실행기·CI·Preview 배포)");
   for (const [re, why] of ASK_ENDPOINTS) if (re.test(endpoint)) return D("ask", why);
@@ -703,7 +708,8 @@ export function classifyPrisma(args) {
 export function classifyScript(script, args) {
   const s = script.replace(/^\.\//, "");
   const has = (f) => args.includes(f);
-  if (s === "scripts/deployments/deploy.mjs") return args[0] === "production" ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
+  // production 인자 위치·--prod·--target production 어느 형태든 Production으로 본다(위임 체계 독립 검증 B2)
+  if (s === "scripts/deployments/deploy.mjs") return args.some((a, i) => a === "production" || /^--prod(uction)?$/.test(a) || /^--target=production$/.test(a) || (a === "--target" && args[i + 1] === "production")) ? D("ask", "Production 배포는 승인이 필요하다") : NONE;
   if (s === "scripts/deployments/rollback.mjs") return has("--dry-run") ? D("allow", "롤백 dry-run(조회만)") : D("ask", "Production 롤백은 승인이 필요하다");
   if (s === "scripts/db/approved-operation.mjs") return D("ask", "운영 DB 작업은 승인이 필요하다");
   // 로컬 테스트 DB 실행기 안의 DB 클라이언트: 허용 형태(로컬 서버만, 위험 SQL 없음) 밖이면 단독 psql과 같이 확인(독립 검증 N5).
@@ -2103,6 +2109,7 @@ function bootstrapArgsOk(a, c) {
 // mju-run(명령 실행 하네스) 인자: 실행기 자신이 각 단계를 다시 판정하므로 여기서는 하위 명령과 형태만 본다.
 // steps <계획 파일>은 계획의 모든 단계가 지금 허용 목록 안일 때만 허용한다(실행기도 실행 직전에 다시 판정).
 let mjuRunPlanCheck = null; // (planPath, cwd) => boolean, 아래에서 설정
+const MJU_RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function mjuRunArgsOk(a, c) {
   // 읽기 검사(c.reads)를 할 수 없으면 허용하지 않는다(2026-12-12 독립 검증: -F .env 가 커밋 메시지로 새던 문제).
   if (!c) return false;
@@ -2130,6 +2137,16 @@ function mjuRunArgsOk(a, c) {
       if (x === "--since") { if (!/^\d{1,4}[hd]$/.test(rest[++k] ?? "")) return false; continue; }
       if (x === "--dir") { const d = rest[++k]; if (!d) return false; c.reads.push([c.abs(d), "mju-run audit --dir"]); continue; }
       return false;
+    }
+    return true;
+  }
+  // 위임 체계 기록 게시(2026-12-17): 실행기가 현재 head·이 세션·구현 세션 여부·형식·비밀값을 확인하고 이 저장소 PR 댓글 하나만 쓴다.
+  if (sub === "record") {
+    const [kind, ...fl] = rest;
+    if (!["verify", "security", "decision"].includes(kind) || fl.length % 2 !== 0) return false;
+    for (let k = 0; k < fl.length; k += 2) {
+      if (!MJU_RECORD_FLAGS.has(fl[k])) return false;
+      if (fl[k] === "--details-file") c.reads.push([c.abs(fl[k + 1]), "mju-run record --details-file"]);
     }
     return true;
   }
@@ -3191,10 +3208,18 @@ cat > /opt/mju/mju-run.mjs <<'MJU_EOF'
 //   mju-run audit [--since 24h|7d] [--json] [--verify]   감사 기록 요약: 사람에게 간 확인 창을 원인별로 묶고 반복 원인 표시
 //   mju-run migration-new <이름> -F <SQL 파일> [--replace <폴더>]   새 마이그레이션 폴더·파일만 만든다(기존 수정 불가, DB 적용 안 함)
 //   mju-run ci-rerun <실행 번호>   이 저장소 ci.yml의 claude/* 실패 실행만, 시도 3회 미만일 때 실패한 잡 재실행(배포·병합 워크플로 거부)
+//   mju-run record <verify|security|decision> --pr <n> [--sha <40>] [--session <id>] [--details-file <파일>] <필드…>
+//        위임 체계 기록(DECISION-AUTHORITY.md 6장)을 PR 댓글 하나로 게시한다. 현재 head SHA를 읽어 맞추고(--sha가 다르면 거부),
+//        세션은 이 세션 환경(CLAUDE_CODE_REMOTE_SESSION_ID)에서 정하며, 구현 세션(커밋 Claude-Session)이면 자기 검증으로 거부한다.
+//        기록 줄과 상세 파일에 비밀값·개인정보 패턴이 있으면 게시하지 않는다. 필드:
+//          verify   --risk low|medium|high --result pass|fail --blockers <n> --scope "<요약>"
+//          security --result pass|fail --blockers <n> --owner none|<등급,…> --scope "<요약>"
+//          decision --decision merge|hold|owner --owner none|<등급,…> --model <모델> --basis "<근거>"
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, statSync, lstatSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, openSync, fstatSync, ftruncateSync, writeSync, closeSync, constants as fsConst } from "node:fs";
+import { readFileSync, existsSync, statSync, lstatSync, realpathSync, readdirSync as readdirSyncFs, mkdirSync, mkdtempSync, openSync, fstatSync, ftruncateSync, writeSync, writeFileSync, closeSync, rmSync, constants as fsConst } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -3653,6 +3678,82 @@ function cmdCiRerun(args) {
   out(`ci-rerun ok run=${args[0]} branch=${info.head_branch} attempt=${Number(info.run_attempt) + 1}`);
 }
 
+// ── record ───────────────────────────────────────────────────────────────────────────────────────────────
+// 2026-12-17(위임 체계 첫 실전): 검증 기록 게시를 head 확인 && for 루프로 묶으면 가드가 루프를 펼치지 못해 확인 창이 떴다.
+// 기록 게시는 위임 체계의 필수 단계라 하나의 허용 명령으로 만든다. 기록 형식은 scripts/ci/delegation.mjs·verification.mjs 파서와
+// 같다(scripts/ci/delegation.test.ts가 이 함수의 출력을 그 파서로 읽어 확인). 이 실행기는 /opt/mju에 홀로 설치되므로 형식을 직접 만든다.
+export const RECORD_OWNER = /^(none|(boundary|data|cost|privacy|production)(,(boundary|data|cost|privacy|production))*)$/;
+export const RECORD_SESSION = /^session_[A-Za-z0-9]{8,64}$/;
+const oneLine = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+/** 순수 함수. 기록 한 줄(잘못된 값이면 오류 메시지 문자열을 던진다). */
+export function recordLine(kind, f) {
+  const need = (k, re) => { if (!re.test(String(f[k] ?? ""))) throw `--${k} 값이 올바르지 않다: ${f[k] ?? "(없음)"}`; return f[k]; };
+  need("sha", /^[0-9a-f]{40}$/); need("session", RECORD_SESSION);
+  if (kind === "verify") {
+    need("risk", /^(low|medium|high)$/); need("result", /^(pass|fail)$/); need("blockers", /^\d{1,3}$/);
+    const scope = oneLine(f.scope); if (!scope) throw "--scope 요약이 필요하다";
+    return `MJU-FIND-VERIFY sha=${f.sha} risk=${f.risk} result=${f.result} blockers=${f.blockers} session=${f.session} scope=${scope}`;
+  }
+  if (kind === "security") {
+    need("result", /^(pass|fail)$/); need("blockers", /^\d{1,3}$/); need("owner", RECORD_OWNER);
+    const scope = oneLine(f.scope); if (!scope) throw "--scope 요약이 필요하다";
+    return `MJU-FIND-SECURITY sha=${f.sha} result=${f.result} blockers=${f.blockers} owner=${f.owner} session=${f.session} scope=${scope}`;
+  }
+  if (kind === "decision") {
+    need("decision", /^(merge|hold|owner)$/); need("owner", RECORD_OWNER); need("model", /^[A-Za-z0-9._\[\]-]{3,64}$/);
+    if (f.decision === "owner" && f.owner === "none") throw "decision=owner는 --owner에 등급을 적는다";
+    const basis = oneLine(f.basis); if (!basis) throw "--basis 근거가 필요하다";
+    return `MJU-FIND-DECISION sha=${f.sha} decision=${f.decision} owner=${f.owner} model=${f.model} session=${f.session} basis=${basis}`;
+  }
+  throw "종류는 verify | security | decision";
+}
+/** 순수 함수. 클라우드 세션 환경의 세션 ID(cse_… 또는 session_…)를 기록 형식(session_…)으로. 없으면 null. */
+/** @param {Record<string, string | undefined>} [env] */
+export function envSession(env = process.env) {
+  const v = String(env.CLAUDE_CODE_REMOTE_SESSION_ID ?? "").trim();
+  if (!v) return null;
+  const s = v.startsWith("session_") ? v : `session_${v.replace(/^cse_/, "")}`;
+  return RECORD_SESSION.test(s) ? s : null;
+}
+export const RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
+function cmdRecord(args) {
+  const [kind, ...rest] = args;
+  const f = {};
+  for (let k = 0; k < rest.length; k += 2) {
+    if (!RECORD_FLAGS.has(rest[k]) || rest[k + 1] === undefined) die(2, `알 수 없는 인자: ${rest[k]} (파일 머리말 참고)`);
+    f[rest[k].slice(2)] = rest[k + 1];
+  }
+  if (!/^\d{1,9}$/.test(f.pr ?? "")) die(2, "사용법: mju-run record <verify|security|decision> --pr <n> …");
+  const repo = repoFromRemoteUrl(REMOTE);
+  const cwd = process.cwd();
+  const g = run(["gh", "api", `repos/${repo}/pulls/${f.pr}`], { cwd });
+  if (g.code !== 0) { show(g.err); die(3, "PR을 읽지 못했다"); }
+  let pr = null; try { pr = JSON.parse(g.out); } catch { /* 아래에서 거부 */ }
+  if (!pr || pr.state !== "open" || pr.base?.repo?.full_name !== repo) die(6, "이 저장소의 열린 PR이 아니다");
+  if (f.sha && f.sha !== pr.head.sha) die(6, `--sha가 현재 head(${pr.head.sha.slice(0, 7)})와 다르다: 새 head를 다시 검증한다`);
+  f.sha = pr.head.sha;
+  const mine = envSession();
+  if (mine && f.session && f.session !== mine) die(6, `--session이 이 세션(${mine})과 다르다`);
+  f.session = f.session ?? mine;
+  if (!f.session) die(2, "세션을 알 수 없다: --session session_… 를 적는다(클라우드에서는 자동)");
+  const cm = run(["gh", "api", `repos/${repo}/pulls/${f.pr}/commits?per_page=100`], { cwd });
+  if (cm.code !== 0) { show(cm.err); die(3, "커밋 목록을 읽지 못했다"); }
+  if (cm.out.includes(`claude.ai/code/${f.session}`)) die(6, "이 세션이 구현한 PR이다: 자기 PR은 검증·검토·결정하지 않는다(DECISION-AUTHORITY.md 4장)");
+  let line;
+  try { line = recordLine(kind, f); } catch (e) { die(2, String(e)); }
+  let body = line;
+  if (f["details-file"]) body += `\n\n${readFileSync(f["details-file"], "utf8").replace(/^MJU-FIND-[A-Z]+\b.*$/gm, "").trim()}`;
+  body += "\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n";
+  for (const [what, re] of [...SECRET_PATTERNS, ...PII_PATTERNS]) if (re.test(body)) die(4, `기록에 ${what} 형태가 있어 게시하지 않는다(값은 출력하지 않음)`);
+  const dir = mkdtempSync(join(tmpdir(), "mju-record-"));
+  const file = join(dir, "body.md");
+  writeFileSync(file, body, { mode: 0o600 });
+  const p = run(["gh", "api", "-X", "POST", `repos/${repo}/issues/${f.pr}/comments`, "-F", `body=@${file}`, "--jq", ".html_url"], { cwd });
+  rmSync(dir, { recursive: true, force: true });
+  if (p.code !== 0) { show(p.err); process.exit(p.code); }
+  out(`record ok ${kind} pr=${f.pr} sha=${f.sha.slice(0, 7)} session=${f.session} ${p.out.trim()}`);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -3665,7 +3766,8 @@ if (isMain) {
     case "audit": cmdAudit(args); break;
     case "migration-new": cmdMigrationNew(args); break;
     case "ci-rerun": cmdCiRerun(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun (파일 머리말 참고)");
+    case "record": cmdRecord(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record (파일 머리말 참고)");
   }
 }
 MJU_EOF
