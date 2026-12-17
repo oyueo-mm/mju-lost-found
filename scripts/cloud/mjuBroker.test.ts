@@ -1,4 +1,5 @@
 // Session network broker (docs/operations/HARDENING.md 2장): pure checks and request plans. No socket, no network.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -42,8 +43,25 @@ describe("git through the broker", () => {
     expect(gitConfigIssues(base, "")).toHaveLength(1);
   });
 
+  // a clean clone-like repository (CI's checkout has its own local settings, e.g. an auth header, that the broker refuses)
+  const repo = () => {
+    const d = tmp();
+    execFileSync("git", ["init", "-q", "-b", "claude/project-x", d]);
+    execFileSync("git", ["-C", d, "remote", "add", "origin", REPO_URL]);
+    return d;
+  };
+
+  it("refuses a checkout whose local settings carry an auth header or another origin", () => {
+    const d = repo();
+    execFileSync("git", ["-C", d, "config", "http.https://github.com/.extraheader", "AUTHORIZATION: basic x"]);
+    expect(plan("git", ["fetch", "origin"], d)).toMatchObject({ ok: false });
+    const e = repo();
+    execFileSync("git", ["-C", e, "remote", "set-url", "origin", "https://github.com/someone/fork"]);
+    expect(plan("git", ["fetch", "origin"], e)).toMatchObject({ ok: false });
+  });
+
   it("plans a fetch from this repository with hooks, fsmonitor, submodules and credential helpers off", () => {
-    const p = plan("git", ["fetch", "origin", "vercel"], process.cwd());
+    const p = plan("git", ["fetch", "origin", "vercel"], repo());
     if (!p.ok) throw new Error(p.reason);
     for (const c of ["core.hooksPath=/dev/null", "core.fsmonitor=false", "protocol.allow=never", "protocol.https.allow=always", "credential.helper=", "submodule.recurse=false"]) expect(p.args).toContain(c);
     expect(Object.keys(p.env).filter((k) => /^GIT_/.test(k) && !["GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT"].includes(k))).toEqual([]);
@@ -51,10 +69,12 @@ describe("git through the broker", () => {
   });
 
   it("asks the permission guard for a push: claude/* yes, vercel / force no", () => {
-    expect(plan("git", ["push", "-u", "origin", "claude/project-x"], process.cwd()).ok).toBe(true);
-    expect(plan("git", ["push", "origin", "vercel"], process.cwd()).ok).toBe(false);
-    expect(plan("git", ["push", "origin", "HEAD:vercel"], process.cwd()).ok).toBe(false);
-    expect(plan("git", ["push", "origin", "+claude/project-x"], process.cwd()).ok).toBe(false);
+    const d = repo();
+    const ok = plan("git", ["push", "-u", "origin", "claude/project-x"], d);
+    expect(ok.ok, ok.reason).toBe(true);
+    expect(plan("git", ["push", "origin", "vercel"], d).ok).toBe(false);
+    expect(plan("git", ["push", "origin", "HEAD:vercel"], d).ok).toBe(false);
+    expect(plan("git", ["push", "origin", "+claude/project-x"], d).ok).toBe(false);
   });
 });
 
