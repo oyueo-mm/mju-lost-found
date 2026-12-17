@@ -18,6 +18,7 @@ import {
 } from "@/lib/posts/schema";
 import type { PostType } from "@/lib/posts/schema";
 import { getLocalizedLocationSuggestions, getLocationSuggestions } from "@/lib/posts/campusLocations";
+import { suggestBuildings, withBuilding } from "@/lib/posts/buildings";
 import { ImageProcessingError, prepareImageForUpload, UploadRateLimitedError, uploadPostImage } from "@/lib/images/client";
 import { browserStorage, clearDraft, draftKey, readDraft, writeDraft, type PostDraft } from "@/lib/posts/postDraft";
 import { belongsToPrevious, receiptRedirect } from "@/lib/posts/nextPostDraft";
@@ -34,6 +35,7 @@ import { PostImageManager } from "./PostImageManager";
 import { ChevronRightIcon } from "@/components/icons";
 import { CategoryPicker } from "./CategoryPicker";
 import { DetailChips } from "./DetailChips";
+import { pruneDetailsForCategory } from "@/lib/posts/detailQuestions";
 import { categoryBodyFields, initialCategoryState, type CategoryFormValue } from "./categoryFormState";
 import { Button } from "@/components/ui/Button";
 import { PostAsSelector } from "@/components/organization/PostAsSelector";
@@ -335,6 +337,10 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // -- the poster fills in only what they actually know. Editing restores
   // exactly what's stored.
   const [locationUnknown, setLocationUnknown] = useState(initialValues ? initialValues.location === null : true);
+  // N-3: mirror of the (uncontrolled) location input, read only for the
+  // building hints under it.
+  const [locationTyped, setLocationTyped] = useState(initialValues?.location ?? "");
+  const buildingHints = suggestBuildings(campus, locationTyped);
   const [dateUnknown, setDateUnknown] = useState(initialValues ? initialValues.dateValue === null : true);
   // Create-form default for the date/time inputs (KST "now"), fixed at mount.
   const [defaultNow] = useState(nowAsKstDateTimeLocalValue);
@@ -515,6 +521,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     setFieldValue("title", d.title);
     setFieldValue("description", d.description);
     setFieldValue("location", d.location);
+    setLocationTyped(d.location);
     if (d.date) setFieldValue("date", d.date);
     if (d.time) setFieldValue("time", d.time);
     setTitleText(d.title);
@@ -1108,7 +1115,16 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
         <CategoryPicker
           value={categoryValue}
-          onChange={setCategoryValue}
+          onChange={(next) => {
+            setCategoryValue(next);
+            if (type === "lost" && next.categoryCode !== categoryValue.categoryCode) {
+              const pruned = pruneDetailsForCategory(descriptionText, next.categoryCode);
+              if (pruned !== descriptionText) {
+                setFieldValue("description", pruned);
+                setDescriptionText(pruned);
+              }
+            }
+          }}
           required={!(postId !== undefined && initialCategory.categoryCode === null)}
           legacyUnmapped={initialCategory.legacyUnmapped}
           title={titleText}
@@ -1230,6 +1246,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
               placeholder={t("form.locationPlaceholder")}
               defaultValue={initialValues?.location ?? undefined}
               disabled={fieldsLocked || locationUnknown}
+              onChange={(event) => setLocationTyped(event.target.value)}
               className={`${FIELD_CLASS} flex-1`}
             />
             <button
@@ -1260,6 +1277,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                           locationInputRef.current.value = place.value;
                           locationInputRef.current.focus();
                         }
+                        setLocationTyped(place.value);
                         setLocationMenuOpen(false);
                       }}
                       className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
@@ -1271,6 +1289,29 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
               </div>
             )}
           </div>
+          {/* N-3: 입력 중 건물 추천. 누르면 건물 이름으로 바꾸고, 사용자가
+              적은 층·호실 같은 나머지 글은 버리지 않고 뒤에 붙인다. */}
+          {!locationUnknown && buildingHints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-building-hints>
+              <span className="text-xs text-muted-foreground">{t("form.buildingHint")}</span>
+              {buildingHints.map((building) => (
+                <button
+                  key={building}
+                  type="button"
+                  disabled={fieldsLocked}
+                  onClick={() => {
+                    const next = withBuilding(locationTyped, building);
+                    setFieldValue("location", next);
+                    setLocationTyped(next);
+                    locationInputRef.current?.focus();
+                  }}
+                  className="min-h-11 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  {getLocalizedLocationSuggestions(campus, t.locale).find((p) => p.value === building)?.label ?? building}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-2 text-sm">

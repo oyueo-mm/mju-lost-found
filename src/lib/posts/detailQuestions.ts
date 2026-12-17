@@ -172,6 +172,24 @@ export function toggleDetail(description: string, group: DetailGroup, value: str
   return updated.length > maxLength ? description : updated;
 }
 
+// 분류를 바꾸면 이전 분류에만 있던 브랜드·특징 칩 값을 줄에서 뺀다(예: 이어폰 →
+// 지갑이면 "애플 에어팟"). 색, 새 분류에도 있는 값, 어느 목록에도 없는 사용자
+// 입력 값은 그대로 둔다.
+export function pruneDetailsForCategory(description: string, categoryCode: CategoryCode | null): string {
+  const { selection } = parseDetailLine(description);
+  const allowed = detailOptions(categoryCode);
+  const known = (group: "brand" | "feature") =>
+    new Set(Object.values(group === "brand" ? BRANDS : FEATURES).flatMap((options) => (options ?? []).map((o) => o.value)));
+  const next = { ...selection };
+  let changed = false;
+  for (const group of ["brand", "feature"] as const) {
+    const all = known(group);
+    next[group] = selection[group].filter((v) => allowed[group].includes(v) || !all.has(v));
+    if (next[group].length !== selection[group].length) changed = true;
+  }
+  return changed ? applyDetailSelection(description, next) : description;
+}
+
 // 오프라인 평가용: 이미 쓴 글에서 질문지 값에 해당하는 표현을 찾는다. "짧게 쓰고
 // 칩만 누른" 글을 흉내 낼 때 쓴다(scripts/ai-eval-seed/offline/embed.ts --variant).
 export function extractDetailSelection(text: string, categoryCode: CategoryCode | null): DetailSelection {

@@ -642,6 +642,7 @@ export const vi: Dictionary = {
   "form.foundLocationHelp": "Nơi bạn nhặt được đồ. Đồ đang được giữ ở đâu thì cho biết ở mục 'Tình trạng giữ đồ hiện tại' bên dưới.",
   "form.locationPlaceholder": "Ví dụ: Quán cà phê tầng 3 nhà sinh viên",
   "form.suggestedPlaces": "Địa điểm gợi ý",
+  "form.buildingHint": "Có phải tòa nhà này?",
   "form.suggestedPlacesOpen": "Mở danh sách địa điểm gợi ý của {campus}",
   "form.lostDate": "Ngày làm mất",
   "form.foundDate": "Ngày nhặt được",

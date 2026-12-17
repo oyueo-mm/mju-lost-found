@@ -49,7 +49,7 @@ export function DetailChips({ categoryCode, description, maxLength, disabled, on
                   aria-pressed={pressed}
                   disabled={disabled}
                   onClick={() => onChange(toggleDetail(description, group, value, maxLength))}
-                  className="h-auto min-h-9 max-w-full px-3 py-1.5 text-xs leading-tight whitespace-normal"
+                  className="h-auto min-h-11 max-w-full px-3 py-1.5 text-xs leading-tight whitespace-normal"
                 >
                   {detailLabel(value, locale)}
                 </Button>

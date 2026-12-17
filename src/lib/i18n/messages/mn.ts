@@ -644,6 +644,7 @@ export const mn: Dictionary = {
   "form.foundLocationHelp": "Эд зүйлийг олсон газар. Одоо хаана хадгалж байгааг доорх 'Эд зүйлийн одоогийн хадгалалтын байдал' хэсэгт бичнэ үү.",
   "form.locationPlaceholder": "Жишээ: Оюутны ордны 3 давхарт байрлах кафе",
   "form.suggestedPlaces": "Санал болгох байршил",
+  "form.buildingHint": "Энэ барилга уу?",
   "form.suggestedPlacesOpen": "{campus}-ийн санал болгох байршлын жагсаалтыг нээх",
   "form.lostDate": "Гээсэн огноо",
   "form.foundDate": "Олсон огноо",
