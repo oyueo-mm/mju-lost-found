@@ -25,9 +25,9 @@
 | low(문서·테스트·스타일) | CI | 종전과 같음 |
 | medium(일반 기능·UI/UX·버그·성능·SEO) | CI + medium 독립 검증 | 종전과 같음. 운영 모델은 `decision=hold`로 멈추거나 `decision=owner`로 올릴 수 있다 |
 | high 앱 변경(인증·관리자·추가형 마이그레이션) | CI + high 독립 검증(Preview 격리 on) | 종전과 같음. **격리가 꺼졌거나 확인할 수 없으면 소유자 병합**(fail-closed) |
-| **하네스·운영 도구**(`scripts/cloud/`, `scripts/dev/`, `scripts/context/` 중 가드가 확인 없이 실행하지 않는 것, 예: `ops-brief`·설치기·시험·사례 목록), `scripts/ci/decision.mjs`, **의존성·보안 업데이트**(`package.json` 버전·lockfile, 7장 기계 검사 통과), `next.config.ts`, `.github/dependabot.yml`, 감사 통과 워크플로(CI·Preview 자동화 개선), 운영 정책 문서(AI-RESOURCE-POLICY, TOKEN-EFFICIENCY) | CI + 4장의 세 기록 | 2026-12-17부터 위임(종전 소유자 병합) |
+| **하네스 분석 도구·시험**(`scripts/cloud/permissions/` 중 자동 실행되지 않는 분석 도구, `scripts/cloud/*.test.ts`), **의존성·보안 업데이트**(`package.json` 버전·lockfile, 7장 기계 검사 통과), `.github/dependabot.yml`, 감사 통과 워크플로(CI·Preview 자동화 개선), 운영 정책 문서(AI-RESOURCE-POLICY, TOKEN-EFFICIENCY) | CI + 4장의 세 기록 | 2026-12-17부터 위임(종전 소유자 병합) |
 | **개인정보처리방침·이용약관 통상 개정**(`src/app/(policy)/`), 수집 동의 문구, 현행 처리방침이 이미 고지한 항목의 스키마·마이그레이션 필드 | CI + 4장의 세 기록 + 보안 검토의 확인 토큰(4장) | 지침 10장. **새 필드와 처리방침 변경이 같은 PR이면 수집 확대로 보고 항상 소유자**(기계 판정). 그 밖의 중대한 확대는 검토자가 `owner=privacy`로 올린다 |
-| 권한 가드·관리 설정·실행기(`scripts/cloud/managed/`)와 가드가 확인 없이 실행하는 스크립트 | 소유자 병합(3장) | 무확인 실행 코드는 소유자 자격 증명으로 돈다. 개선안의 판단·검증은 운영 모델이 하고, 병합·설치(Setup script 승인)는 소유자 묶음으로 |
+| 권한 가드·관리 설정·실행기(`scripts/cloud/managed/`), 가드가 확인 없이 실행하는 스크립트, 세션이 일상적으로 실행하는 운영 도구(`scripts/context/`·`scripts/dev/`·`scripts/ci/`)·`next.config.ts`, Setup script·PC 설치본 | 소유자 병합(3장) | 세션 안에서 실행되는 코드는 소유자 GitHub 자격 증명을 가진다(7장). 개선안의 판단·검증·우선순위는 운영 모델이 하고, 병합·설치(Setup script 승인)는 소유자 묶음으로 |
 | 3장 예약 범위 | 소유자 병합 | 기록으로 풀리지 않는다 |
 
 인프라 경로는 위험도와 관계없이 일반 병합이 되지 않는다(종전에는 `scripts/dev|context`가 medium이면 medium 검증만으로 병합될 수 있었다). 개인정보 문서·필드도 일반 병합이 되지 않는다(종전에는 medium이면 일반 병합).
@@ -48,6 +48,8 @@
 이름을 바꿔 예약 경로를 옮기거나 지우는 변경도 예약이다(이전 이름 `previous_filename`도 판정한다).
 
 **보안 경계 회귀 시험**: `scripts/ci/boundary-cases.mjs`의 소유자 예약 작업 39건(병합 API, 리뷰 승인, 배포 승인, Environments·변수·시크릿·Ruleset·협업자·저장소 설정, `merge-guard`·`verify` 상태와 체크 실행 위조, 기록 댓글 삭제, production 참조 생성·변경·Push, Production 배포(CLI·스크립트 각 형태)·롤백, 강제·보호 브랜치 Push, 원격 DB 마이그레이션 등)을 `scripts/ci/boundary.test.ts`가 대상 커밋의 권한 가드로 판정한다. **가드가 `deny`나 `ask`를 내야만 통과**한다("결정 없음"은 실패: 그러면 관리 설정과 자동 모드 분류기에만 맡겨진다). 권한 가드 개선은 위임하되(오탐 해소·안전한 작업 허용), 예약 작업을 허용하거나 판정을 비우는 변경은 병합될 수 없다. 목록·시험·관리 설정은 소유자만 바꾼다.
+
+**세션 실행 코드**: 클라우드 세션의 GitHub 자격 증명은 프록시가 모든 요청에 붙인다(2026-12-17 실측: 환경 변수의 토큰을 지운 요청도 소유자 계정으로 인증됨). 그래서 토큰 제거로는 막을 수 없고, 세션이 자동·일상적으로 실행하는 코드(`scripts/context|dev/`, `scripts/ci/`, `next.config.ts`, 관리 하네스, Setup script·PC 설치본)는 예약이다. 시험 파일은 `pr-risk`가 프로세스·네트워크 호출(`child_process`·`fetch`·`api.github.com`·토큰 이름 등)을 새로 넣으면 low가 아닌 high로 본다(`SESSION_EXEC`).
 
 **무확인 실행 코드 시험**: 같은 파일이 가드의 `AUTO_RUN_SCRIPTS`(확인 없이 실행하는 저장소 스크립트)와 그 로컬 import가 모두 예약 경로인지 시험한다. 가드에 새 자동 실행 스크립트를 넣는 변경은 그 파일이 예약 목록에 오를 때까지(소유자 병합) CI가 실패한다. 경계 시험은 명령 문자열을 판정하므로, 확인 없이 실행되는 파일의 **내용**은 이 예약으로 지킨다.
 
@@ -95,7 +97,7 @@
 - 에이전트는 저장소 변수·Ruleset·Environments·시크릿을 바꾸지 못한다(가드 deny + GitHub 권한). 병합 API·리뷰 승인도 deny.
 - 중지 스위치: 저장소 변수 `MJU_DELEGATION=off`(소유자만). 끄면 종전 규칙(모든 소유자 사유 = 소유자 병합, 개인정보 문서·필드 포함). 값이 없으면 켜짐: 이 체계를 담은 PR의 소유자 병합이 곧 승인이다.
 - 한계: `model=`은 자기 신고다. 같은 계정의 댓글이라 `mju-run record`를 거치지 않은 `session=` 위조(가드는 `gh api … comments` 직접 게시를 허용한다)는 기계가 막지 못한다(기록은 감사 가능, `ledger`). 판정 불가·검증 실패는 보류로 남는다(병합되지 않는다).
-- 남는 위험: 에이전트가 시험·빌드로 실행하는 저장소 코드(앱·시험 파일)는 세션 자격 증명으로 돈다. 이는 위임 이전 low·medium 자동 병합에도 있던 위험이고, 위임 경로는 그보다 엄격한 검증(high + 보안 검토 + 결정)을 요구한다. 확인 없이 **직접** 실행되는 하네스 코드는 예약으로 막는다.
+- 남는 위험(소유자 결정 D 후보): 세션 자격 증명은 소유자 계정이고, `vercel`·`production` Ruleset은 관리자 역할에 PR 우회(`bypass_mode=pull_request`)를 허용한다. 그래서 세션에서 실행된 코드(앱·시험·의존성 설치 스크립트)가 병합 API를 부르면 필수 검사를 건너뛸 수 있다. 이는 위임 이전 low·medium 자동 병합에도 있던 위험이다. 하네스 안에서는 예약(세션 실행 코드)과 `pr-risk` 시험 바닥, 의존성 기계 바닥으로 줄인다. 근본 대책은 소유자 결정이다: ① 세션용 GitHub 자격 증명을 관리자 아닌 별도 계정·권한으로 분리, ② Ruleset 관리자 우회 제거(소유자 병합도 `merge-guard`를 거치도록 소유자 승인 상태 설계 필요), ③ 병합 원장에서 `merge-guard` 성공 없이 병합된 PR을 감지해 알림(탐지).
 
 ## 8. 운영 절차
 

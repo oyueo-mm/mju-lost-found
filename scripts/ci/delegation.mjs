@@ -38,9 +38,15 @@ export const OWNER_CLASSES = ["boundary", "data", "cost", "privacy", "production
  * change to scripts/ci/ (reserved).
  */
 export const RESERVED_PATHS = [
-  // scripts/ci: everything is the gate except decision.mjs (read-only CLI the guard does not run by itself). Allow-list,
-  // so a new file in scripts/ci is reserved until the owner's merge lists it.
-  [/^scripts\/ci\/(?!decision\.mjs$)/, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
+  [/^scripts\/ci\//, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
+  // Code agent sessions run routinely (heartbeat ops-brief, decision brief, gh helpers, type generation and build) runs
+  // with the session's GitHub credentials, which the cloud proxy attaches to every request whatever the environment
+  // (measured 2026-12-17: an unauthenticated request reached api.github.com as the owner). Stripping tokens cannot help,
+  // so this code stays the owner's merge (2026-12-17 third re-verification). Tests are judged by pr-risk SESSION_EXEC.
+  [/^scripts\/(context|dev)\//, "boundary", "세션이 일상적으로 실행하는 운영 도구(세션 자격 증명)"],
+  [/^next\.config\.ts$/, "boundary", "세션의 타입 생성·빌드가 실행하는 설정(세션 자격 증명)"],
+  // The cloud Setup script (runs as root; the owner approves a commit and a hash, not the content) and the PC installer
+  [/^scripts\/cloud\/([^/]+\.sh|windows\/)/, "boundary", "Setup script·PC 설치본(소유자가 내용 검토 없이 커밋 단위 승인)"],
   // Code that runs with the owner's credentials without anyone being asked (2026-12-17 re-verification blocker 2): the
   // managed harness (guard, executor, session start, settings) and every repository script the guard runs without a
   // prompt, with their local imports. scripts/ci/boundary.test.ts checks this list against the guard's AUTO_RUN_SCRIPTS
@@ -352,7 +358,11 @@ export function evaluateDelegation({ records, shas, implementers, delegable, att
   // (2026-12-17 independent verification, recommendation 4: a push must not erase owner=privacy or decision=hold)
   const standing = newestOf(all);
   const escalated = [...new Set(standing.filter(escalation).map((r) => `escalated:${r.kind}:${r.owner !== "none" ? r.owner : "owner"}`))];
-  const hold = standing.filter((r) => r.kind === "decision" && r.decision === "hold" && !r.edited).map((r) => `ops:hold:${r.session}`);
+  // a hold stands until the same session decides again, or two further independent sessions (not implementers, not
+  // the holder) decide merge after it: a hold must not outlive a finished session forever (re-verification note 2)
+  const impl0 = implementers ?? new Set();
+  const released = (h) => new Set(all.filter((x) => x.kind === "decision" && passes(x) && x.at > h.at && x.session && x.session !== h.session && !impl0.has(x.session)).map((x) => x.session)).size >= 2;
+  const hold = standing.filter((r) => r.kind === "decision" && r.decision === "hold" && !r.edited && !released(r)).map((r) => `ops:hold:${r.session}`);
 
   const impl = implementers ?? new Set();
   const independent = (s) => s && !impl.has(s);

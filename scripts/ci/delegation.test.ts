@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { evaluate } from "./merge-readiness.mjs";
+import { classifyRisk } from "./pr-risk.mjs";
 import { guardDecision } from "./merge-guard.mjs";
 import { mergedRecord, planActions } from "./merge-executor.mjs";
 import {
@@ -34,7 +35,7 @@ const judge = (files: ReturnType<typeof file>[], comments: unknown[], { implemen
   const readiness = evaluate({ pr: pr(), files, checkRuns: green, comments });
   return guardDecision(readiness, { author: "oyueo-mm", files, isolation, workflows: [], delegation: { records: collectRecords(comments), shas: [SHA], implementers, unattributed, dependencies, commentsComplete: true } });
 };
-const harness = [file("scripts/context/ops-brief.mjs", "+const token = 1;")];
+const harness = [file("scripts/cloud/permissions/approval-rate.mjs", "+const token = 1;")];
 const full = () => [verify(VER), security(SEC), decision(OPS)];
 
 describe("records", () => {
@@ -75,11 +76,15 @@ describe("reserved vs delegable", () => {
   });
   // 재검증 차단 2(2026-12-17): 가드가 확인 없이 실행하는 코드(관리 하네스·자동 실행 스크립트와 그 import)는 예약
   it.each([["scripts/cloud/managed/permission-guard.mjs"], ["scripts/cloud/managed/session-init.sh"], ["scripts/dev/gh-get.mjs"], ["scripts/context/task-state.mjs"],
-    ["scripts/ci/ci-digest.mjs"], ["scripts/ci/pr-events.mjs"], ["scripts/cloud/bootstrap.mjs"], ["scripts/cloud/session-start.sh"], ["scripts/cloud/permissions/harness.mjs"]])("%s runs without a prompt: reserved", (p) => {
+    ["scripts/ci/ci-digest.mjs"], ["scripts/ci/pr-events.mjs"], ["scripts/cloud/bootstrap.mjs"], ["scripts/cloud/session-start.sh"], ["scripts/cloud/permissions/harness.mjs"],
+    // 3차 재검증: 세션이 일상적으로 실행하는 도구·설정(프록시가 소유자 자격 증명을 붙임)
+    ["scripts/context/ops-brief.mjs"], ["scripts/dev/other-tool.mjs"], ["scripts/ci/decision.mjs"], ["next.config.ts"],
+    // Setup script(root로 실행)·PC 설치본: 소유자가 커밋 단위로 승인하지만 내용을 검토하지 않으므로 예약
+    ["scripts/cloud/env-setup.sh"], ["scripts/cloud/setup.sh"], ["scripts/cloud/setup-loader.sh"], ["scripts/cloud/windows/install-managed.ps1"], ["scripts/cloud/windows/managed-settings.windows.json"]])("%s runs in sessions: reserved", (p) => {
     expect(reservedPath(p)?.[0]).toBe("boundary");
   });
-  it.each(["scripts/context/ops-brief.mjs", "scripts/dev/other-tool.mjs", "scripts/cloud/permissions/cases.json", "package.json", "package-lock.json", "next.config.ts", ".github/workflows/new.yml", "docs/operations/AI-RESOURCE-POLICY.md",
-    "scripts/ci/decision.mjs", ".github/dependabot.yml", "src/app/(policy)/policy/privacy/page.tsx", "src/app/(auth)/privacy-consent/consentText.ts"])("%s is delegable", (p) => {
+  it.each(["scripts/cloud/permissions/workflow-corpus.mjs", "scripts/cloud/permissions/approval-rate.mjs", "scripts/cloud/permissionGuard.test.ts", "package.json", "package-lock.json", ".github/workflows/new.yml", "docs/operations/AI-RESOURCE-POLICY.md",
+    ".github/dependabot.yml", "src/app/(policy)/policy/privacy/page.tsx", "src/app/(auth)/privacy-consent/consentText.ts"])("%s is delegable", (p) => {
     expect(reservedPath(p)).toBeNull();
   });
   it("splits merge-guard reasons per path, unknown reasons stay reserved", () => {
@@ -106,7 +111,7 @@ describe("reserved vs delegable", () => {
 describe("delegated merge (harness change: scripts/context)", () => {
   it("without delegation input the old rule holds: owner merge", () => {
     const readiness = evaluate({ pr: pr(), files: harness, checkRuns: green, comments: full() });
-    expect(guardDecision(readiness, { author: "oyueo-mm", files: harness, isolation: true, workflows: [] })).toMatchObject({ state: "pending", owner: ["high:infra:scripts/context/ops-brief.mjs"] });
+    expect(guardDecision(readiness, { author: "oyueo-mm", files: harness, isolation: true, workflows: [] })).toMatchObject({ state: "pending", owner: ["high:infra:scripts/cloud/permissions/approval-rate.mjs"] });
   });
   it("needs all three records; with them it merges without the owner", () => {
     expect(judge(harness, [verify(VER)])).toMatchObject({ state: "pending", owner: [], ops: ["ops:security-missing", "ops:decision-missing"] });
@@ -114,7 +119,7 @@ describe("delegated merge (harness change: scripts/context)", () => {
     const ok = judge(harness, full());
     expect(ok).toMatchObject({ state: "success", owner: [], ops: [], autoEligible: true });
     expect(ok.description).toMatch(/^운영 위임 병합 가능/);
-    expect(ok.delegated).toMatchObject({ reasons: ["infra:scripts/context/ops-brief.mjs"], decision: { session: OPS } });
+    expect(ok.delegated).toMatchObject({ reasons: ["infra:scripts/cloud/permissions/approval-rate.mjs"], decision: { session: OPS } });
   });
   it("the decision must come after the reviews and from an Opus-class operations model", () => {
     minute = 30;
@@ -239,6 +244,10 @@ describe("regression: bypass attempts and misjudgments (owner guideline 4장, in
     expect(g.owner).toEqual(["escalated:security:privacy"]);
     expect(judge(harness, [old[1], ...full()]).ops).toEqual([`ops:hold:${T1}`]);
     expect(judge(harness, [old[1], verify(VER), security(SEC), decision(T1), decision(OPS)])).toMatchObject({ state: "success" });
+    // a hold outlives its session only until two further independent sessions decide merge after it
+    expect(judge(harness, [old[1], verify(VER), security(SEC), decision(OPS)]).ops).toEqual([`ops:hold:${T1}`]);
+    expect(judge(harness, [old[1], verify(VER), security(SEC), decision(T2), decision(OPS)])).toMatchObject({ state: "success" });
+    expect(judge(harness, [old[1], verify(VER), security(SEC), decision(IMPL), decision(OPS)]).ops).toEqual([`ops:hold:${T1}`]);
   });
   it("dependencies: registry versions are delegable; scripts, overrides, other sources and lockfile problems are the owner's", () => {
     const deps = [file("package.json", '-    "next": "16.0.1",\n+    "next": "16.0.2",\n+    "zod": "^4.1.0",'), file("package-lock.json", "+x")];
@@ -251,6 +260,9 @@ describe("regression: bypass attempts and misjudgments (owner guideline 4장, in
     // allowScripts (install scripts): a version bump of an allowed package is routine (#119 prisma 7.10.0 → 7.10.1), a new one is not
     expect(manifestIssues([file("package.json", '-    "prisma@7.10.0": true,\n+    "prisma@7.10.1": true,\n-    "@prisma/engines@7.10.0": true,\n+    "@prisma/engines@7.10.1": true,')])).toEqual([]);
     expect(manifestIssues([file("package.json", '+    "evil-pkg@1.0.0": true,')])).toEqual(["manifest-allow-scripts:evil-pkg"]);
+    expect(classifyRisk([file("src/lib/search/query.test.ts", '+  execFileSync("gh", ["api", "-X", "PUT", "repos/o/r/pulls/1/merge"]);')]).risk).toBe("high");
+    expect(classifyRisk([file("src/lib/search/query.test.ts", "+  await fetch(url);")]).risk).toBe("high");
+    expect(classifyRisk([file("src/lib/search/query.test.ts", "+  expect(parse(q)).toEqual([]);")]).risk).toBe("low");
     expect(manifestIssues([file("package.json", '-    "sharp@0.35.4": false,\n+    "sharp@0.35.5": true,')])).toEqual(["manifest-allow-scripts:sharp"]);
     expect(judge([file("package.json", '+    "lint": "true",')], full()).owner).toContain("reserved:boundary:dependency:manifest-change:lint");
     expect(judge(deps, full(), { dependencies: ["lockfile-source:node_modules/x"] }).owner).toContain("reserved:boundary:dependency:lockfile-source:node_modules/x");

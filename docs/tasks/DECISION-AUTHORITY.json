@@ -72,6 +72,12 @@
         "result": "fail",
         "blockers": 2,
         "note": "새 필드+처리방침 변경이 privacy=routine 하나로 위임, 가드 무확인 실행 스크립트가 위임 대상 → 수정"
+      },
+      {
+        "sha": "3f77d700011b01a2804cd5968f6e8e67679ffa27",
+        "result": "fail",
+        "blockers": 1,
+        "note": "세션에서 실행되는 저장소 코드(시험·타입 생성·주기 점검)가 소유자 자격 증명을 가짐 → 세션 실행 코드 예약, pr-risk 시험 바닥"
       }
     ]
   },
@@ -159,6 +165,22 @@
     {
       "what": "#111(권한 가드 변경)은 이 규칙으로 예약이 되어 위임 병합 대상이 아니다. #119·#124(의존성)가 위임 병합 실측 대상",
       "why": "새 경계 규칙을 첫 실전에도 그대로 적용한다(예외 없음)"
+    },
+    {
+      "what": "토큰 제거(env -u) 대신 세션이 자동·일상적으로 실행하는 코드를 예약(scripts/context|dev|ci, next.config.ts, Setup script·PC 설치본)",
+      "why": "실측: GH_TOKEN·GITHUB_TOKEN을 지운 curl도 api.github.com에 소유자로 인증됨(프록시가 자격 증명을 붙임). 환경 변수 제거로는 막을 수 없다"
+    },
+    {
+      "what": "pr-risk: 시험 파일이 프로세스·네트워크 호출(child_process·fetch·api.github.com·토큰 이름 등)을 새로 넣으면 high",
+      "why": "시험 파일만 바꾼 PR이 low로 CI만으로 병합되고 세션의 vitest가 소유자 자격 증명으로 실행하던 기존 경로를 줄인다"
+    },
+    {
+      "what": "보류(decision=hold)는 같은 세션 또는 이후 독립 두 세션의 merge 결정으로 해제",
+      "why": "끝난 세션의 보류가 영구 정체가 되지 않게(재검증 권고 2)"
+    },
+    {
+      "what": "세션 자격 증명이 관리자이고 Ruleset이 관리자 PR 우회를 허용하는 근본 위험은 소유자 결정 D로 보고(별도 자격 증명·우회 제거·탐지 중 선택)",
+      "why": "하네스 밖 보안 경계라 운영 모델이 바꿀 수 없다"
     }
   ],
   "metrics": {
@@ -166,5 +188,5 @@
     "manual_interventions": 0,
     "usage": "미측정"
   },
-  "updated_at": "2026-12-17T07:59:00Z"
+  "updated_at": "2026-12-17T08:09:00Z"
 }

@@ -81,6 +81,12 @@ export const isAgentDirective = (p) => /^docs\/tasks\/[^/]+\.json$/.test(p) || /
 const isStyleAsset = (p) => /\.(css|png|webp|jpe?g|gif|woff2?|ico)$/i.test(p);
 const CSS_REMOTE = /@import|url\s*\(/i;
 const isTestOnly = (p) => /\.test\.(m?[jt]sx?)$/.test(p) || /^tests?\//.test(p);
+/**
+ * Test files run in agent sessions (`npx vitest`, `verify.sh`, allowed without a prompt) with the session's GitHub
+ * credentials, which the cloud proxy attaches to every request (2026-12-17 delegation re-verification: a test file
+ * calling the merge API classified low). A test that adds process or network calls is never low: high verification.
+ */
+export const SESSION_EXEC = /\b(child_process|execFile(Sync)?|execSync|spawn(Sync)?|fetch|XMLHttpRequest|undici|WebSocket|net\.connect|tls\.connect|https?\.(request|get)|api\.github\.com|GH_TOKEN|GITHUB_TOKEN|GH_CONFIG_DIR|eval)\b|\bnew\s+Function\b/;
 
 /**
  * @param {{filename: string, patch?: string, status?: string}[]} files
@@ -104,7 +110,13 @@ export function classifyRisk(files) {
     if (names.some(isPolicyDoc)) { raise("medium", `에이전트 정책 문서: ${names.find(isPolicyDoc)}`); continue; }
     if (names.some(isAgentDirective)) { raise("medium", `에이전트 지시·작업 기록 문서: ${names.find(isAgentDirective)}`); continue; }
     if (names.length > 1 && !names.every((n) => isDocPath(n) || isTestOnly(n) || isStyleAsset(n))) { raise("medium", `코드 파일 이름 변경: ${names[1]} → ${p}`); continue; }
-    if (isDocPath(p) || isTestOnly(p)) continue;
+    if (isTestOnly(p) && !isDocPath(p)) {
+      if (typeof f.patch !== "string") { raise("medium", `시험 차이를 읽지 못해 low로 보지 않음: ${p}`); continue; }
+      const added = String(f.patch).split("\n").filter((l) => /^\+(?!\+\+)/.test(l)).map((l) => l.slice(1));
+      if (added.some((l) => !COMMENT_ONLY.test(l) && SESSION_EXEC.test(l))) raise("high", `세션에서 실행되는 시험의 프로세스·네트워크 호출: ${p}`);
+      continue;
+    }
+    if (isDocPath(p)) continue;
     if (/\.css$/i.test(p) && (typeof f.patch !== "string" || changedLines(f.patch).some((l) => CSS_REMOTE.test(l)))) { raise("medium", `CSS 외부 자원·import 변경: ${p}`); continue; }
     if (isStyleAsset(p)) { raise("low", `스타일·자원: ${p}`); continue; }
     if (/\.svg$/i.test(p)) { raise("medium", `SVG(스크립트 포함 가능): ${p}`); continue; }
