@@ -24,11 +24,18 @@
   - `npm ci|install|…`: 공개 레지스트리 이름만, 항상 `--ignore-scripts`. 저장소에 `.npmrc`가 있으면 거부.
   - `record`: 고정본 `mju-run record`를 중개자 환경(진짜 세션 ID)으로. `--session`이 다르면 거부.
   - 그 밖은 거부. 기록은 `/run/mju/broker.log`.
-- `session-init.sh`: 중개자를 띄우고(`broker=ok`), 격리를 시험하고(`sandbox=on`), `npm ci`는 중개자로, `prisma generate`·`next typegen`은 격리 안에서 실행한다. 권한 가드도 Bash 명령 전마다 중개자가 살아 있는지 확인한다.
+- `session-init.sh`: 중개자를 띄우고(`broker=ok`), 격리를 시험하고(`sandbox=on`), `npm ci`는 중개자로, `prisma generate`·`next typegen`과 저장소를 읽는 git(저장소 찾기·얕은 이력 확인·정책 머리말)·설치 표시 쓰기는 격리 안에서 실행한다. 상세 로그는 격리 안에서 읽기 전용인 `/run/mju/init/`. 권한 가드도 Bash 명령 전마다 중개자가 살아 있는지 확인한다.
+- **격리 밖 단계는 환경을 믿지 않는다**(2026-12-17 최종 검증 B1: PATH 앞 `~/.local/bin`·`~/.cargo/bin`·`~/.bun/bin`·`/nix` 프로필 폴더가 격리 안에서 쓰기 가능했고, 바깥 단계(`unshare`·`nsenter`·`python3`·`mount`, 세션 초기화의 git·npm, 중개자의 gh·git)가 PATH로 실행 파일을 찾아 같은 이름 파일을 심으면 자격 증명을 가진 바깥 root로 실행됐다). 대책:
+  - `mju-shell.sh`·`mju-sandbox.sh`·`session-init.sh`는 `#!/bin/bash -p`(BASH_ENV·ENV·환경 함수 무시)로 시작하고, PATH를 잠긴 고정 폴더(`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, node는 `/opt/node24/bin`)로 바꾸고, 실행 파일·라이브러리를 고르는 변수(`LD_*`·`NODE_OPTIONS`·`NODE_PATH`·`PYTHON*`·`PERL5*`·`RUBY*`)를 비운다. 격리 안 명령에만 원래 PATH(앞에 대행 명령)와 그 변수들을 돌려준다.
+  - 훅 두 개는 문자열을 셸로 다시 해석하지 않고 고정 실행 파일로 실행한다(`/bin/bash -p /opt/mju/session-init.sh`, `/opt/node24/bin/node /opt/mju/permission-guard.mjs`).
+  - 루프백 도우미는 `/usr/bin/python3 -I -S`(사용자 site·`.pth`·PYTHON* 무시).
+  - 중개자는 PATH를 보지 않고 고정 경로 목록(`BINARIES`: gh `/usr/local/bin`·`/usr/bin`, git `/usr/bin`, node `/opt/node24/bin`, npm은 고정 node로 `npm-cli.js`)만 실행하며, 자식에게는 고정 PATH와 위험 변수를 뺀 환경(`safeEnv`: 위 변수와 `GIT_*`·`npm_config_*`)만 준다. 대기는 `sleep` 대신 `Atomics.wait`.
+  - 같은 이름 파일을 심을 수 있던 폴더(`~/.local/bin`·`~/.cargo/bin`·`~/.bun/bin`·`/nix`)와 프로젝트 Claude 설정 폴더(`/home/user/.claude`, 없으면 빈 폴더를 만들어)·`/home/user/.mcp.json`도 격리 안에서 읽기 전용으로 잠근다(설정의 env·훅·도우미를 격리 안 쓰기로 바꾸지 못하게).
+  - 자체 시험에 회귀 항목: 오염된 PATH(같은 이름의 `unshare`·`nsenter`·`mount`·`python3`·`git`·`gh`·`node`·`npm` 등)와 `BASH_ENV`로 첫 명령(네트워크 이름공간 생성 + 중개자 `gh api`)을 실행해, 심은 프로그램이 바깥(호스트 사용자 이름공간)에서 한 번도 돌지 않는지 확인한다. 같은 시험을 a9f3e97 설치본에 돌리면 72회 바깥 실행으로 실패한다(대조 실측).
 
 세션에서 달라지는 것: `gh pr`(GraphQL)은 원래 막혀 있었고, `gh api`·`git push`·`npm install`은 그대로 쓴다(중개자 경유, 출력 같음). `curl` 등 직접 네트워크는 실패한다. `bash scripts/ci/verify.sh`는 격리 안에서 build를 "skipped"로 표시하고 나머지(타입·린트·시험)를 실행한다. `next build`는 Google 글꼴·모델 다운로드에 네트워크가 필요하고, Turbopack의 `next/font`는 오프라인 대체(`NEXT_FONT_GOOGLE_MOCKED_RESPONSES`)로도 글꼴 파일을 받으려 해 실패했다(2026-12-17 실측). 빌드는 필수 `verify` CI가 한다. 웹 검색·문서 도구 같은 Claude 도구는 셸이 아니라 영향 없다.
 
-격리 덕분에 위임이 넓어지는 것(`delegation.mjs SANDBOX_LIFTED`, 저장소 변수 `MJU_SESSION_SANDBOX=on`일 때만): 세션이 확인 없이 실행하는 운영 도구(`scripts/context|dev/`, `next.config.ts`, `bootstrap.mjs` 등)가 다시 위임 대상이 된다. 정책·가드·게이트·격리 자체(`scripts/cloud/managed/`, `scripts/ci/`, `.claude/`, Setup script, 보호 워크플로)는 계속 예약이다.
+격리 덕분에 위임이 넓어지는 것(`delegation.mjs SANDBOX_LIFTED`, 저장소 변수 `MJU_SESSION_SANDBOX=on`일 때만): 세션 운영 도구 중 **가드가 확인 없이 실행하지 않는 것**(`scripts/context|dev/`의 나머지, 예: `ops-brief.mjs`, 새 도구)만 다시 위임 대상이 된다. 소유자 PC는 격리가 없고 같은 가드가 PC에서도 확인 없이 실행하므로(2026-12-17 최종 검증 B2), 가드의 `AUTO_RUN_SCRIPTS`와 그 import(`gh-get`·`task-state`·`token-usage`·`bootstrap`·`build-env-setup`·`harness`·`prompt-count` 등)와 `next.config.ts`(세션 시작 훅의 typegen·`verify.sh` 빌드가 실행)는 스위치와 무관하게 예약이다. 경계 시험(`boundary.test.ts`)이 스위치를 켠 상태로도 이를 확인한다. 정책·가드·게이트·격리 자체(`scripts/cloud/managed/`, `scripts/ci/`, `.claude/`, Setup script, 보호 워크플로)도 계속 예약이다.
 
 ## 3. App 출처 `merge-guard`
 
@@ -54,7 +61,7 @@
 
 | 대상 | 전 | 후 |
 | --- | --- | --- |
-| 세션 실행 운영 도구(`scripts/context|dev/`, `next.config.ts` 등) | 소유자 병합 | 세 기록 위임(`MJU_SESSION_SANDBOX=on` 뒤) |
+| 세션 실행 운영 도구 중 가드 무확인 실행이 아닌 것(`scripts/context|dev/`의 나머지, 예: `ops-brief.mjs`) | 소유자 병합 | 세 기록 위임(`MJU_SESSION_SANDBOX=on` 뒤). 가드 자동 실행 스크립트·그 import·`next.config.ts`는 계속 소유자 병합 |
 | 시험 코드만 바뀐 PR | low(휴리스틱) | medium(독립 검증 뒤 자동). 주석만이면 low |
 | 소유자 병합 대상 전부 | GitHub에서 관리자 병합(우회) | 휴대폰 Approve 한 번(실행기가 merge-test·병합) |
 | 릴리스 PR | 코드 소유자 리뷰 + 관리자 병합 | Approve 한 번(App 병합). 배포 절차 불변 |
@@ -76,7 +83,7 @@
 
 - 전부 되돌리기: `node .github/tools/setup/hardening-setup.mjs restore`(적용한 폴더에서, `hardening-undo.json` 사용). Ruleset과 변수가 이전으로 돌아가 관리자 우회가 복구된다.
 - 자동 병합만 멈춤: `automerge-setup.mjs off`(`MJU_AUTOMERGE=off`). 강화 뒤에는 이때 아무것도 병합되지 않는다.
-- 세션 격리만 끔(장애 시): Setup script를 이전 커밋으로 되돌리거나, 환경 Setup script에 `touch /etc/mju/sandbox-off`. 그 경우 `MJU_SESSION_SANDBOX`도 지워야 위임 범위가 원래대로 돌아간다.
+- 세션 격리만 끔(장애 시): Setup script를 이전 커밋으로 되돌리거나, 환경 Setup script에 `touch /etc/mju/sandbox-off`. 그 경우 `MJU_SESSION_SANDBOX`도 지워야(`hardening-setup.mjs restore` 또는 저장소 변수 삭제) 위임 범위가 원래대로 돌아간다. 지우지 않은 동안 넓어져 있는 것은 위 2장의 좁은 범위(가드가 확인 없이 실행하지 않는 운영 도구)뿐이다.
 
 ## 9. 남은 위험 (정직하게)
 
@@ -84,5 +91,6 @@
 - 클라우드 프록시가 세션에 소유자 자격 증명을 주는 구조 자체는 바꿀 수 없다(제품 설정). 격리는 "세션 안의 코드가 그 자격 증명에 닿지 못하게" 하는 대책이다. 격리 밖에서 도는 것은 고정 설치본(`/opt/mju`)과 Claude Code 자체뿐이다.
 - 중개자는 가드 `allow`를 그대로 믿는다. 가드가 허용하는 GitHub 쓰기(이 저장소 PR·댓글·claude/* Push 등)는 격리 안 코드도 할 수 있다. 병합·승인·규칙·변수·시크릿·상태 게시는 가드가 거부한다.
 - `npm ci`는 lockfile의 `resolved` 주소를 따른다(프록시 허용 호스트만). 의존성 PR은 종전처럼 `lockfileIssues`가 레지스트리 출처만 허용한다.
-- 시험 실행 검증 상태: 설치형과 같은 파일을 임시 경로로 펼친 자체 시험 `bash scripts/cloud/sandbox-selftest.sh`(root 필요)를 소유자 허용 뒤 이 컨테이너에서 실행해 19개 항목 통과(2026-12-17): 격리 표시, 직접 네트워크 차단(curl), 별도 PID 이름공간, 바깥 네트워크 이름공간 진입 불가, 정책·`/etc`·`~/.claude` 쓰기 불가, 다시 쓰기 가능 마운트 불가, 저장소 쓰기 가능, 중개자 경유 `gh api` 읽기·`git ls-remote`·`git fetch`·`npm view`, `gh auth token` 거부, 격리 안 오프라인 `vitest`·`tsc`. 첫 실행에서 결함 1건을 찾아 고쳤다: 네트워크 이름공간 파일이 `/run/mju` 읽기 전용 다시 붙이기에 가려져 `nsenter`가 실패(EINVAL) → 잠그기 전에 연 fd로 진입. 쓰기 요청(병합·규칙·Push) 거부는 실제 GitHub에 보내지 않고 단위 시험으로 확인한다. 설치 뒤에는 첫 세션의 `MJU-INIT … sandbox=on broker=ok`로 다시 확인하고, 실패하면 `sandbox=FAIL`이 보이며 명령은 125로 멈춘다(fail closed) → 8장 중지 절차.
+- 시험 실행 검증 상태: 설치형과 같은 파일을 임시 경로로 펼친 자체 시험 `bash scripts/cloud/sandbox-selftest.sh`(root 필요)를 소유자 허용 뒤 이 컨테이너에서 실행해 19개 항목 통과(2026-12-17): 격리 표시, 직접 네트워크 차단(curl), 별도 PID 이름공간, 바깥 네트워크 이름공간 진입 불가, 정책·`/etc`·`~/.claude` 쓰기 불가, 다시 쓰기 가능 마운트 불가, 저장소 쓰기 가능, 중개자 경유 `gh api` 읽기·`git ls-remote`·`git fetch`·`npm view`, `gh auth token` 거부, 격리 안 오프라인 `vitest`·`tsc`. 첫 실행에서 결함 1건을 찾아 고쳤다: 네트워크 이름공간 파일이 `/run/mju` 읽기 전용 다시 붙이기에 가려져 `nsenter`가 실패(EINVAL) → 잠그기 전에 연 fd로 진입. 최종 검증 B1 수정 뒤 재실행 24개 항목 통과(추가: 오염된 PATH·`BASH_ENV`에서도 명령 동작·바깥 실행 0회, 격리 안 원래 PATH 복원, 프로젝트 Claude 설정·PATH 홈 폴더 쓰기 불가). 회귀 항목의 대조 실측: a9f3e97 설치본은 심은 프로그램이 바깥에서 72회 실행돼 실패. 시험 뒤 kit의 네트워크 이름공간 마운트도 해제한다. 쓰기 요청(병합·규칙·Push) 거부는 실제 GitHub에 보내지 않고 단위 시험으로 확인한다. 설치 뒤에는 첫 세션의 `MJU-INIT … sandbox=on broker=ok`로 다시 확인하고, 실패하면 `sandbox=FAIL`이 보이며 명령은 125로 멈춘다(fail closed) → 8장 중지 절차.
+- 저장소 안 `.git/config`·`.git/hooks`는 격리 안에서 쓸 수 있다(일상 git 작업). 바깥에서 저장소 git을 실행하는 것은 중개자뿐이고, 중개자는 로컬 설정 허용 목록 검사·훅 끔·fsmonitor 끔으로 실행한다. 세션 초기화의 저장소 읽기 git은 격리 안으로 옮겼다. 저장소의 `.claude/`는 이 세션 구성(프로젝트 폴더 `/home/user`)에서 Claude Code가 읽지 않으며, 바뀌면 PR diff에 보이고 예약 경로다.
 - `model=` 자기 신고 한계는 그대로다(DECISION-AUTHORITY 7장). 다만 `record`가 중개자를 거치므로 격리 안 코드가 다른 세션을 사칭할 수 없다.

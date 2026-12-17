@@ -59,7 +59,7 @@ Vercel·Supabase 도메인은 추가하지 않는다(세션이 운영 자원에 
 
 - 원본(검토 대상): [`managed/managed-settings.json`](../scripts/cloud/managed/managed-settings.json), [`managed/session-init.sh`](../scripts/cloud/managed/session-init.sh), Node 설치 [`setup.sh`](../scripts/cloud/setup.sh). 붙여 넣을 완성본은 `node scripts/cloud/build-env-setup.mjs`가 만드는 [`env-setup.sh`](../scripts/cloud/env-setup.sh)(헤더에 두 파일의 SHA-256 12자리).
 - 관리 설정의 allow·ask는 저장소 규칙과 **글자 그대로 같고**(`/x` 형태 유지, 프로젝트 루트 상대), deny는 저장소 deny에 관리 설정·`/opt/mju` 보호 4개를 더한 것이다(`scripts/cloud/managedSettings.test.ts`가 정확 일치를 검사. 저장소 규칙을 바꾸면 테스트가 실패하므로 검토 후 `build-env-setup.mjs`로 재생성한다).
-- SessionStart 훅은 `bash /opt/mju/session-init.sh`(고정본)만 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않지만 `prisma generate`·`next typegen`은 저장소 의존성 코드를 실행한다(`npm ci`는 `--ignore-scripts`). 한 블록 요약 `MJU-INIT node=… repo=… npm_ci=… history=… prisma=… typegen=… managed=<해시>`만 출력하고 상세 로그는 `/tmp/mju-init/`.
+- SessionStart 훅은 `bash /opt/mju/session-init.sh`(고정본)만 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않지만 `prisma generate`·`next typegen`은 저장소 의존성 코드를 실행한다(`npm ci`는 `--ignore-scripts`). 한 블록 요약 `MJU-INIT node=… repo=… npm_ci=… history=… prisma=… typegen=… managed=<해시>`만 출력하고 상세 로그는 `/run/mju/init/`.
 - 갱신: 관리 설정·init를 바꾸면 소유자가 새 `env-setup.sh`를 환경 Setup script에 다시 붙여 넣는다(환경 캐시 약 7일).
 - 검증(컨테이너, root): 스크립트 실행 → JSON 유효, `/opt/mju/session-init.sh` 실행 40초에 전 항목 ok, 단위 테스트 5건 통과.
 - 적용 확인(2026-12-08, Setup script 적용 스레드): 새 스레드에서 훅이 자동 실행되고 관리 설정 해시가 `MJU-INIT managed=`와 같았다. deny가 실제로 동작했다.

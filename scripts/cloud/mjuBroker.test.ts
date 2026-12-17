@@ -1,11 +1,11 @@
 // Session network broker (docs/operations/HARDENING.md 2장): pure checks and request plans. No socket, no network.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkGitArgs, checkNpmArgs, ghBodyIssues, gitConfigIssues, plan as planRaw, safeFile } from "./managed/mju-broker.mjs";
+import { BINARIES, bin, checkGitArgs, checkNpmArgs, ghBodyIssues, gitConfigIssues, plan as planRaw, SAFE_PATH, safeEnv, safeFile } from "./managed/mju-broker.mjs";
 
-type Plan = { ok: boolean; reason?: string; args: string[]; env: Record<string, string | undefined> };
+type Plan = { ok: boolean; reason?: string; file: string; args: string[]; env: Record<string, string | undefined> };
 const plan = (op: string, argv: string[], cwd: string) => planRaw(op, argv, cwd) as Plan;
 
 const REPO_URL = "https://github.com/oyueo-mm/mju-lost-found";
@@ -39,7 +39,7 @@ describe("git through the broker", () => {
     const base = ["core.bare", "remote.origin.url", "remote.origin.fetch", "branch.claude/x.remote", "branch.claude/x.merge", "user.name", "gc.auto"];
     expect(gitConfigIssues(base, REPO_URL)).toEqual([]);
     expect(gitConfigIssues(base, `${REPO_URL}.git`)).toEqual([]);
-    for (const k of ["core.hookspath", "core.fsmonitor", "core.sshcommand", "credential.helper", "url.https://evil/.insteadof", "include.path", "includeif.gitdir:/x.path", "remote.origin.pushurl", "remote.origin.uploadpack", "filter.lfs.process", "core.askpass", "http.extraheader", "remote.evil.url"])
+    for (const k of ["core.hookspath", "core.fsmonitor", "core.sshcommand", "credential.helper", "url.https://evil/.insteadof", "include.path", "includeif.gitdir:/x.path", "remote.origin.pushurl", "remote.origin.uploadpack", "filter.lfs.process", "lfs.customtransfer.x.path", "lfs.standalonetransferagent", "maintenance.auto", "core.askpass", "http.extraheader", "remote.evil.url"])
       expect(gitConfigIssues([...base, k], REPO_URL).length, k).toBe(1);
     expect(gitConfigIssues(base, "https://github.com/someone/fork")).toHaveLength(1);
     expect(gitConfigIssues(base, "")).toHaveLength(1);
@@ -68,6 +68,29 @@ describe("git through the broker", () => {
     for (const c of ["core.hooksPath=/dev/null", "core.fsmonitor=false", "protocol.allow=never", "protocol.https.allow=always", "credential.helper=", "submodule.recurse=false"]) expect(p.args).toContain(c);
     expect(Object.keys(p.env).filter((k) => /^GIT_/.test(k) && !["GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT"].includes(k))).toEqual([]);
     expect(p.env.MJU_SANDBOXED).toBeUndefined();
+  });
+
+  // 2026-12-17 final verification B1: PATH-front folders (~/.local/bin, ~/.cargo/bin, ~/.bun/bin, /nix profile) were writable
+  // inside the sandbox and the broker picked the first gh/git in PATH, so a planted program ran outside as root.
+  it("runs pinned binaries only, whatever PATH says, and hands children a pinned PATH without loader variables", () => {
+    const evil = tmp();
+    for (const b of ["gh", "git", "node", "npm"]) { writeFileSync(join(evil, b), "#!/bin/sh\nexit 0\n"); chmodSync(join(evil, b), 0o755); }
+    const saved = { PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS, LD_PRELOAD: process.env.LD_PRELOAD, GIT_CONFIG_VALUE_0: process.env.GIT_CONFIG_VALUE_0 };
+    try {
+      Object.assign(process.env, { PATH: `${evil}:${saved.PATH}`, NODE_OPTIONS: `--require ${evil}/x.js`, LD_PRELOAD: `${evil}/x.so`, GIT_CONFIG_VALUE_0: "x" });
+      const r = repo();
+      const plans = [plan("git", ["fetch", "origin", "vercel"], r), plan("gh", ["api", "repos/oyueo-mm/mju-lost-found"], W), plan("npm", ["view", "left-pad", "version"], W)];
+      for (const p of plans.filter((x) => x.ok)) {
+        expect(p.file.startsWith(evil), p.file).toBe(false);
+        expect(Object.values(BINARIES).flat()).toContain(p.file);
+        expect(p.env.PATH).toBe(SAFE_PATH);
+        for (const k of ["NODE_OPTIONS", "LD_PRELOAD", "GIT_CONFIG_VALUE_0"]) expect(p.env[k], k).toBeUndefined();
+      }
+      const dirty = { PATH: evil, BASH_ENV: "x", PYTHONPATH: "x", npm_config_script_shell: "x", NPM_CONFIG_GIT: "x", HOME: "/root" } as unknown as NodeJS.ProcessEnv;
+      expect(safeEnv(dirty)).toEqual({ PATH: SAFE_PATH, HOME: "/root" });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
   });
 
   it("asks the permission guard for a push: claude/* yes, vercel / force no", () => {
@@ -135,8 +158,12 @@ describe("npm through the broker", () => {
     expect(checkNpmArgs(["run", "build"]).ok).toBe(false);
     expect(checkNpmArgs(["audit", "fix"]).ok).toBe(false);
     const p = plan("npm", ["ci"], W);
+    if (!bin("npmCli") || !bin("node")) { expect(p.ok).toBe(false); return; } // no npm at a pinned path: refused, never looked up in PATH
     if (!p.ok) throw new Error(p.reason);
-    expect(p.args).toEqual(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    // npm-cli.js run by the pinned node (npm's own #!/usr/bin/env node would look node up in PATH)
+    expect(BINARIES.node).toContain(p.file);
+    expect(BINARIES.npmCli).toContain(p.args[0]);
+    expect(p.args.slice(1)).toEqual(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
     expect(p.env.npm_config_ignore_scripts).toBe("true");
   });
 

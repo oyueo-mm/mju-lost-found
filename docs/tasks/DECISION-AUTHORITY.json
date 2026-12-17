@@ -216,6 +216,14 @@
     {
       "what": "설치된 격리 실행기 전체 시험은 Setup script 적용 뒤 첫 세션에서 확인",
       "why": "이 세션에서 자동 모드 분류기가 kit 실행·중개자 시작을 거부(코디네이터가 소유자 지시를 첨부한 뒤에도). 필수 아닌 단계라 우회하지 않음. 구성 요소(이름공간·읽기 전용 바인드·소켓·오프라인 prisma/typegen/vitest)는 원형으로 실측, 실패 시 fail closed(125)."
+    },
+    {
+      "what": "최종 검증 B1(PATH 경유 격리 탈출): 격리 밖 단계 전부 PATH 고정·절대 경로·bash -p·위험 변수 제거, 중개자 고정 실행 파일·safeEnv, python -I -S, PATH 홈 폴더·/home/user/.claude 잠금, 세션 초기화의 저장소 git·로그·설치 표시를 격리 안·잠긴 폴더로",
+      "why": "PATH 앞 폴더를 잠그는 것만으로는 다른 쓰기 경로가 남으므로 바깥 단계가 PATH·환경을 아예 보지 않게 했다. 자체 시험 회귀 항목은 옛 커밋에서 72회 바깥 실행을 재현하고 새 커밋에서 0회."
+    },
+    {
+      "what": "최종 검증 B2: SANDBOX_LIFTED를 가드가 확인 없이 실행하지 않는 scripts/context|dev 도구로 좁힘. AUTO_RUN_SCRIPTS·import·next.config.ts는 스위치와 무관하게 예약",
+      "why": "소유자 PC는 격리가 없고 같은 가드가 무확인 실행한다. 경계 시험이 MJU_SESSION_SANDBOX=on에서도 예약을 확인한다. y/N 스위치가 어긋나도 넓어지는 범위는 PC에서 확인 창이 뜨는 도구뿐."
     }
   ],
   "metrics": {

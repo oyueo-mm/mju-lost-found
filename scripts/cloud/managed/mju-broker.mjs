@@ -36,11 +36,29 @@ const RECORD_MARK = /MJU-FIND-(VERIFY|SECURITY|DECISION)\b/;
 const ALLOWED_ROOTS = ["/home/user", "/tmp", "/mnt/project-files", "/root"];
 const TIMEOUT_MS = 15 * 60 * 1000;
 
-// ── 실행 파일(격리용 대행 명령이 없는 실제 경로) ──────────────────────────────────────────────────────────────
-const realPath = () => (process.env.PATH || "/usr/bin:/bin").split(":").filter((p) => p && !p.startsWith("/opt/mju/netbin")).join(":");
-function which(name) {
-  for (const d of realPath().split(":")) { const f = join(d, name); try { if (statSync(f).isFile()) return f; } catch { /* 다음 */ } }
-  return null;
+// ── 실행 파일 ─────────────────────────────────────────────────────────────────────────────────────────────────
+// 중개자는 바깥 root로 돈다. 실행 파일은 PATH를 따르지 않고 고정 경로에서만 고른다(2026-12-17 최종 검증 B1: PATH 앞의
+// ~/.local/bin·~/.cargo/bin·~/.bun/bin·/nix 프로필은 격리 안에서 쓸 수 있어 같은 이름 파일을 심으면 바깥에서 실행됐다).
+// 아래 폴더는 모두 격리 안에서 읽기 전용(mju-sandbox.sh RO 목록). 자식 프로세스의 PATH도 이 폴더들만 준다.
+export const SAFE_PATH = "/opt/node24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const firstFile = (list) => list.find((f) => { try { return statSync(f).isFile(); } catch { return false; } }) ?? null;
+export const BINARIES = Object.freeze({
+  node: ["/opt/node24/bin/node", "/usr/local/bin/node", "/usr/bin/node"],
+  gh: ["/usr/local/bin/gh", "/usr/bin/gh"],
+  git: ["/usr/bin/git", "/usr/local/bin/git"],
+  // npm은 #!/usr/bin/env node 스크립트라 그대로 실행하면 PATH로 node를 찾는다: 고정 node로 npm-cli.js를 실행한다.
+  npmCli: ["/opt/node24/lib/node_modules/npm/bin/npm-cli.js", "/usr/local/lib/node_modules/npm/bin/npm-cli.js", "/usr/lib/node_modules/npm/bin/npm-cli.js"],
+});
+/** 고정 경로의 실행 파일(없으면 null). */
+export const bin = (name) => firstFile(BINARIES[name] ?? []);
+// 실행 파일·라이브러리·설정을 고르는 환경 변수는 자식에게 넘기지 않는다(설정 env로 바깥 프로세스에 코드를 넣지 못하게).
+const RISKY_ENV = /^(BASH_ENV|ENV|LD_\w+|NODE_OPTIONS|NODE_PATH|PYTHON\w*|PERL5(LIB|OPT)|RUBY(OPT|LIB)|GIT_\w+|npm_config_\w+|MJU_SANDBOXED|MJU_KEEP_ENV|MJU_USER_PATH)$/i;
+/** 자식 프로세스 환경: 위험 변수를 빼고 PATH를 고정한다. */
+export function safeEnv(base = process.env) {
+  const env = {};
+  for (const [k, v] of Object.entries(base)) if (!RISKY_ENV.test(k) && v !== undefined) env[k] = v;
+  env.PATH = SAFE_PATH;
+  return env;
 }
 
 // ── 검사 ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -94,7 +112,7 @@ export function ghBodyIssues(args, cwd) {
 
 /** 로컬 git 설정 키 허용 목록. 명령을 실행하거나 주소를 바꾸는 설정(훅·자격 증명 도우미·insteadOf·include·filter·
  *  sshCommand·fsmonitor·pushurl 등)이 하나라도 있으면 중개자는 git 네트워크 명령을 실행하지 않는다. */
-export const GIT_LOCAL_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)|gc\.auto|remote\.origin\.(url|fetch|tagopt|prune)|branch\.[^\s]+\.(remote|merge|rebase|description)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|fetch\.prune|advice\.[a-z]+|init\.defaultbranch|merge\.conflictstyle|rerere\.enabled|color\.[a-z.]+|diff\.renames|extensions\.objectformat|maintenance\.[a-z]+|lfs\.[a-z.]+)$/i;
+export const GIT_LOCAL_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)|gc\.auto|remote\.origin\.(url|fetch|tagopt|prune)|branch\.[^\s]+\.(remote|merge|rebase|description)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|fetch\.prune|advice\.[a-z]+|init\.defaultbranch|merge\.conflictstyle|rerere\.enabled|color\.[a-z.]+|diff\.renames|extensions\.objectformat)$/i;
 
 export function gitConfigIssues(keys, originUrl) {
   const bad = keys.filter((k) => !GIT_LOCAL_KEYS.test(k));
@@ -152,12 +170,12 @@ export function checkNpmArgs(argv) {
 }
 
 function gitOut(args, cwd) {
-  const r = spawnSync(which("git") ?? "git", ["-c", "core.fsmonitor=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
+  const git = bin("git"); if (!git) return null;
+  const r = spawnSync(git, ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
   return r.status === 0 ? r.stdout : null;
 }
 function gitEnv() {
-  const env = { ...process.env, PATH: realPath() };
-  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const env = safeEnv();
   env.GIT_CONFIG_GLOBAL = existsSync("/root/.gitconfig") ? "/root/.gitconfig" : "/dev/null";
   env.GIT_TERMINAL_PROMPT = "0";
   return env;
@@ -169,8 +187,7 @@ export function plan(op, argv, cwd0) {
   let cwd;
   try { cwd = realpathSync(cwd0 || "/"); } catch { return deny("작업 폴더가 없다"); }
   if (!ALLOWED_ROOTS.some((r) => cwd === r || cwd.startsWith(r + sep))) return deny(`작업 폴더 ${cwd}는 허용 범위 밖`);
-  const env = { ...process.env, PATH: realPath(), GH_PROMPT_DISABLED: "1", GH_PAGER: "", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
-  delete env.MJU_SANDBOXED;
+  const env = { ...safeEnv(), GH_PROMPT_DISABLED: "1", GH_PAGER: "", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
   switch (op) {
     case "gh": {
       if (argv[0] !== "api") return deny("gh: 중개자는 gh api만 실행한다");
@@ -178,7 +195,7 @@ export function plan(op, argv, cwd0) {
       if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
       const issues = ghBodyIssues(argv.slice(1), cwd);
       if (issues.length) return deny(issues.join("; "));
-      const gh = which("gh"); if (!gh) return deny("gh가 없다");
+      const gh = bin("gh"); if (!gh) return deny("gh가 없다");
       return { ok: true, file: gh, args: argv, cwd, env };
     }
     case "git": {
@@ -194,7 +211,7 @@ export function plan(op, argv, cwd0) {
         const d = decideFull(`git ${quote(argv)}`, { cwd: top });
         if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
       }
-      const git = which("git"); if (!git) return deny("git이 없다");
+      const git = bin("git"); if (!git) return deny("git이 없다");
       const hard = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
         "-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false", "-c", "credential.helper=", "-c", "core.askPass=", "-c", "core.sshCommand=false"];
       return { ok: true, file: git, args: [...hard, ...c.argv], cwd: top, env: gitEnv() };
@@ -203,9 +220,9 @@ export function plan(op, argv, cwd0) {
       const c = checkNpmArgs(argv); if (!c.ok) return c;
       const top = gitOut(["rev-parse", "--show-toplevel"], cwd)?.trim() ?? cwd;
       for (let d = cwd; ; d = dirname(d)) { if (existsSync(join(d, ".npmrc"))) return deny(`${join(d, ".npmrc")}가 있어 npm을 실행하지 않는다(레지스트리·git 경로 변경 방지)`); if (d === top || d === dirname(d)) break; }
-      const npm = which("npm"); if (!npm) return deny("npm이 없다");
+      const node = bin("node"), npmCli = bin("npmCli"); if (!node || !npmCli) return deny("npm이 없다");
       const extra = ["ci", "install", "i", "add", "update"].includes(argv[0]) ? ["--ignore-scripts", "--no-audit", "--no-fund"] : [];
-      return { ok: true, file: npm, args: [...argv.filter((a) => a !== "--ignore-scripts"), ...extra], cwd, env: { ...env, npm_config_ignore_scripts: "true", npm_config_userconfig: existsSync("/root/.npmrc") ? "/root/.npmrc" : "/dev/null" } };
+      return { ok: true, file: node, args: [npmCli, ...argv.filter((a) => a !== "--ignore-scripts"), ...extra], cwd, env: { ...env, npm_config_ignore_scripts: "true", npm_config_userconfig: existsSync("/root/.npmrc") ? "/root/.npmrc" : "/dev/null" } };
     }
     case "record": {
       const [kind, ...rest] = argv;
@@ -216,7 +233,7 @@ export function plan(op, argv, cwd0) {
         // 세션 ID는 중개자 환경의 값이 기준이다(격리 안에서 다른 세션을 사칭하지 못한다). mju-run record도 같은 검사를 한다.
         if (rest[k] === "--session" && envSession() && rest[k + 1] !== envSession()) return deny("--session: 이 세션의 ID가 아니다");
       }
-      const node = which("node"); if (!node) return deny("node가 없다");
+      const node = bin("node"); if (!node) return deny("node가 없다");
       return { ok: true, file: node, args: [join(HERE, "mju-run.mjs"), "record", ...argv], cwd, env: { ...env, MJU_BROKER_CHILD: "1" } };
     }
     default: return deny(`알 수 없는 요청 ${op}`);
@@ -265,10 +282,10 @@ export function ensure() {
   if (alive()) return true;
   mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
   const fd = openSync(LOGFILE, "a", 0o600);
-  const child = spawn(process.execPath, [SELF, "serve"], { detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, PATH: realPath() } });
+  const child = spawn(bin("node") ?? process.execPath, [SELF, "serve"], { detached: true, stdio: ["ignore", fd, fd], env: safeEnv() });
   child.unref(); closeSync(fd);
-  const until = Date.now() + 3000;
-  while (Date.now() < until) { if (existsSync(SOCKET)) return true; spawnSync("sleep", ["0.05"]); }
+  const until = Date.now() + 3000, tick = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < until) { if (existsSync(SOCKET)) return true; Atomics.wait(tick, 0, 0, 50); }
   return existsSync(SOCKET);
 }
 
@@ -302,7 +319,7 @@ async function gitPull(argv) {
   const fetchArgs = ["fetch", ...(opts.includes("-q") || opts.includes("--quiet") ? ["-q"] : []), ...(pos.length ? pos : [])];
   const f = await client("git", fetchArgs);
   if (f !== 0) return f;
-  const git = which("git") ?? "git";
+  const git = bin("git") ?? "git";
   const local = opts.includes("--rebase") ? ["rebase", "FETCH_HEAD"] : ["merge", "--no-edit", ...(opts.includes("--ff-only") ? ["--ff-only"] : []), "FETCH_HEAD"];
   return spawnSync(git, local, { stdio: "inherit" }).status ?? 1;
 }

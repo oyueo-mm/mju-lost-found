@@ -49,8 +49,13 @@ describe("security boundary: what the guard runs without asking is reserved", ()
   it("lists the auto-run scripts", () => {
     expect(AUTO_RUN_SCRIPTS).toEqual(expect.arrayContaining(["scripts/cloud/managed/mju-run.mjs", "scripts/ci/verify.sh", "scripts/dev/gh-get.mjs"]));
   });
+  // also with the session sandbox switch on: the owner's PC runs the same guard without a sandbox (2026-12-17 final verification B2)
+  const sandboxOn = { MJU_SESSION_SANDBOX: "on" } as unknown as NodeJS.ProcessEnv;
   it.each([...AUTO_RUN_SCRIPTS].map((s) => [s]))("%s and its imports are reserved", (script) => {
-    for (const f of importsOf(script)) expect(reservedPath(f), `${f} (run by ${script} without a prompt)`).not.toBeNull();
+    for (const f of importsOf(script)) {
+      expect(reservedPath(f), `${f} (run by ${script} without a prompt)`).not.toBeNull();
+      expect(reservedPath(f, sandboxOn), `${f} (run by ${script} without a prompt, sandbox on)`).not.toBeNull();
+    }
   });
   it("the managed harness (guard, executor, session start, settings) is reserved", () => {
     for (const f of ["scripts/cloud/managed/permission-guard.mjs", "scripts/cloud/managed/mju-run.mjs", "scripts/cloud/managed/session-init.sh", "scripts/cloud/managed/managed-settings.json"]) expect(reservedPath(f), f).not.toBeNull();

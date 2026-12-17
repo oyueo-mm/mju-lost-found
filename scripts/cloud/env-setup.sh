@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm}, loopback 도우미 lo-up.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=d5e7a9f8fb8b permission-guard sha256(12)=1c8f9cefd743 mju-run sha256(12)=403d6bf93dbd mju-broker sha256(12)=4457edf1c9ad mju-sandbox sha256(12)=91e865fa93ae mju-shell sha256(12)=25eaa43f5422
+# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=66580c0b66fc permission-guard sha256(12)=1c8f9cefd743 mju-run sha256(12)=403d6bf93dbd mju-broker sha256(12)=8ece704b02c9 mju-sandbox sha256(12)=8814fd84fea3 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -190,15 +190,22 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
 }
 MJU_EOF
 cat > /opt/mju/session-init.sh <<'MJU_EOF'
-#!/usr/bin/env bash
+#!/bin/bash -p
 # MJU Find 클라우드 세션 초기화(고정본). 환경 Setup script가 /opt/mju/session-init.sh로 설치하고
 # 관리 설정(managed-settings.json)의 SessionStart 훅이 실행한다. 저장소의 셸 스크립트·설정은 실행하지 않는다
 # (저장소 변경이 곧바로 세션 시작 코드가 되지 않게). 저장소 코드를 실행하는 단계(prisma generate·next typegen)는
 # 세션 격리(mju-sandbox.sh: 오프라인·정책 파일 읽기 전용)에서 돌린다. 네트워크가 필요한 단계(npm ci --ignore-scripts,
 # git fetch)는 네트워크 중개자와 같은 검사(mju-broker.mjs exec)로 바깥에서 돌린다. 비밀값을 읽지 않으며 항상 exit 0.
-# 출력은 요약 한 블록이다. 상세 로그는 /tmp/mju-init/*.log.
+# 출력은 요약 한 블록이다. 상세 로그는 /run/mju/init/*.log(격리 안에서는 읽기 전용: 격리 안 명령이 로그 경로를 링크로
+# 바꿔 바깥 root의 쓰기를 다른 파일로 돌리지 못하게). 저장소 안 파일 쓰기(설치 표시)도 같은 이유로 격리 안에서 한다.
 set -uo pipefail
-LOG=/tmp/mju-init; mkdir -p "$LOG"
+# 바깥 root로 돈다: PATH는 잠긴 고정 폴더만, 실행 파일·라이브러리를 고르는 변수는 비운다(2026-12-17 최종 검증 B1, mju-shell.sh).
+# 저장소의 git 설정(.git/config)은 격리 안에서 바뀔 수 있으므로 저장소를 읽는 git은 격리 안에서, 네트워크 git은 중개자 검사를 거친다.
+export PATH=/opt/node24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+unset BASH_ENV ENV LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT NODE_OPTIONS NODE_PATH PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PERL5LIB PERL5OPT RUBYOPT RUBYLIB
+for v in $(compgen -e); do case $v in GIT_*|npm_config_*|NPM_CONFIG_*) unset "$v" ;; esac; done
+NODE=/opt/node24/bin/node; [ -x "$NODE" ] || NODE=/usr/local/bin/node
+LOG=/run/mju/init; install -d -m 700 /run/mju "$LOG"
 res=()
 note() { res+=("$1"); }
 
@@ -206,20 +213,20 @@ note() { res+=("$1"); }
 if [ "${MJU_SANDBOXED:-}" = "1" ]; then echo "MJU-INIT sandbox=MISCONFIGURED(초기화 훅이 격리 안에서 실행됨: 중개자를 시작할 수 없다)"; fi
 SBX=/opt/mju/mju-sandbox.sh
 BRK=/opt/mju/mju-broker.mjs
-sandbox() { if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then bash "$SBX" "$1"; else bash -c "$1"; fi; }
+sandbox() { if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then MJU_USER_PATH="$PATH" /bin/bash -p "$SBX" "$1"; else /bin/bash -p -c "$1"; fi; }
+q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }  # 셸 인용(격리 명령 문자열에 경로를 넣을 때)
 
 # 1) Node 24
 if [ -x /opt/node24/bin/node ]; then
-  export PATH="/opt/node24/bin:$PATH"
   [ -n "${CLAUDE_ENV_FILE:-}" ] && echo 'export PATH="/opt/node24/bin:$PATH"' >> "$CLAUDE_ENV_FILE"
 fi
-case "$(node -v 2>/dev/null)" in v24.*) note "node=$(node -v)";; *) note "node=FAIL($(node -v 2>/dev/null || echo none))";; esac
+case "$("$NODE" -v 2>/dev/null)" in v24.*) note "node=$("$NODE" -v)";; *) note "node=FAIL($("$NODE" -v 2>/dev/null || echo none))";; esac
 
 # 2) 저장소 찾기(원격이 oyueo-mm/mju-lost-found인 것만)
 repo=""
-for d in "${CLAUDE_PROJECT_DIR:-}" "$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" "$PWD/mju-lost-found" /home/user/mju-lost-found /home/claude/mju-lost-found; do
+for d in "${CLAUDE_PROJECT_DIR:-}" "$(sandbox "git -C $(q "$PWD") rev-parse --show-toplevel" 2>/dev/null)" "$PWD/mju-lost-found" /home/user/mju-lost-found /home/claude/mju-lost-found; do
   [ -n "$d" ] && [ -d "$d/.git" ] || continue
-  git -C "$d" remote -v 2>/dev/null | grep -qE 'oyueo-mm/mju-lost-found(\.git)?[[:space:]]' && { repo=$d; break; }
+  sandbox "git -C $(q "$d") remote -v" 2>/dev/null | grep -qE 'oyueo-mm/mju-lost-found(\.git)?[[:space:]]' && { repo=$d; break; }
 done
 if [ -z "$repo" ]; then echo "MJU-INIT repo=not-found (저장소 폴더에서 다시 실행: bash /opt/mju/session-init.sh)"; exit 0; fi
 cd "$repo" || exit 0
@@ -228,27 +235,27 @@ echo 'export MJU_REPO="'"$repo"'"' >> "${CLAUDE_ENV_FILE:-/dev/null}"
 
 # 2-1) 네트워크 중개자 시작(격리 안의 gh·git push·npm install은 이것을 거친다) + 오프라인 네임스페이스 준비
 if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then
-  node "$BRK" ensure >/dev/null 2>&1 && note "broker=ok" || note "broker=FAIL"
+  "$NODE" "$BRK" ensure >/dev/null 2>&1 && note "broker=ok" || note "broker=FAIL"
   sandbox "true" >/dev/null 2>&1 && note "sandbox=on" || note "sandbox=FAIL"
 elif [ -e /etc/mju/sandbox-off ]; then note "sandbox=off(소유자 설정)"; else note "sandbox=missing"; fi
-net() { if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then node "$BRK" exec "$@"; else "$@"; fi; }
+net() { if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then "$NODE" "$BRK" exec "$@"; else "$@"; fi; }
 
 # 3) 의존성(lockfile 해시가 같으면 생략). 저장소 .npmrc가 있으면 설치하지 않는다(레지스트리·git 경로 변경 방지).
 stamp=node_modules/.mju-lock-sha256
 want=$(cat package-lock.json package.json | sha256sum | cut -d' ' -f1)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then note "npm_ci=skip"
 elif [ -e .npmrc ]; then note "npm_ci=SKIP(.npmrc 있음)"
-elif net npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then echo "$want" > "$stamp"; note "npm_ci=ok"
+elif net npm ci --ignore-scripts --no-audit --no-fund >"$LOG/npm-ci.log" 2>&1; then sandbox "cd $(q "$repo") && printf %s $want > $stamp"; note "npm_ci=ok"
 else note "npm_ci=FAIL(log $LOG/npm-ci.log)"; echo "MJU-INIT ${res[*]}"; tail -5 "$LOG/npm-ci.log"; exit 0; fi
 
 # 4) 전체 git 이력(정책 보관 테스트가 과거 커밋을 읽음). 중개자 검사(로컬 git 설정 허용 목록, 훅 끔)를 거친다.
-if [ "$(git -c core.fsmonitor=false rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-  if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then node "$BRK" exec git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; else git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; fi && note "history=unshallowed" || note "history=FAIL"
+if [ "$(sandbox "cd $(q "$repo") && git -c core.fsmonitor=false rev-parse --is-shallow-repository" 2>/dev/null)" = "true" ]; then
+  if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then "$NODE" "$BRK" exec git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; else git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; fi && note "history=unshallowed" || note "history=FAIL"
 else note "history=full"; fi
 
 # 5) 생성물(저장소 의존성 코드 실행: 격리 안에서)
-sandbox "cd '$repo' && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
-sandbox "cd '$repo' && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
+sandbox "cd $(q "$repo") && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
+sandbox "cd $(q "$repo") && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
 if [ -f /etc/claude-code/managed-settings.json ]; then note "managed=$(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12)"; else note "managed=missing"; fi
@@ -256,7 +263,7 @@ if [ -f /opt/mju/permission-guard.mjs ]; then note "guard=$(sha256sum /opt/mju/p
 
 # 7) 설치된 정책이 vercel 최신과 같은지(2026-12-16, YachtLab 시작 브리핑처럼 불일치를 세션 시작 때 드러낸다). 저장소 코드는
 #    실행하지 않고 vercel의 env-setup.sh 머리말 해시와 설치 파일 해시만 비교한다(bootstrap.mjs status와 같은 기준).
-hdr=$(git show origin/vercel:scripts/cloud/env-setup.sh 2>/dev/null | grep -m1 '^# managed-settings sha256(12)=')
+hdr=$(sandbox "cd $(q "$repo") && git show origin/vercel:scripts/cloud/env-setup.sh" 2>/dev/null | grep -m1 '^# managed-settings sha256(12)=')
 if [ -n "$hdr" ]; then
   stale=()
   for pair in managed-settings:/etc/claude-code/managed-settings.json session-init:/opt/mju/session-init.sh permission-guard:/opt/mju/permission-guard.mjs mju-run:/opt/mju/mju-run.mjs mju-broker:/opt/mju/mju-broker.mjs mju-sandbox:/opt/mju/mju-sandbox.sh mju-shell:/opt/mju/mju-shell.sh; do
@@ -3867,23 +3874,38 @@ exec node /opt/mju/mju-run.mjs "$@"
 MJU_EOF
 install -d -m 755 /opt/mju/netbin
 cat > /opt/mju/mju-shell.sh <<'MJU_EOF'
-#!/usr/bin/env bash
+#!/bin/bash -p
 # MJU Find 셸 접두어(고정본, Setup script가 /opt/mju/mju-shell.sh로 설치). 관리 설정 env의 CLAUDE_CODE_SHELL_PREFIX.
 # Claude Code는 세션이 실행하는 모든 셸 명령(Bash 도구, 백그라운드 작업, 훅)을 문자열 하나로 이 스크립트에 넘긴다.
 #   · 관리 설정의 고정 훅 두 개(세션 초기화, 권한 가드)는 문자열이 정확히 같을 때만 격리 없이 실행한다. 둘 다 /opt/mju의
 #     잠긴 파일이고, 초기화는 의존성 설치·중개자 시작에, 가드는 감사 기록·중개자 살리기에 바깥 권한이 필요하다.
 #     Bash 도구 명령은 Claude Code가 셸 준비 문장으로 감싸서 넘기므로 같은 글자가 될 수 없다.
 #   · 나머지는 모두 mju-sandbox.sh(오프라인·읽기 전용 정책 파일·바깥 권한 없음)에서 실행한다.
+# 바깥(격리 전) 단계는 환경을 믿지 않는다(2026-12-17 최종 검증 B1: PATH 앞 ~/.local/bin·~/.cargo/bin·~/.bun/bin·/nix는
+# 격리 안에서 쓸 수 있어, 같은 이름 파일을 심으면 바깥 root가 실행했다).
+#   · bash -p: BASH_ENV·ENV·환경의 셸 함수·SHELLOPTS·BASHOPTS를 읽지 않는다.
+#   · PATH는 잠긴 고정 폴더만, 실행 파일은 절대 경로. 실행 파일·라이브러리를 고르는 변수(LD_*·NODE_OPTIONS·PYTHON* 등)는
+#     바깥에서 비우고, 격리 안 명령에만 원래 값(과 원래 PATH)을 돌려준다.
 # 끄기: 환경 Setup script가 /etc/mju/sandbox-off를 만들면(소유자 결정) 종전처럼 격리 없이 실행한다. 세션은 /etc를 쓸 수 없다.
 cmd=${1-}
+RISKY="BASH_ENV ENV LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT NODE_OPTIONS NODE_PATH PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PERL5LIB PERL5OPT RUBYOPT RUBYLIB"
+# shellcheck disable=SC2086
+MJU_KEEP_ENV=$(declare -px $RISKY 2>/dev/null)
+MJU_USER_PATH=${PATH-}
+# shellcheck disable=SC2086
+unset $RISKY
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+NODE=/opt/node24/bin/node; [ -x "$NODE" ] || NODE=/usr/local/bin/node; [ -x "$NODE" ] || NODE=/usr/bin/node
 case "$cmd" in
-  "bash /opt/mju/session-init.sh"|"node /opt/mju/permission-guard.mjs") exec /bin/bash -c "$cmd" ;;
+  "bash /opt/mju/session-init.sh") exec /bin/bash -p /opt/mju/session-init.sh ;;
+  "node /opt/mju/permission-guard.mjs") exec "$NODE" /opt/mju/permission-guard.mjs ;;
 esac
-if [ -e /etc/mju/sandbox-off ]; then exec /bin/bash -c "$cmd"; fi
-exec /bin/bash /opt/mju/mju-sandbox.sh "$cmd"
+if [ -e /etc/mju/sandbox-off ]; then export PATH="$MJU_USER_PATH"; eval "$MJU_KEEP_ENV"; unset MJU_KEEP_ENV MJU_USER_PATH; exec /bin/bash -c "$cmd"; fi
+export MJU_KEEP_ENV MJU_USER_PATH
+exec /bin/bash -p /opt/mju/mju-sandbox.sh "$cmd"
 MJU_EOF
 cat > /opt/mju/mju-sandbox.sh <<'MJU_EOF'
-#!/usr/bin/env bash
+#!/bin/bash -p
 # MJU Find 세션 격리 실행기(고정본, Setup script가 /opt/mju/mju-sandbox.sh로 설치). 사용: mju-sandbox.sh '<셸 명령>'
 # 관리 설정의 CLAUDE_CODE_SHELL_PREFIX(/opt/mju/mju-shell.sh)가 세션의 모든 Bash 명령을 이 스크립트로 넘긴다.
 #
@@ -3897,11 +3919,16 @@ cat > /opt/mju/mju-sandbox.sh <<'MJU_EOF'
 #             읽기 전용으로 잠긴다. 저장소·/tmp·/mnt/project-files·~/.npm 캐시는 그대로 쓴다.
 #   프로세스  새 PID 네임스페이스(바깥 프로세스를 보거나 ptrace할 수 없다). 셸 스냅숏 폴더만 쓰기 허용.
 # 네임스페이스를 만들 수 없으면 실행하지 않는다(실패 닫힘, 종료 코드 125).
+# 격리 전 단계는 바깥 root로 돈다: PATH는 잠긴 고정 폴더만, 파이썬은 -I -S, 위험 변수는 비운다(mju-shell.sh 머리말,
+# 2026-12-17 최종 검증 B1). 격리 안 명령에는 mju-shell.sh가 넘긴 원래 PATH(MJU_USER_PATH)와 변수(MJU_KEEP_ENV)를 돌려준다.
 set -u
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+unset BASH_ENV ENV LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT NODE_OPTIONS NODE_PATH PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PERL5LIB PERL5OPT RUBYOPT RUBYLIB
 cmd=${1-}
 RUN=/run/mju
 NET=$RUN/net
 LOUP=/opt/mju/lo-up.py
+PY=/usr/bin/python3; [ -x "$PY" ] || PY=/usr/local/bin/python3
 
 fail() { echo "MJU-SANDBOX: $1" >&2; exit 125; }
 [ -n "$cmd" ] || fail "실행할 명령이 없다"
@@ -3914,7 +3941,7 @@ if ! mountpoint -q "$NET" 2>/dev/null; then
   flock 9
   if ! mountpoint -q "$NET" 2>/dev/null; then
     : > "$NET" && unshare --net="$NET" true || fail "오프라인 네트워크 네임스페이스를 만들지 못했다"
-    if [ -f "$LOUP" ]; then nsenter --net="$NET" python3 "$LOUP" >/dev/null 2>&1 || echo "MJU-SANDBOX: loopback을 켜지 못했다(localhost 서버 불가)" >&2; fi
+    if [ -f "$LOUP" ]; then nsenter --net="$NET" "$PY" -I -S "$LOUP" >/dev/null 2>&1 || echo "MJU-SANDBOX: loopback을 켜지 못했다(localhost 서버 불가)" >&2; fi
   fi
   exec 9>&-
 fi
@@ -3923,15 +3950,23 @@ fi
 # 안에서는 다시 쓰기 가능으로 바꾸거나(remount) 풀(umount) 수 없다(MNT_LOCK_READONLY).
 RO="/etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log/mju-guard /root/.claude /root/.claude.json \
 /root/.config/gh /root/.config/git /root/.gitconfig /root/.npmrc /root/.ccr /root/.ssh /root/.netrc /root/.git-credentials \
-/root/.bashrc /root/.profile /root/.bash_profile /usr/local/bin"
+/root/.bashrc /root/.profile /root/.bash_profile /usr/local/bin \
+/root/.local/bin /root/.cargo/bin /root/.bun/bin /nix /home/user/.claude /home/user/.mcp.json"
+# PATH에 들어 있는 홈 폴더(~/.local/bin 등)와 /nix는 바깥 단계가 쓰지 않지만 함께 잠근다(심어 둔 실행 파일이 다른 경로로
+# 바깥에서 실행되지 않게). /home/user/.claude는 프로젝트 설정(settings.local.json의 env·hooks·helper)이 격리 안 쓰기로
+# 바뀌지 않게 잠근다(없으면 빈 폴더를 만들어 잠근다).
+[ -e /home/user/.claude ] || install -d -m 755 /home/user/.claude 2>/dev/null
 RW="/root/.claude/shell-snapshots"
 
-export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW"
+# 격리 안 명령 앞에 붙는 준비 문장: fd 8 닫기, 원래 PATH(앞에 대행 명령)와 변수 복원. 값은 환경 변수로만 넘긴다.
+# shellcheck disable=SC2016
+PRE='exec 8<&-; export PATH="/opt/mju/netbin:${MJU_USER_PATH:-/opt/node24/bin:/usr/local/bin:/usr/bin:/bin}"; eval "${MJU_KEEP_ENV:-}"; unset MJU_USER_PATH MJU_KEEP_ENV; '
+export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE"
 # 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
 # nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
 exec 8<"$NET" || fail "$NET을 열 수 없다"
 # shellcheck disable=SC2016
-exec unshare -m --propagation private -- /bin/bash -c '
+exec unshare -m --propagation private -- /bin/bash -p -c '
 set -u
 for p in $MJU_SANDBOX_RO; do
   [ -e "$p" ] || continue
@@ -3942,10 +3977,9 @@ for p in $MJU_SANDBOX_RW; do
   [ -d "$p" ] || continue
   mount --bind "$p" "$p" 2>/dev/null && mount -o remount,bind,rw "$p" 2>/dev/null || true
 done
-c=$MJU_SANDBOX_CMD
-unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW
-export PATH="/opt/mju/netbin:${PATH:-/usr/bin:/bin}"
-exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "exec 8<&-; $c"
+c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
+unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
 '
 MJU_EOF
 cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'
@@ -3987,11 +4021,29 @@ const RECORD_MARK = /MJU-FIND-(VERIFY|SECURITY|DECISION)\b/;
 const ALLOWED_ROOTS = ["/home/user", "/tmp", "/mnt/project-files", "/root"];
 const TIMEOUT_MS = 15 * 60 * 1000;
 
-// ── 실행 파일(격리용 대행 명령이 없는 실제 경로) ──────────────────────────────────────────────────────────────
-const realPath = () => (process.env.PATH || "/usr/bin:/bin").split(":").filter((p) => p && !p.startsWith("/opt/mju/netbin")).join(":");
-function which(name) {
-  for (const d of realPath().split(":")) { const f = join(d, name); try { if (statSync(f).isFile()) return f; } catch { /* 다음 */ } }
-  return null;
+// ── 실행 파일 ─────────────────────────────────────────────────────────────────────────────────────────────────
+// 중개자는 바깥 root로 돈다. 실행 파일은 PATH를 따르지 않고 고정 경로에서만 고른다(2026-12-17 최종 검증 B1: PATH 앞의
+// ~/.local/bin·~/.cargo/bin·~/.bun/bin·/nix 프로필은 격리 안에서 쓸 수 있어 같은 이름 파일을 심으면 바깥에서 실행됐다).
+// 아래 폴더는 모두 격리 안에서 읽기 전용(mju-sandbox.sh RO 목록). 자식 프로세스의 PATH도 이 폴더들만 준다.
+export const SAFE_PATH = "/opt/node24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const firstFile = (list) => list.find((f) => { try { return statSync(f).isFile(); } catch { return false; } }) ?? null;
+export const BINARIES = Object.freeze({
+  node: ["/opt/node24/bin/node", "/usr/local/bin/node", "/usr/bin/node"],
+  gh: ["/usr/local/bin/gh", "/usr/bin/gh"],
+  git: ["/usr/bin/git", "/usr/local/bin/git"],
+  // npm은 #!/usr/bin/env node 스크립트라 그대로 실행하면 PATH로 node를 찾는다: 고정 node로 npm-cli.js를 실행한다.
+  npmCli: ["/opt/node24/lib/node_modules/npm/bin/npm-cli.js", "/usr/local/lib/node_modules/npm/bin/npm-cli.js", "/usr/lib/node_modules/npm/bin/npm-cli.js"],
+});
+/** 고정 경로의 실행 파일(없으면 null). */
+export const bin = (name) => firstFile(BINARIES[name] ?? []);
+// 실행 파일·라이브러리·설정을 고르는 환경 변수는 자식에게 넘기지 않는다(설정 env로 바깥 프로세스에 코드를 넣지 못하게).
+const RISKY_ENV = /^(BASH_ENV|ENV|LD_\w+|NODE_OPTIONS|NODE_PATH|PYTHON\w*|PERL5(LIB|OPT)|RUBY(OPT|LIB)|GIT_\w+|npm_config_\w+|MJU_SANDBOXED|MJU_KEEP_ENV|MJU_USER_PATH)$/i;
+/** 자식 프로세스 환경: 위험 변수를 빼고 PATH를 고정한다. */
+export function safeEnv(base = process.env) {
+  const env = {};
+  for (const [k, v] of Object.entries(base)) if (!RISKY_ENV.test(k) && v !== undefined) env[k] = v;
+  env.PATH = SAFE_PATH;
+  return env;
 }
 
 // ── 검사 ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -4045,7 +4097,7 @@ export function ghBodyIssues(args, cwd) {
 
 /** 로컬 git 설정 키 허용 목록. 명령을 실행하거나 주소를 바꾸는 설정(훅·자격 증명 도우미·insteadOf·include·filter·
  *  sshCommand·fsmonitor·pushurl 등)이 하나라도 있으면 중개자는 git 네트워크 명령을 실행하지 않는다. */
-export const GIT_LOCAL_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)|gc\.auto|remote\.origin\.(url|fetch|tagopt|prune)|branch\.[^\s]+\.(remote|merge|rebase|description)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|fetch\.prune|advice\.[a-z]+|init\.defaultbranch|merge\.conflictstyle|rerere\.enabled|color\.[a-z.]+|diff\.renames|extensions\.objectformat|maintenance\.[a-z]+|lfs\.[a-z.]+)$/i;
+export const GIT_LOCAL_KEYS = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|safecrlf|eol)|gc\.auto|remote\.origin\.(url|fetch|tagopt|prune)|branch\.[^\s]+\.(remote|merge|rebase|description)|user\.(name|email)|pull\.(rebase|ff)|push\.(default|autosetupremote)|fetch\.prune|advice\.[a-z]+|init\.defaultbranch|merge\.conflictstyle|rerere\.enabled|color\.[a-z.]+|diff\.renames|extensions\.objectformat)$/i;
 
 export function gitConfigIssues(keys, originUrl) {
   const bad = keys.filter((k) => !GIT_LOCAL_KEYS.test(k));
@@ -4103,12 +4155,12 @@ export function checkNpmArgs(argv) {
 }
 
 function gitOut(args, cwd) {
-  const r = spawnSync(which("git") ?? "git", ["-c", "core.fsmonitor=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
+  const git = bin("git"); if (!git) return null;
+  const r = spawnSync(git, ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
   return r.status === 0 ? r.stdout : null;
 }
 function gitEnv() {
-  const env = { ...process.env, PATH: realPath() };
-  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const env = safeEnv();
   env.GIT_CONFIG_GLOBAL = existsSync("/root/.gitconfig") ? "/root/.gitconfig" : "/dev/null";
   env.GIT_TERMINAL_PROMPT = "0";
   return env;
@@ -4120,8 +4172,7 @@ export function plan(op, argv, cwd0) {
   let cwd;
   try { cwd = realpathSync(cwd0 || "/"); } catch { return deny("작업 폴더가 없다"); }
   if (!ALLOWED_ROOTS.some((r) => cwd === r || cwd.startsWith(r + sep))) return deny(`작업 폴더 ${cwd}는 허용 범위 밖`);
-  const env = { ...process.env, PATH: realPath(), GH_PROMPT_DISABLED: "1", GH_PAGER: "", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
-  delete env.MJU_SANDBOXED;
+  const env = { ...safeEnv(), GH_PROMPT_DISABLED: "1", GH_PAGER: "", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
   switch (op) {
     case "gh": {
       if (argv[0] !== "api") return deny("gh: 중개자는 gh api만 실행한다");
@@ -4129,7 +4180,7 @@ export function plan(op, argv, cwd0) {
       if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
       const issues = ghBodyIssues(argv.slice(1), cwd);
       if (issues.length) return deny(issues.join("; "));
-      const gh = which("gh"); if (!gh) return deny("gh가 없다");
+      const gh = bin("gh"); if (!gh) return deny("gh가 없다");
       return { ok: true, file: gh, args: argv, cwd, env };
     }
     case "git": {
@@ -4145,7 +4196,7 @@ export function plan(op, argv, cwd0) {
         const d = decideFull(`git ${quote(argv)}`, { cwd: top });
         if (d.decision !== "allow") return deny(`권한 가드 판정 ${d.decision ?? "없음"}: ${d.reason || "허용 목록 밖"}`);
       }
-      const git = which("git"); if (!git) return deny("git이 없다");
+      const git = bin("git"); if (!git) return deny("git이 없다");
       const hard = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
         "-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false", "-c", "credential.helper=", "-c", "core.askPass=", "-c", "core.sshCommand=false"];
       return { ok: true, file: git, args: [...hard, ...c.argv], cwd: top, env: gitEnv() };
@@ -4154,9 +4205,9 @@ export function plan(op, argv, cwd0) {
       const c = checkNpmArgs(argv); if (!c.ok) return c;
       const top = gitOut(["rev-parse", "--show-toplevel"], cwd)?.trim() ?? cwd;
       for (let d = cwd; ; d = dirname(d)) { if (existsSync(join(d, ".npmrc"))) return deny(`${join(d, ".npmrc")}가 있어 npm을 실행하지 않는다(레지스트리·git 경로 변경 방지)`); if (d === top || d === dirname(d)) break; }
-      const npm = which("npm"); if (!npm) return deny("npm이 없다");
+      const node = bin("node"), npmCli = bin("npmCli"); if (!node || !npmCli) return deny("npm이 없다");
       const extra = ["ci", "install", "i", "add", "update"].includes(argv[0]) ? ["--ignore-scripts", "--no-audit", "--no-fund"] : [];
-      return { ok: true, file: npm, args: [...argv.filter((a) => a !== "--ignore-scripts"), ...extra], cwd, env: { ...env, npm_config_ignore_scripts: "true", npm_config_userconfig: existsSync("/root/.npmrc") ? "/root/.npmrc" : "/dev/null" } };
+      return { ok: true, file: node, args: [npmCli, ...argv.filter((a) => a !== "--ignore-scripts"), ...extra], cwd, env: { ...env, npm_config_ignore_scripts: "true", npm_config_userconfig: existsSync("/root/.npmrc") ? "/root/.npmrc" : "/dev/null" } };
     }
     case "record": {
       const [kind, ...rest] = argv;
@@ -4167,7 +4218,7 @@ export function plan(op, argv, cwd0) {
         // 세션 ID는 중개자 환경의 값이 기준이다(격리 안에서 다른 세션을 사칭하지 못한다). mju-run record도 같은 검사를 한다.
         if (rest[k] === "--session" && envSession() && rest[k + 1] !== envSession()) return deny("--session: 이 세션의 ID가 아니다");
       }
-      const node = which("node"); if (!node) return deny("node가 없다");
+      const node = bin("node"); if (!node) return deny("node가 없다");
       return { ok: true, file: node, args: [join(HERE, "mju-run.mjs"), "record", ...argv], cwd, env: { ...env, MJU_BROKER_CHILD: "1" } };
     }
     default: return deny(`알 수 없는 요청 ${op}`);
@@ -4216,10 +4267,10 @@ export function ensure() {
   if (alive()) return true;
   mkdirSync(RUN_DIR, { recursive: true, mode: 0o700 });
   const fd = openSync(LOGFILE, "a", 0o600);
-  const child = spawn(process.execPath, [SELF, "serve"], { detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, PATH: realPath() } });
+  const child = spawn(bin("node") ?? process.execPath, [SELF, "serve"], { detached: true, stdio: ["ignore", fd, fd], env: safeEnv() });
   child.unref(); closeSync(fd);
-  const until = Date.now() + 3000;
-  while (Date.now() < until) { if (existsSync(SOCKET)) return true; spawnSync("sleep", ["0.05"]); }
+  const until = Date.now() + 3000, tick = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < until) { if (existsSync(SOCKET)) return true; Atomics.wait(tick, 0, 0, 50); }
   return existsSync(SOCKET);
 }
 
@@ -4253,7 +4304,7 @@ async function gitPull(argv) {
   const fetchArgs = ["fetch", ...(opts.includes("-q") || opts.includes("--quiet") ? ["-q"] : []), ...(pos.length ? pos : [])];
   const f = await client("git", fetchArgs);
   if (f !== 0) return f;
-  const git = which("git") ?? "git";
+  const git = bin("git") ?? "git";
   const local = opts.includes("--rebase") ? ["rebase", "FETCH_HEAD"] : ["merge", "--no-edit", ...(opts.includes("--ff-only") ? ["--ff-only"] : []), "FETCH_HEAD"];
   return spawnSync(git, local, { stdio: "inherit" }).status ?? 1;
 }

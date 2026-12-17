@@ -310,10 +310,14 @@ describe("session sandbox lift", () => {
   const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
   const on = env({ MJU_SESSION_SANDBOX: "on" });
   it("lifts only the session-run tools; the sandbox, guard, gates and workflows stay reserved", () => {
-    for (const p of ["scripts/dev/gh-get.mjs", "scripts/context/task-state.mjs", "scripts/context/new-tool.mjs", "next.config.ts", "scripts/cloud/bootstrap.mjs", "scripts/cloud/permissions/harness.mjs"]) {
+    for (const p of ["scripts/context/ops-brief.mjs", "scripts/context/new-tool.mjs", "scripts/dev/new-helper.mjs"]) {
       expect(reservedPath(p, env({})), p).not.toBeNull();
       expect(reservedPath(p, on), p).toBeNull();
     }
+    // the owner's PC has no sandbox: what its guard runs without a prompt stays reserved (2026-12-17 final verification B2)
+    for (const p of ["scripts/dev/gh-get.mjs", "scripts/context/task-state.mjs", "scripts/context/token-usage.mjs", "next.config.ts", "scripts/cloud/bootstrap.mjs",
+      "scripts/cloud/build-env-setup.mjs", "scripts/cloud/permissions/harness.mjs", "scripts/cloud/permissions/prompt-count.mjs"])
+      expect(reservedPath(p, on), p).not.toBeNull();
     for (const p of ["scripts/cloud/managed/mju-broker.mjs", "scripts/cloud/managed/mju-sandbox.sh", "scripts/cloud/managed/mju-shell.sh", "scripts/cloud/managed/netbin/gh",
       "scripts/cloud/managed/permission-guard.mjs", "scripts/cloud/env-setup.sh", "scripts/cloud/session-start.sh", "scripts/ci/verify.sh", "scripts/ci/hardening.mjs",
       ".github/tools/setup/hardening-setup.mjs", ".claude/settings.json", "AGENTS.md", "vercel.json"])
