@@ -7,7 +7,7 @@ import { saveOwnershipCheckAction } from "@/app/(main)/post/ownershipActions";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/client";
 import type { TranslationKey } from "@/lib/i18n/translate";
-import { OWNERSHIP_NOTE_MAX, OWNERSHIP_QUESTIONS, type OwnershipQuestion } from "@/lib/posts/ownershipCheck";
+import { OWNERSHIP_NOTE_MAX, OWNERSHIP_QUESTIONS, type OwnershipQuestion } from "@/lib/posts/ownershipCheckCodes";
 
 export const ownershipQuestionKey = (q: OwnershipQuestion) => `ownership.question.${q}` as TranslationKey;
 

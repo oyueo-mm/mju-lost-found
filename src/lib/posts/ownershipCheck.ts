@@ -13,11 +13,9 @@ import { looksPersonal } from "@/lib/thanks/eligibility";
 //   - 메모는 작성자 본인만 화면에서 본다. 게시글이 지워지면 함께 지워진다.
 //   - 반환 완료(status 완료) 뒤에는 게시글·채팅방 어디에도 보이지 않는다.
 
-export const OWNERSHIP_QUESTIONS = ["inside", "mark", "accessory", "damage", "detail"] as const;
-export type OwnershipQuestion = (typeof OWNERSHIP_QUESTIONS)[number];
-export const OWNERSHIP_NOTE_MAX = 100;
+import { OWNERSHIP_NOTE_MAX, isOwnershipQuestion, type OwnershipQuestion } from "./ownershipCheckCodes";
 
-export const isOwnershipQuestion = (v: unknown): v is OwnershipQuestion => (OWNERSHIP_QUESTIONS as readonly unknown[]).includes(v);
+export { OWNERSHIP_NOTE_MAX, OWNERSHIP_QUESTIONS, isOwnershipQuestion, type OwnershipQuestion } from "./ownershipCheckCodes";
 
 export type OwnershipCheckInput = { question: OwnershipQuestion; note: string | null };
 
