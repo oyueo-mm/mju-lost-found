@@ -14,7 +14,7 @@ export function makeKit(root) {
   mkdirSync(join(opt, "netbin"), { recursive: true });
   mkdirSync(run, { recursive: true, mode: 0o700 });
   const sub = (t) => t.replaceAll("/opt/mju/", `${opt}/`).replaceAll("/run/mju", run).replace(`${run} /var/log/mju-guard`, `${run} ${opt} /var/log/mju-guard`);
-  for (const f of ["permission-guard.mjs", "mju-run.mjs", "mju-broker.mjs", "lo-up.py"]) copyFileSync(join(MANAGED, f), join(opt, f));
+  for (const f of ["permission-guard.mjs", "mju-run.mjs", "mju-broker.mjs", "lo-up.py", "mju-seccomp.py"]) copyFileSync(join(MANAGED, f), join(opt, f));
   for (const f of ["mju-sandbox.sh", "mju-shell.sh"]) { writeFileSync(join(opt, f), sub(readFileSync(join(MANAGED, f), "utf8"))); chmodSync(join(opt, f), 0o755); }
   for (const f of ["gh", "git", "npm", "code-sign"]) { writeFileSync(join(opt, "netbin", f), sub(readFileSync(join(MANAGED, "netbin", f), "utf8"))); chmodSync(join(opt, "netbin", f), 0o755); }
   return { opt, run, sandbox: join(opt, "mju-sandbox.sh"), shell: join(opt, "mju-shell.sh"), broker: join(opt, "mju-broker.mjs") };

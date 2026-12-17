@@ -109,6 +109,20 @@ check "claude settings read-only" 1 'touch /root/.claude/mju-selftest-probe'
 check "project claude settings read-only" 1 'touch /home/user/.claude/settings.local.json'
 check "PATH home dirs read-only" 1 'for d in /root/.local/bin /root/.cargo/bin /root/.bun/bin /nix/var/nix/profiles/default/bin; do [ -d "$d" ] || continue; touch "$d/.mju-selftest-probe" 2>/dev/null && exit 0; done; exit 1'
 check "cannot remount rw" 1 'mount -o remount,rw /etc'
+# 시스템 호출 필터(2026-12-17 재검증 권고: 네트워크 이름공간은 vsock을 나누지 않아 격리 안에서도 호스트 CID 2에 닿았다)
+check "vsock socket refused (seccomp EAFNOSUPPORT)" 0 'python3 -I -S -c "import socket, errno, sys
+try:
+    socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
+except OSError as e:
+    sys.exit(0 if e.errno == errno.EAFNOSUPPORT else 2)
+sys.exit(1)"'
+check "io_uring refused (seccomp ENOSYS)" 0 'python3 -I -S -c "import ctypes, sys
+l = ctypes.CDLL(None, use_errno=True)
+r = l.syscall(425, 1, None)
+sys.exit(0 if r == -1 and ctypes.get_errno() == 38 else 1)"'
+check "ordinary sockets still work (unix, inet loopback)" 0 'python3 -I -S -c "import socket
+socket.socket(socket.AF_UNIX).close(); s = socket.socket(); s.bind((\"127.0.0.1\", 0)); s.close()"'
+check "/dev/shm is private to the sandbox" 0 '[ "$(findmnt -no FSTYPE /dev/shm | tail -1)" = tmpfs ] && touch /dev/shm/.mju-probe && rm /dev/shm/.mju-probe && [ "$(awk "\$5 == \"/dev/shm\"" /proc/self/mountinfo | wc -l)" -ge 1 ]'
 check "repo writable" 0 'touch .mju-selftest && rm .mju-selftest'
 # 잠금 범위(2026-12-17): 읽기 전용 경로 아래에 쓰기 가능한 하위 마운트(대행 명령 덧씌우기 포함)가 남으면 안 되고,
 # 하위 마운트(claude CLI 등)가 가려지면 안 된다.

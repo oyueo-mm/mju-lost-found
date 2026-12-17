@@ -30,6 +30,18 @@ describe("mju-sandbox.sh 파일 시스템 전체 잠금(2026-12-17 재검증 B1:
   it("작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 읽기 전용 마운트를 가리킨다)", () => {
     expect(sh).toContain('cd -- "$PWD" 2>/dev/null || cd /');
   });
+  it("격리 안 명령은 시스템 호출 필터(vsock·io_uring 차단) 아래에서만 실행하고, 필터가 없으면 실행하지 않는다", () => {
+    expect(sh).toMatch(/--mount-proc -- "\$py" -I -S "\$sc" \/bin\/bash -c "\$c"$/m);
+    expect(sh).toContain('[ -f "$SECCOMP" ] && [ -x "$PY" ] || fail');
+    const f = read("scripts/cloud/managed/mju-seccomp.py");
+    expect(f).toContain("AF_VSOCK = 40");
+    expect(f).toMatch(/prctl\(38, 1/);
+    expect(f).toMatch(/sys\.exit\(125\)/);
+    expect(read("scripts/cloud/sandbox-kit.mjs")).toContain('"mju-seccomp.py"');
+  });
+  it("/dev/shm은 격리마다 새 tmpfs다", () => {
+    expect(sh).toContain("mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm");
+  });
   it("서명 대행 명령을 고정된 서명 도구 위에 잠금 뒤에 덧씌운다", () => {
     expect(sh.indexOf("mount --bind /opt/mju/netbin/code-sign")).toBeGreaterThan(sh.indexOf("for p in $MJU_SANDBOX_RO"));
     expect(sh).toContain("head -n 1 /run/mju/signer");

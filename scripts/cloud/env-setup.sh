@@ -5,9 +5,9 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
-#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py.
+#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=80be8509830c permission-guard sha256(12)=1f6f58a72b31 mju-run sha256(12)=bafe85f8a2e4 mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=8296ac75a776 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=80be8509830c permission-guard sha256(12)=1f6f58a72b31 mju-run sha256(12)=bafe85f8a2e4 mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=4b94a5c788ff mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -4062,7 +4062,10 @@ for d in /home/user/*; do case "$d" in *[[:space:]]*) continue ;; esac; [ -d "$d
 # 격리 안에서 쓸 대행 명령용 폴더는 / 를 잠그기 전에 만든다(잠근 뒤에는 /run이 읽기 전용).
 install -d -m 755 /run/mju-real 2>/dev/null
 
-export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE"
+# 시스템 호출 필터(vsock·io_uring 차단, mju-seccomp.py). 없으면 실행하지 않는다(실패 닫힘).
+SECCOMP=/opt/mju/mju-seccomp.py
+[ -f "$SECCOMP" ] && [ -x "$PY" ] || fail "시스템 호출 필터($SECCOMP)나 python3가 없다"
+export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE" MJU_SANDBOX_PY="$PY" MJU_SANDBOX_SECCOMP="$SECCOMP"
 # 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
 # nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
 exec 8<"$NET" || fail "$NET을 열 수 없다"
@@ -4133,9 +4136,12 @@ s=$(head -n 1 /run/mju/signer 2>/dev/null)
 if [ -n "$s" ] && [ -f "$s" ] && [ -x /opt/mju/netbin/code-sign ]; then mount --bind /opt/mju/netbin/code-sign "$s" 2>/dev/null || ov_fail code-sign; fi
 # 작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 붙이기 전의, 이제 읽기 전용인 마운트를 가리킨다).
 cd -- "$PWD" 2>/dev/null || cd /
+# /dev/shm은 바깥과 공유하지 않는다(격리마다 새 tmpfs). 못 붙이면 실행하지 않는다.
+if [ -d /dev/shm ]; then mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm 2>/dev/null || { echo "MJU-SANDBOX: /dev/shm 분리 실패" >&2; exit 125; }; fi
 c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
-unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE
-exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+py=$MJU_SANDBOX_PY sc=$MJU_SANDBOX_SECCOMP
+unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE MJU_SANDBOX_PY MJU_SANDBOX_SECCOMP
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- "$py" -I -S "$sc" /bin/bash -c "$c"
 '
 MJU_EOF
 cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'
@@ -4568,6 +4574,98 @@ flags = struct.unpack("16sH", fcntl.ioctl(s, SIOCGIFFLAGS, struct.pack("16sH", b
 fcntl.ioctl(s, SIOCSIFFLAGS, struct.pack("16sH", b"lo", flags | IFF_UP))
 print("lo up")
 MJU_EOF
+cat > /opt/mju/mju-seccomp.py <<'MJU_EOF'
+# MJU Find 세션 격리 시스템 호출 필터(고정본, Setup script가 /opt/mju/mju-seccomp.py로 설치). 사용: python3 -I -S mju-seccomp.py <프로그램> [인자…]
+# mju-sandbox.sh가 격리 안 명령을 이 필터 아래에서 실행한다. 필터는 자식 프로세스에 그대로 물려지고 풀 수 없다(no_new_privs).
+#
+# 막는 것(2026-12-17 재검증 비차단 권고, 실측):
+#   AF_VSOCK socket()   네트워크 이름공간은 vsock을 나누지 않는다. 격리 안에서도 호스트(CID 2)에 연결 시도가 바깥과 똑같이
+#                       닿았다(ECONNRESET). 호스트 쪽 서비스에 닿지 못하게 EAFNOSUPPORT로 거부한다.
+#   io_uring_*          IORING_OP_SOCKET으로 socket() 필터를 피할 수 있어 ENOSYS(라이브러리는 일반 시스템 호출로 돌아간다).
+#   다른 아키텍처·x32   32비트 호출 규약(socketcall 등)으로 필터를 피하지 못하게 프로세스를 끝낸다 / ENOSYS.
+# 지원 아키텍처가 아니거나 필터를 설치하지 못하면 실행하지 않는다(실패 닫힘, 종료 코드 125).
+import ctypes
+import errno
+import os
+import platform
+import struct
+import sys
+
+ARCH = {
+    # machine: (AUDIT_ARCH, socket, io_uring_setup, io_uring_enter, io_uring_register, x32 비트)
+    "x86_64": (0xC000003E, 41, 425, 426, 427, 0x40000000),
+    "aarch64": (0xC00000B7, 198, 425, 426, 427, None),
+}
+AF_VSOCK = 40
+RET_ALLOW = 0x7FFF0000
+RET_KILL = 0x80000000
+RET_ERRNO = 0x00050000
+
+
+def fail(msg):
+    sys.stderr.write("MJU-SANDBOX: " + msg + "\n")
+    sys.exit(125)
+
+
+def program(machine):
+    arch, sock, ur_setup, ur_enter, ur_reg, x32 = ARCH[machine]
+    LD, JEQ, JGE, RET = 0x20, 0x15, 0x35, 0x06
+    out = []  # (code, jt, jf, k) — jt/jf는 이름표(아래에서 상대 거리로 바꾼다)
+
+    def ins(code, k, jt=0, jf=0):
+        out.append([code, jt, jf, k])
+
+    ins(LD, 4)                                   # arch
+    ins(JEQ, arch, 0, "kill")
+    ins(LD, 0)                                   # nr
+    if x32 is not None:
+        ins(JGE, x32, "enosys", 0)
+    ins(JEQ, sock, "sock", 0)
+    for nr in (ur_setup, ur_enter, ur_reg):
+        ins(JEQ, nr, "enosys", 0)
+    ins(RET, RET_ALLOW)
+    labels = {"sock": len(out)}
+    ins(LD, 16)                                  # args[0] 하위 32비트(리틀 엔디언)
+    ins(JEQ, AF_VSOCK, "eafnosupport", 0)
+    ins(RET, RET_ALLOW)
+    labels["eafnosupport"] = len(out); ins(RET, RET_ERRNO | errno.EAFNOSUPPORT)
+    labels["enosys"] = len(out); ins(RET, RET_ERRNO | errno.ENOSYS)
+    labels["kill"] = len(out); ins(RET, RET_KILL)
+    raw = b""
+    for i, (code, jt, jf, k) in enumerate(out):
+        jt = labels[jt] - i - 1 if isinstance(jt, str) else jt
+        jf = labels[jf] - i - 1 if isinstance(jf, str) else jf
+        raw += struct.pack("HBBI", code, jt, jf, k)
+    return raw, len(out)
+
+
+def main():
+    if len(sys.argv) < 2:
+        fail("필터 아래에서 실행할 프로그램이 없다")
+    machine = platform.machine()
+    if machine not in ARCH:
+        fail("시스템 호출 필터가 지원하지 않는 아키텍처: " + machine)
+    raw, n = program(machine)
+    buf = ctypes.create_string_buffer(raw, len(raw))
+
+    class Prog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    prog = Prog(n, ctypes.cast(buf, ctypes.c_void_p))
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:                       # PR_SET_NO_NEW_PRIVS
+        fail("no_new_privs를 켜지 못했다")
+    if libc.prctl(22, 2, ctypes.byref(prog), 0, 0) != 0:       # PR_SET_SECCOMP, SECCOMP_MODE_FILTER
+        fail("시스템 호출 필터를 설치하지 못했다(errno %d)" % ctypes.get_errno())
+    os.environ["MJU_SECCOMP"] = "1"
+    try:
+        os.execv(sys.argv[1], sys.argv[1:])
+    except OSError as e:
+        fail("%s 실행 실패: %s" % (sys.argv[1], e.strerror))
+
+
+main()
+MJU_EOF
 cat > /opt/mju/netbin/gh <<'MJU_EOF'
 #!/bin/sh
 # MJU 격리 대행 명령: gh는 네트워크 중개자가 실행한다(gh api만, 권한 가드 allow 판정만). mju-broker.mjs 머리말.
@@ -4625,7 +4723,7 @@ cat > /opt/mju/netbin/code-sign <<'MJU_EOF'
 N=/opt/node24/bin/node; [ -x "$N" ] || N=node
 exec "$N" /opt/mju/mju-broker.mjs client sign "$@"
 MJU_EOF
-chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py
+chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py /opt/mju/mju-seccomp.py
 chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh /opt/mju/netbin/gh /opt/mju/netbin/git /opt/mju/netbin/npm /opt/mju/netbin/code-sign
 echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12), sandbox $(sha256sum /opt/mju/mju-sandbox.sh | cut -c1-12), broker $(sha256sum /opt/mju/mju-broker.mjs | cut -c1-12)"
 for t in unshare nsenter mountpoint flock python3; do command -v "$t" >/dev/null || echo "WARN: $t 없음(세션 격리가 실패 닫힘으로 명령을 거부한다)"; done

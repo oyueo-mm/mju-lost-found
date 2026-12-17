@@ -73,7 +73,10 @@ for d in /home/user/*; do case "$d" in *[[:space:]]*) continue ;; esac; [ -d "$d
 # 격리 안에서 쓸 대행 명령용 폴더는 / 를 잠그기 전에 만든다(잠근 뒤에는 /run이 읽기 전용).
 install -d -m 755 /run/mju-real 2>/dev/null
 
-export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE"
+# 시스템 호출 필터(vsock·io_uring 차단, mju-seccomp.py). 없으면 실행하지 않는다(실패 닫힘).
+SECCOMP=/opt/mju/mju-seccomp.py
+[ -f "$SECCOMP" ] && [ -x "$PY" ] || fail "시스템 호출 필터($SECCOMP)나 python3가 없다"
+export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE" MJU_SANDBOX_PY="$PY" MJU_SANDBOX_SECCOMP="$SECCOMP"
 # 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
 # nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
 exec 8<"$NET" || fail "$NET을 열 수 없다"
@@ -144,7 +147,10 @@ s=$(head -n 1 /run/mju/signer 2>/dev/null)
 if [ -n "$s" ] && [ -f "$s" ] && [ -x /opt/mju/netbin/code-sign ]; then mount --bind /opt/mju/netbin/code-sign "$s" 2>/dev/null || ov_fail code-sign; fi
 # 작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 붙이기 전의, 이제 읽기 전용인 마운트를 가리킨다).
 cd -- "$PWD" 2>/dev/null || cd /
+# /dev/shm은 바깥과 공유하지 않는다(격리마다 새 tmpfs). 못 붙이면 실행하지 않는다.
+if [ -d /dev/shm ]; then mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm 2>/dev/null || { echo "MJU-SANDBOX: /dev/shm 분리 실패" >&2; exit 125; }; fi
 c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
-unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE
-exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+py=$MJU_SANDBOX_PY sc=$MJU_SANDBOX_SECCOMP
+unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE MJU_SANDBOX_PY MJU_SANDBOX_SECCOMP
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- "$py" -I -S "$sc" /bin/bash -c "$c"
 '
