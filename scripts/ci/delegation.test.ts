@@ -73,8 +73,13 @@ describe("reserved vs delegable", () => {
   ])("%s is reserved (%s)", (p, cls) => {
     expect(reservedPath(p)?.[0]).toBe(cls);
   });
-  it.each(["scripts/cloud/managed/permission-guard.mjs", "scripts/context/ops-brief.mjs", "scripts/dev/gh-get.mjs", "package.json", "package-lock.json", "next.config.ts", ".github/workflows/new.yml", "docs/operations/AI-RESOURCE-POLICY.md",
-    "scripts/ci/ci-digest.mjs", "scripts/ci/decision.mjs", "scripts/ci/pr-events.mjs", ".github/dependabot.yml", "src/app/(policy)/policy/privacy/page.tsx", "src/app/(auth)/privacy-consent/consentText.ts"])("%s is delegable", (p) => {
+  // 재검증 차단 2(2026-12-17): 가드가 확인 없이 실행하는 코드(관리 하네스·자동 실행 스크립트와 그 import)는 예약
+  it.each([["scripts/cloud/managed/permission-guard.mjs"], ["scripts/cloud/managed/session-init.sh"], ["scripts/dev/gh-get.mjs"], ["scripts/context/task-state.mjs"],
+    ["scripts/ci/ci-digest.mjs"], ["scripts/ci/pr-events.mjs"], ["scripts/cloud/bootstrap.mjs"], ["scripts/cloud/session-start.sh"], ["scripts/cloud/permissions/harness.mjs"]])("%s runs without a prompt: reserved", (p) => {
+    expect(reservedPath(p)?.[0]).toBe("boundary");
+  });
+  it.each(["scripts/context/ops-brief.mjs", "scripts/dev/other-tool.mjs", "scripts/cloud/permissions/cases.json", "package.json", "package-lock.json", "next.config.ts", ".github/workflows/new.yml", "docs/operations/AI-RESOURCE-POLICY.md",
+    "scripts/ci/decision.mjs", ".github/dependabot.yml", "src/app/(policy)/policy/privacy/page.tsx", "src/app/(auth)/privacy-consent/consentText.ts"])("%s is delegable", (p) => {
     expect(reservedPath(p)).toBeNull();
   });
   it("splits merge-guard reasons per path, unknown reasons stay reserved", () => {
@@ -88,10 +93,10 @@ describe("reserved vs delegable", () => {
     expect(namesPersonalData('ALTER TABLE "User" ADD COLUMN "student_id" TEXT;')).toBe(true);
     expect(namesPersonalData("  storageLocation String")).toBe(false);
     expect(reservedReasons([file("prisma/schema.prisma", "+  phoneNumber String?")])).toEqual([]);
-    expect(privacyReviewReasons([file("prisma/schema.prisma", "+  phoneNumber String?")])).toEqual(["privacy-review:field:prisma/schema.prisma", "privacy-review:policy-unchanged"]);
-    expect(privacyReviewReasons([file("prisma/schema.prisma", "+  phoneNumber String?"), file("src/app/(policy)/policy/privacy/page.tsx")])).toEqual(["privacy-review:field:prisma/schema.prisma", "privacy-review:src/app/(policy)/policy/privacy/page.tsx"]);
+    expect(privacyReviewReasons([file("prisma/schema.prisma", "+  phoneNumber String?")])).toEqual(["privacy-review:field:prisma/schema.prisma"]);
+    expect(privacyReviewReasons([file("prisma/schema.prisma", "+  phoneNumber String?"), file("src/app/(policy)/policy/privacy/page.tsx")])).toEqual(["privacy-review:field:prisma/schema.prisma", "privacy-review:src/app/(policy)/policy/privacy/page.tsx", "reserved:privacy:field+policy:prisma/schema.prisma"]);
     expect(privacyReviewReasons([file("prisma/schema.prisma", "+  title String")])).toEqual([]);
-    expect(privacyReviewReasons([{ filename: "prisma/schema.prisma", status: "modified" }])).toEqual(["privacy-review:unreadable:prisma/schema.prisma", "privacy-review:policy-unchanged"]);
+    expect(privacyReviewReasons([{ filename: "prisma/schema.prisma", status: "modified" }])).toEqual(["privacy-review:unreadable:prisma/schema.prisma"]);
   });
   it("a reserved path is the owner's merge even when pr-risk calls it medium (test gate config)", () => {
     expect(judge([file("vitest.config.ts", "+  exclude: []")], [verify(VER, { risk: "medium" })])).toMatchObject({ state: "pending", autoEligible: false, owner: ["reserved:boundary:vitest.config.ts"] });
@@ -179,10 +184,15 @@ describe("privacy documents and personal-data fields (owner guideline 10장: rou
     expect(judge(page, full()).ops).toEqual(["ops:attest-missing:privacy=routine"]);
     expect(judge(page, routine("privacy=routine wording only"))).toMatchObject({ state: "success", owner: [], ops: [] });
   });
-  it("a new personal-data field without a policy change is a mismatch the reviewer must clear explicitly", () => {
+  it("a new personal-data field needs the reviewer's word that the CURRENT policy already covers it", () => {
     expect(judge(field, routine("privacy=routine")).ops).toEqual(["ops:attest-missing:privacy-policy=covered"]);
     expect(judge(field, routine("privacy=routine privacy-policy=covered (stated item 3)"))).toMatchObject({ state: "success" });
-    expect(judge([...field, ...page], routine("privacy=routine"))).toMatchObject({ state: "success" });
+  });
+  it("a new field together with a policy change is a collection expansion: the owner's whatever the records say (re-verification blocker 1)", () => {
+    const expansion = [file("prisma/schema.prisma", "+  phoneNumber String?"), file("prisma/migrations/20261217000000_phone/migration.sql", '+ALTER TABLE "User" ADD COLUMN "phoneNumber" TEXT;'), file("src/app/(policy)/policy/privacy/page.tsx", "+<li>휴대전화 번호</li>")];
+    const g = judge(expansion, routine("privacy=routine privacy-policy=covered"));
+    expect(g).toMatchObject({ state: "pending", delegated: null });
+    expect(g.owner).toEqual(expect.arrayContaining(["reserved:privacy:field+policy:prisma/schema.prisma", "reserved:privacy:field+policy:prisma/migrations/20261217000000_phone/migration.sql"]));
   });
   it("a substantive expansion goes to the owner through the reviewer (owner=privacy), not through the path", () => {
     expect(judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]).owner).toEqual(["escalated:security:privacy"]);

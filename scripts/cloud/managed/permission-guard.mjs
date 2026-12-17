@@ -1982,6 +1982,10 @@ function npxRun(c, args) {
   }
 }
 const BASH_SCRIPTS = { "scripts/ci/verify.sh": (a) => a.every((x) => ["--skip-install", "--skip-build"].includes(x)), "scripts/cloud/session-start.sh": (a) => a.length === 0 };
+// 이 가드가 (인자 조건만 맞으면) 확인 없이 실행하는 저장소 스크립트. 위임 체계(scripts/ci/delegation.mjs)는 이 파일들과 그
+// import를 예약(소유자 병합)으로 두고, scripts/ci/boundary.test.ts가 이 목록과 예약 목록이 어긋나지 않는지 시험한다
+// (2026-12-17 위임 체계 재검증 차단 2: 내용과 무관하게 무확인 실행되는 코드가 위임 병합되면 자기 우회 경로가 된다).
+export const AUTO_RUN_SCRIPTS = Object.freeze([...Object.keys(NODE_SCRIPTS), ...Object.keys(BASH_SCRIPTS)]);
 function bashRun(c, args) {
   if (!args.length || args[0].startsWith("-")) return false;
   const key = repoScript(c, args[0], BASH_SCRIPTS);

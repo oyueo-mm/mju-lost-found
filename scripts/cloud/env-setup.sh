@@ -5,7 +5,7 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=0ce956c2867d permission-guard sha256(12)=94303b6fb150 mju-run sha256(12)=a517bd313c89
+# managed-settings sha256(12)=b146ec181118 session-init sha256(12)=0ce956c2867d permission-guard sha256(12)=bb92dd42e36e mju-run sha256(12)=a517bd313c89
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -2237,6 +2237,10 @@ function npxRun(c, args) {
   }
 }
 const BASH_SCRIPTS = { "scripts/ci/verify.sh": (a) => a.every((x) => ["--skip-install", "--skip-build"].includes(x)), "scripts/cloud/session-start.sh": (a) => a.length === 0 };
+// 이 가드가 (인자 조건만 맞으면) 확인 없이 실행하는 저장소 스크립트. 위임 체계(scripts/ci/delegation.mjs)는 이 파일들과 그
+// import를 예약(소유자 병합)으로 두고, scripts/ci/boundary.test.ts가 이 목록과 예약 목록이 어긋나지 않는지 시험한다
+// (2026-12-17 위임 체계 재검증 차단 2: 내용과 무관하게 무확인 실행되는 코드가 위임 병합되면 자기 우회 경로가 된다).
+export const AUTO_RUN_SCRIPTS = Object.freeze([...Object.keys(NODE_SCRIPTS), ...Object.keys(BASH_SCRIPTS)]);
 function bashRun(c, args) {
   if (!args.length || args[0].startsWith("-")) return false;
   const key = repoScript(c, args[0], BASH_SCRIPTS);

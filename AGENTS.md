@@ -34,8 +34,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - 통합 운영 모델(총괄, Opus Medium)이 기술 의사결정 책임자다: 위험도 판단, 검증·보안 검토 배정, 하네스·권한 정책 개선, PR 병합 여부, 소유자에게 물을지 여부. 기술 판단을 소유자에게 묻지 않는다.
 - 소유자에게는 [DECISION-AUTHORITY](docs/operations/DECISION-AUTHORITY.md) 11장 **소유자 결정(A 제품 방향·B 외부·신원·C 비용·비가역 데이터·개인정보 중대 변경·D 권한·경계·필수 검사·Production)**만, 결정·권장안·근거·영향·대안과 위험·소유자 조작 형식으로 모아 요청한다. 예약 경로(`scripts/ci/` 게이트, 보호 워크플로, `.claude/`, 관리 설정, 이 파일·CLAUDE.md, 경계 목록, 배포·DB 도구, `vercel.*`)는 소유자 병합. Production 출시 승인은 종전대로.
-- 개인정보처리방침·이용약관 통상 개정과 개인정보 필드 변경은 위임이다(지침 10장): 아래 세 기록 + 보안 검토 `scope=`의 `privacy=routine`(필드 추가인데 처리방침이 그대로면 `privacy-policy=covered`도). 중대한 확대는 검토자가 `owner=privacy`로 올린다.
-- 하네스·권한 가드·운영 도구(`scripts/cloud|dev|context/`), 의존성(레지스트리 버전만, 스크립트·overrides·다른 출처는 예약), `next.config.ts`, 감사 통과 워크플로는 같은 HEAD의 `MJU-FIND-VERIFY risk=high … session=`, `MJU-FIND-SECURITY … owner=none session=`, 그 뒤의 `MJU-FIND-DECISION decision=merge … model=<Opus> session=`이 서로 다른 세션(구현 세션 제외)에서 나오면 병합 실행기가 병합한다(`node scripts/ci/decision.mjs brief --pr N`). 기록은 `mju-run record <verify|security|decision> --pr N …` 한 명령으로 게시한다(현재 HEAD·세션 자동, 자기 PR 거부).
+- 개인정보처리방침·이용약관 통상 개정과 개인정보 필드 변경은 위임이다(지침 10장): 아래 세 기록 + 보안 검토 `scope=`의 `privacy=routine`(필드를 추가하면 현행 처리방침이 이미 고지했다는 `privacy-policy=covered`도). 새 필드와 처리방침 변경을 함께 하면 수집 확대로 소유자 병합, 그 밖의 중대한 확대는 검토자가 `owner=privacy`로 올린다.
+- 하네스·운영 도구(`scripts/cloud|dev|context/` 중 가드가 확인 없이 실행하는 코드와 `scripts/cloud/managed/`를 뺀 것), 의존성(레지스트리 버전만, 스크립트·overrides·다른 출처는 예약), `next.config.ts`, 감사 통과 워크플로는 같은 HEAD의 `MJU-FIND-VERIFY risk=high … session=`, `MJU-FIND-SECURITY … owner=none session=`, 그 뒤의 `MJU-FIND-DECISION decision=merge … model=<Opus> session=`이 서로 다른 세션(구현 세션 제외)에서 나오면 병합 실행기가 병합한다(`node scripts/ci/decision.mjs brief --pr N`). 기록은 `mju-run record <verify|security|decision> --pr N …` 한 명령으로 게시한다(현재 HEAD·세션 자동, 자기 PR 거부).
 - 이견은 그 세션의 재검증 pass나 독립 두 세션의 tie-break로만 풀고, 아니면 보류한다. 기록이 예약 등급을 지목하면 소유자에게 간다. 기록에는 자기 세션 ID를 적고, 자기 PR을 검증·검토·결정하지 않는다.
 - 비PR 기술 판단은 작업 기록 `decisions[]`에 근거와 함께 남긴다. 위임 체계·경계 목록·게이트를 스스로 바꾸거나 우회하지 않는다(그런 변경은 소유자 병합).
 

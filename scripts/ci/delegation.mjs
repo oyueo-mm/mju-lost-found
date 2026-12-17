@@ -38,11 +38,16 @@ export const OWNER_CLASSES = ["boundary", "data", "cost", "privacy", "production
  * change to scripts/ci/ (reserved).
  */
 export const RESERVED_PATHS = [
-  // scripts/ci: everything is the gate except the read-only reporting tools listed here (allow-list, so a new file in
-  // scripts/ci is reserved until the owner's merge lists it). The gate code, the tools that run with write or deploy
-  // credentials (merge-watch, dependabot-cleanup, auto-preview, install-deploy-tools, trusted-commit, verify.sh) and
-  // the tests that pin the boundary stay reserved.
-  [/^scripts\/ci\/(?!(ci-digest|delivery-metrics|pr-events|decision)\.mjs$)/, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
+  // scripts/ci: everything is the gate except decision.mjs (read-only CLI the guard does not run by itself). Allow-list,
+  // so a new file in scripts/ci is reserved until the owner's merge lists it.
+  [/^scripts\/ci\/(?!decision\.mjs$)/, "boundary", "판정·병합·검증 게이트(scripts/ci)"],
+  // Code that runs with the owner's credentials without anyone being asked (2026-12-17 re-verification blocker 2): the
+  // managed harness (guard, executor, session start, settings) and every repository script the guard runs without a
+  // prompt, with their local imports. scripts/ci/boundary.test.ts checks this list against the guard's AUTO_RUN_SCRIPTS
+  // and their imports, so a guard change that auto-runs a new script fails CI until the owner reserves it here.
+  [/^scripts\/cloud\/managed\//, "boundary", "권한 가드·실행기·세션 시작(확인 없이 실행)"],
+  [/^scripts\/cloud\/(session-start\.sh|bootstrap\.mjs|build-env-setup\.mjs|permissions\/(harness|prompt-count)\.mjs)$/, "boundary", "가드가 확인 없이 실행하는 스크립트"],
+  [/^scripts\/(dev\/gh-get|context\/(task-state|token-usage))\.mjs$/, "boundary", "가드가 확인 없이 실행하는 스크립트"],
   // .github outside workflows: CODEOWNERS and the owner's setup tools. dependabot.yml (update cadence) is delegable.
   [/^\.github\/(?!(workflows\/|dependabot\.ya?ml$))/, "boundary", ".github 설정·소유자 설정 도구"],
   [/^\.claude\//, "boundary", "에이전트 권한 경계(.claude)"],
@@ -73,10 +78,10 @@ export const RESERVED_PATHS = [
  * and the security review must attest what the harness cannot judge (PRIVACY_ATTESTS). A reviewer who finds a
  * substantive expansion posts owner=privacy and the PR goes to the owner.
  */
-export const PRIVACY_REVIEW_PATHS = [
+export const PRIVACY_REVIEW_PATHS = /** @type {RegExp[]} */ ([
   /^src\/app\/\(policy\)\//,
   /^src\/app\/\(auth\)\/privacy-consent\/consentText\.ts$/,
-];
+]);
 const POLICY_PAGES = /^src\/app\/\(policy\)\//;
 /** Tokens the security record's scope must carry for privacy-review reasons. */
 export const PRIVACY_ATTESTS = { routine: "privacy=routine", covered: "privacy-policy=covered" };
@@ -116,8 +121,10 @@ export function reservedReasons(files) {
 /**
  * Pure. Privacy review reasons (delegable, see PRIVACY_REVIEW_PATHS): `privacy-review:<path>` for the policy pages and
  * the consent text, `privacy-review:field:<file>` for added personal-data lines, `privacy-review:unreadable:<file>` when
- * a schema patch cannot be read, and `privacy-review:policy-unchanged` when fields are added and no policy page changes
- * (a feature/policy mismatch the security review must explicitly clear with privacy-policy=covered).
+ * a schema patch cannot be read. A new field must already be covered by the CURRENT policy (the reviewer attests
+ * privacy-policy=covered). A new field together with a policy page change is the typical collection expansion
+ * (guideline 10장, re-verification 2026-12-17 blocker 1): `reserved:privacy:field+policy:<file>`, the owner's whatever
+ * the records say. Wording-only policy revisions (no field) stay delegated.
  */
 export function privacyReviewReasons(files) {
   const out = [];
@@ -134,7 +141,7 @@ export function privacyReviewReasons(files) {
       }
     }
   }
-  if (fields && !policyChanged) out.push("privacy-review:policy-unchanged");
+  if (fields && policyChanged) for (const r of out.filter((x) => /^privacy-review:(field|unreadable):/.test(x))) out.push(`reserved:privacy:field+policy:${r.split(":").slice(2).join(":")}`);
   return [...new Set(out)];
 }
 
@@ -143,7 +150,7 @@ export function requiredAttests(delegable) {
   const list = delegable ?? [];
   const out = [];
   if (list.some((r) => r.startsWith("privacy-review:"))) out.push(PRIVACY_ATTESTS.routine);
-  if (list.includes("privacy-review:policy-unchanged")) out.push(PRIVACY_ATTESTS.covered);
+  if (list.some((r) => /^privacy-review:(field|unreadable):/.test(r))) out.push(PRIVACY_ATTESTS.covered);
   return out;
 }
 

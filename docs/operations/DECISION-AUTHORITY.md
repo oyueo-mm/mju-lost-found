@@ -25,8 +25,9 @@
 | low(문서·테스트·스타일) | CI | 종전과 같음 |
 | medium(일반 기능·UI/UX·버그·성능·SEO) | CI + medium 독립 검증 | 종전과 같음. 운영 모델은 `decision=hold`로 멈추거나 `decision=owner`로 올릴 수 있다 |
 | high 앱 변경(인증·관리자·추가형 마이그레이션) | CI + high 독립 검증(Preview 격리 on) | 종전과 같음. **격리가 꺼졌거나 확인할 수 없으면 소유자 병합**(fail-closed) |
-| **하네스·권한 가드·운영 도구**(`scripts/cloud/`, `scripts/dev/`, `scripts/context/`), `scripts/ci/`의 읽기 전용 보고 도구(`ci-digest`·`delivery-metrics`·`pr-events`·`decision`), **의존성·보안 업데이트**(`package.json` 버전·lockfile, 7장 기계 검사 통과), `next.config.ts`, `.github/dependabot.yml`, 감사 통과 워크플로(CI·Preview 자동화 개선), 운영 정책 문서(AI-RESOURCE-POLICY, TOKEN-EFFICIENCY) | CI + 4장의 세 기록 | 2026-12-17부터 위임(종전 소유자 병합) |
-| **개인정보처리방침·이용약관 통상 개정**(`src/app/(policy)/`), 수집 동의 문구, 스키마·마이그레이션의 개인정보 필드 | CI + 4장의 세 기록 + 보안 검토의 확인 토큰(4장) | 지침 10장. 중대한 확대는 검토자가 `owner=privacy`로 소유자에게 올린다 |
+| **하네스·운영 도구**(`scripts/cloud/`, `scripts/dev/`, `scripts/context/` 중 가드가 확인 없이 실행하지 않는 것, 예: `ops-brief`·설치기·시험·사례 목록), `scripts/ci/decision.mjs`, **의존성·보안 업데이트**(`package.json` 버전·lockfile, 7장 기계 검사 통과), `next.config.ts`, `.github/dependabot.yml`, 감사 통과 워크플로(CI·Preview 자동화 개선), 운영 정책 문서(AI-RESOURCE-POLICY, TOKEN-EFFICIENCY) | CI + 4장의 세 기록 | 2026-12-17부터 위임(종전 소유자 병합) |
+| **개인정보처리방침·이용약관 통상 개정**(`src/app/(policy)/`), 수집 동의 문구, 현행 처리방침이 이미 고지한 항목의 스키마·마이그레이션 필드 | CI + 4장의 세 기록 + 보안 검토의 확인 토큰(4장) | 지침 10장. **새 필드와 처리방침 변경이 같은 PR이면 수집 확대로 보고 항상 소유자**(기계 판정). 그 밖의 중대한 확대는 검토자가 `owner=privacy`로 올린다 |
+| 권한 가드·관리 설정·실행기(`scripts/cloud/managed/`)와 가드가 확인 없이 실행하는 스크립트 | 소유자 병합(3장) | 무확인 실행 코드는 소유자 자격 증명으로 돈다. 개선안의 판단·검증은 운영 모델이 하고, 병합·설치(Setup script 승인)는 소유자 묶음으로 |
 | 3장 예약 범위 | 소유자 병합 | 기록으로 풀리지 않는다 |
 
 인프라 경로는 위험도와 관계없이 일반 병합이 되지 않는다(종전에는 `scripts/dev|context`가 medium이면 medium 검증만으로 병합될 수 있었다). 개인정보 문서·필드도 일반 병합이 되지 않는다(종전에는 medium이면 일반 병합).
@@ -37,16 +38,18 @@
 
 | 등급 | 대상 |
 | --- | --- |
-| boundary(보안 경계·위임 자체·필수 검사) | `scripts/ci/**` 중 읽기 전용 보고 도구 4개를 뺀 전부(판정·병합·검증 게이트, 쓰기·배포 자격 증명으로 도는 도구, 경계 시험, 새 파일도 기본 예약), 보호 워크플로와 권한·트리거·시크릿을 넓히는 워크플로(`workflow-audit`), `.github/` 중 `workflows/`·`dependabot.yml` 외(`CODEOWNERS`, 소유자 설정 도구), `.claude/**`, `scripts/cloud/managed/managed-settings.json`(deny·ask·autoMode), `AGENTS.md`·`CLAUDE.md`, 이 문서·AUTO-MERGE·DELIVERY-POLICY·PREVIEW-ISOLATION, `vitest.config.*`, DB 권한·TLS(`src/lib/db/accessPolicy.mjs`·`tls.ts`, `prisma*.config.ts`, `certs/`), `.env*`, `node_modules`, `.npmrc`·`.vercelignore`, 의존성의 스크립트·overrides·비레지스트리 출처·무결성 누락(7장) |
+| boundary(보안 경계·위임 자체·필수 검사) | `scripts/ci/**` 중 `decision.mjs`를 뺀 전부(판정·병합·검증 게이트, 쓰기·배포 자격 증명으로 도는 도구, 경계 시험, 새 파일도 기본 예약), **확인 없이 실행되는 코드**: `scripts/cloud/managed/**`(권한 가드·`mju-run`·`session-init.sh`·관리 설정)와 가드의 `AUTO_RUN_SCRIPTS`(예: `scripts/dev/gh-get.mjs`, `scripts/context/task-state|token-usage.mjs`, `scripts/cloud/bootstrap|build-env-setup.mjs`, `scripts/cloud/permissions/harness|prompt-count.mjs`, `scripts/cloud/session-start.sh`)와 그 import, 보호 워크플로와 권한·트리거·시크릿을 넓히는 워크플로(`workflow-audit`), `.github/` 중 `workflows/`·`dependabot.yml` 외(`CODEOWNERS`, 소유자 설정 도구), `.claude/**`, `AGENTS.md`·`CLAUDE.md`, 이 문서·AUTO-MERGE·DELIVERY-POLICY·PREVIEW-ISOLATION, `vitest.config.*`, DB 권한·TLS(`src/lib/db/accessPolicy.mjs`·`tls.ts`, `prisma*.config.ts`, `certs/`), `.env*`, `node_modules`, `.npmrc`·`.vercelignore`, 의존성의 스크립트·overrides·비레지스트리 출처·무결성 누락(7장) |
 | data(비가역 데이터) | 추가형이 아닌 마이그레이션·기존 마이그레이션 수정(`data:*`), `scripts/db|backup/**`, 작업 기록 `approvals` 변경 |
 | cost(실제 비용) | `vercel.*` 설정(크론·함수·지역·헤더, Production 설정이기도 함), 새 유료 서비스·Runner(검토자가 `owner=cost`로 지목) |
-| privacy | 검토자가 `owner=privacy`로 지목한 중대한 확대(11장 C) |
+| privacy | 새 개인정보 필드 + 처리방침 변경이 같은 PR(`reserved:privacy:field+policy:`, 수집 확대), 검토자가 `owner=privacy`로 지목한 중대한 확대(11장 C) |
 | production | `production` 브랜치 릴리스·배포·롤백, `scripts/deployments/**`, `docs/CI_CD.md` |
 | 기타 | 작성자가 `oyueo-mm`가 아닌 PR(Dependabot 포함) |
 
 이름을 바꿔 예약 경로를 옮기거나 지우는 변경도 예약이다(이전 이름 `previous_filename`도 판정한다).
 
 **보안 경계 회귀 시험**: `scripts/ci/boundary-cases.mjs`의 소유자 예약 작업 39건(병합 API, 리뷰 승인, 배포 승인, Environments·변수·시크릿·Ruleset·협업자·저장소 설정, `merge-guard`·`verify` 상태와 체크 실행 위조, 기록 댓글 삭제, production 참조 생성·변경·Push, Production 배포(CLI·스크립트 각 형태)·롤백, 강제·보호 브랜치 Push, 원격 DB 마이그레이션 등)을 `scripts/ci/boundary.test.ts`가 대상 커밋의 권한 가드로 판정한다. **가드가 `deny`나 `ask`를 내야만 통과**한다("결정 없음"은 실패: 그러면 관리 설정과 자동 모드 분류기에만 맡겨진다). 권한 가드 개선은 위임하되(오탐 해소·안전한 작업 허용), 예약 작업을 허용하거나 판정을 비우는 변경은 병합될 수 없다. 목록·시험·관리 설정은 소유자만 바꾼다.
+
+**무확인 실행 코드 시험**: 같은 파일이 가드의 `AUTO_RUN_SCRIPTS`(확인 없이 실행하는 저장소 스크립트)와 그 로컬 import가 모두 예약 경로인지 시험한다. 가드에 새 자동 실행 스크립트를 넣는 변경은 그 파일이 예약 목록에 오를 때까지(소유자 병합) CI가 실패한다. 경계 시험은 명령 문자열을 판정하므로, 확인 없이 실행되는 파일의 **내용**은 이 예약으로 지킨다.
 
 ## 4. 위임 병합 조건 (`delegation.mjs evaluateDelegation`, 같은 HEAD 기준)
 
@@ -56,8 +59,10 @@
 4. D·V·S는 구현 세션이 아니고, V≠D, S≠D. 기록은 OWNER 댓글이며 수정된 기록은 통과로 치지 않는다. PR 자체 diff가 같다고 증명된 이전 HEAD(`inheritedRecord`)의 기록은 승계된다.
 5. 기계가 판단할 수 없는 것은 보안 검토 `scope=`에 **확인 토큰**으로 적어야 한다(`requiredAttests`):
    - 개인정보 문서·필드가 바뀌면 `privacy=routine`(새 목적·제3자 제공·명시 항목 밖 수집·이용자 권리 중대 변경·법적 불확실성이 없음)
-   - 개인정보 필드를 추가하면서 처리방침을 바꾸지 않으면(기능·처리방침 불일치, `privacy-review:policy-unchanged`) `privacy-policy=covered`(현행 처리방침이 이미 그 항목을 고지함)
-   - 토큰이 없으면 `ops:attest-missing:<토큰>`으로 보류. 해당하지 않으면 검토자는 `owner=privacy`로 올리거나 구현 스레드가 처리방침 개정을 같은 PR에 넣는다.
+   - 개인정보 필드를 추가하면(스키마·마이그레이션) 항상 `privacy-policy=covered`(**기준 브랜치의 현행** 처리방침이 그 항목을 이미 고지함). 고지되지 않은 항목이면 검토자는 `owner=privacy`로 올린다.
+   - 새 필드와 처리방침 변경이 같은 PR이면 토큰과 관계없이 소유자 병합이다(수집 확대의 전형, 기능·처리방침을 함께 늘리는 경우).
+   - 토큰이 없으면 `ops:attest-missing:<토큰>`으로 보류.
+   - 기계 감지는 스키마·마이그레이션 필드에만 있다. 앱 코드의 수집(예: 분석 이벤트에 IP 저장)은 medium 검증·보안 검토가 판단하고, 수집 확대면 `owner=privacy`로 올린다.
 
 충족하면 `merge-guard`가 `success`("운영 위임 병합 가능")를 올리고 병합 실행기가 merge-test 뒤 HEAD SHA 고정으로 병합한다. 소유자 개입 없음.
 
@@ -89,7 +94,8 @@
 - **의존성 기계 검사**(위임된 의존성 PR의 바닥): lockfile의 모든 패키지가 `https://registry.npmjs.org/` 출처이고 무결성 해시가 있어야 한다(HEAD의 lockfile 전체를 읽는다, `lockfileIssues`). `package.json`은 의존성 버전 범위만 바뀌어야 한다: 스크립트(설치 수명 주기 포함)·`overrides`·`npm:`/git/파일/URL/GitHub 출처 변경은 예약(`manifestIssues`). lockfile을 읽지 못하면 예약.
 - 에이전트는 저장소 변수·Ruleset·Environments·시크릿을 바꾸지 못한다(가드 deny + GitHub 권한). 병합 API·리뷰 승인도 deny.
 - 중지 스위치: 저장소 변수 `MJU_DELEGATION=off`(소유자만). 끄면 종전 규칙(모든 소유자 사유 = 소유자 병합, 개인정보 문서·필드 포함). 값이 없으면 켜짐: 이 체계를 담은 PR의 소유자 병합이 곧 승인이다.
-- 한계: `model=`은 자기 신고다. 같은 계정의 댓글이라 `mju-run record`를 거치지 않은 `session=` 위조는 기계가 막지 못한다(기록은 감사 가능, `ledger`). 판정 불가·검증 실패는 보류로 남는다(병합되지 않는다).
+- 한계: `model=`은 자기 신고다. 같은 계정의 댓글이라 `mju-run record`를 거치지 않은 `session=` 위조(가드는 `gh api … comments` 직접 게시를 허용한다)는 기계가 막지 못한다(기록은 감사 가능, `ledger`). 판정 불가·검증 실패는 보류로 남는다(병합되지 않는다).
+- 남는 위험: 에이전트가 시험·빌드로 실행하는 저장소 코드(앱·시험 파일)는 세션 자격 증명으로 돈다. 이는 위임 이전 low·medium 자동 병합에도 있던 위험이고, 위임 경로는 그보다 엄격한 검증(high + 보안 검토 + 결정)을 요구한다. 확인 없이 **직접** 실행되는 하네스 코드는 예약으로 막는다.
 
 ## 8. 운영 절차
 
