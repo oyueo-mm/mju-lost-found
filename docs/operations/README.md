@@ -20,6 +20,7 @@
 | [D-2 배포 전환·롤백](release-d2-transition.md) | 구버전 저장 차단·새 worker 330초 대기·큐 보존·비파괴 검사 |
 | [D-2 Production 최종 결과](release-d2-production-2026-11-16.md) | 현재 Production 8baa381·공존 보완·53개 테이블 복원·성능 비교 |
 | [D-3 상세 계획](release-d3-plan-2026-11-16.md) | Auth.js 연결·private 수신·참여자 권한·읽음 검증·이벤트 합치기, 미구현 |
+| [세션 연속성·자동 재개·휴대폰 운영](CONTINUITY.md) | 끊긴 턴의 플랫폼 재개, 주기 점검, 중복 작업 감지, 휴대폰으로 하는 소유자 조작 |
 | [보안 후속 항목](security-followups.md) | 삭제 이미지 CDN 잔존·백업 snapshot 일관성 문제 |
 | [인수인계](handover.md) | **현재 배포·DB·브랜치 상태**, 운영 이슈, 승인 대기, 계정·등록부·현장 미결 사항 |
 | [프로젝트 맥락](../PROJECT_CONTEXT.md) · [로드맵](../ROADMAP.md) | 새 세션 진입점, 우선순위와 백로그 |
