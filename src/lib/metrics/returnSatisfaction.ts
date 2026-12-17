@@ -12,8 +12,8 @@ import { activityActor } from "./record";
 //    가명처리일 뿐 익명은 아니다: 키(AUTH_SECRET)를 가진 운영자는 되돌릴 수 있다.
 //  - 응답이 MIN_ROW건 미만인 칸은 숫자를 보이지 않고, 같은 표의 합계 차이로 풀리지
 //    않게 2차로도 가린다(suppressedBuckets, R-2 반환 경로와 같은 기준 5건).
-//    두 표 사이 부분집합 차감(예: "등록 당일" − "휴대폰")은 crossTableLeak 감사가
-//    막는다(새면 뒤쪽 표를 통째로 가림). 세 표 이상의 조합까지는 보장하지 않으므로
+//    두 표 사이 차감(예: "등록 당일" − "휴대폰", 여러 칸의 합끼리도)은 crossTableLeak
+//    감사가 막는다(두 표 겹침 칸이 0 또는 5건 이상이 아니면 뒤쪽 표를 통째로 가림). 세 표 이상의 조합까지는 보장하지 않으므로
 //    열람을 stats.operations로 제한하고 처리방침도 그 범위만 약속한다.
 //  - 화면은 관리자 운영 통계 권한(stats.operations)으로만 연다.
 
@@ -103,23 +103,27 @@ export function knownGroups(t: AuditTable, total: number): Set<number>[] {
   return rest.size ? [...shown, rest] : shown;
 }
 
-const isSubset = (a: Set<number>, b: Set<number>) => a.size <= b.size && [...a].every((x) => b.has(x));
-
-// Cross-table differencing (review of 5c6e306): a known group of table A minus
-// the known groups of table B that lie wholly inside it is again a known
-// distribution -- e.g. "등록 당일" 12 - "휴대폰" 10 = the 2 hidden 노트북.
-// B's groups are disjoint, so subtracting all of those inside g leaves the
-// smallest remainder; any smaller selection leaves at least MIN_ROW more.
-// Returns the first leaking pair, or null.
+// Cross-table differencing (reviews of 5c6e306 and 601dd20): from two tables a
+// reader can subtract unions of one table's known groups from unions of the
+// other's -- "등록 당일" 12 - "휴대폰" 10, or ("등록 당일" + "1~3일") - "휴대폰".
+// Every group a reader can work out from tables A and B alone is a union of
+// the overlaps g∩h (g a known group of A, h one of B). So if each overlap is
+// empty or holds at least MIN_ROW answers, no such group can hold 1..MIN_ROW-1
+// -- a guarantee for any pair, whatever cells are combined. Three or more
+// tables together are not covered (documented; access is stats.operations).
+// Returns the first pair with a small overlap, or null.
 export function crossTableLeak(tables: AuditTable[], total: number): [number, number] | null {
+  // Under MIN_ROW answers every cell of every table is already hidden.
+  if (total < SATISFACTION_MIN_ROW) return null;
   for (let a = 0; a < tables.length; a++) {
-    for (let b = 0; b < tables.length; b++) {
-      if (a === b) continue;
+    for (let b = a + 1; b < tables.length; b++) {
       const inner = knownGroups(tables[b], total);
       for (const g of knownGroups(tables[a], total)) {
-        const covered = inner.filter((h) => isSubset(h, g)).reduce((s, h) => s + h.size, 0);
-        const left = g.size - covered;
-        if (left > 0 && left < SATISFACTION_MIN_ROW) return [a, b];
+        for (const h of inner) {
+          let overlap = 0;
+          for (const x of h) if (g.has(x)) overlap++;
+          if (overlap > 0 && overlap < SATISFACTION_MIN_ROW) return [a, b];
+        }
       }
     }
   }
@@ -149,7 +153,8 @@ export function satisfactionReportOf(points: SatisfactionPoint[]): SatisfactionR
     return { groups, hidden, whole: false };
   });
   // Until no pair of tables leaks, hide the later table of a leaking pair
-  // whole ("표본 부족"). Ends: each round hides one more table.
+  // whole ("표본 부족"). Ends: a wholly hidden table overlaps every group by the
+  // whole group (at least MIN_ROW), so each round hides one more table.
   for (let leak = crossTableLeak(tables, points.length); leak; leak = crossTableLeak(tables, points.length)) {
     tables[Math.max(...leak)].whole = true;
   }
