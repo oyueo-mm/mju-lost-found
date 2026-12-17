@@ -98,6 +98,7 @@ export function reservedReasons(files) {
  * Pure. Split merge-guard owner reasons into reserved (owner) and delegable (operations decision). `infra` and `policy`
  * are merge-guard's INFRA_PATHS and OWNER_MERGE_PATHS (passed in, so this module never imports merge-guard).
  * Unknown reasons are reserved (fail-closed).
+ * @param {string[]} reasons @param {any[]} files @param {{ infra?: RegExp[], policy?: RegExp[] }} [lists]
  */
 export function splitOwnerReasons(reasons, files, { infra = [], policy = [] } = {}) {
   const reserved = [], delegable = [];

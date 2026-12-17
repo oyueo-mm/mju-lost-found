@@ -61,5 +61,5 @@
     { "what": "#113·#115·#116을 이 PR에 병합해 소유자 병합을 1회로 묶는다", "why": "#115·#116은 새 체계에서도 예약 범위(보호 워크플로·scripts/ci)라 소유자 병합이 필요하고, #113은 #115에 포함돼 있다. 이 PR이 병합되면 GitHub가 세 PR을 병합됨으로 표시한다" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-17T07:40:00Z"
+  "updated_at": "2026-12-17T07:22:00Z"
 }
