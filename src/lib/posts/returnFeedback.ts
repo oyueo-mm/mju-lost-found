@@ -51,12 +51,20 @@ export async function confirmReturn(viewerId: number, returnId: number): Promise
 }
 
 // 반환의 두 당사자만 자기 쪽 만족도를 고르거나(null = 지우기) 바꾼다.
-export async function rateReturn(viewerId: number, returnId: number, rating: unknown): Promise<ReturnFeedbackResult> {
+//
+// 별도 동의(소유자 결정 2026-12-17): 만족도는 반환 기록(물품 분류·반환까지 걸린
+// 시간·반환 방식·추천 이용·이후 재방문)과 연결해 서비스 개선 분석에 쓰므로, 그
+// 연결에 동의(consent === true)할 때만 저장하고 동의 시각을 함께 남긴다. 지우면
+// 동의도 함께 철회된다(DB CHECK: 만족도는 동의 시각 없이 남지 않는다).
+export type RateResult = ReturnFeedbackResult | "consent_required";
+export async function rateReturn(viewerId: number, returnId: number, rating: unknown, consent: unknown = false): Promise<RateResult> {
   if (rating !== null && !isReturnRating(rating)) return "not_allowed";
+  if (rating !== null && consent !== true) return "consent_required";
   const row = await prisma.postReturn.findUnique({ where: { id: returnId }, select: SELECT });
   const view = row && feedbackView(row, viewerId);
   if (!view) return "not_found";
-  const data = view.role === "owner" ? { ownerRating: rating } : { finderRating: rating };
+  const consentAt = rating === null ? null : new Date();
+  const data = view.role === "owner" ? { ownerRating: rating, ownerRatingConsentAt: consentAt } : { finderRating: rating, finderRatingConsentAt: consentAt };
   const where = view.role === "owner" ? { id: returnId, revokedAt: null, ownerUserId: viewerId } : { id: returnId, revokedAt: null, finderUserId: viewerId };
   await prisma.postReturn.updateMany({ where, data });
   return "ok";

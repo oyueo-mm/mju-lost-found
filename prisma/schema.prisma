@@ -908,6 +908,8 @@ model ChatRoom {
   // deleted (posts/service.ts), so it holds the final title.
   postType          String     @map("post_type")
   postTitle         String     @map("post_title") @db.Text
+  // 단계 5 N-7 분석: opened from a post reached through an AI recommendation card
+  viaRecommendation Boolean    @default(false) @map("via_recommendation")
   initiatorUserId   Int?       @map("initiator_user_id")
   initiator         User?      @relation("ChatRoomInitiator", fields: [initiatorUserId], references: [id], onDelete: Restrict)
   // Phase 12-9 §3/§4: the room's other party -- previously never stored,
@@ -2245,6 +2247,9 @@ model PostReturn {
   // N-7: one optional fixed choice per side ("good" | "okay" | "bad").
   ownerRating       String?     @map("owner_rating")
   finderRating      String?     @map("finder_rating")
+  // N-7 separate consent (DB CHECK: a rating needs its side's consent time).
+  ownerRatingConsentAt  DateTime? @map("owner_rating_consent_at")
+  finderRatingConsentAt DateTime? @map("finder_rating_consent_at")
   thankNotes        ThankNote[]
 
   @@index([postType, postId], map: "idx_postreturn_post")

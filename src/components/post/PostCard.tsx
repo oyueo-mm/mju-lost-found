@@ -47,6 +47,9 @@ type PostCardProps = {
   // - "hidden": no badge even though `post.score` is present -- every AI
   //   검색 result (AISearchPanel) and the just-created-post recommendations.
   scoreDisplay?: "percentage" | "decimal" | "hidden";
+  // 단계 5 N-7 분석: an AI recommendation card adds via=rec to its link, so a
+  // chat opened from that post records that the room came from a recommendation
+  fromRecommendation?: boolean;
   // 게시판 리디자인 Phase: "board" is the /lost and /found list (and the AI
   // 검색 results shown on those boards). The board already says which kind
   // of post this is and filters to the in-progress status by default, so
@@ -104,7 +107,7 @@ const TILE_PHOTO_SIZES = "(min-width: 640px) 96px, calc(50vw - 21px)";
 // inside it would nest an <a> in an <a>. The post link is an absolutely
 // positioned `inset-0` overlay painted last, and the organization link
 // gets `relative z-10` to stay clickable above it.
-export function PostCard({ post, scoreLabel, scoreDisplay = "percentage", variant = "default", alwaysRow = false, hideEmptyThumbnail = false }: PostCardProps) {
+export function PostCard({ post, scoreLabel, scoreDisplay = "percentage", variant = "default", alwaysRow = false, hideEmptyThumbnail = false, fromRecommendation = false }: PostCardProps) {
   const { locale, t } = useI18n();
   // Only a phone in 격자형 shows board cards as grid cards; the server and
   // hydration render 목록형 sizes, and a saved 격자형 switches after that.
@@ -292,7 +295,7 @@ export function PostCard({ post, scoreLabel, scoreDisplay = "percentage", varian
       {/* 운영 비용: no viewport/hover prefetch -- a board page shows dozens of
           cards, and each dynamic-route prefetch is a server function call
           (measured: ~54 per list view). The post loads on click instead. */}
-      <Link href={`/post/${post.id}?type=${post.type}`} prefetch={false} aria-label={post.title} className="absolute inset-0 rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
+      <Link href={`/post/${post.id}?type=${post.type}${fromRecommendation ? "&via=rec" : ""}`} prefetch={false} aria-label={post.title} className="absolute inset-0 rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
     </div>
   );
 }

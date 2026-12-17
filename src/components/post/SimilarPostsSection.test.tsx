@@ -55,7 +55,8 @@ describe("게시글 상세 추천", () => {
     expect(at("첫째 검은 지갑")).toBeGreaterThan(-1);
     expect(at("첫째 검은 지갑")).toBeLessThan(at("둘째 검은 지갑"));
     expect(at("둘째 검은 지갑")).toBeLessThan(at("셋째 검은 지갑"));
-    for (const id of [3, 1, 2]) expect(html).toContain(`href="/post/${id}?type=found"`);
+    // via=rec: a chat opened from that post records it came from a recommendation (N-7 분석)
+    for (const id of [3, 1, 2]) expect(html).toContain(`href="/post/${id}?type=found&amp;via=rec"`);
     expect(html).toContain("학생회관");
   });
 

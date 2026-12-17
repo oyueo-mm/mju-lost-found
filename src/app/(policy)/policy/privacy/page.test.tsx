@@ -104,4 +104,16 @@ describe("개인정보처리방침: 이용 통계", () => {
     expect(html).toContain('href="mailto:privacy@vercel.com"');
     expect(html).toContain('href="mailto:privacy@supabase.io"');
   });
+
+  // 단계 5 N-7: the satisfaction analysis runs only on a separately consented
+  // rating, joined to the return record, pseudonymous and aggregate-only.
+  it("states the separate consent, linked analysis, pseudonymous aggregate access and withdrawal for the return rating", () => {
+    expect(section(1)).toContain("분석 이용 동의 시각");
+    expect(section(1)).toContain("AI 추천 게시글에서 시작됐는지 여부");
+    expect(section(2)).toContain("반환 만족도는 별도 동의를 받아야");
+    expect(section(2)).toContain("반환까지 걸린 기간, 물품 종류, 반환 경로");
+    expect(section(2)).toContain("가명 값으로만");
+    expect(section(2)).toContain("응답 5건 미만 칸을 가린 집계로만");
+    expect(section(2)).toContain("동의도 함께 철회되어 분석에서 빠지고");
+  });
 });

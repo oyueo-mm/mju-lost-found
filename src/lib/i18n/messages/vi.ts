@@ -420,6 +420,7 @@ export const vi: Dictionary = {
   "recommend.empty.description": "Khi có bài {board} liên quan được đăng, chúng sẽ hiện ở đây.",
   "recommend.notIt": "Không phải đồ của tôi", "recommend.notItHint": "Đánh dấu sẽ bỏ món đồ khỏi gợi ý của bài này và chỉ dùng để cải thiện độ chính xác của gợi ý.", "recommend.notItFailed": "Không lưu được. Vui lòng thử lại sau.",
   "return.confirm.owner": "Tôi đã nhận lại đồ", "return.confirm.finder": "Tôi đã trao lại đồ", "return.confirm.done": "Bạn đã xác nhận việc trả đồ.", "return.rating.question": "Việc trả đồ thế nào? (không bắt buộc)", "return.rating.good": "Tốt", "return.rating.okay": "Bình thường", "return.rating.bad": "Chưa tốt", "return.error": "Không lưu được. Vui lòng thử lại sau.",
+  "return.rating.consent": "(Không bắt buộc) Tôi đồng ý liên kết đánh giá với hồ sơ trả đồ này (loại đồ, thời gian đến khi trả, cách trả, có dùng gợi ý hay không, có quay lại sau đó hay không) để phân tích và cải thiện dịch vụ. Kết quả chỉ được xem dưới dạng tổng, và không đồng ý cũng không bị hạn chế sử dụng.", "return.rating.withdrawHint": "Nhấn lại đánh giá đã chọn để xoá và rút lại đồng ý.",
   "return.confirm.partnerDone": "Người kia đã xác nhận việc trả đồ.",
 
   "chat.title": "Trò chuyện",

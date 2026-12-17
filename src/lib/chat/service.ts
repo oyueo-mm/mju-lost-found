@@ -454,6 +454,9 @@ export async function getOrCreateDirectChatRoom(
   postId: number,
   requester: User,
   commentId?: number,
+  // 단계 5 N-7 분석: the post was reached through an AI recommendation card.
+  // Recorded on a room this call creates only; an existing room keeps its value.
+  viaRecommendation = false,
 ): Promise<ChatMutationResult<ChatRoomDetailDTO>> {
   if (isCurrentlySuspended(requester)) {
     return { kind: "forbidden", reason: "suspended" };
@@ -475,7 +478,7 @@ export async function getOrCreateDirectChatRoom(
   if (!post || post.removedAt) return { kind: "not_found" };
 
   if (commentId === undefined && post.organizationId) {
-    return getOrCreateOrganizationChatRoom(postType, postId, requester, post.organizationId, post.title);
+    return getOrCreateOrganizationChatRoom(postType, postId, requester, post.organizationId, post.title, viaRecommendation);
   }
 
   let counterpartUserId = post.userId;
@@ -528,7 +531,7 @@ export async function getOrCreateDirectChatRoom(
   let createdId: number;
   try {
     const created = await prisma.chatRoom.create({
-      data: { ...directColumn, postType, postTitle: post.title, initiatorUserId: requester.id, counterpartUserId },
+      data: { ...directColumn, postType, postTitle: post.title, initiatorUserId: requester.id, counterpartUserId, viaRecommendation },
       select: { id: true },
     });
     createdId = created.id;
@@ -567,6 +570,7 @@ export async function getOrCreateOrganizationChatRoom(
   requester: User,
   organizationId: number,
   postTitle: string,
+  viaRecommendation = false,
 ): Promise<ChatMutationResult<ChatRoomDetailDTO>> {
   if (isCurrentlySuspended(requester)) {
     return { kind: "forbidden", reason: "suspended" };
@@ -630,7 +634,7 @@ export async function getOrCreateOrganizationChatRoom(
     // possible there either.
     createdId = await prisma.$transaction(async (tx) => {
       const created = await tx.chatRoom.create({
-        data: { ...directColumn, postType, postTitle, initiatorUserId: requester.id, organizationId },
+        data: { ...directColumn, postType, postTitle, initiatorUserId: requester.id, organizationId, viaRecommendation },
         select: { id: true },
       });
       await fanOutToOrganizationManagers(tx, {

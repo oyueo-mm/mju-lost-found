@@ -100,10 +100,10 @@ export function SimilarPostsSection({
             // similarity order (lib/recommendation), and a number reads as a
             // promise it is the same item. Ranking itself is unchanged.
             feedbackSourceId === undefined ? (
-              <PostCard key={`${post.type}-${post.id}`} post={post} variant="list" scoreDisplay="hidden" />
+              <PostCard key={`${post.type}-${post.id}`} post={post} variant="list" scoreDisplay="hidden" fromRecommendation />
             ) : (
               <div key={`${post.type}-${post.id}`} className="flex flex-col" data-recommendation-feedback>
-                <PostCard post={post} variant="list" scoreDisplay="hidden" />
+                <PostCard post={post} variant="list" scoreDisplay="hidden" fromRecommendation />
                 <button
                   type="button"
                   disabled={feedbackPending}

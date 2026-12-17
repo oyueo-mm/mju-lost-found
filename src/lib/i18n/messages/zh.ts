@@ -418,6 +418,7 @@ export const zh: Dictionary = {
   "recommend.empty.description": "当有相关的{board}帖子发布时，会显示在这里。",
   "recommend.notIt": "不是这件物品", "recommend.notItHint": "标记后，该物品会从本帖的推荐中移除，仅用于提高推荐准确度。", "recommend.notItFailed": "未能保存，请稍后再试。",
   "return.confirm.owner": "我已拿回物品", "return.confirm.finder": "我已交还物品", "return.confirm.done": "你已确认归还。", "return.rating.question": "归还过程如何？（可选）", "return.rating.good": "很好", "return.rating.okay": "一般", "return.rating.bad": "不太满意", "return.error": "未能保存，请稍后再试。",
+  "return.rating.consent": "（可选）我同意将评价与此归还记录（物品分类、归还所需时间、归还方式、是否使用推荐、之后是否再次访问）关联，用于服务改进分析。分析结果仅以合计形式查看，不同意也不影响使用。", "return.rating.withdrawHint": "再次点击所选评价即可删除，同时撤回同意。",
   "return.confirm.partnerDone": "对方已确认归还。",
 
   "chat.title": "聊天",

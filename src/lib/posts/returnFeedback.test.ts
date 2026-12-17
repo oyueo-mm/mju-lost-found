@@ -56,18 +56,24 @@ describe("R-5 confirmReturn", () => {
 });
 
 describe("N-7 rateReturn", () => {
-  it("writes only the viewer's own side, and null clears it", async () => {
-    expect(await rateReturn(1, 5, "okay")).toBe("ok");
-    expect(db.postReturn.updateMany).toHaveBeenLastCalledWith({ where: { id: 5, revokedAt: null, ownerUserId: 1 }, data: { ownerRating: "okay" } });
+  it("stores a rating only with the separate consent, on the viewer's own side, with the consent time", async () => {
+    expect(await rateReturn(1, 5, "okay")).toBe("consent_required");
+    expect(await rateReturn(1, 5, "okay", "yes")).toBe("consent_required");
+    expect(db.postReturn.updateMany).not.toHaveBeenCalled();
+    expect(await rateReturn(1, 5, "okay", true)).toBe("ok");
+    expect(db.postReturn.updateMany).toHaveBeenLastCalledWith({ where: { id: 5, revokedAt: null, ownerUserId: 1 }, data: { ownerRating: "okay", ownerRatingConsentAt: expect.any(Date) } });
+  });
+
+  it("clearing a rating withdraws its consent too (no consent needed to clear)", async () => {
     expect(await rateReturn(2, 5, null)).toBe("ok");
-    expect(db.postReturn.updateMany).toHaveBeenLastCalledWith({ where: { id: 5, revokedAt: null, finderUserId: 2 }, data: { finderRating: null } });
+    expect(db.postReturn.updateMany).toHaveBeenLastCalledWith({ where: { id: 5, revokedAt: null, finderUserId: 2 }, data: { finderRating: null, finderRatingConsentAt: null } });
   });
 
   it("refuses free text, outsiders and missing returns", async () => {
-    expect(await rateReturn(1, 5, "정말 좋았어요")).toBe("not_allowed");
-    expect(await rateReturn(3, 5, "good")).toBe("not_found");
+    expect(await rateReturn(1, 5, "정말 좋았어요", true)).toBe("not_allowed");
+    expect(await rateReturn(3, 5, "good", true)).toBe("not_found");
     db.postReturn.findUnique.mockResolvedValueOnce(null);
-    expect(await rateReturn(1, 6, "good")).toBe("not_found");
+    expect(await rateReturn(1, 6, "good", true)).toBe("not_found");
     expect(db.postReturn.updateMany).not.toHaveBeenCalled();
   });
 });
