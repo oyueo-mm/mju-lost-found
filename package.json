@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
-    "@prisma/adapter-pg": "^7.10.0",
-    "@prisma/client": "^7.10.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "@supabase/realtime-js": "2.115.0",
     "@supabase/supabase-js": "^2.115.0",
     "@vercel/functions": "3.11.1",
@@ -28,7 +28,7 @@
     "jose": "6.2.10",
     "next": "16.4.6",
     "next-auth": "^5.0.0-beta.32",
-    "prisma": "^7.10.0",
+    "prisma": "^7.10.1",
     "qrcode": "1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -50,8 +50,8 @@
     "vitest": "^5.0.0"
   },
   "allowScripts": {
-    "prisma@7.10.0": true,
-    "@prisma/engines@7.10.0": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true,
     "unrs-resolver@1.12.2": true,
     "onnxruntime-node@1.30.0": true,
     "sharp@0.35.4": true,
