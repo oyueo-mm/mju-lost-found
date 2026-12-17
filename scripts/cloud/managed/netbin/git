@@ -1,8 +1,10 @@
 #!/bin/sh
 # MJU 격리 대행 명령: 네트워크가 필요한 git push·fetch·ls-remote·pull만 중개자로 보내고 나머지는 진짜 git을 바로 실행한다.
+# 격리 안에서는 mju-sandbox.sh가 이 파일을 진짜 git 위에 덧씌우고(PATH와 무관), 진짜 git은 /run/mju-real/git에 있다.
 N=/opt/node24/bin/node; [ -x "$N" ] || N=node
 case "${1-}" in
   push|fetch|ls-remote) exec "$N" /opt/mju/mju-broker.mjs client git "$@" ;;
   pull) shift; exec "$N" /opt/mju/mju-broker.mjs client git-pull "$@" ;;
 esac
-exec /usr/bin/git "$@"
+REAL=/run/mju-real/git; [ -x "$REAL" ] || REAL=/usr/bin/git
+exec "$REAL" "$@"

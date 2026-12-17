@@ -11,7 +11,7 @@ import { INSTALLED, buildLoader, headerHashes, status } from "./bootstrap.mjs";
 const SRC = process.cwd();
 const roots: string[] = [];
 afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
-const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd, encoding: "utf8" }).trim();
+const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).trim();
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
 function repo() {

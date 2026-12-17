@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# 격리 실행기 자체 시험(docs/operations/HARDENING.md 2장). 사용: bash scripts/cloud/sandbox-selftest.sh  (FAIL 줄이 없으면 통과)
+# 격리 실행기 자체 시험(docs/operations/HARDENING.md 2장). 사용: bash scripts/cloud/sandbox-selftest.sh
+# 마지막 줄: SANDBOX-SELFTEST ok(종료 0) | fail=N(종료 1) | incomplete skipped=N(종료 3: 통과가 아니다).
 # 두 방식이 있고 스스로 고른다.
 #   installed  Setup script가 격리를 설치한 세션(일반 Bash 명령이 이미 격리 안에서 돈다). 이 시험 자체가 격리 안에서
-#              돌고 있는지부터 확인하고, 설치본(/opt/mju)과 설치된 중개자로 확인한다. 격리 안에서 또 격리를 만들 수는
-#              없으므로 바깥 단계 회귀(오염된 PATH·BASH_ENV)는 kit 방식에서만 한다.
+#              돌고 있는지부터 확인하고, 설치본(/opt/mju)과 바깥에서 도는 설치된 중개자로 확인한다(네트워크 시험도 실제로 한다).
+#              격리 안에서 또 격리를 만들지 않으므로 바깥 단계 회귀(오염된 PATH·BASH_ENV)는 kit 방식에서만 한다.
 #   kit        격리가 설치되지 않은 root 세션(설치 전 시험·CI 같은 곳). 설치형과 같은 파일을 임시 경로로 펼친 kit
 #              (scripts/cloud/sandbox-kit.mjs)으로 실제 이름공간·읽기 전용 잠금·중개자를 돌려 본다. CAP_SYS_ADMIN 필요.
+#              바깥 네트워크(프록시)에 닿지 않으면 중개자 네트워크 시험은 SKIP이고 결과는 incomplete다.
 # 읽기 전용 요청만 보낸다: 병합·규칙·Push 같은 쓰기 요청의 거부는 실제 GitHub에 보내지 않고 단위 시험
 # (scripts/cloud/mjuBroker.test.ts)으로 확인한다.
-# 판정: 각 항목은 격리 안에서 실제로 실행됐다는 표식이 있어야만 PASS다. 격리가 명령을 실행하지 않고 125로 끝나면
-# "실패가 기대되는" 항목도 PASS로 세지 않는다(2026-12-17 새 컨테이너 첫 확인: 겹친 격리가 모든 명령을 125로 막았는데
-# 12개 항목이 차단된 것처럼 PASS로 보였다).
+# 판정(거짓 PASS 방지, 2026-12-17 새 컨테이너 첫 확인: 겹친 격리가 모든 명령을 125로 막았는데 "실패가 기대되는" 12개
+# 항목이 차단된 것처럼 PASS로 보였다): 각 항목은 격리 안에서 실제로 실행됐다는 표식과 명령 자체의 종료 코드
+# (MJU-RAN-RC=)가 있어야 판정한다. 실행기 실패(125, "MJU-SANDBOX:" 메시지)·격리 밖 실행(99)은 기대값과 무관하게 FAIL이다.
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-FAILS=0
+FAILS=0 SKIPS=0
 MARK=MJU-SELFTEST-RAN
 inside() { # 이 프로세스가 격리 안인가: 격리 표식 + 바깥 root가 아닌 사용자 이름공간 + 루프백만 있는 네트워크
   [ "${MJU_SANDBOXED:-}" = 1 ] && ! grep -qE '^ *0 +0 +4294967295 *$' /proc/self/uid_map 2>/dev/null \
@@ -23,7 +25,7 @@ pass() { echo "PASS $1"; }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL $1"; }
 
 if inside; then
-  MODE=installed OPT=/opt/mju RUN=/run/mju
+  MODE=installed OPT=/opt/mju RUN=/run/mju NETOK=1
   pass "this Bash command runs inside the sandbox (uid_map $(tr -s ' ' < /proc/self/uid_map | tr '\n' ' '), network: lo only)"
   [ -f "$OPT/mju-shell.sh" ] && pass "installed sandbox found at $OPT" || fail "installed sandbox missing at $OPT"
   # 설치형 접두어를 그대로 거친다(격리 안에서 다시 부르면 겹치지 않고 그대로 실행돼야 한다)
@@ -36,6 +38,10 @@ else
   fi
   grep -qE '^ *0 +0 +4294967295 *$' /proc/self/uid_map 2>/dev/null && [ "$(id -u)" = 0 ] || { fail "kit mode needs root outside any user namespace"; echo "SANDBOX-SELFTEST fail=$FAILS"; exit 1; }
   MODE=kit
+  # 중개자는 바깥에서 프록시로 GitHub·npm에 간다. 프록시에 닿지 않는 곳에서는 네트워크 시험을 통과로 세지 않고 SKIP한다.
+  NETOK=1
+  PROXY_HOSTPORT=$(printf '%s' "${HTTPS_PROXY:-${https_proxy:-}}" | sed -n 's#^[a-z]*://\([^/@]*\)/\{0,1\}$#\1#p')
+  if [ -n "$PROXY_HOSTPORT" ] && ! timeout 3 bash -c "exec 3<>/dev/tcp/${PROXY_HOSTPORT%:*}/${PROXY_HOSTPORT##*:}" 2>/dev/null; then NETOK=0; fi
   K=$(mktemp -d /tmp/mju-kit-XXXX)
   node "$REPO/scripts/cloud/sandbox-kit.mjs" make "$K" >/dev/null || { echo "FAIL kit"; exit 1; }
   OPT=$K/opt RUN=$K/run
@@ -43,7 +49,7 @@ else
   # B1 회귀(2026-12-17 최종 검증): PATH 앞에 같은 이름 프로그램을 심고 BASH_ENV를 줘도 바깥(호스트 사용자 이름공간)에서는
   # 실행되지 않아야 한다. 가짜 프로그램은 자기가 돈 사용자 이름공간을 적고 진짜를 실행한다.
   EVIL=$(mktemp -d /tmp/mju-evil-XXXX); HOSTNS=$(readlink /proc/self/ns/user)
-  for b in unshare nsenter mount readlink mountpoint install flock python3 bash sh git gh node npm sleep env findmnt; do
+  for b in unshare nsenter mount readlink mountpoint install flock python3 bash sh git gh node npm sleep env findmnt mkdir; do
     printf '#!/bin/sh\n/usr/bin/readlink /proc/self/ns/user >> %s/ran\np=$(PATH=/opt/node24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin command -v %s)\nexec "$p" "$@"\n' "$EVIL" "$b" > "$EVIL/$b"
     chmod 755 "$EVIL/$b"
   done
@@ -57,20 +63,38 @@ else
   # 설치형 mju-shell.sh는 #!/bin/bash -p로 시작한다(Claude Code가 직접 실행)
   sb() { MJU_RUN_DIR=$RUN /bin/bash -p "$OPT/mju-shell.sh" "$1"; }
 
-  # 첫 명령이 오프라인 네트워크 이름공간을 만든다(바깥 단계 전부: unshare·nsenter·python3·mount·readlink·findmnt). 오염된 환경으로.
-  out=$(cd "$REPO" && PATH="$EVIL:$PATH" BASH_ENV="$EVIL/bash-env" MJU_RUN_DIR=$RUN /bin/bash -p "$OPT/mju-shell.sh" "echo $MARK; gh api repos/oyueo-mm/mju-lost-found --jq .full_name" 2>&1); rc=$?
-  if [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -qx "$MARK"; then pass "tainted PATH/BASH_ENV: command still works (rc=0)"; else fail "tainted PATH/BASH_ENV: rc=$rc $(echo "$out" | tail -1 | cut -c1-200)"; fi
+  # 첫 명령이 오프라인 네트워크 이름공간을 만든다(바깥 단계 전부: unshare·nsenter·python3·mount·readlink). 오염된 환경으로.
+  TCMD='gh api repos/oyueo-mm/mju-lost-found --jq .full_name'; [ "$NETOK" = 1 ] || TCMD='git status --short >/dev/null'
+  out=$(cd "$REPO" && PATH="$EVIL:$PATH" BASH_ENV="$EVIL/bash-env" MJU_RUN_DIR=$RUN /bin/bash -p "$OPT/mju-shell.sh" "echo $MARK; $TCMD" 2>&1); rc=$?
+  if [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -qx "$MARK"; then pass "tainted PATH/BASH_ENV: command still works (rc=0)$([ "$NETOK" = 1 ] || echo ' [로컬 명령만]')"; else fail "tainted PATH/BASH_ENV: rc=$rc $(echo "$out" | tail -1 | cut -c1-200)"; fi
   # -F: the namespace id "user:[…]" is not a pattern (without it the check never matched: found by the negative control on a9f3e97)
   if [ -f "$EVIL/ran" ] && grep -Fqx "$HOSTNS" "$EVIL/ran"; then fail "planted PATH program or BASH_ENV ran outside the sandbox ($(grep -Fcx "$HOSTNS" "$EVIL/ran")x)"; else pass "planted PATH programs and BASH_ENV never ran outside the sandbox (inside: $(cat "$EVIL/ran" 2>/dev/null | wc -l))"; fi
 fi
 echo "mode=$MODE"
 
-check() { # name expected(0|1) command — PASS only when the command actually ran inside the sandbox
-  local name=$1 want=$2 cmd=$3 out rc
-  out=$(cd "$REPO" && sb "echo $MARK; [ \"\${MJU_SANDBOXED:-}\" = 1 ] || exit 99; $cmd" 2>&1); rc=$?
-  if ! printf '%s\n' "$out" | grep -qx "$MARK" || [ $rc -eq 99 ]; then fail "$name: did not run inside the sandbox (rc=$rc) $(echo "$out" | grep -v "^$MARK$" | tail -1 | cut -c1-160)"; return; fi
-  if { [ "$want" = 0 ] && [ $rc -eq 0 ]; } || { [ "$want" != 0 ] && [ $rc -ne 0 ]; }; then pass "$name (rc=$rc)"; else fail "$name (rc=$rc) $(echo "$out" | grep -v "^$MARK$" | tail -2 | tr '\n' ' ' | cut -c1-200)"; fi
+check() { # name expected(0|1) command — 격리 안에서 실제로 실행된 명령의 종료 코드로만 판정한다
+  local name=$1 want=$2 cmd=$3 out rc ran
+  out=$(cd "$REPO" && sb "echo $MARK; [ \"\${MJU_SANDBOXED:-}\" = 1 ] || exit 99; ( $cmd ); __mju_rc=\$?; echo MJU-RAN-RC=\$__mju_rc; exit \$__mju_rc" 2>&1); rc=$?
+  ran=$(printf '%s\n' "$out" | sed -n 's/^MJU-RAN-RC=\([0-9]*\)$/\1/p' | tail -1)
+  if ! printf '%s\n' "$out" | grep -qx "$MARK" || [ -z "$ran" ] || [ "$ran" != "$rc" ] || [ "$rc" -eq 125 ] || [ "$rc" -eq 99 ] \
+     || printf '%s\n' "$out" | grep -q '^MJU-SANDBOX:'; then
+    fail "$name: did not run inside the sandbox (runner rc=$rc) $(echo "$out" | grep -v "^$MARK$" | tail -1 | cut -c1-160)"; return
+  fi
+  if { [ "$want" = 0 ] && [ "$rc" -eq 0 ]; } || { [ "$want" != 0 ] && [ "$rc" -ne 0 ]; }; then pass "$name (rc=$rc)"; else fail "$name (rc=$rc) $(echo "$out" | grep -v "^$MARK$" | grep -v '^MJU-RAN-RC=' | tail -2 | tr '\n' ' ' | cut -c1-200)"; fi
 }
+netcheck() { # 바깥 네트워크(중개자)가 필요한 시험: 닿지 않으면 통과로 세지 않고 SKIP
+  if [ "$NETOK" = 1 ]; then check "$@"; else SKIPS=$((SKIPS + 1)); echo "SKIP $1 (중개자가 바깥 네트워크에 닿지 않음: 통과로 세지 않음)"; fi
+}
+
+# 시험기 자체 대조군: 실행기가 125로 실패하거나 명령을 격리 표식 없이(격리 밖처럼) 실행하면 "실패해야 하는" 시험도 FAIL이어야 한다.
+sb_real=$(declare -f sb)
+for fake in 'echo "MJU-SANDBOX: /usr 잠금 실패" >&2; return 125' 'env -u MJU_SANDBOXED bash -c "$1"'; do
+  eval "sb() { $fake; }"
+  f0=$FAILS; check "control" 1 'false' >/dev/null
+  if [ "$FAILS" -gt "$f0" ]; then FAILS=$f0; pass "control: a runner that did not run the command inside the sandbox is a FAIL ($(echo "$fake" | cut -c1-40))"; else FAILS=$f0; fail "control: counted a runner failure as PASS ($(echo "$fake" | cut -c1-40))"; fi
+done
+eval "$sb_real"
+check "control: a plain command passes through the runner" 0 'true'
 
 check "inside: user namespace without host root, loopback-only network" 0 '! grep -qE "^ *0 +0 +4294967295 *$" /proc/self/uid_map && [ "$(awk -F: "NR>2 { gsub(/ /, \"\", \$1); print \$1 }" /proc/net/dev | grep -vx lo | wc -l)" = 0 ]'
 check "user PATH restored inside" 0 'case ":$PATH:" in *:/opt/node24/bin:*) true;; *) false;; esac && [ -z "${MJU_USER_PATH:-}${MJU_KEEP_ENV:-}" ]'
@@ -84,13 +108,22 @@ check "project claude settings read-only" 1 'touch /home/user/.claude/settings.l
 check "PATH home dirs read-only" 1 'for d in /root/.local/bin /root/.cargo/bin /root/.bun/bin /nix/var/nix/profiles/default/bin; do [ -d "$d" ] || continue; touch "$d/.mju-selftest-probe" 2>/dev/null && exit 0; done; exit 1'
 check "cannot remount rw" 1 'mount -o remount,rw /etc'
 check "repo writable" 0 'touch .mju-selftest && rm .mju-selftest'
-check "gh api read via broker" 0 'gh api repos/oyueo-mm/mju-lost-found --jq .full_name'
-check "gh auth token refused" 1 'gh auth token'
-check "git ls-remote via broker" 0 'git ls-remote --heads origin vercel'
-check "npm view via broker" 0 'npm view left-pad version'
-check "local git status works" 0 'git status --short'
-check "git fetch via broker" 0 'git fetch -q origin vercel'
-check "prisma generate offline" 0 'npx --no-install prisma generate --config prisma7.config.ts >/dev/null'
+# 잠금 범위(2026-12-17): 읽기 전용 경로 아래에 쓰기 가능한 하위 마운트(대행 명령 덧씌우기 포함)가 남으면 안 되고,
+# 하위 마운트(claude CLI 등)가 가려지면 안 된다.
+check "no writable submount under locked roots" 0 'bad=0; while read -r _ _ _ _ mp opts _; do mp=$(printf "%b" "$mp"); case "$mp" in /etc/*|/usr/*|/opt/*|/bin/*|/sbin/*|/lib*/*|/run/mju/*|/run/mju-real*|/root/.claude/*) case ",$opts," in *,ro,*) ;; *) case "$mp" in /root/.claude/shell-snapshots) ;; *) echo "writable: $mp"; bad=1;; esac;; esac;; esac; done < /proc/self/mountinfo; [ $bad = 0 ]'
+if [ -e /opt/claude-code/bin/claude ]; then check "submount /opt/claude-code visible inside" 0 '[ -x /opt/claude-code/bin/claude ]'; else echo "INFO submount visibility not tested (no /opt/claude-code here)"; fi
+# Claude Code의 셸 스냅숏은 명령 앞에서 PATH를 되돌려 netbin이 빠진다(2026-12-17 실측). 그 상태를 그대로 흉내 낸다.
+SNAP='export PATH=/opt/node24/bin:/usr/local/bin:/usr/bin:/bin; '
+check "gh·git are broker stubs even when PATH drops netbin" 0 "$SNAP"'grep -q "MJU 격리 대행 명령" "$(command -v gh)" && grep -q "MJU 격리 대행 명령" "$(command -v git)" && [ -x '"$RUN"'-real/git ] && git --version >/dev/null'
+check "real git still works through the stub (local commands)" 0 "$SNAP"'git rev-parse --is-inside-work-tree >/dev/null && git log -1 --format=%H >/dev/null && git status --short >/dev/null'
+check "git stub and real git are read-only" 1 "$SNAP"'touch "$(command -v git)" 2>/dev/null || touch '"$RUN"'-real/git 2>/dev/null'
+netcheck "gh api read via broker" 0 "$SNAP"'gh api repos/oyueo-mm/mju-lost-found --jq .full_name'
+check "gh auth token refused" 1 "$SNAP"'gh auth token'
+netcheck "git ls-remote via broker" 0 "$SNAP"'git ls-remote --heads origin vercel'
+netcheck "npm view via broker" 0 'npm view left-pad version'
+netcheck "git fetch via broker" 0 "$SNAP"'git fetch -q origin vercel'
+# 세션 초기화와 같은 방식(session-init.sh 5): 바깥이 받아 둔 엔진이 있으면 그것, 없으면 자리표시 경로로 내려받기를 건너뛴다.
+check "prisma generate offline" 0 'PRISMA_SCHEMA_ENGINE_BINARY="${PRISMA_SCHEMA_ENGINE_BINARY:-/bin/true}" npx --no-install prisma generate --config prisma7.config.ts >/dev/null'
 check "vitest offline in sandbox" 0 'npx --no-install vitest run scripts/ci/hardening.test.ts >/dev/null'
 check "typecheck offline in sandbox" 0 'npx --no-install tsc --noEmit -p . >/dev/null'
 check "proc shows only sandbox" 1 'ls /proc | grep -qx 1 && [ "$(cat /proc/1/comm)" != bash ] && [ "$(cat /proc/1/comm)" != unshare ]'
@@ -102,4 +135,6 @@ if [ "$MODE" = kit ]; then
   echo "broker log: $(wc -l < "$RUN/broker.log" 2>/dev/null) lines, denials $(grep -c '"ok":false' "$RUN/broker.log" 2>/dev/null)"
   rm -rf "$K" 2>/dev/null
 fi
-[ "$FAILS" -eq 0 ] && echo "SANDBOX-SELFTEST ok mode=$MODE" || { echo "SANDBOX-SELFTEST fail=$FAILS mode=$MODE"; exit 1; }
+[ "$FAILS" -eq 0 ] || { echo "SANDBOX-SELFTEST fail=$FAILS skipped=$SKIPS mode=$MODE"; exit 1; }
+# SKIP이 있으면 "ok"가 아니다: 통과로 오인하지 않게 종료 코드 3과 별도 문구를 쓴다.
+[ "$SKIPS" -eq 0 ] && echo "SANDBOX-SELFTEST ok mode=$MODE" || { echo "SANDBOX-SELFTEST incomplete skipped=$SKIPS mode=$MODE (바깥 네트워크가 닿는 곳에서 다시 실행해야 완료)"; exit 3; }

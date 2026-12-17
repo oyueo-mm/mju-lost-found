@@ -72,18 +72,55 @@ exec 8<"$NET" || fail "$NET을 열 수 없다"
 # shellcheck disable=SC2016
 exec unshare -m --propagation private -- /bin/bash -p -c '
 set -u
+# 경로가 지금 보이는 마운트의 id(열린 fd의 mnt_id = mountinfo의 id)
+mid() { sed -n "s/^mnt_id:[[:space:]]*//p" /proc/self/fdinfo/7 7<"$1" 2>/dev/null; }
 for p in $MJU_SANDBOX_RO; do
   [ -e "$p" ] || continue
   r=$(readlink -f -- "$p") || continue
-  # 이미 읽기 전용 마운트 위에 있으면(예: /usr가 따로 ro로 붙은 이미지) 다시 붙이지 않는다. 사용자 이름공간에 들어가면
-  # 물려받은 마운트의 ro는 잠겨(MNT_LOCK_READONLY) 안에서 풀 수 없다.
-  case ",$(findmnt -no OPTIONS -T "$r" 2>/dev/null)," in *,ro,*) continue ;; esac
-  mount --bind "$r" "$r" 2>/dev/null && mount -o remount,bind,ro "$r" 2>/dev/null || { echo "MJU-SANDBOX: $p 잠금 실패" >&2; exit 125; }
+  # 재귀(--rbind): 비재귀 bind는 (1) /opt/claude-code 같은 하위 마운트를 가리고(실측 2026-12-17: 격리 안에서 claude CLI가
+  # 사라져 권한 하네스가 ENOENT), (2) 하위 마운트가 있는 /usr를 다시 붙일 때 EINVAL로 실패할 수 있다.
+  # /run/mju만 재귀 없이 붙여 오프라인 네트워크 이름공간 파일 마운트를 가린다.
+  case "$r" in
+    /run/mju) mount --bind "$r" "$r" 2>/dev/null ;;
+    *) mount --rbind "$r" "$r" 2>/dev/null ;;
+  esac && mount -o remount,bind,ro "$r" 2>/dev/null || { echo "MJU-SANDBOX: $p 잠금 실패" >&2; exit 125; }
+  [ "$r" = /run/mju ] && continue
+  # 하위 마운트도 모두 읽기 전용으로(쓰기 가능한 하위 마운트가 잠금을 우회하지 못하게). 못 잠그면 실행하지 않는다(실패 닫힘).
+  # 대상은 방금 붙인 마운트(그 경로를 연 fd의 mnt_id: 재사용될 수 있는 id의 크기 순서에 기대지 않는다)의 자손뿐이다.
+  # 다른 마운트에 덮여 경로로 닿지 않는 마운트(옛 마운트 아래 가려진 것)는 격리 안에서도 닿지 않으므로 건너뛴다.
+  top=$(mid "$r"); [ -n "$top" ] || { echo "MJU-SANDBOX: $p 마운트 확인 실패" >&2; exit 125; }
+  declare -A P M
+  while read -r id par _ _ mp _; do P[$id]=$par; M[$id]=$(printf "%b" "$mp"); done < /proc/self/mountinfo
+  for id in "${!P[@]}"; do
+    [ "$id" = "$top" ] && continue
+    a=$id n=0
+    while [ -n "${P[$a]:-}" ] && [ "$a" != "$top" ] && [ "${P[$a]}" != "$a" ] && [ $n -lt 200 ]; do a=${P[$a]}; n=$((n + 1)); done
+    [ "$a" = "$top" ] || continue
+    mp=${M[$id]}
+    if [ -d "$mp" ] || [ -f "$mp" ]; then [ "$(mid "$mp")" = "$id" ] || continue; fi
+    mount -o remount,bind,ro "$mp" 2>/dev/null || { echo "MJU-SANDBOX: $mp 하위 마운트 잠금 실패" >&2; exit 125; }
+  done
+  unset P M top
 done
 for p in $MJU_SANDBOX_RW; do
   [ -d "$p" ] || continue
   mount --bind "$p" "$p" 2>/dev/null && mount -o remount,bind,rw "$p" 2>/dev/null || true
 done
+# 대행 명령 덧씌우기(2026-12-17 실측): Claude Code의 셸 스냅숏이 명령 앞에서 PATH를 되돌려 PATH 앞의 /opt/mju/netbin이 사라진다
+# (격리 안 gh·git fetch가 프록시 loopback ECONNREFUSED). PATH와 무관하게 진짜 gh·git 자리에서 대행 명령이 실행되도록 그 파일
+# 위에 덧씌운다. 진짜 git은 /run/mju-real/git(읽기 전용 tmpfs)로 옮겨 대행 명령이 호출한다. 실패하면 알리고 계속한다(기능만 잃음).
+ov_fail() { echo "MJU-SANDBOX: 대행 명령 덧씌우기 실패($1): gh·git 네트워크 명령이 동작하지 않는다" >&2; }
+if [ -x /opt/mju/netbin/git ] && [ -x /opt/mju/netbin/gh ]; then
+  g=$(readlink -f -- /usr/bin/git)
+  if mkdir -p /run/mju-real 2>/dev/null && mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /run/mju-real 2>/dev/null \
+     && : > /run/mju-real/git && mount --bind "$g" /run/mju-real/git 2>/dev/null && mount -o remount,bind,ro /run/mju-real/git 2>/dev/null \
+     && mount -o remount,ro /run/mju-real 2>/dev/null; then
+    mount --bind /opt/mju/netbin/git "$g" 2>/dev/null || ov_fail git
+  else ov_fail git-real; fi
+  for gh in /usr/local/bin/gh /usr/bin/gh /opt/node24/bin/gh; do
+    [ -f "$gh" ] && { mount --bind /opt/mju/netbin/gh "$(readlink -f -- "$gh")" 2>/dev/null || ov_fail "$gh"; }
+  done
+fi
 c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
 unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE
 exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"

@@ -81,7 +81,10 @@ if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then
 fi
 
 # 5) 생성물(저장소 의존성 코드 실행: 격리 안에서)
-sandbox "cd $(q "$repo") && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
+# generate는 schema-engine을 쓰지 않지만 CLI가 시작할 때 binaries.prisma.sh에서 엔진·체크섬을 받으려 한다(오프라인 격리라
+# ECONNREFUSED, 2026-12-17 실측). 4-1이 받아 둔 엔진이 있으면 격리가 그 경로를 알려 주고(mju-sandbox.sh), 받지 못했으면 이 명령에만
+# 자리표시 경로를 지정해 내려받기를 건너뛴다. migrate·db는 세션 초기화에서 쓰지 않는다.
+sandbox "cd $(q "$repo") && PRISMA_SCHEMA_ENGINE_BINARY=\"\${PRISMA_SCHEMA_ENGINE_BINARY:-/bin/true}\" npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
 sandbox "cd $(q "$repo") && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
