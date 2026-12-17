@@ -24,12 +24,8 @@
  * Records are OWNER-account PR comments (every agent session comments as the owner); an edited record never passes.
  * The session ids are what makes "another session judged it" checkable: a record without one does not count here.
  *
- * Usage:
- *   node scripts/ci/delegation.mjs brief --pr <n> [--repo owner/name] [--json]   what the PR needs, who acts next
- *   node scripts/ci/delegation.mjs format decision --sha <40> --decision merge --session <id> --model <id> --basis "..." [--owner none]
- *   node scripts/ci/delegation.mjs format security --sha <40> --session <id> --scope "..." [--result pass] [--blockers 0] [--owner none]
- *   node scripts/ci/delegation.mjs ledger [--days 7] [--repo owner/name] [--json]   decisions and results of merged PRs
- * Read-only: it never posts. Agents post the printed line as a PR comment (gh api .../issues/<n>/comments).
+ * Library only (merge-guard, merge-executor and merge-watch import it). The command line is scripts/ci/decision.mjs
+ * (brief, format, ledger).
  */
 import { parseVerification } from "./verification.mjs";
 
@@ -200,6 +196,8 @@ export function implementerSessions(commits) {
   return out;
 }
 
+/** Pure. A record that qualifies toward a delegated merge (verify must be risk=high; edited records never). */
+export const recordPasses = (r) => passes(r);
 const passes = (r) => !r.edited && (r.kind === "decision" ? r.decision === "merge" && r.owner === "none"
   : r.result === "pass" && r.blockers === 0 && (r.kind !== "security" || r.owner === "none") && (r.kind !== "verify" || r.risk === "high"));
 /** A verify/security record that does not disagree (a medium-risk pass is not a dissent; it just does not qualify). */
@@ -293,63 +291,4 @@ export function describeDelegation(d) {
   const b = d.basis;
   const who = b?.decision ? `decision=${b.decision.session.slice(-6)}(${b.decision.model}) verify=${b.verify?.session.slice(-6) ?? "-"} security=${b.security?.session.slice(-6) ?? "-"} implementers=${b.implementers.map((s) => s.slice(-6)).join("+") || "-"}` : "";
   return [d.ok ? "위임 충족" : "위임 미충족", ...d.escalated, ...d.hold, ...d.pending, who].filter(Boolean).join(" ");
-}
-
-// ── CLI ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-if (process.argv[1] && import.meta.filename === process.argv[1]) {
-  const args = process.argv.slice(2);
-  const val = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
-  const cmd = args[0];
-  if (cmd === "format") {
-    const kind = args[1];
-    const line = kind === "decision"
-      ? formatDecision({ sha: val("--sha"), decision: val("--decision") ?? "merge", owner: val("--owner") ?? "none", model: val("--model"), session: val("--session"), basis: val("--basis") })
-      : formatSecurity({ sha: val("--sha"), result: val("--result") ?? "pass", blockers: val("--blockers") ?? 0, owner: val("--owner") ?? "none", session: val("--session"), scope: val("--scope") });
-    console.log(line);
-  } else if (cmd === "brief" || cmd === "ledger") {
-    const gh = await import("./github-read.mjs");
-    const guard = await import("./merge-guard.mjs");
-    const { evaluate } = await import("./merge-readiness.mjs");
-    const repo = gh.repoFromArgs(args);
-    const judge = async (n) => {
-      const l = await gh.loadPr(repo, n);
-      const readiness = evaluate(l);
-      const approvals = await guard.loadApprovalChanges(repo, l.pr, l.files, gh.ghGetAsync);
-      const workflows = await guard.loadWorkflowAudit(repo, l.pr, l.files, gh.ghGetAsync);
-      const isolation = await guard.readIsolation(repo, gh.ghGetAsync);
-      const input = await loadDelegationInput(repo, l, gh.ghGetAsync);
-      const d = guard.guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows, delegation: input });
-      return { number: n, title: l.pr.title, head: l.pr.head.sha, merged: l.pr.merged === true, risk: readiness.risk, state: d.state, description: d.description, owner: d.owner, ops: d.ops, delegated: d.delegated, records: input.records.filter((r) => input.shas.includes(r.sha)).map((r) => ({ kind: r.kind, session: r.session, at: r.at, url: r.url, pass: passes(r) })) };
-    };
-    if (cmd === "brief") {
-      const r = await judge(Number(val("--pr")));
-      if (args.includes("--json")) console.log(JSON.stringify(r, null, 2));
-      else {
-        console.log(`#${r.number} ${r.state} risk=${r.risk} head=${r.head.slice(0, 7)}: ${r.description}`);
-        if (r.owner.length) console.log(`  소유자: ${r.owner.join(", ")}`);
-        if (r.ops.length) console.log(`  운영 판단 필요: ${r.ops.join(", ")}`);
-        if (r.delegated) console.log(`  위임 병합 근거: ${JSON.stringify(r.delegated)}`);
-        for (const x of r.records) console.log(`  기록 ${x.kind} ${x.pass ? "pass" : "not-pass"} ${x.session ?? "(session 없음)"} ${x.at} ${x.url ?? ""}`);
-      }
-    } else {
-      const days = Number(val("--days") ?? 7);
-      const since = Date.now() - days * 86400000;
-      const closed = await gh.ghGetAsync(`repos/${repo}/pulls?state=closed&base=vercel&sort=updated&direction=desc&per_page=100`);
-      const merged = (closed ?? []).filter((p) => p.merged_at && Date.parse(p.merged_at) >= since);
-      const rows = [];
-      for (const p of merged) {
-        const comments = await gh.ghGetAsync(`repos/${repo}/issues/${p.number}/comments`, { maxPages: 30 });
-        const recs = collectRecords(comments).filter((r) => r.sha === p.head.sha);
-        const note = (comments ?? []).find((c) => /<!-- mju-automerge:merged:/.test(c.body ?? ""));
-        rows.push({ number: p.number, title: p.title, merged_at: p.merged_at, merged_by: p.merged_by?.login ?? null, head: p.head.sha,
-          decision: recs.find((r) => r.kind === "decision") ?? null, verify: recs.find((r) => r.kind === "verify") ?? null, security: recs.find((r) => r.kind === "security") ?? null,
-          result: note ? note.html_url : null });
-      }
-      if (args.includes("--json")) console.log(JSON.stringify(rows, null, 2));
-      else for (const r of rows) console.log(`#${r.number} ${r.merged_at} by ${r.merged_by} decision=${r.decision?.decision ?? "-"}(${r.decision?.session?.slice(-6) ?? "-"}) verify=${r.verify?.result ?? "-"} security=${r.security?.result ?? "-"} ${r.title}`);
-    }
-  } else {
-    console.error("usage: delegation.mjs brief --pr <n> | format decision|security ... | ledger [--days 7]");
-    process.exit(2);
-  }
 }

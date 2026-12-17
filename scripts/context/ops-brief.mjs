@@ -40,6 +40,8 @@ export function classifyPrs(results, updated = {}, now = Date.now(), lim = LIMIT
     const base = { pr: r.number, title: r.title ?? "", risk: r.risk, codes: r.codes ?? [], minutes: mins(waited) };
     if (r.cause === "fix") out.push({ ...base, kind: "pr-fix", who: "agent", action: "작성 스레드 수정(ci-digest.mjs로 실패 줄만 확인, 충돌은 claude/* 브랜치에서 병합)" });
     else if (r.cause === "verify" && waited != null && waited >= lim.verifyMin * 60000) out.push({ ...base, kind: "pr-verify", who: "agent", action: "총괄이 독립 검증 배정(MJU-FIND-VERIFY 기록 필요)" });
+    // delegated technical decision outstanding (DECISION-AUTHORITY.md): the operations model acts, never the owner
+    else if (r.guard?.ops?.length && !r.guard.owner?.length && !(r.codes ?? []).some((x) => /^(ci-|conflict|draft)/.test(x))) out.push({ ...base, kind: "pr-ops", who: "agent", action: `운영 판단(총괄): ${r.guard.ops.join(", ")} — delegation.mjs brief --pr ${r.number}로 필요한 기록 확인, 검증·보안 검토 배정 또는 결정 기록` });
     else if (r.cause === "owner" && r.guard?.owner?.length) out.push({ ...base, kind: "pr-owner", who: "owner", action: `소유자 병합(${r.guard.owner.join(", ")})` });
     else if (r.cause === "owner" && waited != null && waited >= lim.autoReadyMin * 60000) out.push({ ...base, kind: "pr-merge-stall", who: "agent", action: "병합 실행기 정체: merge-watch.mjs report·Auto merge 실행 결과 확인, merge-test 재요청은 mju-run ci-rerun" });
     else if ((r.cause === "ci" || r.cause === "github") && waited != null && waited >= lim.ciMin * 60000) out.push({ ...base, kind: "pr-ci-stall", who: "agent", action: "CI·GitHub 계산 정체: 실행 목록 확인, 같은 head에 한해 mju-run ci-rerun" });

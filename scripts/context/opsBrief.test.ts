@@ -24,6 +24,12 @@ describe("classifyPrs", () => {
     expect(classifyPrs([pr({ cause: "owner", since: ago(LIMITS.autoReadyMin + 5) })], {}, NOW)[0]).toMatchObject({ kind: "pr-merge-stall", minutes: LIMITS.autoReadyMin + 5 });
   });
 
+  it("routes delegated decisions to the operations model, never to the owner (DECISION-AUTHORITY.md)", () => {
+    expect(classifyPrs([pr({ cause: "owner", guard: { owner: [], ops: ["ops:decision-missing"] } })], {}, NOW)[0]).toMatchObject({ kind: "pr-ops", who: "agent" });
+    expect(classifyPrs([pr({ cause: "fix", codes: ["ci-failed"], guard: { owner: [], ops: ["ops:decision-missing"] } })], {}, NOW)[0]).toMatchObject({ kind: "pr-fix" });
+    expect(classifyPrs([pr({ cause: "owner", guard: { owner: ["escalated:security:privacy"], ops: [] } })], {}, NOW)[0]).toMatchObject({ kind: "pr-owner", who: "owner" });
+  });
+
   it("treats long CI/GitHub waits as stalls and ignores held PRs", () => {
     expect(classifyPrs([pr({ cause: "ci" })], { 1: ago(LIMITS.ciMin + 1) }, NOW)[0]).toMatchObject({ kind: "pr-ci-stall" });
     expect(classifyPrs([pr({ cause: "hold" })], { 1: ago(10_000) }, NOW)).toEqual([]);

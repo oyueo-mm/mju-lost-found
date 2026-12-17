@@ -230,7 +230,9 @@ node .github/tools/setup/delivery-setup.mjs --apply --first-preview  # 적용 + 
 | GitHub Actions 워크플로(보호 대상 외: 새 워크플로 등) | + `workflow-audit.mjs` 통과(아래) + high 검증 | `workflow-audit.mjs`, `loadWorkflowAudit` |
 | 모든 자동 병합 PR 공통 | 최신 `vercel`과의 merge-test 통과(9-3), 선행 PR 병합(9-4), 작성자 `oyueo-mm`, 같은 저장소 브랜치 | `merge-executor.mjs` |
 
-**소유자 병합(그대로 유지):**
+**2026-12-17 갱신**: 아래 소유자 병합 목록 중 하네스·권한 가드·운영 도구(`scripts/cloud|dev|context/`), 의존성(`package.json`·lockfile), `next.config.ts`, 운영 정책 문서(AI-RESOURCE-POLICY, TOKEN-EFFICIENCY)는 기술 의사결정 위임으로 병합된다(통합 운영 모델 결정 + high 독립 검증 + 보안 검토, [DECISION-AUTHORITY.md](DECISION-AUTHORITY.md) 2·4장). 나머지는 소유자 예약 범위(같은 문서 3장)로 남고, 이견 보류·상향은 모든 PR에 적용된다.
+
+**소유자 병합(2026-12-16 기준, 위 갱신 반영 전):**
 
 - 병합 정책 자체: `OWNER_MERGE_PATHS`(AGENTS.md, CLAUDE.md, CI_CD.md, DELIVERY-POLICY·AUTO-MERGE·PREVIEW-ISOLATION 등), `scripts/ci/`, 보호 워크플로(`ci.yml`, `merge-guard.yml`, `auto-merge.yml`, `pr-events.yml`, `deploy-preview.yml`, `deploy-production.yml`, `rollback-production.yml`, `dependabot-cleanup.yml`).
 - 권한 확대: `.claude/`, `scripts/cloud|dev|context/`, 워크플로의 새 쓰기 권한·시크릿·환경·self-hosted 러너·특권 트리거(`pull_request_target`, `workflow_run`, `issue_comment`, `schedule` 등)·`actions/*` 밖 새 액션·고정 SHA 아닌 액션·PR 코드 체크아웃.
