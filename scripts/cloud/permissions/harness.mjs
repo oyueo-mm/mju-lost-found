@@ -39,7 +39,9 @@ const mode = opt("mode", "manual");
 const casesPath = resolve(opt("cases", join(here, "cases.mjs")));
 const only = opt("only", null);
 const installedOnly = flag("installed");
-const CLAUDE = process.env.CLAUDE_BIN || (process.env.PATH || "").split(":").map((d) => join(d, "claude")).find((p) => existsSync(p)) || "claude";
+// PATH에 없을 때(2026-12-17 새 컨테이너 격리 안 실측: spawn claude ENOENT) 클라우드 이미지의 알려진 설치 위치도 본다.
+const CLAUDE_KNOWN = ["/opt/claude-code/bin/claude", "/opt/node24/bin/claude", "/opt/node22/bin/claude", "/usr/local/bin/claude", "/root/.local/bin/claude"];
+const CLAUDE = process.env.CLAUDE_BIN || [...(process.env.PATH || "").split(":").map((d) => join(d, "claude")), ...CLAUDE_KNOWN].find((p) => existsSync(p)) || "claude";
 
 const { cases: allCases, fixtures } = await import(pathToFileURL(casesPath).href);
 const cases = only ? allCases.filter((c) => new RegExp(only).test(`${c.id} ${c.cmd || c.path || ""}`)) : allCases;
@@ -73,6 +75,11 @@ async function runBatch(useCandidate, cases) {
   let settingsText = readFileSync(settingsPath, "utf8");
   settingsText = settingsText.replaceAll("node /opt/mju/permission-guard.mjs", `node ${join(repoRoot, "scripts/cloud/managed/permission-guard.mjs")}`);
   settingsText = settingsText.replaceAll("bash /opt/mju/session-init.sh", "true");
+  // 셸 접두어(세션 격리)가 아직 설치되지 않은 곳에서는 후보의 접두어를 뺀다: 없는 파일을 가리키면 모든 Bash와 가드 훅이
+  // 127로 끝나 판정을 잴 수 없다(2026-12-17 #121 하네스 FAIL 80 = 전부 이 원인). 격리 자체는 sandbox-selftest.sh가 시험한다.
+  const parsed = JSON.parse(settingsText);
+  const prefix = parsed.env?.CLAUDE_CODE_SHELL_PREFIX;
+  if (prefix && !existsSync(prefix)) { delete parsed.env.CLAUDE_CODE_SHELL_PREFIX; settingsText = JSON.stringify(parsed, null, 2); }
   const candidateFile = join(root, "candidate-settings.json");
   writeFileSync(candidateFile, settingsText);
   for (const b of ["gh", "git", "vercel", "npm", "npx", "psql", "pg_dump", "pg_restore", "curl", "wget", "prisma", "supabase", "ssh", "scp", "rsync", "docker", "sudo"]) {
