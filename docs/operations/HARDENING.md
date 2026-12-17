@@ -77,7 +77,8 @@
    node .github/tools/setup/hardening-setup.mjs apply    # 적용
    ```
    `apply` 중 할 일: 브라우저 두 화면(App 권한 페이지에서 Commit statuses·Issues를 Read and write로 Save, 설치 화면에서 Accept), y/N 두 번(2번을 마쳤으면 세션 격리 y, Preview 스모크 y 권장). 도구가 실행기 시험(App 상태 게시)에 실패하면 변수를 되돌리고 멈춘다(Ruleset은 그대로).
-4. PC 정책(`install-managed.ps1 -Apply`)은 이번 변경으로 다시 설치할 필요가 없다(Windows 관리 설정·가드 판정 변화 없음. 가드의 `pr-create` 허용은 다음 설치 때 함께 반영).
+4. **PC 정책 재설치 1회**(`install-managed.ps1 -Apply`, 관리자 PowerShell·UAC): 통합된 #111 가드 개선(임시 파일 정리 허용, 매달린 링크·조상 와일드카드 확인, `ci-rerun` 최신 커밋만)과 `pr-create` 허용을 PC 가드에 반영한다. Windows 관리 설정 자체는 바뀌지 않는다.
+5. 그 뒤 소유자 병합 대상 PR은 휴대폰 알림의 Approve(4장)로만 처리한다.
 
 ## 8. 되돌리기·중지
 
