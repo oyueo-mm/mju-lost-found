@@ -84,9 +84,24 @@ export function accentSchemeVars(hex: string, minContrast: number): Record<strin
   function readable(fill: number[], dark: string, light: string): string {
     return ratio(fill, parse(dark)) >= ratio(fill, parse(light)) ? dark : light;
   }
+  // The accent at 14% over a surface -- the --primary-muted chip/badge fill
+  // that carries accent text (active filter, status badge). X-5: the light
+  // accent is checked against the darker of the plain surface and that tint,
+  // and the dark accent against the lighter, so text on the tint also
+  // reaches `minContrast`.
+  function tint(base: number[], surface: number[]): number[] {
+    return base.map(function (x, i) { return Math.round(x * 0.14 + surface[i] * 0.86); });
+  }
+  function darker(a: number[], b: number[]): number[] {
+    return lum(a) <= lum(b) ? a : b;
+  }
   const rgb = parse(hex);
-  const light = nudge(rgb, 0, [246, 248, 250]);
-  const dark = nudge(rgb, 255, [28, 31, 39]);
+  const lightSurface = [246, 248, 250];
+  const darkSurface = [28, 31, 39];
+  const lightTint = tint(rgb, lightSurface);
+  const darkTint = tint(rgb, darkSurface);
+  const light = nudge(rgb, 0, darker(lightSurface, lightTint));
+  const dark = nudge(rgb, 255, darker(darkSurface, darkTint) === darkSurface ? darkTint : darkSurface);
   return {
     "--accent-l": toHex(light),
     "--accent-l-fg": readable(light, "#111827", "#ffffff"),
@@ -153,7 +168,7 @@ export function themeInitScript(): string {
     if(accent==='custom'&&!match){accent='mjuBlue';}
     var hex=accent==='custom'?custom:swatches[accent];
     var vars=(${accentSchemeVars.toString()})(hex,contrast==='true'?7:4.5);
-    if(accent!=='mjuBlue'){for(var name in vars){if(name==='--ring'&&contrast==='true')continue;root.style.setProperty(name,vars[name]);}}
+    if(accent!=='mjuBlue'||contrast==='true'){for(var name in vars){if(name==='--ring'&&contrast==='true')continue;root.style.setProperty(name,vars[name]);}}
     if(mode==='light'||mode==='dark'){root.setAttribute('data-theme',mode);}
     root.setAttribute('data-accent',accent);
     if(contrast==='true'){root.setAttribute('data-contrast','high');}
@@ -170,9 +185,11 @@ export function applyTheme(mode: ThemeMode, accent: AccentColor, highContrast: b
   else root.setAttribute("data-theme", mode);
   root.setAttribute("data-accent", accent);
   const accentHex = accent === "custom" ? customAccent : presetSwatch(accent);
-  // The default accent is the stylesheet's own light/dark pair (already
-  // contrast-checked), so it needs no inline variables.
-  if (accentHex && accent !== DEFAULT_ACCENT) {
+  // The default accent is the stylesheet's own light/dark pair (checked for
+  // 4.5:1), so it needs no inline variables -- except in high contrast, where
+  // that pair (5.0:1 light) falls short of 7:1 and is adapted like any other
+  // accent (X-5 follow-up).
+  if (accentHex && (accent !== DEFAULT_ACCENT || highContrast)) {
     applyAccentTokens(root, accentHex, highContrast);
   } else {
     clearAccentVars(root);
