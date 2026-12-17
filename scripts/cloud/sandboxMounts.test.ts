@@ -1,11 +1,79 @@
 // 격리 실행기·자체 시험의 마운트 잠금 회귀 시험(2026-12-17 새 환경 첫 확인에서 발견한 결함).
 // 실제 이름공간 시험은 scripts/cloud/sandbox-selftest.sh(root 필요)가 하고, 여기서는 구조 불변식만 고정한다.
-import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { afterAll, describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkSignArgs, signer } from "./managed/mju-broker.mjs";
 
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const roots: string[] = [];
+afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
+
+describe("mju-sandbox.sh 파일 시스템 전체 잠금(2026-12-17 재검증 B1: 부모 폴더 이름 바꾸기)", () => {
+  const sh = read("scripts/cloud/managed/mju-sandbox.sh");
+  it("잠금 목록 맨 앞이 / 이고, / 는 다시 붙이지 않고 이 이름공간의 사본을 읽기 전용으로 바꾼다", () => {
+    expect(sh).toMatch(/^RO="\/ \/etc /m);
+    expect(sh).toMatch(/\/\) true ;;/);
+  });
+  it("쓰기는 정해진 경로만 다시 연다(임시·공유 폴더·저장소·npm 캐시·셸 스냅숏), 홈 전체는 열지 않는다", () => {
+    const rw = /^RW="([^"]*)"/m.exec(sh)?.[1] ?? "";
+    expect(rw.split(" ")).toEqual(["/tmp", "/var/tmp", "/mnt/project-files", "/root/.npm", "/root/.claude/shell-snapshots"]);
+    expect(sh).toContain('for d in /home/user/*; do');
+    expect(sh).toMatch(/mount --rbind "\$r" "\$r" 2>\/dev\/null && mount -o remount,bind,rw "\$r"/);
+  });
+  it("/proc·/dev는 잠그지 않고 /sys는 가능한 만큼만 잠근다", () => {
+    expect(sh).toContain("/proc|/proc/*|/dev|/dev/*) continue ;;");
+  });
+  it("작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 읽기 전용 마운트를 가리킨다)", () => {
+    expect(sh).toContain('cd -- "$PWD" 2>/dev/null || cd /');
+  });
+  it("서명 대행 명령을 고정된 서명 도구 위에 잠금 뒤에 덧씌운다", () => {
+    expect(sh.indexOf("mount --bind /opt/mju/netbin/code-sign")).toBeGreaterThan(sh.indexOf("for p in $MJU_SANDBOX_RO"));
+    expect(sh).toContain("head -n 1 /run/mju/signer");
+  });
+});
+
+describe("중개자 서명(sign)", () => {
+  it("git의 서명 인자 형식과 설정된 키만 받는다", () => {
+    const k = "/home/claude/.ssh/commit_signing_key.pub";
+    expect(checkSignArgs(["-Y", "sign", "-n", "git", "-f", k, "/tmp/b"], k).ok).toBe(true);
+    expect(checkSignArgs(["-Y", "sign", "-n", "git", "-f", "/tmp/other.pub", "/tmp/b"], k).ok).toBe(false);
+    expect(checkSignArgs(["-Y", "sign", "-n", "file", "-f", k, "/tmp/b"], k).ok).toBe(false);
+    expect(checkSignArgs(["-Y", "verify", "-n", "git", "-f", k, "/tmp/b"], k).ok).toBe(false);
+    expect(checkSignArgs(["-Y", "sign", "-n", "git", "-f", k, "-U", "/tmp/b"], k).ok).toBe(false);
+    expect(checkSignArgs(["-Y", "sign", "-n", "git", "-f", k, "/tmp/b"], null).ok).toBe(false);
+  });
+  it("서명 도구는 /opt 아래(/opt/mju 제외) 실행 파일만, 처음 한 번 고정하고 이후 설정이 바뀌어도 그대로다", () => {
+    const d = mkdtempSync(join(tmpdir(), "mju-signer-")); roots.push(d);
+    const tmpProg = join(d, "code-sign"); writeFileSync(tmpProg, "#!/bin/sh\n", { mode: 0o755 });
+    expect(signer({ pin: join(d, "p1"), program: () => tmpProg })).toBeNull();
+    expect(signer({ pin: join(d, "p2"), program: () => null })).toBeNull();
+    const node = ["/opt/node24/bin/node", "/opt/node22/bin/node"].find((p) => spawnSync("test", ["-x", p]).status === 0);
+    if (node) {
+      const pin = join(d, "p3");
+      expect(signer({ pin, program: () => node })).toEqual({ path: node, argv0: "node" });
+      expect(signer({ pin, program: () => tmpProg })).toEqual({ path: node, argv0: "node" });
+    }
+    writeFileSync(join(d, "p4"), "/opt/mju/mju-run.mjs\ncode-sign\n");
+    expect(signer({ pin: join(d, "p4"), program: () => node ?? null })).toBeNull();
+  });
+});
+
+describe("netbin/git: 로컬 원격은 진짜 git으로", () => {
+  it("로컬 저장소로의 push는 중개자를 거치지 않고 실행된다", () => {
+    const d = mkdtempSync(join(tmpdir(), "mju-gitstub-")); roots.push(d);
+    const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+    g(d, "init", "-q", "--bare", "b.git"); g(d, "init", "-q", "w");
+    g(join(d, "w"), "commit", "-q", "--allow-empty", "-m", "x");
+    const stub = join(SRC, "scripts/cloud/managed/netbin/git");
+    expect(spawnSync("sh", [stub, "push", "-q", join(d, "b.git"), "HEAD:refs/heads/x"], { cwd: join(d, "w") }).status).toBe(0);
+    g(join(d, "w"), "remote", "add", "loc", join(d, "b.git"));
+    expect(spawnSync("sh", [stub, "ls-remote", "loc"], { cwd: join(d, "w"), encoding: "utf8" }).stdout).toContain("refs/heads/x");
+  });
+});
 
 describe("mju-sandbox.sh 마운트 잠금", () => {
   const sh = read("scripts/cloud/managed/mju-sandbox.sh");

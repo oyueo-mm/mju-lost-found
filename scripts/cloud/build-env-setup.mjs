@@ -19,7 +19,7 @@ const shell = read("managed/mju-shell.sh");
 const sandbox = read("managed/mju-sandbox.sh");
 const broker = read("managed/mju-broker.mjs");
 const loup = read("managed/lo-up.py");
-const netbin = Object.fromEntries(["gh", "git", "npm"].map((n) => [n, read(`managed/netbin/${n}`)]));
+const netbin = Object.fromEntries(["gh", "git", "npm", "code-sign"].map((n) => [n, read(`managed/netbin/${n}`)]));
 const setup = read("setup.sh").replace(/^#!.*\n/, "").replace(/^exit 0\n?$/m, "");
 for (const [n, t] of [["settings", settings], ["init", init], ["guard", guard], ["runner", runner], ["shell", shell], ["sandbox", sandbox], ["broker", broker], ["loup", loup], ...Object.entries(netbin)]) {
   if (t.includes("MJU_EOF")) throw new Error(`${n} contains heredoc terminator`);
@@ -34,7 +34,7 @@ const out = `#!/usr/bin/env bash
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
-#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm}, loopback 도우미 lo-up.py.
+#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
 # managed-settings sha256(12)=${sha(settings)} session-init sha256(12)=${sha(init)} permission-guard sha256(12)=${sha(guard)} mju-run sha256(12)=${sha(runner)} mju-broker sha256(12)=${sha(broker)} mju-sandbox sha256(12)=${sha(sandbox)} mju-shell sha256(12)=${sha(shell)}
 set -uo pipefail
@@ -73,7 +73,7 @@ ${loup.trimEnd()}
 MJU_EOF
 ${Object.entries(netbin).map(([n, t]) => `cat > /opt/mju/netbin/${n} <<'MJU_EOF'\n${t.trimEnd()}\nMJU_EOF`).join("\n")}
 chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py
-chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh /opt/mju/netbin/gh /opt/mju/netbin/git /opt/mju/netbin/npm
+chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh ${Object.keys(netbin).map((n) => `/opt/mju/netbin/${n}`).join(" ")}
 echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12), sandbox $(sha256sum /opt/mju/mju-sandbox.sh | cut -c1-12), broker $(sha256sum /opt/mju/mju-broker.mjs | cut -c1-12)"
 for t in unshare nsenter mountpoint flock python3; do command -v "$t" >/dev/null || echo "WARN: $t 없음(세션 격리가 실패 닫힘으로 명령을 거부한다)"; done
 exit 0

@@ -301,7 +301,14 @@ describe("project scope and file tools", () => {
   });
   // 8차 재검증: Claude Code는 도구 경로의 ~ 를 홈으로 펼친다
   it("tool paths expand ~ like Claude Code", () => {
-    const h = mkdtempSync(join(homedir(), "mju-tilde-"));
+    // 세션 격리 안에서는 홈 폴더가 읽기 전용이다(HARDENING 10장): 그때만 쓰기 가능한 임시 홈을 HOME으로 쓴다(homedir()는 HOME을 따른다).
+    const home0 = process.env.HOME;
+    let h: string;
+    try { h = mkdtempSync(join(homedir(), "mju-tilde-")); } catch {
+      process.env.HOME = mkdtempSync(join(tmpdir(), "mju-home-"));
+      h = mkdtempSync(join(homedir(), "mju-tilde-"));
+    }
+    const tmpHome = process.env.HOME !== home0 ? process.env.HOME : null;
     try {
       const name = h.slice(homedir().length + 1);
       execFileSync("git", ["init", "-q", h]);
@@ -321,7 +328,10 @@ describe("project scope and file tools", () => {
       expect(decideSearchTool("Grep", { pattern: ".", path: ".env.preview\n" }, h).decision).toBe("deny");
       expect(decideFileTool("Write", " .claude/settings.local.json", h).decision).toBe("deny");
       expect(decideFileTool("Write", "\n.claude/settings.json", h).decision).toBe(decideFileTool("Write", ".claude/settings.json", h).decision);
-    } finally { rmSync(h, { recursive: true, force: true }); }
+    } finally {
+      rmSync(h, { recursive: true, force: true });
+      if (tmpHome) { process.env.HOME = home0; rmSync(tmpHome, { recursive: true, force: true }); }
+    }
   });
   it("hook output for file tools", () => {
     expect(hookResponse({ tool_name: "Write", tool_input: { file_path: ".claude/settings.local.json" }, cwd: process.cwd() })?.hookSpecificOutput.permissionDecision).toBe("deny");

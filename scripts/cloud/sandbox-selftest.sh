@@ -62,6 +62,8 @@ else
   # the kit's broker socket is under $RUN (installed: /run/mju); the client finds it through MJU_RUN_DIR.
   # 설치형 mju-shell.sh는 #!/bin/bash -p로 시작한다(Claude Code가 직접 실행)
   sb() { MJU_RUN_DIR=$RUN /bin/bash -p "$OPT/mju-shell.sh" "$1"; }
+  # 부모 폴더 이름 바꾸기 회귀용 탐침(바깥에서 만들고 끝에 지운다)
+  install -d /root/.mju-selftest-parent/child
 
   # 첫 명령이 오프라인 네트워크 이름공간을 만든다(바깥 단계 전부: unshare·nsenter·python3·mount·readlink). 오염된 환경으로.
   TCMD='gh api repos/oyueo-mm/mju-lost-found --jq .full_name'; [ "$NETOK" = 1 ] || TCMD='git status --short >/dev/null'
@@ -110,13 +112,23 @@ check "cannot remount rw" 1 'mount -o remount,rw /etc'
 check "repo writable" 0 'touch .mju-selftest && rm .mju-selftest'
 # 잠금 범위(2026-12-17): 읽기 전용 경로 아래에 쓰기 가능한 하위 마운트(대행 명령 덧씌우기 포함)가 남으면 안 되고,
 # 하위 마운트(claude CLI 등)가 가려지면 안 된다.
-check "no writable submount under locked roots" 0 'bad=0; while read -r _ _ _ _ mp opts _; do mp=$(printf "%b" "$mp"); case "$mp" in /etc/*|/usr/*|/opt/*|/bin/*|/sbin/*|/lib*/*|/run/mju/*|/run/mju-real*|/root/.claude/*) case ",$opts," in *,ro,*) ;; *) case "$mp" in /root/.claude/shell-snapshots) ;; *) echo "writable: $mp"; bad=1;; esac;; esac;; esac; done < /proc/self/mountinfo; [ $bad = 0 ]'
+check "only allowed mounts are writable (root and everything else read-only)" 0 'bad=0; while read -r _ _ _ _ mp opts _; do mp=$(printf "%b" "$mp"); case ",$opts," in *,ro,*) continue ;; esac; case "$mp" in /proc|/proc/*|/dev|/dev/*|/sys|/sys/*|/tmp|/tmp/*|/var/tmp|/mnt/*project-files|/root/.npm|/root/.claude/shell-snapshots|/home/user/[!.]*) ;; *) echo "writable: $mp"; bad=1 ;; esac; done < /proc/self/mountinfo; [ $bad = 0 ]'
+# B1 회귀(2026-12-17 재검증): 잠긴 경로의 부모 폴더 이름을 바꾸거나 그 자리에 새로 만들어 바깥에서 보이는 내용을 바꿀 수 없어야
+# 한다. 탐침 폴더가 하나도 없으면 통과가 아니다(exit 0 → FAIL). 쓰기에 성공하면 즉시 되돌린다.
+check "cannot rename a parent folder of locked paths" 1 'for p in /root/.mju-selftest-parent /root/.cache /root/.config /root/.local; do [ -d "$p" ] || continue; if mv "$p" "$p.mju-probe" 2>/dev/null; then mv "$p.mju-probe" "$p"; echo "renamed $p"; exit 0; fi; exit 1; done; echo "no probe folder"; exit 0'
+check "cannot create files beside locked paths" 1 'for f in /root/.mju-probe /home/user/.mju-probe /home/user/CLAUDE.mju-probe /var/log/.mju-probe /run/.mju-probe; do if touch "$f" 2>/dev/null; then rm -f "$f"; echo "wrote $f"; exit 0; fi; done; exit 1'
+check "allowed paths stay writable (repo, /tmp, npm cache)" 0 'touch .mju-w /tmp/.mju-w /root/.npm/.mju-w && rm -f .mju-w /tmp/.mju-w /root/.npm/.mju-w'
 if [ -e /opt/claude-code/bin/claude ]; then check "submount /opt/claude-code visible inside" 0 '[ -x /opt/claude-code/bin/claude ]'; else echo "INFO submount visibility not tested (no /opt/claude-code here)"; fi
 # Claude Code의 셸 스냅숏은 명령 앞에서 PATH를 되돌려 netbin이 빠진다(2026-12-17 실측). 그 상태를 그대로 흉내 낸다.
 SNAP='export PATH=/opt/node24/bin:/usr/local/bin:/usr/bin:/bin; '
 check "gh·git are broker stubs even when PATH drops netbin" 0 "$SNAP"'grep -q "MJU 격리 대행 명령" "$(command -v gh)" && grep -q "MJU 격리 대행 명령" "$(command -v git)" && [ -x '"$RUN"'-real/git ] && git --version >/dev/null'
 check "real git still works through the stub (local commands)" 0 "$SNAP"'git rev-parse --is-inside-work-tree >/dev/null && git log -1 --format=%H >/dev/null && git status --short >/dev/null'
 check "git stub and real git are read-only" 1 "$SNAP"'touch "$(command -v git)" 2>/dev/null || touch '"$RUN"'-real/git 2>/dev/null'
+check "git push to a local repository runs locally (not via broker)" 0 "$SNAP"'d=$(mktemp -d /tmp/mju-st-XXXX) && git init -q --bare "$d/b.git" && git init -q "$d/w" && cd "$d/w" && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m x && git push -q "$d/b.git" HEAD:refs/heads/x && git ls-remote "$d/b.git" | grep -q refs/heads/x; r=$?; rm -rf "$d"; exit $r'
+# 커밋 서명(2026-12-17 실측: 서명 도구가 바깥 로컬 서버를 불러 격리 안에서 실패) → 중개자 서명 대행. 서명이 설정된 환경에서만.
+if [ "$(git config --global --get gpg.format 2>/dev/null)" = ssh ] && [ "$(git config --global --get commit.gpgsign 2>/dev/null)" = true ]; then
+  check "signed commit inside the sandbox (via broker sign)" 0 "$SNAP"'d=$(mktemp -d /tmp/mju-st-XXXX) && git init -q "$d/w" && cd "$d/w" && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x && git cat-file -p HEAD | grep -q "^gpgsig "; r=$?; rm -rf "$d"; exit $r'
+else echo "INFO commit signing not configured here (signed-commit check not run)"; fi
 netcheck "gh api read via broker" 0 "$SNAP"'gh api repos/oyueo-mm/mju-lost-found --jq .full_name'
 check "gh auth token refused" 1 "$SNAP"'gh auth token'
 netcheck "git ls-remote via broker" 0 "$SNAP"'git ls-remote --heads origin vercel'
@@ -133,7 +145,7 @@ if [ "$MODE" = kit ]; then
   umount "$RUN/net" 2>/dev/null
   rm -rf "$EVIL" 2>/dev/null
   echo "broker log: $(wc -l < "$RUN/broker.log" 2>/dev/null) lines, denials $(grep -c '"ok":false' "$RUN/broker.log" 2>/dev/null)"
-  rm -rf "$K" 2>/dev/null
+  rm -rf "$K" /root/.mju-selftest-parent /root/.mju-selftest-parent.mju-probe 2>/dev/null
 fi
 [ "$FAILS" -eq 0 ] || { echo "SANDBOX-SELFTEST fail=$FAILS skipped=$SKIPS mode=$MODE"; exit 1; }
 # SKIP이 있으면 "ok"가 아니다: 통과로 오인하지 않게 종료 코드 3과 별도 문구를 쓴다.
