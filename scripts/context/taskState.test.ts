@@ -85,6 +85,15 @@ describe("task-state views", () => {
     const copies = ["claude/example", "claude/x", "claude/y"].map((ref) => ({ ref, record: good(), commitsAfter: 0 }));
     expect(mergeView(copies).warnings.join()).not.toMatch(/several branches/);
   });
+  it("a second writer that kept the branch field is still reported (edit reachable from neither branch)", () => {
+    const v = mergeView([
+      { ref: "claude/example", record: good(), commitsAfter: 0, isCopy: true },
+      { ref: "claude/x", record: good(), commitsAfter: 0, isCopy: true },
+      { ref: "claude/y", record: { ...good(), checkpoint: "다른 스레드" }, commitsAfter: 0, isCopy: false },
+    ]);
+    expect(v.warnings.join()).toMatch(/edited on claude\/y, outside its branch claude\/example/);
+    expect(v.warnings.join()).not.toMatch(/claude\/x/);
+  });
   it("flags two active tasks changing the same core file (duplicate work / conflicts), not shared ledgers", () => {
     expect(scopeOverlaps("src/components/", "src/components/PostCard.tsx")).toBe(true);
     expect(scopeOverlaps("scripts/ci/merge-guard.mjs", "scripts/ci/merge-guard.mjs")).toBe(true);

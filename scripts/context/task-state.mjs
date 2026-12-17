@@ -237,6 +237,10 @@ export function mergeView(sources) {
     // up to 100 branches for PERMISSIONS-1, hiding real duplicates).
     const claims = [...new Set(list.filter((s) => ACTIVE.has(s.record.status) && s.ref !== "vercel").map((s) => s.record.branch || s.ref))];
     if (claims.length > 1) warnings.push(`${id}: active on several branches (${claims.join(", ")}) — possible duplicate run`);
+    // A second thread that edits the record without changing `branch`: its last edit is reachable from neither the
+    // claimed branch nor vercel (collectRemote sets isCopy from git ancestry; undefined = unknown, not reported).
+    const foreign = [...new Set(list.filter((s) => ACTIVE.has(s.record.status) && s.ref !== "vercel" && s.isCopy === false).map((s) => s.ref))];
+    if (foreign.length) warnings.push(`${id}: record edited on ${foreign.join(", ")}, outside its branch ${top.record.branch ?? "?"} — possible second writer`);
     if (top.commitsAfter > 0 && ACTIVE.has(top.record.status)) warnings.push(`${id}: ${top.commitsAfter} commit(s) on ${top.ref} after the record — check before resuming`);
     tasks.push({ id, ref: top.ref, status: top.record.status, branch: top.record.branch, prs: top.record.prs, head: top.record.head, updated_at: top.record.updated_at, next: top.record.next_steps?.[0] ?? "", scope: top.record.scope });
   }
@@ -254,7 +258,11 @@ export function collectRemote(remote = "origin") {
       let record = null;
       try { record = JSON.parse(tryGit(["show", `${ref}:${TASK_DIR}/${f}`]) ?? ""); } catch { continue; }
       const at = tryGit(["log", "-1", "--format=%H", ref, "--", `${TASK_DIR}/${f}`]);
-      sources.push({ ref: ref.replace(`${remote}/`, ""), record, commitsAfter: at ? Number(tryGit(["rev-list", "--count", `${at}..${ref}`]) ?? 0) : 0 });
+      const short = ref.replace(`${remote}/`, "");
+      // a copy = the record's last edit is already on its claimed branch or on vercel (it arrived by a merge)
+      const reach = (target) => at !== null && tryGit(["merge-base", "--is-ancestor", at, `${remote}/${target}`]) !== null;
+      const isCopy = !record?.branch || short === record.branch || reach(record.branch) || reach("vercel");
+      sources.push({ ref: short, record, commitsAfter: at ? Number(tryGit(["rev-list", "--count", `${at}..${ref}`]) ?? 0) : 0, isCopy });
     }
   }
   return sources;
