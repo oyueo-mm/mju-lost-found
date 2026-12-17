@@ -63,6 +63,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          # technical decision delegation (docs/operations/DECISION-AUTHORITY.md): on unless the owner sets it to off
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
         run: node scripts/ci/merge-executor.mjs
 
   apply:
@@ -116,4 +118,5 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           MJU_AUTOMERGE: ${{ vars.MJU_AUTOMERGE }}
           MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
         run: node scripts/ci/merge-executor.mjs --apply

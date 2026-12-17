@@ -31,6 +31,7 @@ import { appendFileSync } from "node:fs";
 import { evaluate } from "./merge-readiness.mjs";
 import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { planQueue } from "./merge-queue.mjs";
+import { delegationOn, loadDelegationInput } from "./delegation.mjs";
 
 export const BASE = "vercel";
 export const GUARD_CONTEXT = "merge-guard";
@@ -62,7 +63,24 @@ const TEXT = {
   verify: "자동 병합 대기: CI는 통과했지만 이 HEAD의 독립 검증 기록(`MJU-FIND-VERIFY`)이 없거나 낡았거나 위험도가 낮습니다.",
   "merge-test": "자동 병합 보류: 이 HEAD를 최신 `vercel`에 합친 merge-test가 실패했습니다. `vercel`을 병합해 고친 뒤 다시 판정합니다.",
   "merge-failed": "자동 병합 실패: GitHub가 병합을 거부했습니다(실행 기록 참고). 다음 실행에서 다시 판정합니다.",
+  ops: "운영 판단 대기: CI는 통과했고 소유자 결정 대상은 아닙니다. 통합 운영 모델의 결정(`MJU-FIND-DECISION`)·독립 검증·보안 검토 기록이 필요하거나, 검증 이견·보류가 남아 있습니다(docs/operations/DECISION-AUTHORITY.md, `node scripts/ci/delegation.mjs brief --pr <번호>`).",
 };
+
+/** Pure. The execution record posted on a PR the executor merged under delegation (DECISION-AUTHORITY.md 6장). */
+export function mergedRecord(it, sha) {
+  const d = it.guard?.delegated;
+  const s = (x) => (x?.session ? `${x.session}${x.url ? ` (${x.url})` : ""}` : "-");
+  return [
+    `MJU-FIND-MERGED sha=${it.head} merge=${sha} risk=${it.readiness?.risk ?? "-"} delegated=${d ? "yes" : "no"}`,
+    "",
+    d ? `운영 위임 병합: 위임 사유 ${d.reasons.join(", ")}` : "자동 병합",
+    d ? `- 결정: ${s(d.decision)} model=${d.decision?.model ?? "-"} 근거: ${String(d.decision?.basis ?? "").slice(0, 300)}` : null,
+    d ? `- 독립 검증: ${s(d.verify)}` : null,
+    d ? `- 보안 검토: ${s(d.security)}` : null,
+    d ? `- 구현 세션: ${d.implementers.join(", ") || "-"}` : null,
+    `- merge-guard: ${it.guard?.description ?? "-"}`,
+  ].filter((x) => x !== null).join("\n");
+}
 
 /**
  * Pure. Decide this run's actions. `items` are in merge-queue order. Each item:
@@ -83,6 +101,11 @@ export function planActions(items, ctx) {
     const ciDone = !codes.has("ci-running") && !codes.has("ci-missing") && !it.readiness?.blockers?.length;
     if (verifyWait && ciDone && it.ciCompletedAt && (ctx.now - Date.parse(it.ciCompletedAt)) / 60000 >= VERIFY_NUDGE_MIN && !it.notices.has(`verify:${it.head}`)) {
       actions.push({ kind: "notice", number: it.number, key: `verify:${it.head}`, text: TEXT.verify });
+    }
+    // operations decision outstanding (delegation): one notice per head, as soon as CI is done, so the subscribed
+    // threads and the operations model see it without anyone polling
+    if ((it.guard?.ops?.length ?? 0) > 0 && !it.guard.owner?.length && ciDone && !it.notices.has(`ops:${it.head}`)) {
+      actions.push({ kind: "notice", number: it.number, key: `ops:${it.head}`, text: `${TEXT.ops}\n\n현재: ${it.guard.ops.join(", ")}` });
     }
     if (codes.has("ci-failed") && it.ciRun && it.ciRun.attempt === 1 && RERUN_CONCLUSIONS.has(it.ciRun.conclusion)) actions.push({ kind: "rerun", number: it.number, runId: it.ciRun.id });
   }
@@ -159,7 +182,8 @@ export async function loadState(repo, gh) {
     const workflows = await loadWorkflowAudit(repo, l.pr, l.files, ghGetAsync);
     const readiness = evaluate(l);
     readiness.title = p.title;
-    const guard = guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows });
+    const delegation = delegationOn(process.env.MJU_DELEGATION) ? await loadDelegationInput(repo, l, ghGetAsync) : null;
+    const guard = guardDecision(readiness, { author: l.pr.user?.login, files: l.files, approvals, isolation, workflows, delegation });
     const status = await ghGetAsync(`repos/${repo}/commits/${l.pr.head.sha}/status`).catch(() => null);
     const verify = (l.checkRuns ?? []).filter((c) => c.name === "verify").sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")))[0];
     let ciRun = null;
@@ -260,6 +284,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
           const sha = write.mergePr(repo, a.number, a.head, `Merge pull request #${a.number} from ${now.head.ref}`);
           merges += 1; merged = true;
           lines.push(`${explain(a)} → ${String(sha).slice(0, 7)}`);
+          // execution record for delegated merges (the decision, the reviews and the result in one place)
+          const it = items.find((x) => x.number === a.number);
+          if (it?.guard?.delegated) {
+            try { write.postNotice(repo, a.number, `merged:${a.head}`, mergedRecord(it, sha)); lines.push(`#${a.number} 위임 병합 기록 게시`); }
+            catch (e) { lines.push(`#${a.number} 위임 병합 기록 실패: ${String(e?.message ?? e).slice(0, 120)}`); }
+          }
           continue;
         }
         lines.push(explain(a));
