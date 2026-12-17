@@ -212,3 +212,13 @@ describe("N-2 quick details", () => {
     expect(found).not.toContain("data-detail-chips");
   });
 });
+
+describe("N-3 building hints", () => {
+  it("suggests the official building for a typed place and none once it is official", () => {
+    const typed = render({ ...editValues(null, null), location: "종합관 3층" });
+    expect(typed).toContain("data-building-hints");
+    expect(typed).toMatch(/이 건물인가요\?/);
+    const official = render({ ...editValues(null, null), location: "종합관(S1) 3층" });
+    expect(official).not.toContain("data-building-hints");
+  });
+});

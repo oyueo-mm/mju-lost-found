@@ -673,6 +673,7 @@ export const ko = {
   "form.foundLocationHelp": "물건을 주운 곳이에요. 지금 보관 중인 곳은 아래 '현재 물건의 보관 상태'에서 알려 주세요.",
   "form.locationPlaceholder": "예: 학생회관 3층 카페",
   "form.suggestedPlaces": "추천 장소",
+  "form.buildingHint": "이 건물인가요?",
   "form.suggestedPlacesOpen": "{campus} 추천 장소 목록 열기",
   "form.lostDate": "잃어버린 날짜",
   "form.foundDate": "발견한 날짜",

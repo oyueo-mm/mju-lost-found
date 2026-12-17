@@ -644,6 +644,7 @@ export const en: Dictionary = {
   "form.foundLocationHelp": "Where you picked it up. Where it is now goes in 'Where the item is now' below.",
   "form.locationPlaceholder": "e.g. Cafe on the 3rd floor of the student union",
   "form.suggestedPlaces": "Suggested places",
+  "form.buildingHint": "Is it this building?",
   "form.suggestedPlacesOpen": "Open suggested places for {campus}",
   "form.lostDate": "Date lost",
   "form.foundDate": "Date found",

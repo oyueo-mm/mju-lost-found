@@ -639,6 +639,7 @@ export const zh: Dictionary = {
   "form.foundLocationHelp": "捡到物品的地点。物品现在的保管情况，请在下方“物品当前的保管状态”中填写。",
   "form.locationPlaceholder": "例如：学生会馆 3 楼咖啡厅",
   "form.suggestedPlaces": "推荐地点",
+  "form.buildingHint": "是这栋楼吗？",
   "form.suggestedPlacesOpen": "打开{campus}的推荐地点列表",
   "form.lostDate": "遗失日期",
   "form.foundDate": "拾获日期",

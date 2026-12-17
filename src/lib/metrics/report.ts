@@ -21,6 +21,7 @@ import { EARLIEST_SELECTABLE_DAY } from "./daySelection";
 import { DURATION_BUCKETS, PAGES_BUCKETS, type DurationBucket, type PagesBucket } from "./flow";
 import { DEVICE_KINDS, PAGE_KINDS, type DeviceKind, type PageKind } from "./visits";
 import { categoryReport, loadCategoryCounts, type CategoryReport } from "./categories";
+import { buildingReport, loadBuildingCounts, type BuildingReport } from "./buildings";
 import { loadClassifiedMarks, tableAudienceSql } from "./legacyAudience";
 
 // 운영 통계 for any KST date range -- the one loader behind both the
@@ -275,6 +276,9 @@ export type Report = {
   capacity: Awaited<ReturnType<typeof loadCapacity>>;
   // 카테고리별 현황: lost / found posts by category, per scope and basis
   categories: CategoryReport;
+  // 건물별 현황(N-3): campus -> building, per basis. Optional so older
+  // fixtures/exports that predate it still type-check.
+  buildings?: BuildingReport;
 };
 
 // created_at columns store UTC wall time without a zone.
@@ -385,8 +389,8 @@ export async function loadReport(range: ReportRange, { now = new Date(), lite = 
     })(),
   ]);
 
-  const [timings, capacity, firstDevice, flowFirsts, perDay, categories] = lite
-    ? ([[] as TimingRow[], null, [] as { day: Date | string | null }[], [] as { start_day: Date | string | null; flow_day: Date | string | null }[], [] as { day: Date | string; starts: bigint | number | null; flows: bigint | number | null }[], categoryReport([])] as const)
+  const [timings, capacity, firstDevice, flowFirsts, perDay, categories, buildings] = lite
+    ? ([[] as TimingRow[], null, [] as { day: Date | string | null }[], [] as { start_day: Date | string | null; flow_day: Date | string | null }[], [] as { day: Date | string; starts: bigint | number | null; flows: bigint | number | null }[], categoryReport([]), buildingReport([])] as const)
     : await Promise.all([
     loadTimingsBetween(from, until),
     loadCapacity(),
@@ -404,6 +408,7 @@ export async function loadReport(range: ReportRange, { now = new Date(), lite = 
         AND ("metric" IN ('visit.session.anon', 'visit.session.member') OR "metric" LIKE 'visit.flow.sessions.%')
       GROUP BY 1`.catch(() => []),
     loadCategoryCounts(from, until),
+    loadBuildingCounts(from, until),
   ]);
   deviceSince = firstDevice[0]?.day ? asDay(firstDevice[0].day) : null;
   const deviceCoverage = buckets.map((b) => {
@@ -476,6 +481,7 @@ export async function loadReport(range: ReportRange, { now = new Date(), lite = 
     timings,
     capacity,
     categories,
+    buildings,
   };
 }
 

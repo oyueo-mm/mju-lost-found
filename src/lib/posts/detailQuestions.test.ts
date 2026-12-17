@@ -75,3 +75,14 @@ describe("N-2 detail questionnaire", () => {
     expect(detailLabel("없는값", "en")).toBe("없는값");
   });
 });
+
+describe("N-2 category change", () => {
+  it("drops brand/feature chips of the previous category but keeps colors and user-typed values", async () => {
+    const { pruneDetailsForCategory } = await import("./detailQuestions");
+    const before = "본문\n색상: 흰색 · 브랜드: 애플 에어팟 · 특징: 케이스 있음, 반짝이";
+    expect(pruneDetailsForCategory(before, "wallet")).toBe("본문\n색상: 흰색 · 특징: 반짝이");
+    // 케이스 있음 is also a phone feature, so it stays when moving to phone.
+    expect(pruneDetailsForCategory(before, "phone")).toBe("본문\n색상: 흰색 · 특징: 케이스 있음, 반짝이");
+    expect(pruneDetailsForCategory("본문", "wallet")).toBe("본문");
+  });
+});

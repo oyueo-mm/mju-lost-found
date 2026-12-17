@@ -34,6 +34,7 @@ import { PREVIEW_ALIAS } from "@/lib/devstats/vercelDeployment.mjs";
 import { StatsOptOutToggle } from "@/components/admin/StatsOptOutToggle";
 import { AdminActivityView, type DashboardOptions } from "@/components/admin/AdminActivityView";
 import { CategoryStats } from "@/components/admin/CategoryStats";
+import { BuildingStats } from "@/components/admin/BuildingStats";
 import { isCategoryBasis, isCategoryScope } from "@/lib/metrics/categories";
 import { isTimelineKind, loadAdminActivity } from "@/lib/metrics/adminActivity";
 import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
@@ -310,7 +311,12 @@ export default async function AdminStatsPage({
               actions={<HourlyExportButtons preset={period.selection.preset} from={period.selection.from} to={period.selection.to} days={selectedParam} />}
             />
           ),
-          categories: <CategoryStats report={data.report.categories} scope={categoryScope} basis={categoryBasis} periodLabel={period.label} query={`${periodQuery}&${keepQuery}`} />,
+          categories: (
+            <>
+              <CategoryStats report={data.report.categories} scope={categoryScope} basis={categoryBasis} periodLabel={period.label} query={`${periodQuery}&${keepQuery}`} />
+              <BuildingStats report={data.report.buildings} scope={categoryScope} basis={categoryBasis} periodLabel={period.label} />
+            </>
+          ),
         }}
       />
     </StatsSectionNavigation>
