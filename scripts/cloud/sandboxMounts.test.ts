@@ -39,6 +39,15 @@ describe("mju-sandbox.sh 파일 시스템 전체 잠금(2026-12-17 재검증 B1:
     expect(f).toMatch(/sys\.exit\(125\)/);
     expect(read("scripts/cloud/sandbox-kit.mjs")).toContain('"mju-seccomp.py"');
   });
+  it("바깥 유닉스 소켓을 가린다: 소켓 폴더는 빈 tmpfs, 그 밖의 소켓 파일은 /dev/null, 중개자 소켓만 남기고 실패하면 125", () => {
+    expect(sh).toContain("for d in /tmp/cc-socks /run/sandbox-telemetry; do");
+    expect(sh).toMatch(/mount --bind \/dev\/null "\$s" 2>\/dev\/null \|\| \{ echo "MJU-SANDBOX: 소켓 \$s 가리기 실패" >&2; exit 125; \}/);
+    expect(sh).toContain('keep=$(readlink -f /run/mju/broker.sock 2>/dev/null)');
+    expect(sh).toMatch(/find \/tmp \/var\/tmp \/run -maxdepth 4 -type s -print0/);
+    const t = read("scripts/cloud/sandbox-selftest.sh");
+    expect(t).toContain("no unix socket from outside is connectable (except the broker)");
+    expect(t).toContain("outside listeners (path in /tmp, subfolder, abstract) are not connectable");
+  });
   it("/dev/shm은 격리마다 새 tmpfs다", () => {
     expect(sh).toContain("mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm");
   });

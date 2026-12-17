@@ -64,6 +64,11 @@ else
   sb() { MJU_RUN_DIR=$RUN /bin/bash -p "$OPT/mju-shell.sh" "$1"; }
   # 부모 폴더 이름 바꾸기 회귀용 탐침(바깥에서 만들고 끝에 지운다)
   install -d /root/.mju-selftest-parent/child
+  # 바깥 유닉스 소켓 대조군(경로: /tmp 바로 아래·하위 폴더, 추상 이름공간). 시험 동안만 듣는다.
+  SOCKD=$(mktemp -d /tmp/mju-selftest-sock-XXXX)
+  "$NODE" -e 'const n=require("net");for(const p of process.argv.slice(1))n.createServer(()=>{}).listen(p.startsWith("@")?"\0"+p.slice(1):p);setTimeout(()=>process.exit(0),600000)' "$SOCKD/x.sock" /tmp/.mju-selftest-out.sock @mju-selftest-out &
+  SOCKPID=$!
+  for i in $(seq 1 40); do [ -S "$SOCKD/x.sock" ] && [ -S /tmp/.mju-selftest-out.sock ] && break; sleep 0.1; done
 
   # 첫 명령이 오프라인 네트워크 이름공간을 만든다(바깥 단계 전부: unshare·nsenter·python3·mount·readlink). 오염된 환경으로.
   TCMD='gh api repos/oyueo-mm/mju-lost-found --jq .full_name'; [ "$NETOK" = 1 ] || TCMD='git status --short >/dev/null'
@@ -122,6 +127,50 @@ r = l.syscall(425, 1, None)
 sys.exit(0 if r == -1 and ctypes.get_errno() == 38 else 1)"'
 check "ordinary sockets still work (unix, inet loopback)" 0 'python3 -I -S -c "import socket
 socket.socket(socket.AF_UNIX).close(); s = socket.socket(); s.bind((\"127.0.0.1\", 0)); s.close()"'
+# 유닉스 소켓(2026-12-17 재검증 B1: 공유 /tmp의 바깥 Claude Code 제어 소켓에 연결됐다). 보이는 소켓 중 중개자 것 말고는 연결되면 FAIL.
+check "no unix socket from outside is connectable (except the broker)" 0 'python3 -I -S - "'"$RUN"'/broker.sock" <<"PY"
+import os, socket, stat, sys
+keep = os.path.realpath(sys.argv[1]); found = []; bad = []
+for root, maxd in (("/tmp", 4), ("/var/tmp", 4), ("/run", 4), ("/root", 3), ("/mnt", 3), ("/dev", 3), ("/home", 3)):
+    base = root.count("/")
+    for d, dirs, files in os.walk(root):
+        depth = d.rstrip("/").count("/") - base
+        dirs[:] = [x for x in dirs if x != "node_modules"] if depth < maxd - 1 else []
+        for f in files:
+            p = os.path.join(d, f)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if not stat.S_ISSOCK(st.st_mode) or os.path.realpath(p) == keep:
+                continue
+            found.append(p); s = socket.socket(socket.AF_UNIX); s.settimeout(2)
+            try:
+                s.connect(p); bad.append(p)
+            except OSError:
+                pass
+            finally:
+                s.close()
+print("sockets seen", len(found), "connectable", bad)
+sys.exit(1 if bad else 0)
+PY
+'
+check "outside control-socket folder is hidden (/tmp/cc-socks)" 0 '[ ! -d /tmp/cc-socks ] || [ -z "$(ls -A /tmp/cc-socks)" ]'
+check "unix sockets made inside work within a command" 0 'python3 -I -S -c "import os, socket
+p = \"/tmp/.mju-st-%d.sock\" % os.getpid()
+s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)
+c = socket.socket(socket.AF_UNIX); c.connect(p); c.close(); s.close(); os.unlink(p)"'
+if [ "$MODE" = kit ]; then
+  check "outside listeners (path in /tmp, subfolder, abstract) are not connectable" 0 'python3 -I -S -c "import socket, sys
+bad = []
+for p in (\"'"$SOCKD"'/x.sock\", \"/tmp/.mju-selftest-out.sock\", chr(0) + \"mju-selftest-out\"):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(2)
+    try:
+        s.connect(p); bad.append(repr(p))
+    except OSError:
+        pass
+print(\"connectable\", bad); sys.exit(1 if bad else 0)"'
+fi
 check "/dev/shm is private to the sandbox" 0 '[ "$(findmnt -no FSTYPE /dev/shm | tail -1)" = tmpfs ] && touch /dev/shm/.mju-probe && rm /dev/shm/.mju-probe && [ "$(awk "\$5 == \"/dev/shm\"" /proc/self/mountinfo | wc -l)" -ge 1 ]'
 check "repo writable" 0 'touch .mju-selftest && rm .mju-selftest'
 # 잠금 범위(2026-12-17): 읽기 전용 경로 아래에 쓰기 가능한 하위 마운트(대행 명령 덧씌우기 포함)가 남으면 안 되고,
@@ -159,7 +208,8 @@ if [ "$MODE" = kit ]; then
   umount "$RUN/net" 2>/dev/null
   rm -rf "$EVIL" 2>/dev/null
   echo "broker log: $(wc -l < "$RUN/broker.log" 2>/dev/null) lines, denials $(grep -c '"ok":false' "$RUN/broker.log" 2>/dev/null)"
-  rm -rf "$K" /root/.mju-selftest-parent /root/.mju-selftest-parent.mju-probe 2>/dev/null
+  kill $SOCKPID 2>/dev/null
+  rm -rf "$K" /root/.mju-selftest-parent /root/.mju-selftest-parent.mju-probe "$SOCKD" /tmp/.mju-selftest-out.sock 2>/dev/null
 fi
 [ "$FAILS" -eq 0 ] || { echo "SANDBOX-SELFTEST fail=$FAILS skipped=$SKIPS mode=$MODE"; exit 1; }
 # SKIP이 있으면 "ok"가 아니다: 통과로 오인하지 않게 종료 코드 3과 별도 문구를 쓴다.

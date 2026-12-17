@@ -147,6 +147,21 @@ s=$(head -n 1 /run/mju/signer 2>/dev/null)
 if [ -n "$s" ] && [ -f "$s" ] && [ -x /opt/mju/netbin/code-sign ]; then mount --bind /opt/mju/netbin/code-sign "$s" 2>/dev/null || ov_fail code-sign; fi
 # 작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 붙이기 전의, 이제 읽기 전용인 마운트를 가리킨다).
 cd -- "$PWD" 2>/dev/null || cd /
+# 유닉스 소켓 가리기(2026-12-17 재검증 B1: 공유 /tmp에 바깥 Claude Code 제어 소켓 /tmp/cc-socks/<pid>.sock이 보이고 연결됐다).
+# 경로 소켓은 읽기 전용 마운트 위에서도 연결된다(쓰기 권한 검사가 소켓에는 읽기 전용 파일 시스템을 따지지 않는다). 그래서
+# (1) 바깥 서비스가 소켓을 두는 폴더(/tmp/cc-socks, /run/sandbox-telemetry)는 빈 읽기 전용 tmpfs로 덮어 나중에 생기는 소켓도
+# 가리고, (2) 그 밖에 지금 보이는 소켓 파일은 /dev/null을 덮어 연결할 수 없게 한다. 중개자 소켓(/run/mju/broker.sock)만 남긴다.
+# 추상 이름공간 소켓은 네트워크 이름공간별이라 오프라인 이름공간에서 바깥 것에 닿지 않는다. 명령마다 새 격리라 매번 다시 찾는다.
+# 못 가리면 실행하지 않는다(실패 닫힘).
+for d in /tmp/cc-socks /run/sandbox-telemetry; do
+  [ -d "$d" ] || continue
+  mount -t tmpfs -o ro,nosuid,nodev,noexec,mode=0755 tmpfs "$d" 2>/dev/null || { echo "MJU-SANDBOX: $d 가리기 실패" >&2; exit 125; }
+done
+keep=$(readlink -f /run/mju/broker.sock 2>/dev/null)
+while IFS= read -r -d "" s; do
+  [ "$s" = "$keep" ] && continue
+  mount --bind /dev/null "$s" 2>/dev/null || { echo "MJU-SANDBOX: 소켓 $s 가리기 실패" >&2; exit 125; }
+done < <( { find /tmp /var/tmp /run -maxdepth 4 -type s -print0; find /root /mnt /dev -maxdepth 3 -type s -print0; find /home -maxdepth 3 -path "*/node_modules" -prune -o -type s -print0; } 2>/dev/null )
 # /dev/shm은 바깥과 공유하지 않는다(격리마다 새 tmpfs). 못 붙이면 실행하지 않는다.
 if [ -d /dev/shm ]; then mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm 2>/dev/null || { echo "MJU-SANDBOX: /dev/shm 분리 실패" >&2; exit 125; }; fi
 c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
