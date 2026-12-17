@@ -439,6 +439,7 @@ export const ko = {
   "recommend.empty.description": "관련된 {board} 게시글이 등록되면 여기에 표시돼요.",
   "recommend.notIt": "이 물건 아니에요", "recommend.notItHint": "아닌 물건을 표시하면 이 글의 추천에서 빠지고, 추천 정확도를 높이는 데만 쓰여요.", "recommend.notItFailed": "표시하지 못했어요. 잠시 후 다시 시도해 주세요.",
   "return.confirm.owner": "물건을 돌려받았어요", "return.confirm.finder": "물건을 전해 줬어요", "return.confirm.done": "반환을 확인했어요.", "return.rating.question": "반환 과정은 어땠나요? (선택)", "return.rating.good": "좋았어요", "return.rating.okay": "보통이에요", "return.rating.bad": "아쉬웠어요", "return.error": "저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  "return.confirm.partnerDone": "상대방이 반환을 확인했어요.",
 
   // ---------- 채팅 ----------
   "chat.title": "채팅",
@@ -604,7 +605,7 @@ export const ko = {
   "thanks.publish": "프로필에 공개하기",
   "thanks.unpublish": "비공개로 바꾸기",
   "thanks.hide": "목록에서 숨기기",
-  "thanks.publishConfirm": "이 후기를 내 프로필에 공개할까요? 누구나 볼 수 있지만 보낸 분은 표시되지 않아요. 언제든 다시 비공개로 바꿀 수 있어요.",
+  "thanks.publishConfirm": "이 후기를 내 프로필에 공개할까요? 누구나 볼 수 있지만 보낸 분은 표시되지 않아요. 보낸 분도 동의했다면 이름 없이 감사 후기 모음에도 보여요. 언제든 다시 비공개로 바꿀 수 있어요.",
   "thanks.hideConfirm": "이 후기를 내 목록에서 숨길까요? 숨긴 후기는 다시 볼 수 없고, 공개 중이면 공개도 함께 내려가요. (보낸 분의 기록과 서비스 기록에서는 지워지지 않아요)",
   "thanks.personalBlocked": "연락처·학번처럼 보이는 내용이 있어 공개할 수 없어요",
   "thanks.personalBlockedError": "연락처·학번처럼 보이는 정보가 있어 공개할 수 없어요. 나만 보기로 보관돼요.",

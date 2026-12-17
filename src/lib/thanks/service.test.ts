@@ -184,7 +184,10 @@ describe("thank note collection (U-5)", () => {
   });
 
   it("lists notes both people agreed to, without names, holding back reported or personal ones", async () => {
-    const { listThankCollection } = await import("./service");
+    const { listThankCollection, THANK_COLLECTION_SINCE } = await import("./service");
+    const { PRIVACY_POLICY_REVISIONS } = await import("@/lib/policy/privacyPolicy");
+    // the receiver-side start is the day the privacy policy announced the collection
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.summary.includes("감사 후기 모음"))?.date).toBe(THANK_COLLECTION_SINCE);
     const at = new Date("2026-11-03T00:00:00Z");
     db.thankNote.findMany.mockResolvedValue([
       { id: 3, body: "고마워요", tags: [], publishedAt: at },
@@ -197,7 +200,8 @@ describe("thank note collection (U-5)", () => {
     expect(query.where).toEqual({
       hiddenAt: null,
       adminHiddenAt: null,
-      publishedAt: { not: null },
+      // only profile publishes made once the collection was announced
+      publishedAt: { gte: new Date(`${THANK_COLLECTION_SINCE}T00:00:00+09:00`) },
       senderPublicAt: { not: null },
       sender: { withdrawnAt: null },
       receiver: { withdrawnAt: null },

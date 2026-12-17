@@ -201,13 +201,22 @@ export async function setThankNoteSenderPublic(userId: number, noteId: number, o
 // The public collection: notes both people agreed to show, without sender,
 // receiver, post or room. Same holds as a profile (pending report, withdrawn
 // account, admin or receiver hidden), plus the personal-details check again.
+//
+// The receiver's side: a profile publish made on or after the day the
+// collection was announced (the 단계 5 privacy revision, KST). A note published
+// before that was published for the profile only, so it never shows here until
+// its receiver publishes it again (lib/policy/privacyPolicy.ts; set both dates
+// to the Production day at the release).
+export const THANK_COLLECTION_SINCE = "2026-12-17";
+const collectionSince = () => new Date(`${THANK_COLLECTION_SINCE}T00:00:00+09:00`);
+
 export type CollectedThankNote = { id: number; body: string; tags: ThankTag[]; publishedAt: Date };
 export async function listThankCollection(take = 30): Promise<CollectedThankNote[]> {
   const rows = await prisma.thankNote.findMany({
     where: {
       hiddenAt: null,
       adminHiddenAt: null,
-      publishedAt: { not: null },
+      publishedAt: { gte: collectionSince() },
       senderPublicAt: { not: null },
       sender: { withdrawnAt: null },
       receiver: { withdrawnAt: null },

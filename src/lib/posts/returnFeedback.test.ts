@@ -25,8 +25,8 @@ beforeEach(() => {
 
 describe("R-5·N-7 feedbackView", () => {
   it("shows each side its own role, rating and whether it may confirm", () => {
-    expect(feedbackView(row({ finderRating: "good" }), 2)).toEqual({ returnId: 5, role: "finder", canConfirm: true, confirmed: false, myRating: "good" });
-    expect(feedbackView(row({ finderRating: "good" }), 1)).toEqual({ returnId: 5, role: "owner", canConfirm: false, confirmed: false, myRating: null });
+    expect(feedbackView(row({ finderRating: "good" }), 2)).toEqual({ returnId: 5, role: "finder", canConfirm: true, confirmed: false, completedByMe: false, myRating: "good" });
+    expect(feedbackView(row({ finderRating: "good" }), 1)).toEqual({ returnId: 5, role: "owner", canConfirm: false, confirmed: false, completedByMe: true, myRating: null });
   });
 
   it("shows nothing to outsiders or for a revoked return, and ignores unknown stored ratings", () => {

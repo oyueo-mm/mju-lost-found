@@ -11,5 +11,7 @@ export type ReturnFeedbackView = {
   // the viewer is the partner (did not press 찾음 완료) and has not confirmed yet
   canConfirm: boolean;
   confirmed: boolean;
+  // the viewer pressed 찾음 완료 (so a confirmation came from the partner)
+  completedByMe: boolean;
   myRating: ReturnRating | null;
 };

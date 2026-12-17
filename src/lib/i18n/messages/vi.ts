@@ -420,6 +420,7 @@ export const vi: Dictionary = {
   "recommend.empty.description": "Khi có bài {board} liên quan được đăng, chúng sẽ hiện ở đây.",
   "recommend.notIt": "Không phải đồ của tôi", "recommend.notItHint": "Đánh dấu sẽ bỏ món đồ khỏi gợi ý của bài này và chỉ dùng để cải thiện độ chính xác của gợi ý.", "recommend.notItFailed": "Không lưu được. Vui lòng thử lại sau.",
   "return.confirm.owner": "Tôi đã nhận lại đồ", "return.confirm.finder": "Tôi đã trao lại đồ", "return.confirm.done": "Bạn đã xác nhận việc trả đồ.", "return.rating.question": "Việc trả đồ thế nào? (không bắt buộc)", "return.rating.good": "Tốt", "return.rating.okay": "Bình thường", "return.rating.bad": "Chưa tốt", "return.error": "Không lưu được. Vui lòng thử lại sau.",
+  "return.confirm.partnerDone": "Người kia đã xác nhận việc trả đồ.",
 
   "chat.title": "Trò chuyện",
   "chat.loadError": "Không tải được danh sách trò chuyện. Vui lòng thử lại sau.",
@@ -574,7 +575,7 @@ export const vi: Dictionary = {
   "thanks.publish": "Công khai trên trang cá nhân",
   "thanks.unpublish": "Chuyển sang riêng tư",
   "thanks.hide": "Ẩn khỏi danh sách",
-  "thanks.publishConfirm": "Công khai lời nhắn này trên trang cá nhân? Ai cũng đọc được nhưng không hiện người gửi. Bạn có thể chuyển lại riêng tư bất cứ lúc nào.",
+  "thanks.publishConfirm": "Công khai lời nhắn này trên trang cá nhân? Ai cũng đọc được nhưng không hiện người gửi. Nếu người gửi cũng đồng ý, lời nhắn cũng hiện trong bộ sưu tập thư cảm ơn, không kèm tên. Bạn có thể chuyển lại riêng tư bất cứ lúc nào.",
   "thanks.hideConfirm": "Ẩn lời nhắn này khỏi danh sách? Lời nhắn đã ẩn không hiện lại được, và nếu đang công khai cũng sẽ bị gỡ. (Không bị xóa khỏi hồ sơ của người gửi và của dịch vụ)",
   "thanks.personalBlocked": "Có nội dung giống thông tin liên lạc hoặc mã số — không thể công khai",
   "thanks.personalBlockedError": "Lời nhắn có vẻ chứa thông tin liên lạc hoặc mã số nên không thể công khai. Lời nhắn được giữ ở chế độ riêng tư.",

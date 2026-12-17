@@ -420,6 +420,7 @@ export const en: Dictionary = {
   "recommend.empty.description": "Related {board} posts will show up here once they are posted.",
   "recommend.notIt": "Not my item", "recommend.notItHint": "Marking an item removes it from this post's suggestions and is used only to improve suggestions.", "recommend.notItFailed": "Couldn't save that. Please try again shortly.",
   "return.confirm.owner": "I got my item back", "return.confirm.finder": "I handed the item over", "return.confirm.done": "You confirmed the return.", "return.rating.question": "How did the return go? (optional)", "return.rating.good": "Good", "return.rating.okay": "Okay", "return.rating.bad": "Could be better", "return.error": "Couldn't save that. Please try again shortly.",
+  "return.confirm.partnerDone": "The other person confirmed the return.",
 
   "chat.title": "Chat",
   "chat.loadError": "Could not load your chats. Please try again in a moment.",
@@ -576,7 +577,7 @@ export const en: Dictionary = {
   "thanks.publish": "Show on my profile",
   "thanks.unpublish": "Make private",
   "thanks.hide": "Hide from list",
-  "thanks.publishConfirm": "Show this note on your profile? Anyone can read it, but the sender is not shown. You can make it private again at any time.",
+  "thanks.publishConfirm": "Show this note on your profile? Anyone can read it, but the sender is not shown. If the sender also agreed, it also appears, without names, in the thank-you note collection. You can make it private again at any time.",
   "thanks.hideConfirm": "Hide this note from your list? Hidden notes cannot be shown again, and a public note is taken down too. (It is not deleted from the sender's or the service's records.)",
   "thanks.personalBlocked": "Looks like contact or ID details — can't be published",
   "thanks.personalBlockedError": "This note looks like it contains contact or ID details, so it can't be published. It stays private.",

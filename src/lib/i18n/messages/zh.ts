@@ -418,6 +418,7 @@ export const zh: Dictionary = {
   "recommend.empty.description": "当有相关的{board}帖子发布时，会显示在这里。",
   "recommend.notIt": "不是这件物品", "recommend.notItHint": "标记后，该物品会从本帖的推荐中移除，仅用于提高推荐准确度。", "recommend.notItFailed": "未能保存，请稍后再试。",
   "return.confirm.owner": "我已拿回物品", "return.confirm.finder": "我已交还物品", "return.confirm.done": "你已确认归还。", "return.rating.question": "归还过程如何？（可选）", "return.rating.good": "很好", "return.rating.okay": "一般", "return.rating.bad": "不太满意", "return.error": "未能保存，请稍后再试。",
+  "return.confirm.partnerDone": "对方已确认归还。",
 
   "chat.title": "聊天",
   "chat.loadError": "无法加载聊天列表，请稍后重试。",
@@ -571,7 +572,7 @@ export const zh: Dictionary = {
   "thanks.publish": "在主页公开",
   "thanks.unpublish": "设为不公开",
   "thanks.hide": "从列表隐藏",
-  "thanks.publishConfirm": "要在主页公开这条留言吗？任何人都能看到，但不会显示发件人。随时可以改回不公开。",
+  "thanks.publishConfirm": "要在主页公开这条留言吗？任何人都能看到，但不会显示发件人。如果发件人也同意，还会以匿名方式显示在感谢留言集中。随时可以改回不公开。",
   "thanks.hideConfirm": "要从列表中隐藏这条留言吗？隐藏后无法再次显示，若已公开也会一并撤下。（发件人和服务的记录中不会删除）",
   "thanks.personalBlocked": "含有类似联系方式或学号的内容，无法公开",
   "thanks.personalBlockedError": "这条留言看起来含有联系方式或学号等信息，无法公开，将以仅自己可见的方式保存。",

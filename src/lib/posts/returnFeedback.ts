@@ -27,6 +27,7 @@ export function feedbackView(row: ReturnRow, viewerId: number): ReturnFeedbackVi
     role,
     canConfirm: row.completedByUserId !== viewerId && row.confirmedAt === null,
     confirmed: row.confirmedAt !== null,
+    completedByMe: row.completedByUserId === viewerId,
     myRating: isReturnRating(rating) ? rating : null,
   };
 }

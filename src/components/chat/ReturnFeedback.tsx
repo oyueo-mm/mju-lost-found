@@ -40,7 +40,7 @@ export function ReturnFeedback({ feedback }: { feedback: ReturnFeedbackView }) {
           {t(feedback.role === "owner" ? "return.confirm.owner" : "return.confirm.finder")}
         </button>
       ) : (
-        confirmed && <p className="text-xs text-muted-foreground">{t("return.confirm.done")}</p>
+        confirmed && <p className="text-xs text-muted-foreground">{t(feedback.completedByMe ? "return.confirm.partnerDone" : "return.confirm.done")}</p>
       )}
       <div className="flex flex-col items-center gap-1.5">
         <span className="text-xs text-muted-foreground">{t("return.rating.question")}</span>
