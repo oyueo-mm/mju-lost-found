@@ -57,7 +57,7 @@ const isCampus = (campus: string): campus is Campus => (CAMPUSES as readonly str
 function contains(text: string, key: Key): boolean {
   if (!key.code) return text.includes(key.key);
   // 건물 코드는 앞뒤가 글자·숫자가 아닐 때만: S1 은 S10·S11001 안에서 맞지 않는다.
-  return new RegExp(`(^|[^A-Za-z0-9])${key.key}(?![0-9])`, "u").test(text);
+  return codePattern(key.key).test(text);
 }
 
 // 장소 글자를 그 캠퍼스의 건물 하나로 읽는다. 못 읽으면 null(직접 입력한 장소).
@@ -65,9 +65,14 @@ export function matchBuilding(campus: string, location: string | null | undefine
   if (!location || !isCampus(campus)) return null;
   const text = location.normalize("NFC").replace(/\s+/gu, " ").trim();
   if (!text) return null;
-  for (const key of KEYS[campus]) if (contains(text, key) || contains(text.replace(/\s/gu, ""), { ...key, key: key.key.replace(/\s/gu, "") })) return key.building;
+  // 띄어쓰기를 지운 비교("종합관대강당")는 이름에만 쓴다. 코드에 쓰면 "Y1 3층"이
+  // "Y13층"이 되어 다른 건물(Y13)로 읽힌다.
+  const compact = text.replace(/\s/gu, "");
+  for (const key of KEYS[campus]) if (contains(text, key) || (!key.code && compact.includes(key.key.replace(/\s/gu, "")))) return key.building;
   return null;
 }
+
+const codePattern = (code: string) => new RegExp(`(^|[^A-Za-z0-9])${code}(?![0-9])`, "u");
 
 // 추천 건물을 눌렀을 때의 장소 글자. 입력 안에 그 건물의 이름·부름말이 있으면
 // 그 부분만 공식 이름으로 바꾸고 나머지(층·호실)는 둔다. 없으면(입력 중인 조각
@@ -75,8 +80,11 @@ export function matchBuilding(campus: string, location: string | null | undefine
 export function withBuilding(typed: string, building: string): string {
   const text = typed.normalize("NFC").trim();
   for (const campus of CAMPUSES) {
-    const key = KEYS[campus].find((k) => k.building === building && !k.code && text.includes(k.key));
-    if (key) return text.replace(key.key, building).replace(/\s+/gu, " ").trim();
+    const key = KEYS[campus].find((k) => k.building === building && contains(text, k));
+    if (!key) continue;
+    // 코드("S1 3층")도 그 자리만 바꾼다. 앞 글자(공백 등)는 그대로 둔다.
+    const replaced = key.code ? text.replace(codePattern(key.key), (_m, before: string) => `${before}${building}`) : text.replace(key.key, building);
+    return replaced.replace(/\s+/gu, " ").trim();
   }
   return building;
 }

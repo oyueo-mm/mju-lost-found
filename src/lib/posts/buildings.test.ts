@@ -57,3 +57,18 @@ describe("N-3 withBuilding", () => {
     expect(suggestBuildings("인문캠퍼스", "종합관(S1) 3층")).toEqual([]);
   });
 });
+
+describe("N-3 #125 review regressions", () => {
+  it("does not join a code with the floor number that follows it", () => {
+    expect(matchBuilding("자연캠퍼스", "Y1 3층")).toBe("학생회관(Y1)");
+    expect(matchBuilding("자연캠퍼스", "Y2 3층")).toBe("창조예술관(Y2)");
+    expect(matchBuilding("인문캠퍼스", "S1 3층")).toBe("종합관(S1)");
+    expect(suggestBuildings("자연캠퍼스", "Y1 3층")[0]).toBe("학생회관(Y1)");
+  });
+
+  it("keeps the floor when a typed building code is replaced", () => {
+    expect(withBuilding("S1 3층", "종합관(S1)")).toBe("종합관(S1) 3층");
+    expect(withBuilding("Y19 302호", "제3공학관(Y19)")).toBe("제3공학관(Y19) 302호");
+    expect(withBuilding("1층 S10 로비", "MCC관(S10)")).toBe("1층 MCC관(S10) 로비");
+  });
+});
