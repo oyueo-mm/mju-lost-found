@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "AUTOMERGE-EXPAND",
   "goal": "검증을 통과한 PR이 위험도만으로 소유자 병합에 걸리지 않게 자동 병합 범위를 넓힌다. 소유자 병합은 병합 정책 자체·권한 확대·보안 정책 완화·비가역 데이터 변경·비용·Production만 남기고, 자동화가 자신의 검증·승인 조건을 바꿔 우회하지 못하게 보호한다. pull_request_target startup_failure를 함께 해결한다.",
-  "status": "review",
+  "status": "done",
   "priority": "P1",
   "risk": "high",
   "thread": "PR 자동 병합 범위 확대",
@@ -54,23 +54,14 @@
   },
   "approvals": [],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "병합 정책 자체 변경이라 소유자 병합(독립 검증 뒤). PR #80을 포함하므로 함께 병합 처리됨"
+    "state": "merged",
+    "blocked_by": null
   },
   "deploy": { "target": "none", "state": "not_applicable", "blocked_by": null },
-  "wait": {
-    "kind": "user_action",
-    "detail": "병합 뒤 소유자 1회 설정(AUTO-MERGE.md 9-7장)",
-    "action": "PR 병합 → 소유자 PC에서 node .github/tools/setup/automerge-setup.mjs --apply (GitHub App 생성·설치 2회 클릭, environment automerge, MJU_AUTOMERGE=on)"
-  },
-  "checkpoint": "구현·테스트·문서 완료. 전체 품질 게이트·PR 생성·독립 검증 요청 단계",
-  "remaining": [
-    "high 심층 독립 검증(MJU-FIND-VERIFY)",
-    "소유자 병합과 1회 설정",
-    "설정 뒤 첫 자동 병합 실행 결과(#77·#71) 확인, merge-test 실제 동작 실측",
-    "#77 auto-merge 정체 원인은 미확정(같은 조건의 #70·#72·#76·#79는 정상 병합)"
-  ],
-  "next_steps": ["독립 검증 결과 반영", "설정 뒤 실행기 요약으로 #71·#75·#77·#78 진행 확인"],
+  "wait": null,
+  "checkpoint": "완료: PR #81 병합(2026-12-16 09:16Z, #80 포함), 소유자 1회 설정(MJU_AUTOMERGE=on) 뒤 병합 실행기가 #49·#77·#71·#75·#78 등과 이후 #101~#104를 GitHub App(mju-find-automerge)으로 병합, 보완 #82·#83 병합. 2026-12-16 ops-brief로 발견해 상태만 실제와 맞춤",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     {
       "what": "pull_request_target을 쓰지 않고 pull_request(PR events, 권한 없음)·CI의 workflow_run으로 merge-guard를 깨움",
@@ -106,5 +97,5 @@
     }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-16T07:38:00Z"
+  "updated_at": "2026-12-16T20:10:00Z"
 }

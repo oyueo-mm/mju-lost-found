@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "S3-DATA",
   "goal": "관리자 분석 센터(S3-ADMIN)가 쓸 데이터 계층: 화면→화면 이동 집계와 등록 퍼널 단계 간 이탈 조회(PR A), 검색어·0건 결과(미충족 수요) 집계(PR B, 개인정보 최소 수집·보관 기간·표시 임계값 문서화). 기존 flow·inflow·landing·postFunnel과 중복하지 않고 관리자 page.tsx는 바꾸지 않는다. 운영 DB 변경 없음.",
-  "status": "review",
+  "status": "done",
   "priority": "P1",
   "risk": "high",
   "thread": "검색어 통계 개인정보 보호 보완(구 스레드 '검색어와 행동 경로 분석 데이터'에서 인계, 2026-12-11)",
@@ -53,16 +53,12 @@
     { "item": "PR B 병합(high: 개인정보 경로·보유기간 정리 변경)", "state": "pending" },
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "waiting", "blocked_by": "PR B 심층 독립 검증 후 소유자 병합" },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "병합 뒤 자동 Preview" },
+  "merge": { "state": "merged", "blocked_by": null },
+  "deploy": { "target": "preview", "state": "deployed" },
   "wait": null,
-  "checkpoint": "PR A 병합(9136009, 2026-12-11). PR B(#34) 허용 어휘 방식으로 재설계·테스트 완료",
-  "remaining": [
-    "PR B(#34): 재설계 범위 독립 재검증(MJU-FIND-VERIFY), 소유자 병합",
-    "병합 뒤 S3-ADMIN에 loadSearchDemand 반환 형태(search-demand.md 4장) 전달",
-    "Production 릴리스 때 처리방침 개정 시행일을 실제 반영일로 맞춤"
-  ],
-  "next_steps": ["verify.sh --skip-install", "PR B 생성·구독"],
+  "checkpoint": "완료: PR A 병합(9136009, 2026-12-11), PR B(#34) 병합(2026-12-12), 이후 자동 Preview에 포함. 관리자 화면 연결은 S4-ADMIN-DASH가 이어받음. 2026-12-16 ops-brief(task-done-unrecorded)로 발견해 상태만 실제와 맞춤. 처리방침 시행일 맞춤은 Production 릴리스 절차(service-copy 규칙)에서 처리",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     { "what": "화면 이동은 새 테이블 없이 MetricDaily 고정 이름 카운터(visit.step.<from>.<to>)로", "why": "마이그레이션 불필요, 기존 배치 쓰기 재사용(추가 DB 쓰기·CPU 없음), 개인별 경로 비저장 원칙 유지" },
     { "what": "이전 화면은 탭별 sessionStorage로 판단", "why": "localStorage 공유 시 나란히 연 두 탭이 서로의 이동으로 섞임" },
@@ -80,5 +76,5 @@
     { "what": "처리방침 5항 개정(notice), 직전판 23498c4 보관, 회원별 알림은 감사 후기용 유지", "why": "기존 이용 통계 목적 안의 익명 합계. 알림 본문·시행일이 이미 보낸 알림과 어긋나지 않게" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-11T16:27:00Z"
+  "updated_at": "2026-12-16T20:10:00Z"
 }

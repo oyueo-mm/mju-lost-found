@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "VERCEL-TOKEN-DASHBOARD",
   "goal": "vercel login(OAuth)으로 토큰을 만들 수 없는 문제(HTTP 403 Cannot create tokens for this app) 해결: 소유자가 대시보드에서 만든 프로젝트 한정 토큰을 숨김 입력으로 받아 범위를 증명한 뒤 preview 시크릿으로 등록하고, 이미 적용된 GitHub 설정은 다시 적용하지 않고 Preview 단계만 재개한다. Production 변경 없음.",
-  "status": "review",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "Vercel 토큰 발급 오류 해결",
@@ -41,27 +41,17 @@
   },
   "approvals": [],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "verification-missing: 독립 심층 검증(high), 이후 소유자 병합"
+    "state": "merged",
+    "blocked_by": null
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
-  "wait": {
-    "kind": "user_action",
-    "detail": "PR 병합 뒤 대시보드에서 프로젝트 한정 토큰 발급, resume-preview 실행",
-    "action": "node .github/tools/setup/delivery-setup.mjs resume-preview"
-  },
-  "checkpoint": "도구 변경·테스트 완료, 독립 검증 전",
-  "remaining": [
-    "독립 검증",
-    "소유자 병합·재개 실행",
-    "첫 Preview에서 vercel deploy·curl 확정"
-  ],
-  "next_steps": [
-    "PR 생성·검증 기록"
-  ],
+  "wait": null,
+  "checkpoint": "완료: PR #15 병합(2026-12-10), 소유자가 프로젝트 한정 토큰(90일)으로 시크릿 등록, 첫 Preview는 PR #19 뒤 성공(run 48556456427, handover 6장). 2026-12-16 ops-brief(task-stale)로 발견해 상태만 실제와 맞춤. 토큰 만료(발급 2026-12-12 Preview 분리판, 90일) 전 재발급은 소유자 일정",
+  "remaining": [],
+  "next_steps": [],
   "decisions": [
     {
       "what": "CLI 자격 토큰 생성 경로 제거, 대시보드 발급 토큰을 숨김 입력",
@@ -81,5 +71,5 @@
     "manual_interventions": 0,
     "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
   },
-  "updated_at": "2026-12-08T09:00:00Z"
+  "updated_at": "2026-12-16T20:10:00Z"
 }

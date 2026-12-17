@@ -1,0 +1,67 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "CLOUD-ONLY",
+  "goal": "소유자 PC가 꺼져 있어도 코드 수정부터 독립 검증·병합·Preview까지 이어지는 클라우드 단독 개발·운영으로 전환한다. 기존 하네스(task-state, merge-watch, bootstrap, mju-run, 병합 실행기)를 재사용하고, PC 의존 목록·대체 경로·소유자 경계를 docs/operations/CLOUD-ONLY.md에 실측 근거와 함께 둔다. Production·운영 DB·시크릿·권한 확대·유료 도입은 하지 않는다.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "medium",
+  "thread": "PC 없이 도는 클라우드 개발 환경 구축",
+  "branch": "claude/project-thread-dbgkrq",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/context/ops-brief.mjs",
+      "scripts/context/opsBrief.test.ts",
+      "docs/operations/CLOUD-ONLY.md",
+      "docs/operations/README.md",
+      "docs/CLOUD_DEVELOPMENT.md",
+      "docs/ROADMAP.md",
+      "docs/operations/handover.md",
+      "docs/tasks/CLOUD-ONLY.json",
+      "docs/tasks/PERMISSIONS-1.json",
+      "docs/tasks/PREVIEW-ISOLATION.json",
+      "docs/tasks/S3-DATA.json",
+      "docs/tasks/VERCEL-TOKEN-DASHBOARD.json",
+      "docs/tasks/AUTOMERGE-EXPAND.json"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "권한·자동화·보안 경계 설계라 코디네이터가 지정",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "npx vitest run scripts/context (ops-brief 분류 순수 함수 + task-state)", "result": "pass" },
+    { "name": "node scripts/context/ops-brief.mjs 실제 GitHub 조회(작업 기록 정체 5건·소유자 병합 PR 3건·정책 설치본 뒤처짐 감지)", "result": "pass" },
+    { "name": "node scripts/context/task-state.mjs check", "result": "pass" }
+  ],
+  "verification": { "scope": "ops-brief 분류 규칙·문서의 실측 근거·작업 기록 상태 정정(승인 항목 불변) 대상 SHA 독립 검증(medium)", "status": "pending" },
+  "approvals": [
+    { "item": "클라우드 환경 Setup script를 vercel 81eee58 로더로 교체(update_environment 승인 창)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "PR 생성·CI·독립 검증" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "checkpoint": "PC 의존 조사 완료, ops-brief 구현·테스트, 정체 작업 기록 5건 정정, CLOUD-ONLY.md 작성. 클라우드 단독 전 과정은 #101~#104 병합·Preview(run 49888134983)로 실측 근거 확보",
+  "remaining": [
+    "PR 생성·독립 검증·병합",
+    "병합 뒤 총괄 하트비트 예약 작업(ops-brief) 제안",
+    "Setup script 교체 승인(소유자) 뒤 새 세션 MJU-INIT guard 해시 확인",
+    "Preview 로그인 없는 화면 확인을 Actions로 옮기는 워크플로(소유자 병합 PR, CLOUD-ONLY.md 5장)",
+    "클라우드 백업 활성화 여부 소유자 결정(CLOUD-ONLY.md 6·8장)"
+  ],
+  "next_steps": ["PR 구독, CI 실패만 ci-digest", "코디네이터에 독립 검증 배정 요청"],
+  "decisions": [
+    { "what": "Setup script는 고정 커밋·SHA256을 유지하고, 갱신은 에이전트의 update_environment 제안 + 소유자 승인 1회로 바꾼다", "why": "vercel 끝 자동 추종은 병합 경로 하나가 컨테이너 root 실행이 되는 승인 경계 변경이다. 붙여 넣기 수작업만 없앤다" },
+    { "what": "정체 감지는 새 시스템이 아니라 기존 판독기를 묶은 읽기 전용 도구(scripts/context/ops-brief.mjs)로 만들고, 실행 주기는 Claude 예약 작업으로 둔다", "why": "이 저장소의 GitHub schedule은 늦거나 빠진다(AUTO-MERGE 실측). 병합은 이미 Actions 실행기라 YachtLab식 병합 재무장 예약 쌍은 필요 없다" },
+    { "what": "Preview 하루 상한은 Actions 변수를 읽지 않고 배포 기록 수로 판단(MJU_PREVIEW_CAP으로 알려 줄 수 있음)", "why": "저장소 Actions 변수 읽기는 auto 분류기가 거부한다(실측). 실행 수가 아니라 GitHub preview deployments 수가 auto-preview 판정과 같은 기준" },
+    { "what": "끝난 작업 기록은 상태·wait·remaining만 정정하고 approvals는 건드리지 않는다", "why": "승인 기록 변경은 소유자 병합 사유(merge-guard). 사실 정정과 승인 판단을 분리" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
+  "updated_at": "2026-12-16T20:10:00Z"
+}

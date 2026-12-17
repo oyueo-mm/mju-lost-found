@@ -142,6 +142,8 @@ Vercel의 DB 변수는 Sensitive라 `vercel env pull`로 값을 가져올 수 �
 
 ## 7. 로컬 PC 의존이 남는 곳
 
+2026-12-16 현황과 대체 경로·PC를 꺼도 되는 조건은 [operations/CLOUD-ONLY.md](operations/CLOUD-ONLY.md)가 최신이다. 아래는 2026-12-07 조사 당시 목록이다.
+
 - 노트북 예약 백업(클라우드 백업 활성화 전까지 유일한 자동 백업).
 - `.env.operations-production`을 쓰는 승인 실행기 작업(마이그레이션 적용 등). Actions 전환 범위 밖이며, 마이그레이션 자동화는 별도 설계·승인 후 진행한다([CI_CD.md](CI_CD.md) 6장).
 - Playwright 브라우저 회귀(Python 스크립트 포함): Linux에서 실행 가능하나 브라우저 설치와 Preview 보호 우회 키가 필요하다. 필요할 때 Actions 작업으로 옮긴다.

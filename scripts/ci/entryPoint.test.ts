@@ -27,4 +27,12 @@ describe("tool entry points", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^risk=low$/m);
   });
+  it("pr-risk --pr does not deadlock on a circular import (exit 13, unsettled top-level await)", () => {
+    // github-read.mjs → merge-readiness.mjs → pr-risk.mjs: importing github-read from pr-risk's own top-level await
+    // never settled, so `--pr` printed nothing (2026-12-16). Without `gh` on PATH the run must fail normally instead.
+    const root = join(import.meta.dirname, "..", "..");
+    const r = spawnSync(process.execPath, ["scripts/ci/pr-risk.mjs", "--pr", "1", "--repo", "example/example"], { cwd: root, encoding: "utf8", timeout: 30_000, env: { ...process.env, PATH: "", Path: "" } });
+    expect(r.status).not.toBe(13);
+    expect(r.stderr).not.toMatch(/unsettled top-level await/i);
+  });
 });
