@@ -86,6 +86,78 @@ describe("N-7 satisfactionReportOf", () => {
     expect(report.bySide.every((r) => r.counts === null)).toBe(true);
     expect(report.byCategory.find((r) => r.bucket === "노트북")).toEqual({ bucket: "노트북", n: null, counts: null });
   });
+
+  // Reproduction from the re-review of 5c6e306: "등록 당일" 12 - "휴대폰" 10 in
+  // another table gave the 2 hidden 노트북 answers.
+  it("cross-table: a shown cell minus another table's shown cells inside it cannot leave 1..4 answers", () => {
+    const phones = Array.from({ length: 10 }, (_, i) => point({ duration: "same_day", category: "휴대폰", rating: i < 7 ? "good" : "okay" }));
+    const laptops = Array.from({ length: 2 }, () => point({ duration: "same_day", category: "노트북", rating: "bad" }));
+    const wallets = Array.from({ length: 6 }, () => point({ duration: "d4_7", category: "지갑" }));
+    const report = satisfactionReportOf([...phones, ...laptops, ...wallets]);
+    const sameDay = report.byDuration.find((r) => r.bucket === "same_day");
+    const phone = report.byCategory.find((r) => r.bucket === "휴대폰");
+    // not both shown: one of the two tables is hidden whole
+    expect(sameDay?.counts !== null && phone?.counts !== null).toBe(false);
+    expect(report.byCategory.every((r) => r.n === null) || report.byDuration.every((r) => r.n === null)).toBe(true);
+  });
+
+  // Property test against an independent brute-force reader: for every pair
+  // of tables, every known group of one and every union of known groups of
+  // the other that lies inside it, the remainder is 0 or at least MIN_ROW.
+  it("cross-table property: random data never lets a reader isolate 1..4 answers with one table pair", () => {
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+    const pick = <T,>(xs: readonly T[]) => xs[rnd(xs.length)];
+    for (let run = 0; run < 150; run++) {
+      const pts = Array.from({ length: 3 + rnd(60) }, () =>
+        point({
+          side: pick(["owner", "finder"] as const),
+          rating: pick(["good", "okay", "bad"] as const),
+          duration: pick(["same_day", "d1_3", "d4_7", "d8_plus"] as const),
+          category: pick(["지갑", "휴대폰", "노트북", "우산", "카드"]),
+          route: pick(["institution", "person"] as const),
+          viaRecommendation: rnd(3) === 0,
+          revisit: pick(["yes", "no", "pending"] as const),
+        }),
+      );
+      const report = satisfactionReportOf(pts);
+      const keys: [keyof typeof report, (p: SatisfactionPoint) => string][] = [
+        ["bySide", (p) => p.side],
+        ["byDuration", (p) => p.duration],
+        ["byCategory", (p) => p.category],
+        ["byRoute", (p) => p.route],
+        ["byRecommendation", (p) => (p.viaRecommendation ? "yes" : "no")],
+        ["byRevisit", (p) => p.revisit],
+      ];
+      // what a reader can know per table, rebuilt from the report alone plus the points
+      const known = keys.map(([name, key]) => {
+        const rows = report[name] as { bucket: string; n: number | null }[];
+        const shown = rows.filter((r) => r.n !== null).map((r) => pts.flatMap((p, i) => (key(p) === r.bucket ? [i] : [])));
+        const rest = pts.flatMap((p, i) => (rows.some((r) => r.n === null && r.bucket === key(p)) ? [i] : []));
+        return rest.length ? [...shown, rest] : shown;
+      });
+      for (let a = 0; a < known.length; a++)
+        for (let b = 0; b < known.length; b++) {
+          if (a === b) continue;
+          for (const g of known[a]) {
+            const inside = known[b].filter((h) => h.every((i) => g.includes(i)));
+            for (let mask = 1; mask < 1 << inside.length; mask++) {
+              const sub = inside.filter((_, j) => mask & (1 << j)).reduce((s, h) => s + h.length, 0);
+              const left = g.length - sub;
+              expect(left === 0 || left >= SATISFACTION_MIN_ROW).toBe(true);
+            }
+          }
+        }
+      // and the within-table guarantee still holds (under MIN_ROW answers in
+      // all, every cell of every table is hidden: nothing to subtract from)
+      for (const [name] of keys) {
+        const shown = (report[name] as { n: number | null }[]).reduce((s, r) => s + (r.n ?? 0), 0);
+        const hiddenTotal = pts.length - shown;
+        if (pts.length < SATISFACTION_MIN_ROW) expect(shown).toBe(0);
+        else expect(hiddenTotal === 0 || hiddenTotal >= SATISFACTION_MIN_ROW).toBe(true);
+      }
+    }
+  });
 });
 
 describe("N-7 loadSatisfactionPoints", () => {

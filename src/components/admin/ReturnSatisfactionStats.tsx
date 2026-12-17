@@ -17,6 +17,14 @@ const pct = (n: number, total: number) => `${Math.round((n / total) * 100)}%`;
 
 function Table({ title, rows, kind }: { title: string; rows: SatisfactionRow[]; kind?: keyof typeof LABELS }) {
   if (rows.length === 0) return null;
+  if (rows.every((r) => r.counts === null)) {
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <h4 className="text-xs font-semibold text-foreground">{title}</h4>
+        <p className="text-xs text-muted-foreground">표본 부족: 응답이 적어 이 표는 숨겼습니다</p>
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h4 className="text-xs font-semibold text-foreground">{title}</h4>
@@ -65,7 +73,8 @@ export function ReturnSatisfactionStats({ report }: { report: SatisfactionReport
         description={
           <p>
             반환 기록과 연결하는 데 따로 동의한 만족도만 셉니다(전체 {report.total}건, 기간과 관계없이 지금까지). 사람·게시글 단위 목록은 없고, 응답이{" "}
-            {SATISFACTION_MIN_ROW}건 미만인 칸과, 다른 표와 비교해 그 칸이 계산되지 않도록 함께 가린 칸은 응답 수까지 숨깁니다. 재방문은 반환 다음 날부터{" "}
+            {SATISFACTION_MIN_ROW}건 미만인 칸과, 같은 표의 합계나 두 표를 맞대어 빼서 {SATISFACTION_MIN_ROW}건 미만의 답이 계산되지 않도록 함께
+            가린 칸·표는 응답 수까지 숨깁니다. 세 개 이상의 표를 조합한 추정까지 막지는 못하니 가린 값을 추정하지 마세요. 재방문은 반환 다음 날부터{" "}
             {REVISIT_DAYS}일 안에 로그인 상태로 이용했는지를 가명 표식으로 확인합니다. 추천 이용 여부는 추천 카드에서 채팅을 열었는지를 기록한 값이라 참고용입니다.
           </p>
         }

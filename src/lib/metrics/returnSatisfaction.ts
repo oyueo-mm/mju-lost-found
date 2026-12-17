@@ -10,8 +10,11 @@ import { activityActor } from "./record";
 //  - 출력에는 사용자·게시글·반환·채팅방 식별자가 없다. 재방문은 기존 가명 표식
 //    (ActivityDay.actor = 계정 번호의 HMAC, metrics/record.ts)으로만 확인한다.
 //    가명처리일 뿐 익명은 아니다: 키(AUTH_SECRET)를 가진 운영자는 되돌릴 수 있다.
-//  - 응답이 MIN_ROW건 미만인 칸은 숫자를 보이지 않고, 다른 표와의 차이로 풀리지
+//  - 응답이 MIN_ROW건 미만인 칸은 숫자를 보이지 않고, 같은 표의 합계 차이로 풀리지
 //    않게 2차로도 가린다(suppressedBuckets, R-2 반환 경로와 같은 기준 5건).
+//    두 표 사이 부분집합 차감(예: "등록 당일" − "휴대폰")은 crossTableLeak 감사가
+//    막는다(새면 뒤쪽 표를 통째로 가림). 세 표 이상의 조합까지는 보장하지 않으므로
+//    열람을 stats.operations로 제한하고 처리방침도 그 범위만 약속한다.
 //  - 화면은 관리자 운영 통계 권한(stats.operations)으로만 연다.
 
 export const SATISFACTION_MIN_ROW = 5;
@@ -75,32 +78,83 @@ export function suppressedBuckets(sizes: ReadonlyMap<string, number>): Set<strin
   return hidden;
 }
 
-function rows(points: SatisfactionPoint[], key: (p: SatisfactionPoint) => string, order?: readonly string[]): SatisfactionRow[] {
-  const groups = new Map<string, SatisfactionPoint[]>();
-  for (const p of points) groups.set(key(p), [...(groups.get(key(p)) ?? []), p]);
-  const hidden = suppressedBuckets(new Map([...groups].map(([b, g]) => [b, g.length])));
+// The report's tables, in display order. When the cross-table audit has to
+// hide a whole table, it hides the later one of the pair.
+const TABLES = [
+  { name: "bySide", key: (p: SatisfactionPoint) => p.side, order: ["owner", "finder"] },
+  { name: "byDuration", key: (p: SatisfactionPoint) => p.duration, order: ["same_day", "d1_3", "d4_7", "d8_plus"] },
+  { name: "byCategory", key: (p: SatisfactionPoint) => p.category, order: undefined },
+  { name: "byRoute", key: (p: SatisfactionPoint) => p.route, order: ["institution", "person"] },
+  { name: "byRecommendation", key: (p: SatisfactionPoint) => (p.viaRecommendation ? "yes" : "no"), order: ["yes", "no"] },
+  { name: "byRevisit", key: (p: SatisfactionPoint) => p.revisit, order: ["yes", "no", "pending"] },
+] as const;
+type TableName = (typeof TABLES)[number]["name"];
+
+// One table's cells as sets of answer indexes, with its suppression.
+export type AuditTable = { groups: Map<string, Set<number>>; hidden: Set<string>; whole: boolean };
+
+// The groups whose rating distribution a reader can work out from one table:
+// each shown cell, and the hidden cells taken together (= overall - shown).
+// A wholly hidden table gives only "everything", which tells nothing new.
+export function knownGroups(t: AuditTable, total: number): Set<number>[] {
+  if (t.whole) return [new Set(Array.from({ length: total }, (_, i) => i))];
+  const shown = [...t.groups].filter(([b]) => !t.hidden.has(b)).map(([, g]) => g);
+  const rest = new Set([...t.groups].filter(([b]) => t.hidden.has(b)).flatMap(([, g]) => [...g]));
+  return rest.size ? [...shown, rest] : shown;
+}
+
+const isSubset = (a: Set<number>, b: Set<number>) => a.size <= b.size && [...a].every((x) => b.has(x));
+
+// Cross-table differencing (review of 5c6e306): a known group of table A minus
+// the known groups of table B that lie wholly inside it is again a known
+// distribution -- e.g. "등록 당일" 12 - "휴대폰" 10 = the 2 hidden 노트북.
+// B's groups are disjoint, so subtracting all of those inside g leaves the
+// smallest remainder; any smaller selection leaves at least MIN_ROW more.
+// Returns the first leaking pair, or null.
+export function crossTableLeak(tables: AuditTable[], total: number): [number, number] | null {
+  for (let a = 0; a < tables.length; a++) {
+    for (let b = 0; b < tables.length; b++) {
+      if (a === b) continue;
+      const inner = knownGroups(tables[b], total);
+      for (const g of knownGroups(tables[a], total)) {
+        const covered = inner.filter((h) => isSubset(h, g)).reduce((s, h) => s + h.size, 0);
+        const left = g.size - covered;
+        if (left > 0 && left < SATISFACTION_MIN_ROW) return [a, b];
+      }
+    }
+  }
+  return null;
+}
+
+function rowsOf(points: SatisfactionPoint[], t: AuditTable, order: readonly string[] | undefined): SatisfactionRow[] {
+  const isHidden = (b: string) => t.whole || t.hidden.has(b);
+  const size = (b: string) => t.groups.get(b)!.size;
   // Hidden category names sort last and alphabetically, so their order does not hint at their size.
   const buckets = order
-    ? order.filter((b) => groups.has(b))
-    : [...groups.keys()].sort((a, b) => Number(hidden.has(a)) - Number(hidden.has(b)) || (hidden.has(a) ? 0 : groups.get(b)!.length - groups.get(a)!.length) || a.localeCompare(b));
+    ? order.filter((b) => t.groups.has(b))
+    : [...t.groups.keys()].sort((a, b) => Number(isHidden(a)) - Number(isHidden(b)) || (isHidden(a) ? 0 : size(b) - size(a)) || a.localeCompare(b));
   return buckets.map((bucket) => {
-    const g = groups.get(bucket)!;
-    if (hidden.has(bucket)) return { bucket, n: null, counts: null };
+    if (isHidden(bucket)) return { bucket, n: null, counts: null };
+    const g = [...t.groups.get(bucket)!].map((i) => points[i]);
     const counts = Object.fromEntries(RETURN_RATINGS.map((r) => [r, g.filter((p) => p.rating === r).length])) as Record<ReturnRating, number>;
     return { bucket, n: g.length, counts };
   });
 }
 
 export function satisfactionReportOf(points: SatisfactionPoint[]): SatisfactionReport {
-  return {
-    total: points.length,
-    bySide: rows(points, (p) => p.side, ["owner", "finder"]),
-    byDuration: rows(points, (p) => p.duration, ["same_day", "d1_3", "d4_7", "d8_plus"]),
-    byCategory: rows(points, (p) => p.category),
-    byRoute: rows(points, (p) => p.route, ["institution", "person"]),
-    byRecommendation: rows(points, (p) => (p.viaRecommendation ? "yes" : "no"), ["yes", "no"]),
-    byRevisit: rows(points, (p) => p.revisit, ["yes", "no", "pending"]),
-  };
+  const tables: AuditTable[] = TABLES.map(({ key }) => {
+    const groups = new Map<string, Set<number>>();
+    points.forEach((p, i) => groups.set(key(p), (groups.get(key(p)) ?? new Set()).add(i)));
+    const hidden = suppressedBuckets(new Map([...groups].map(([b, g]) => [b, g.size])));
+    return { groups, hidden, whole: false };
+  });
+  // Until no pair of tables leaks, hide the later table of a leaking pair
+  // whole ("표본 부족"). Ends: each round hides one more table.
+  for (let leak = crossTableLeak(tables, points.length); leak; leak = crossTableLeak(tables, points.length)) {
+    tables[Math.max(...leak)].whole = true;
+  }
+  const out = Object.fromEntries(TABLES.map(({ name, order }, i) => [name, rowsOf(points, tables[i], order)])) as Record<TableName, SatisfactionRow[]>;
+  return { total: points.length, ...out };
 }
 
 const kstDay = (at: Date) => new Date(at.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
