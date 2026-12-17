@@ -201,3 +201,14 @@ describe("PostForm 연속 등록", () => {
     expect(campusButton(markup, "인문캠퍼스")).toBe("true");
   });
 });
+
+describe("N-2 quick details", () => {
+  it("shows the detail chips on the lost form only, with pressed state read from the description", () => {
+    const lost = render(editValues(null, null));
+    expect(lost).toContain("data-detail-chips");
+    const withLine = render({ ...editValues(null, null), description: "학생회관\n색상: 검정" });
+    expect(withLine).toMatch(/aria-pressed="true"[^>]*>검정</);
+    const found = renderToStaticMarkup(<I18nProvider locale="ko" messages={ko}><PostForm type="found" /></I18nProvider>);
+    expect(found).not.toContain("data-detail-chips");
+  });
+});

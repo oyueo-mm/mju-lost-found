@@ -33,6 +33,7 @@ import {
 import { PostImageManager } from "./PostImageManager";
 import { ChevronRightIcon } from "@/components/icons";
 import { CategoryPicker } from "./CategoryPicker";
+import { DetailChips } from "./DetailChips";
 import { categoryBodyFields, initialCategoryState, type CategoryFormValue } from "./categoryFormState";
 import { Button } from "@/components/ui/Button";
 import { PostAsSelector } from "@/components/organization/PostAsSelector";
@@ -1114,6 +1115,19 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
           description={descriptionText}
           disabled={fieldsLocked}
         />
+
+        {type === "lost" && (
+          <DetailChips
+            categoryCode={categoryValue.categoryCode}
+            description={descriptionText}
+            maxLength={POST_DESCRIPTION_MAX_LENGTH}
+            disabled={fieldsLocked}
+            onChange={(next) => {
+              setFieldValue("description", next);
+              setDescriptionText(next);
+            }}
+          />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5 text-sm">
