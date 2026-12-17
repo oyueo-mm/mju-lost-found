@@ -17,7 +17,7 @@
 // 오류가 나면 아무 판정도 내지 않는다(규칙과 모드가 그대로 적용). 출력에 명령의 비밀값을 싣지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, existsSync, statSync, lstatSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { realpathSync, existsSync, statSync, lstatSync, readlinkSync, readdirSync, readFileSync, accessSync, constants as fsConstants, mkdirSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import nodePath, { posix } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -516,6 +516,8 @@ function classifyGlobWrite(target, cwd) {
       const r = classifyWriteTarget(p, cwd, true);
       if (r.decision === "deny" || r.decision === "ask") return D(r.decision, `${r.reason} (와일드카드가 ${h} 를 가리킴)`);
     }
+    // 보호 경로의 조상(`rm -rf pris*`, 저장소 루트의 `rm -rf *`)도 확인한다(#96 독립 재검증 비차단: `prisma/*`는 ask인데 조상은 무판정이었다).
+    if (isAncestorOfProtected(nativePath(real))) return D("ask", `보호 경로를 담은 폴더 쓰기는 확인이 필요하다 (와일드카드가 ${h} 를 가리킴)`);
   }
   return NONE;
 }
@@ -1058,12 +1060,22 @@ function toolPath(p) {
   if (/^~[\\/]/.test(p)) return P.join(homedir(), p.slice(2));
   return nativePath(p);
 }
-function realish(p) {
+function realish(p, depth = 0) {
   // 존재하면 realpath, 없으면 가장 가까운 존재하는 조상의 realpath + 나머지
   let cur = p; const rest = [];
   for (let k = 0; k < 64; k++) {
     // Windows는 native realpath(긴 이름·실제 대소문자로 풂, 8.3 이름 포함)
     try { const r = process.platform === "win32" ? realpathSync.native(cur) : realpathSync(cur); return rest.length ? P.join(r, ...rest.reverse()) : r; } catch { /* 없음 */ }
+    // 매달린 링크(대상이 아직 없음): 쓰기는 링크를 따라 대상을 만든다(#96 독립 재검증 기존 결함: `echo x > tmp/c.log`가
+    // `../.claude/new.json`을 가리켜도 허용됐다). 링크 값을 따라 다시 푼다(순환은 깊이로 막고, 막히면 판정 불가로 원래 경로가 아닌 값을 준다).
+    try {
+      if (lstatSync(cur).isSymbolicLink()) {
+        if (depth >= 16) return "\0unresolvable-link";
+        const t = readlinkSync(cur);
+        const r = realish(P.resolve(P.dirname(cur), t), depth + 1);
+        return rest.length ? P.join(r, ...rest.reverse()) : r;
+      }
+    } catch { /* 없음 */ }
     const parent = P.dirname(cur);
     if (parent === cur) return p;
     rest.push(P.basename(cur)); cur = parent;
@@ -1081,6 +1093,9 @@ export function workRoots() {
   return rootsCache;
 }
 export function _setRootsForTest(roots) { rootsCache = roots; }
+// 시험용: 시스템 임시 폴더 목록을 바꾼다(시험 저장소가 /tmp 안에 있어도 "저장소 안 임시 폴더" 판정을 시험할 수 있게). null이면 기본.
+let tempRootsOverride = null;
+export function _setTempRootsForTest(roots) { tempRootsOverride = roots; }
 const inside = (p, r) => p === r || p.startsWith(r.endsWith(P.sep) ? r : r + P.sep);
 const inRoots = (p) => workRoots().some((r) => inside(p, r));
 const parts = (p) => p.split(/[\\/]+/).filter(Boolean);
@@ -1400,6 +1415,43 @@ function copyMove(c, o, kind) {
   return true;
 }
 SIMPLE.cp = { s: "rRapfnvuLPHxT", sv: "t", l: ["recursive", "archive", "force", "no-clobber", "verbose", "update", "dereference", "no-dereference", "one-file-system", "no-target-directory"], lv: ["target-directory"], lo: ["preserve"], run: (c, o) => copyMove(c, o, "cp") };
+// 임시 파일 정리(2026-12-16 소유자 지시 "임시 파일 정리는 승인 없이", #96 독립 재검증 비차단 1): rm은 대상이 모두 임시 위치일 때만
+// 허용한다. 임시 위치는 고정 목록이다(.gitignore처럼 에이전트가 바꿀 수 있는 파일로 정하지 않는다):
+//   · 시스템 임시 폴더(os.tmpdir(), /tmp) 안(그 폴더 자체는 아님)
+//   · git 저장소 최상위의 임시·생성물 폴더(TEMP_DIRS) 안이면서 그 경로에 git이 추적하는 파일이 없을 때
+// 대상 경로의 부모는 실제 경로로 풀어 본다(링크 폴더를 거쳐 다른 곳을 지우지 못하게). rm은 마지막 링크 자체만 지우고 따라가지 않는다.
+// 보호 경로·작업 루트 밖은 다른 쓰기와 같이 checkWrite가 거른다. 그 밖(추적 파일·일반 폴더)은 판정 없음(분류기·사람).
+const TEMP_DIRS = ["tmp", ".tmp", ".next", "coverage", ".e2e-artifacts", "test-results", "playwright-report", "blob-report", ".vitest", ".turbo"];
+const RM_MAX_TARGETS = 500;
+function realParent(abs) {
+  const base = P.basename(abs);
+  if (!base || base === "." || base === "..") return null;
+  try { return P.join(realpathSync(P.dirname(abs)), base); } catch { return null; }
+}
+function isTempTarget(abs, raw = "") {
+  // 끝에 `/`가 붙으면(`rm -rf link/`) rm은 링크를 따라가 대상 폴더의 내용을 지운다(실측) → 전체 경로를 실제 경로로 푼다.
+  let rp;
+  if (/[\\/]\.?$/.test(raw)) { try { rp = realpathSync(abs); } catch { return false; } } else rp = realParent(abs);
+  if (!rp) return false;
+  for (const t of new Set((tempRootsOverride ?? ["/tmp", tmpdir()]).flatMap((x) => { try { return [P.resolve(x), realpathSync(x)]; } catch { return [P.resolve(x)]; } }))) {
+    if (rp !== t && inside(rp, t)) return true;
+  }
+  let top;
+  try { top = realpathSync(execFileSync(GIT_BIN, ["rev-parse", "--show-toplevel"], { cwd: P.dirname(rp), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).trim()); } catch { return false; }
+  if (!inRoots(top)) return false;
+  const rel = P.relative(top, rp).split(P.sep).join("/");
+  if (!rel || rel.startsWith("..") || !TEMP_DIRS.some((d) => rel === d || rel.startsWith(`${d}/`))) return false;
+  try { return execFileSync(GIT_BIN, ["ls-files", "-z", "--", rel], { cwd: top, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }) === ""; } catch { return false; }
+}
+SIMPLE.rm = { s: "frRvd", l: ["force", "recursive", "verbose", "dir"], run: (c, o) => {
+  if (!o.pos.length || o.pos.length > RM_MAX_TARGETS) return false;
+  for (const p of o.pos) {
+    const abs = c.abs(p);
+    if (!isTempTarget(abs, p)) return false;
+    c.writes.push([abs, "rm"]);
+  }
+  return true;
+} };
 SIMPLE.mv = { s: "fnvuT", sv: "t", l: ["force", "no-clobber", "verbose", "update", "no-target-directory"], lv: ["target-directory"], run: (c, o) => copyMove(c, o, "mv") };
 
 // grep 계열·rg·sed·jq

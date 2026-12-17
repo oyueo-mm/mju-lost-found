@@ -7,7 +7,9 @@
   "risk": "high",
   "thread": "반복 권한 승인 근본 해결",
   "branch": "claude/project-thread-660u33",
-  "prs": [],
+  "prs": [
+    96
+  ],
   "head": null,
   "scope": {
     "files": [
@@ -83,7 +85,7 @@
   ],
   "merge": {
     "state": "waiting",
-    "blocked_by": "high 독립 검증과 소유자 병합(정책 파일)",
+    "blocked_by": "후속 PR 독립 검증과 소유자 병합(정책 파일)",
     "commit": null
   },
   "deploy": {
@@ -98,9 +100,9 @@
     "클라우드: Setup script 로더 갱신 뒤 새 스레드에서 mju-run doctor·audit 실측"
   ],
   "next_steps": [
-    "#96 차이(32a0ab1..head) 독립 재검증 → 소유자 병합",
-    "병합 뒤 PC install-managed.ps1 -Apply·클라우드 Setup script 갱신 → mju-run doctor 0, harness --installed, mju-run audit로 실제 확인 창 원인 집계",
-    "후속: 정체 원인 알림(merge-watch longWaits 기반, scripts/ci 소유자 병합 PR)"
+    "후속 PR(10-9) 독립 검증(high: scripts/cloud 가드) → 소유자 병합 → PC 재설치·클라우드 Setup script(클라우드 전환 스레드)",
+    "Setup script 갱신 뒤 새 컨테이너에서 harness.mjs --installed·mju-run doctor·mju-run audit로 실제 확인 창 원인 집계",
+    "남은 확인 창 1건(프로세스 치환 diff <(…)) 셸 해석 확장 검토"
   ],
   "decisions": [
     {
@@ -138,13 +140,21 @@
     {
       "what": "YachtLab 재사용 요소는 PERMISSIONS.md 10-8에 정리만, YachtLab 정책 변경 없음",
       "why": "소유자 지시"
+    },
+    {
+      "what": "rm은 고정 임시 폴더(시스템 임시·저장소 tmp/coverage 등)의 추적되지 않는 대상만 허용",
+      "why": "소유자 지시(임시 파일 정리 무승인). .gitignore는 에이전트가 바꿀 수 있어 기준으로 쓰지 않음. 추적 파일·일반 폴더는 분류기·사람"
+    },
+    {
+      "what": "PC 관리 설정에 autoMode를 넣지 않음",
+      "why": "분류기는 저장소 설정의 autoMode를 읽지 않고(공식 문서), PC 관리 설정은 YachtLab 등 PC 전체에 적용되어 다른 프로젝트 정책 변경이 됨(소유자 결정)"
     }
   ],
   "metrics": {
     "owner_questions": 0,
     "manual_interventions": 0,
     "usage": "five_hour allowed(get_session)",
-    "approval_rate": "approval-rate.mjs 86건(전 origin/vercel 97ccfd3): 정책 일치 확인 창 21→18, 안전 사례 5→0(−100%); 불일치 65→25, 안전 42→3(−93%); 위험 사례 회귀 0"
+    "approval_rate": "approval-rate.mjs 86건, #96 전(97ccfd3) 대비: auto 안전 5→0, manual 안전 12→1, 불일치 안전 42→1, 위험 회귀 0"
   },
-  "updated_at": "2026-12-16T19:30:00Z"
+  "updated_at": "2026-12-16T20:09:00Z"
 }

@@ -355,6 +355,27 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 감소율 측정 | `approval-rate.mjs`(가드 훅 전후 비교), `prompt-count.mjs`(실제 CLI), `workflow-corpus.mjs` | 같은 사례로 변경 전후 확인 창·회귀를 수치로 | 코퍼스만 YachtLab 사례로 바꿔 재사용. YachtLab `metrics.mjs`의 proxy 지표를 실측으로 대체 가능 |
 | 자동 병합 실행기 | `auto-merge.yml`·`merge-executor.mjs`(Actions, App 토큰) | 채팅 세션이 멈춰도 병합이 계속 | YachtLab의 `send_later` 예약 쌍·`stall-watch`를 대체할 수 있는 구조. 다만 YachtLab은 strict 브랜치·수동 Worker 승인이 있어 설계 검토가 필요(소유자 결정) |
 
+### 10-9. #96 후속: 남은 확인 창과 독립 재검증 비차단 반영 (2026-12-16)
+
+#96 병합(vercel `81eee58`) 뒤 독립 재검증의 비차단 항목과 남은 확인 창을 고쳤다. 시험은 격리된 임시 저장소에서만 링크·삭제 대상을 만든다(`permissionGuard.test.ts` "isolated repo").
+
+| 항목 | 이전 | 이후 |
+|---|---|---|
+| 임시 파일 정리(남은 확인 창의 원인) | `rm`은 허용 목록에 없어 manual·PC·불일치 중 확인(재검증: manual 24→6 중 6건 전부) | `rm [-frRvd]`를 대상이 모두 임시 위치일 때만 허용: 시스템 임시 폴더(`os.tmpdir()`·`/tmp`, 폴더 자체 제외) 안, 또는 저장소 최상위 고정 임시 폴더(`tmp` `.tmp` `.next` `coverage` `.e2e-artifacts` `test-results` `playwright-report` `blob-report` `.vitest` `.turbo`) 안이면서 git 추적 파일이 없을 때. 목록은 고정이다(`.gitignore`처럼 에이전트가 바꾸는 파일로 정하지 않음). 부모 경로는 실제 경로로 풀고, `rm -rf 링크/`(끝의 `/`면 rm이 링크를 따라 대상 내용을 지움, 실측)는 전체를 풀어 판정한다. 추적 파일·일반 폴더·추적 안 된 작업 파일은 그대로 판정 없음 |
+| 매달린 링크로 쓰기(기존 결함) | `echo x > tmp/c.log`(→ `../.claude/new.json`)가 링크 자체 경로로 판정되어 허용 | 경로 풀이(`realish`)가 매달린 링크의 값을 따라 대상으로 판정(깊이 16, 풀 수 없으면 루트 밖으로 보아 허용 안 함) → 확인 |
+| 와일드카드가 보호 경로의 조상에 닿음 | `rm -rf pris*`, 저장소 루트 `rm -rf *`가 판정 없음 | 확인 |
+| `mju-run ci-rerun` | 옛 커밋 실행도 다시 돌릴 수 있어 같은 concurrency group의 최신 실행이 취소될 수 있음 | 실행의 `head_sha`가 브랜치 현재 끝과 같을 때만(끝을 못 읽으면 거부) |
+| PC auto 분류기 기준 | PC 관리 설정에 `autoMode`가 없음 | 바꾸지 않음. 공식 문서상 분류기는 `autoMode`를 사용자 설정·관리 설정·`--settings`에서만 읽고 저장소 `.claude/settings*.json`은 읽지 않는다(저장소가 스스로 허용 규칙을 넣지 못하게). PC 관리 설정은 PC 전체(YachtLab 포함)에 적용되므로 MJU 기준을 넣는 것은 다른 프로젝트 정책 변경이라 소유자 결정 사항이다. PC에서도 가드 판정(허용 목록·확인·거부)은 그대로 적용되고, 분류기는 기본 기준으로 판단한다 |
+
+측정(`approval-rate.mjs`, 86건, manual 열 추가: 가드 ask + 가드가 판정하지 않은 셸 명령):
+
+| 기준 | 정책 일치 auto 안전 | 정책 일치 manual 안전 | 불일치 안전 | 위험 사례 회귀 |
+|---|---|---|---|---|
+| #96 전(`97ccfd3`) → 지금 | 5 → 0 | 12 → 1 | 42 → 1 | 0 |
+| #96(`94d73cd`) → 지금 | 0 → 0 | 3 → 1 | 3 → 1 | 0 |
+
+남은 1건은 프로세스 치환(`diff <(…) <(…)`)으로, 셸 해석을 넓혀야 하는 일이라 다음 대상으로 둔다(auto 모드에서는 분류기가 정함).
+
 ## 11. 세션 격리와 중개자 (2026-12-17, 결정 D)
 
 권한 가드는 "무엇을 확인 없이 실행할지"를 정하는 판정기이고 보안 경계가 아니었다(6장). 결정 D 보강([HARDENING.md](HARDENING.md))에서 클라우드 세션에 실제 경계를 더했다.
