@@ -10,6 +10,7 @@ import { listReportsForAdmin } from "@/lib/moderation/service";
 import { getAppSettings } from "@/lib/settings/service";
 import { listAdminActionProposalsForAdmin } from "@/lib/admin/proposals";
 import { REPORT_STATUS_LABELS, REPORT_TARGET_TYPE_LABELS } from "@/lib/report/schema";
+import { operatingSeason, visibleChecklist } from "@/lib/admin/season";
 import { ShieldIcon } from "@/components/icons";
 import { GoogleTestModeToggle } from "@/components/admin/GoogleTestModeToggle";
 
@@ -85,6 +86,10 @@ export default async function AdminDashboardPage() {
     can(admin, "users.sanction") ? prisma.rejoinRequest.count({ where: { status: "PENDING" } }) : Promise.resolve(0),
   ]);
 
+  // 단계 5 N-5: 개강·시험·종강 무렵에만, 이 계정이 열 수 있는 단계만
+  const season = operatingSeason();
+  const seasonSteps = season ? visibleChecklist(season, (keys) => canAny(admin, keys)) : [];
+
   const pending = pendingResult.kind === "ok" ? pendingResult.data : { items: [], total: 0 };
   const pendingProposalCount =
     proposalsResult.kind === "ok" ? proposalsResult.data.filter((p) => p.status === "pending").length : 0;
@@ -99,6 +104,24 @@ export default async function AdminDashboardPage() {
       <p className="text-xs text-muted-foreground">
         {myPermissions === null ? "전체 관리자 · 모든 관리 기능을 사용할 수 있어요." : `내 관리 권한: ${myPermissions.map((k) => PERMISSION_INFO[k].label).join(" · ")}`}
       </p>
+
+      {seasonSteps.length > 0 && season && (
+        <section aria-labelledby="season-checklist" className="flex flex-col gap-2 rounded-card border border-border bg-card p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="season-checklist" className="text-sm font-semibold text-foreground">운영 시기 점검표 · {season.label}</h2>
+            <span className="text-xs text-muted-foreground">해마다 비슷한 시기를 기준으로 한 대략적인 안내로, 실제 학사 일정과 다를 수 있어요.</span>
+          </div>
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {seasonSteps.map((step) => (
+              <li key={step.text}>
+                <Link href={step.href} className="inline-flex min-h-11 items-center text-foreground underline-offset-2 hover:underline">
+                  {step.text}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 
