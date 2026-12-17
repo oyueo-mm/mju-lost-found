@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm}, loopback 도우미 lo-up.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=d5e7a9f8fb8b permission-guard sha256(12)=1c8f9cefd743 mju-run sha256(12)=403d6bf93dbd mju-broker sha256(12)=4457edf1c9ad mju-sandbox sha256(12)=b95dab282ab4 mju-shell sha256(12)=25eaa43f5422
+# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=d5e7a9f8fb8b permission-guard sha256(12)=1c8f9cefd743 mju-run sha256(12)=403d6bf93dbd mju-broker sha256(12)=4457edf1c9ad mju-sandbox sha256(12)=91e865fa93ae mju-shell sha256(12)=25eaa43f5422
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -3927,6 +3927,9 @@ RO="/etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log
 RW="/root/.claude/shell-snapshots"
 
 export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW"
+# 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
+# nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
+exec 8<"$NET" || fail "$NET을 열 수 없다"
 # shellcheck disable=SC2016
 exec unshare -m --propagation private -- /bin/bash -c '
 set -u
@@ -3942,7 +3945,7 @@ done
 c=$MJU_SANDBOX_CMD
 unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW
 export PATH="/opt/mju/netbin:${PATH:-/usr/bin:/bin}"
-exec nsenter --net=/run/mju/net -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "exec 8<&-; $c"
 '
 MJU_EOF
 cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'

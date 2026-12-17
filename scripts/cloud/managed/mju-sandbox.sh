@@ -42,6 +42,9 @@ RO="/etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log
 RW="/root/.claude/shell-snapshots"
 
 export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW"
+# 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
+# nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
+exec 8<"$NET" || fail "$NET을 열 수 없다"
 # shellcheck disable=SC2016
 exec unshare -m --propagation private -- /bin/bash -c '
 set -u
@@ -57,5 +60,5 @@ done
 c=$MJU_SANDBOX_CMD
 unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW
 export PATH="/opt/mju/netbin:${PATH:-/usr/bin:/bin}"
-exec nsenter --net=/run/mju/net -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "exec 8<&-; $c"
 '
