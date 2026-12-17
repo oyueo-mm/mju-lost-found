@@ -238,6 +238,10 @@ describe("regression: bypass attempts and misjudgments (owner guideline 4장, in
     expect(manifestIssues([file("package.json", '+  "overrides": {')])).toEqual(["manifest-section:overrides"]);
     expect(manifestIssues([file("package.json", '+    "vitest": "npm:not-vitest@1.0.0",')])).toEqual(["manifest-change:vitest"]);
     expect(manifestIssues([file("package.json", '+    "x": "github:someone/x",')])).toEqual(["manifest-change:x"]);
+    // allowScripts (install scripts): a version bump of an allowed package is routine (#119 prisma 7.10.0 → 7.10.1), a new one is not
+    expect(manifestIssues([file("package.json", '-    "prisma@7.10.0": true,\n+    "prisma@7.10.1": true,\n-    "@prisma/engines@7.10.0": true,\n+    "@prisma/engines@7.10.1": true,')])).toEqual([]);
+    expect(manifestIssues([file("package.json", '+    "evil-pkg@1.0.0": true,')])).toEqual(["manifest-allow-scripts:evil-pkg"]);
+    expect(manifestIssues([file("package.json", '-    "sharp@0.35.4": false,\n+    "sharp@0.35.5": true,')])).toEqual(["manifest-allow-scripts:sharp"]);
     expect(judge([file("package.json", '+    "lint": "true",')], full()).owner).toContain("reserved:boundary:dependency:manifest-change:lint");
     expect(judge(deps, full(), { dependencies: ["lockfile-source:node_modules/x"] }).owner).toContain("reserved:boundary:dependency:lockfile-source:node_modules/x");
     const lock = (p: Record<string, unknown>) => JSON.stringify({ lockfileVersion: 3, packages: { "": {}, ...p } });

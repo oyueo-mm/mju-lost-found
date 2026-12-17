@@ -176,16 +176,22 @@ export function manifestIssues(files) {
   for (const f of files ?? []) {
     if (!/(^|\/)package\.json$/.test(f.filename ?? "")) continue;
     if (typeof f.patch !== "string") { out.push(`manifest-unreadable:${f.filename}`); continue; }
+    // allowScripts ("<package>@<version>": true — which packages may run install scripts): a version bump of a package
+    // already allowed is routine; allowing a new package (or a changed value) is not.
+    const allow = (sign) => f.patch.split("\n").filter((l) => l.startsWith(sign)).map((l) => /^"((?:@[^/"]+\/)?[^@"]+)@[^"]+"\s*:\s*(true|false),?$/.exec(l.slice(1).trim())).filter(Boolean);
+    const removedAllow = new Set(allow("-").map((m) => `${m[1]}=${m[2]}`));
+    for (const m of allow("+")) if (!removedAllow.has(`${m[1]}=${m[2]}`)) out.push(`manifest-allow-scripts:${m[1]}`);
     for (const l of f.patch.split("\n")) {
       if (!/^[+-](?![+-]{2})/.test(l)) continue;
       const line = l.slice(1).trim();
       if (!line || /^[{}\],]+,?$/.test(line)) continue;
+      if (/^"((?:@[^/"]+\/)?[^@"]+)@[^"]+"\s*:\s*(true|false),?$/.test(line)) continue; // allowScripts, judged above
       const obj = /^"([^"]+)"\s*:\s*\{\s*$/.exec(line);
       if (obj) { if (!DEP_SECTIONS.has(obj[1])) out.push(`manifest-section:${obj[1]}`); continue; }
       const kv = /^"([^"]+)"\s*:\s*"([^"]*)",?$/.exec(line);
       if (kv && ["version", "description"].includes(kv[1])) continue;
       if (kv && RANGE.test(kv[2].trim())) continue;
-      out.push(`manifest-change:${kv ? kv[1] : line.slice(0, 40)}`);
+      out.push(`manifest-change:${kv ? kv[1] : (/^"([^"]+)"/.exec(line)?.[1] ?? line.slice(0, 40))}`);
     }
   }
   return [...new Set(out)].slice(0, 5);
