@@ -25,6 +25,7 @@ import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 import { postTypeLabelKey } from "@/lib/i18n/labels";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { ownershipCheckFor } from "@/lib/posts/ownershipCheck";
+import { returnFeedbackFor } from "@/lib/posts/returnFeedback";
 
 // 채팅방 (Phase 3-B). Header: the other person (profile link, 신고) and the
 // post as one small row -- photo, 분실물/습득물, its status, title, 게시글
@@ -70,7 +71,11 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
         prisma.postReturn.findFirst({ where: { postType: state.postType, postId: state.postId, revokedAt: null }, orderBy: { id: "desc" }, select: { id: true, chatRoomId: true, createdAt: true } }),
         thankNotesForRoom(user.id, room.id),
       ]);
+      const returnHere = state.completed && ret?.chatRoomId === room.id ? ret : null;
+      // R-5·N-7: the viewer's own confirmation / rating; a failure only hides it.
+      const feedback = returnHere ? await returnFeedbackFor(returnHere.id, user.id).catch(() => null) : null;
       return {
+        feedback,
         postType: state.postType,
         canComplete: canCompleteFromChat(state, user.id) && !!partner && partner.withdrawnAt === null,
         // the return was recorded in this very room (not another room of the post)
@@ -119,6 +124,7 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
         <ReturnCompletedCard
           time={fmt(r.createdAt)}
           returnId={r.id}
+          feedback={returnState.feedback}
           thank={thank && { postType: thank.postType, postId: thank.postId, receiverName: thank.receiver?.nickname ?? null, postTitle: room.post.title, postImageUrl: room.post.imageUrl }}
         />
       ),

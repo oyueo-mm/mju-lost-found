@@ -169,6 +169,7 @@ export const ja: Dictionary = {
   "footer.tagline": "明知大学の学生のための、落とし物の登録・検索・連絡サービスです。", "footer.disclaimer": "명지대학교 분실물 센터 運営チームが運営しています。", "footer.contact": "運営チームへのお問い合わせ", "footer.copyright": "© {year} 명지대학교 분실물 센터。特定の投稿、メッセージ、利用者についての問題は、その画面の通報機能をご利用ください。",
   "footer.developerContact": "開発者への問い合わせ",
   "footer.link.home": "ホーム", "footer.link.lost": "落とし物を見る", "footer.link.found": "拾得物を見る", "footer.link.aiSearch": "説明・写真検索", "footer.link.organizations": "団体", "footer.link.chat": "チャット", "footer.link.notifications": "通知", "footer.link.terms": "利用規約", "footer.link.privacy": "プライバシーポリシー", "footer.link.community": "運営方針", "footer.link.accountGuide": "アカウント案内", "footer.link.findGuide": "落とし物の探し方", "footer.link.feedback": "サービス改善の提案", "footer.link.organizationGuide": "団体利用ガイド",
+  "footer.link.thanks": "感謝メッセージ集",
   "category.전자기기": "電子機器", "category.필기구": "文房具", "category.책": "本", "category.지갑": "財布", "category.카드": "カード", "category.의류": "衣類", "category.가방": "かばん", "category.액세서리": "アクセサリー", "category.기타": "その他",
 
   // ---------- 대분류-소분류 taxonomy (posts/categoryTaxonomy.ts의 code -> 표시용 라벨) ----------
@@ -346,6 +347,8 @@ export const ja: Dictionary = {
   "post.registerNext.found": "次の拾得物を登録",
   "post.registerNext.lost": "落とし物をもう1件登録",
   "recommend.title": "おすすめ", "recommend.description": "この投稿に似た{board}の投稿です。同じ物かどうかはチャットで確認してください。", "recommend.error": "おすすめの読み込み中に問題が発生しました。", "recommend.pending": "おすすめを準備しています。しばらくすると自動で表示されます。", "recommend.empty.title": "おすすめできる{board}はまだありません。", "recommend.empty.description": "関連する{board}が投稿されると、ここに表示されます。",
+  "recommend.notIt": "この物ではありません", "recommend.notItHint": "違う物として表示すると、この投稿のおすすめから外れ、おすすめの精度向上にのみ使われます。", "recommend.notItFailed": "保存できませんでした。しばらくしてからもう一度お試しください。",
+  "return.confirm.owner": "物を受け取りました", "return.confirm.finder": "物を渡しました", "return.confirm.done": "返却を確認しました。", "return.rating.question": "返却はいかがでしたか？（任意）", "return.rating.good": "よかった", "return.rating.okay": "ふつう", "return.rating.bad": "いまひとつ", "return.error": "保存できませんでした。しばらくしてからもう一度お試しください。",
   "chat.loadError": "チャット一覧を読み込めませんでした。しばらくしてからもう一度お試しください。", "chat.empty.description": "投稿詳細の「チャットする」または「団体に問い合わせる」から会話を始められます。",
   "time.justNow": "たった今", "time.minutesAgo": "{count}分前", "time.hoursAgo": "{count}時間前", "time.daysAgo": "{count}日前", "time.monthsAgo": "{count}か月前", "time.yearsAgo": "{count}年前",
   "comment.count": "コメント {count}件", "comment.deleted": "削除されたコメントです。", "comment.tempHidden": "通報によりこのコメントは一時的に非表示になっています。", "comment.empty": "コメントはまだありません。最初のコメントを投稿してみましょう。", "comment.placeholder": "コメントを入力...", "comment.submit": "コメントする", "comment.submitting": "投稿中...", "comment.reply": "返信", "comment.replyPlaceholder": "返信を入力...", "comment.replySubmit": "返信する", "comment.replyingTo": "さんに返信", "comment.edited": "・編集済み", "comment.authorSelect": "コメントの投稿者を選択", "comment.replyAuthorSelect": "返信の投稿者を選択", "comment.loginRequiredPrefix": "", "comment.loginRequiredSuffix": "にはログインが必要です。", "comment.createFailed": "コメントを投稿できませんでした。", "comment.replyFailed": "返信を投稿できませんでした。", "comment.updateFailed": "コメントを編集できませんでした。", "comment.deleteFailed": "コメントを削除できませんでした。",
@@ -391,6 +394,7 @@ export const ja: Dictionary = {
   "thanks.changeFailed": "変更できませんでした。もう一度お試しください。",
   "thanks.hideFailed": "非表示にできませんでした。もう一度お試しください。",
   "thanks.report": "通報",
+  "thanks.collection.title": "感謝メッセージ集", "thanks.collection.intro": "物を受け取った人と届けた人の両方が公開に同意した感謝メッセージです。名前・物・チャットの内容は表示しません。", "thanks.collection.empty": "公開された感謝メッセージはまだありません。", "thanks.collection.agree": "メッセージ集への公開に同意", "thanks.collection.agreed": "名前なしでメッセージ集への公開に同意しました。受け取った人も公開すると表示されます。", "thanks.collection.notAgreed": "感謝メッセージ集には公開されません。", "thanks.collection.withdraw": "同意を取り消す", "thanks.collection.confirm": "このメッセージを名前なしで感謝メッセージ集に公開することに同意しますか？受け取った人も公開した場合のみ表示され、いつでも取り消せます。", "thanks.collection.personalBlocked": "連絡先や個人情報と思われる内容があるため、メッセージ集には公開できません。",
   "thanks.profile.title": "受け取った感謝のレビュー",
   "thanks.profile.from": "物を受け取った方より · {date} 公開",
   "thanks.profile.note": "受け取った方が公開したメッセージです。サービスが返却を確認したわけではありません。",

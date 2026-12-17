@@ -4,6 +4,8 @@ import { useState, useSyncExternalStore } from "react";
 
 import { ThankReviewDialog } from "@/components/thanks/ThankReviewDialog";
 import { useI18n } from "@/lib/i18n/client";
+import type { ReturnFeedbackView } from "@/lib/posts/returnFeedbackCodes";
+import { ReturnFeedback } from "./ReturnFeedback";
 
 const subscribeStorage = (cb: () => void) => {
   window.addEventListener("storage", cb);
@@ -20,10 +22,13 @@ export function ReturnCompletedCard({
   time,
   returnId,
   thank,
+  feedback = null,
 }: {
   time: string;
   returnId: number;
   thank: { postType: "lost" | "found"; postId: number; receiverName: string | null; postTitle: string; postImageUrl: string | null } | null;
+  // R-5·N-7: the viewer's own confirmation / rating state (null: not a party)
+  feedback?: ReturnFeedbackView | null;
 }) {
   const { t } = useI18n();
   const laterKey = `mju-find:thanks-later:${returnId}`;
@@ -54,6 +59,7 @@ export function ReturnCompletedCard({
               </button>
             </div>
           ))}
+        {feedback && <ReturnFeedback feedback={feedback} />}
       </section>
     </div>
   );

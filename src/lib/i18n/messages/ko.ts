@@ -81,6 +81,7 @@ export const ko = {
   "footer.link.organizations": "단체",
   "footer.link.chat": "채팅",
   "footer.link.notifications": "알림",
+  "footer.link.thanks": "감사 쪽지 모음",
   "footer.link.terms": "이용약관",
   "footer.link.privacy": "개인정보처리방침",
   "footer.link.community": "운영정책",
@@ -436,6 +437,8 @@ export const ko = {
   "recommend.pending": "추천을 준비하고 있어요. 잠시 후 이 화면에 자동으로 표시돼요.",
   "recommend.empty.title": "추천할 {board}이 아직 없어요.",
   "recommend.empty.description": "관련된 {board} 게시글이 등록되면 여기에 표시돼요.",
+  "recommend.notIt": "이 물건 아니에요", "recommend.notItHint": "아닌 물건을 표시하면 이 글의 추천에서 빠지고, 추천 정확도를 높이는 데만 쓰여요.", "recommend.notItFailed": "표시하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  "return.confirm.owner": "물건을 돌려받았어요", "return.confirm.finder": "물건을 전해 줬어요", "return.confirm.done": "반환을 확인했어요.", "return.rating.question": "반환 과정은 어땠나요? (선택)", "return.rating.good": "좋았어요", "return.rating.okay": "보통이에요", "return.rating.bad": "아쉬웠어요", "return.error": "저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
 
   // ---------- 채팅 ----------
   "chat.title": "채팅",
@@ -608,6 +611,7 @@ export const ko = {
   "thanks.changeFailed": "변경하지 못했어요. 다시 시도해 주세요.",
   "thanks.hideFailed": "숨기지 못했어요. 다시 시도해 주세요.",
   "thanks.report": "신고",
+  "thanks.collection.title": "감사 쪽지 모음", "thanks.collection.intro": "물건을 돌려받은 분과 전해 준 분이 모두 공개에 동의한 감사 쪽지예요. 이름·물건·대화 내용은 보여 주지 않아요.", "thanks.collection.empty": "아직 공개된 감사 쪽지가 없어요.", "thanks.collection.agree": "모음 공개에 동의", "thanks.collection.agreed": "감사 쪽지 모음 공개에 동의했어요. 이름 없이, 받은 분도 공개해야 보여요.", "thanks.collection.notAgreed": "감사 쪽지 모음에는 공개되지 않아요.", "thanks.collection.withdraw": "동의 철회", "thanks.collection.confirm": "이 쪽지를 이름 없이 감사 쪽지 모음에 공개하는 데 동의할까요? 받은 분도 공개해야 보이며, 언제든 철회할 수 있어요.", "thanks.collection.personalBlocked": "연락처나 개인정보로 보이는 내용이 있어 모음에 공개할 수 없어요.",
   "thanks.profile.title": "받은 감사 후기",
   "thanks.profile.from": "물건을 돌려받은 분 · {date} 공개",
   "thanks.profile.note": "받은 분이 직접 공개한 후기예요. 서비스가 반환 사실을 확인한 것은 아니에요.",

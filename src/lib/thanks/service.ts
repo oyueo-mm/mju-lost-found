@@ -126,7 +126,18 @@ export async function listReceivedThankNotes(userId: number): Promise<ReceivedTh
 // (not hidden by them). Never another room's, never someone else's; an
 // admin-hidden note is shown nowhere. The sender is not told whether the
 // receiver published it.
-export type RoomThankNote = { id: number; role: "sent" | "received"; body: string; tags: ThankTag[]; createdAt: Date; published: boolean; personal: boolean; senderWithdrawn: boolean };
+export type RoomThankNote = {
+  id: number;
+  role: "sent" | "received";
+  body: string;
+  tags: ThankTag[];
+  createdAt: Date;
+  published: boolean;
+  personal: boolean;
+  senderWithdrawn: boolean;
+  // U-5, sent notes only: the writer agreed to the anonymous public collection.
+  senderPublic?: boolean;
+};
 export async function thankNotesForRoom(viewerId: number, chatRoomId: number): Promise<RoomThankNote[]> {
   const rows = await prisma.thankNote.findMany({
     where: {
@@ -136,11 +147,22 @@ export async function thankNotesForRoom(viewerId: number, chatRoomId: number): P
     },
     orderBy: { createdAt: "asc" },
     take: 10,
-    select: { id: true, body: true, tags: true, createdAt: true, publishedAt: true, senderUserId: true, sender: { select: { withdrawnAt: true } } },
+    select: { id: true, body: true, tags: true, createdAt: true, publishedAt: true, senderPublicAt: true, senderUserId: true, sender: { select: { withdrawnAt: true } } },
   });
   return rows.map((r) => {
     const sent = r.senderUserId === viewerId;
-    return { id: r.id, role: sent ? "sent" : "received", body: r.body, tags: r.tags as ThankTag[], createdAt: r.createdAt, published: !sent && r.publishedAt !== null, personal: !sent && looksPersonal(r.body), senderWithdrawn: !sent && r.sender.withdrawnAt !== null };
+    return {
+      id: r.id,
+      role: sent ? "sent" : "received",
+      body: r.body,
+      tags: r.tags as ThankTag[],
+      createdAt: r.createdAt,
+      published: !sent && r.publishedAt !== null,
+      // a sent note's own check, so the writer is told why it can't be shared
+      personal: looksPersonal(r.body) && (!sent || r.senderPublicAt === null),
+      senderWithdrawn: !sent && r.sender.withdrawnAt !== null,
+      ...(sent && { senderPublic: r.senderPublicAt !== null }),
+    };
   });
 }
 
@@ -160,6 +182,50 @@ export async function setThankNotePublished(userId: number, noteId: number, publ
   const r = await prisma.thankNote.updateMany({ where: mine, data: { publishedAt: published ? new Date() : null } });
   return r.count === 1 ? { ok: true } : { ok: false, reason: "not_found" };
 }
+// U-5: the writer's own consent to the anonymous public collection (/thanks).
+// Only the sender of a note can give or take it back; a note that looks like
+// it holds contact / ID details cannot be offered. The collection also needs
+// the receiver's own publish (both people agreed), and shows no name.
+export type SenderPublicResult = { ok: true } | { ok: false; reason: "not_found" | "personal" };
+export async function setThankNoteSenderPublic(userId: number, noteId: number, on: boolean): Promise<SenderPublicResult> {
+  const mine = { id: noteId, senderUserId: userId, adminHiddenAt: null };
+  if (on) {
+    const note = await prisma.thankNote.findFirst({ where: mine, select: { body: true } });
+    if (!note) return { ok: false, reason: "not_found" };
+    if (looksPersonal(note.body)) return { ok: false, reason: "personal" };
+  }
+  const r = await prisma.thankNote.updateMany({ where: mine, data: { senderPublicAt: on ? new Date() : null } });
+  return r.count === 1 ? { ok: true } : { ok: false, reason: "not_found" };
+}
+
+// The public collection: notes both people agreed to show, without sender,
+// receiver, post or room. Same holds as a profile (pending report, withdrawn
+// account, admin or receiver hidden), plus the personal-details check again.
+export type CollectedThankNote = { id: number; body: string; tags: ThankTag[]; publishedAt: Date };
+export async function listThankCollection(take = 30): Promise<CollectedThankNote[]> {
+  const rows = await prisma.thankNote.findMany({
+    where: {
+      hiddenAt: null,
+      adminHiddenAt: null,
+      publishedAt: { not: null },
+      senderPublicAt: { not: null },
+      sender: { withdrawnAt: null },
+      receiver: { withdrawnAt: null },
+    },
+    orderBy: { publishedAt: "desc" },
+    take: take + 10,
+    select: { id: true, body: true, tags: true, publishedAt: true },
+  });
+  if (!rows.length) return [];
+  const reported = new Set(
+    (await prisma.report.findMany({ where: { targetType: ReportTargetType.THANK_NOTE, targetId: { in: rows.map((r) => r.id) }, status: ReportStatus.PENDING }, select: { targetId: true } })).map((r) => r.targetId),
+  );
+  return rows
+    .filter((r) => !reported.has(r.id) && !looksPersonal(r.body))
+    .slice(0, take)
+    .map((r) => ({ id: r.id, body: r.body, tags: r.tags as ThankTag[], publishedAt: r.publishedAt! }));
+}
+
 export async function hideThankNote(userId: number, noteId: number): Promise<boolean> {
   const r = await prisma.thankNote.updateMany({ where: { id: noteId, receiverUserId: userId, hiddenAt: null }, data: { hiddenAt: new Date(), publishedAt: null } });
   return r.count === 1;

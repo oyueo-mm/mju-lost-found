@@ -12,8 +12,8 @@ import PrivacyPolicyPage from "@/app/(policy)/policy/privacy/page";
 import PrivacyPolicyHistoryPage from "@/app/(policy)/policy/privacy/history/page";
 import ArchivedPage from "@/app/(policy)/policy/privacy/history/23498c4/page";
 
-// The 2026-12-11 revision; a later 운영 주체 안내 revision sits above it.
-const SEARCH_STATS_REVISION = PRIVACY_POLICY_REVISIONS[1];
+// The 2026-12-11 revision; later revisions (운영 주체 안내, 단계 5) sit above it.
+const SEARCH_STATS_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-11")!;
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 
@@ -61,8 +61,8 @@ describe("검색어 통계 개정 (개인정보처리방침)", () => {
   it("keeps the 2026-11-05 text as a sourced archive without the new items, linked from the history page", () => {
     expect(archive.sourceBlob).toBe(blob(archive.sourceCommit, archive.sourcePath));
     expect(archive.effectiveDate).toBe("2026-11-05");
-    // 검색어 통계 revision (index 1) came right after the archived 2026-11-05 text (index 2)
-    expect(PRIVACY_POLICY_REVISIONS[2].date).toBe(archive.effectiveDate);
+    // the 검색어 통계 revision came right after the archived 2026-11-05 text
+    expect(PRIVACY_POLICY_REVISIONS[PRIVACY_POLICY_REVISIONS.indexOf(SEARCH_STATS_REVISION) + 1].date).toBe(archive.effectiveDate);
     const html = renderToStaticMarkup(ArchivedPage());
     expect(html).toContain(archive.sectionsHtml);
     expect([...archive.sectionsHtml.matchAll(/<section\b/g)]).toHaveLength(7);

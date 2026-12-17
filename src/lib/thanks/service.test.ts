@@ -143,9 +143,9 @@ describe("thankNotesForRoom", () => {
 
   it("marks sent / received; the sender is never told whether the receiver published it", async () => {
     const at = new Date("2026-11-04T00:00:00Z");
-    db.thankNote.findMany.mockResolvedValue([{ id: 1, body: "감사합니다", createdAt: at, publishedAt: at, senderUserId: 10, sender: { withdrawnAt: null } }]);
+    db.thankNote.findMany.mockResolvedValue([{ id: 1, body: "감사합니다", createdAt: at, publishedAt: at, senderPublicAt: null, senderUserId: 10, sender: { withdrawnAt: null } }]);
     const { thankNotesForRoom } = await import("./service");
-    expect(await thankNotesForRoom(10, 1)).toEqual([{ id: 1, role: "sent", body: "감사합니다", createdAt: at, published: false, personal: false, senderWithdrawn: false }]);
+    expect(await thankNotesForRoom(10, 1)).toEqual([{ id: 1, role: "sent", body: "감사합니다", createdAt: at, published: false, personal: false, senderWithdrawn: false, senderPublic: false }]);
     expect(await thankNotesForRoom(20, 1)).toEqual([{ id: 1, role: "received", body: "감사합니다", createdAt: at, published: true, personal: false, senderWithdrawn: false }]);
   });
 
@@ -153,6 +153,56 @@ describe("thankNotesForRoom", () => {
     db.thankNote.findMany.mockResolvedValue([{ id: 2, body: "연락 주세요 010-1234-5678", createdAt: new Date(), publishedAt: null, senderUserId: 10, sender: { withdrawnAt: null } }]);
     const { thankNotesForRoom } = await import("./service");
     expect((await thankNotesForRoom(20, 1))[0]).toMatchObject({ role: "received", published: false, personal: true });
+  });
+
+  it("tells the writer of a sent note whether they agreed to the collection, and flags personal details", async () => {
+    const at = new Date("2026-11-04T00:00:00Z");
+    db.thankNote.findMany.mockResolvedValue([{ id: 3, body: "학번 60231234 입니다", createdAt: at, publishedAt: null, senderPublicAt: null, senderUserId: 10, sender: { withdrawnAt: null } }]);
+    const { thankNotesForRoom } = await import("./service");
+    expect((await thankNotesForRoom(10, 1))[0]).toMatchObject({ role: "sent", personal: true, senderPublic: false });
+    // the receiver never learns whether the writer agreed
+    expect((await thankNotesForRoom(20, 1))[0]).not.toHaveProperty("senderPublic");
+  });
+});
+
+// 단계 5 U-5: the writer's consent and the anonymous collection.
+describe("thank note collection (U-5)", () => {
+  it("only the sender can agree or withdraw, and a note with personal details cannot be offered", async () => {
+    const { setThankNoteSenderPublic } = await import("./service");
+    db.thankNote.findFirst.mockResolvedValue({ body: "덕분에 찾았어요" });
+    db.thankNote.updateMany.mockResolvedValue({ count: 1 });
+    expect(await setThankNoteSenderPublic(10, 3, true)).toEqual({ ok: true });
+    expect(db.thankNote.findFirst.mock.calls[0][0].where).toEqual({ id: 3, senderUserId: 10, adminHiddenAt: null });
+    expect(db.thankNote.updateMany.mock.calls[0][0]).toEqual({ where: { id: 3, senderUserId: 10, adminHiddenAt: null }, data: { senderPublicAt: expect.any(Date) } });
+    expect(await setThankNoteSenderPublic(10, 3, false)).toEqual({ ok: true });
+    expect(db.thankNote.updateMany.mock.calls[1][0].data).toEqual({ senderPublicAt: null });
+    db.thankNote.findFirst.mockResolvedValue({ body: "학번 60231234 입니다" });
+    expect(await setThankNoteSenderPublic(10, 3, true)).toEqual({ ok: false, reason: "personal" });
+    db.thankNote.findFirst.mockResolvedValue(null);
+    expect(await setThankNoteSenderPublic(20, 3, true)).toEqual({ ok: false, reason: "not_found" });
+    expect(db.thankNote.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists notes both people agreed to, without names, holding back reported or personal ones", async () => {
+    const { listThankCollection } = await import("./service");
+    const at = new Date("2026-11-03T00:00:00Z");
+    db.thankNote.findMany.mockResolvedValue([
+      { id: 3, body: "고마워요", tags: [], publishedAt: at },
+      { id: 4, body: "신고된 쪽지", tags: [], publishedAt: at },
+      { id: 5, body: "학번 60231234 입니다", tags: [], publishedAt: at },
+    ]);
+    db.report.findMany.mockResolvedValue([{ targetId: 4 }]);
+    expect(await listThankCollection()).toEqual([{ id: 3, body: "고마워요", tags: [], publishedAt: at }]);
+    const query = db.thankNote.findMany.mock.calls[0][0];
+    expect(query.where).toEqual({
+      hiddenAt: null,
+      adminHiddenAt: null,
+      publishedAt: { not: null },
+      senderPublicAt: { not: null },
+      sender: { withdrawnAt: null },
+      receiver: { withdrawnAt: null },
+    });
+    expect(Object.keys(query.select)).toEqual(["id", "body", "tags", "publishedAt"]);
   });
 });
 

@@ -21,10 +21,16 @@ const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}
 const NEUTRAL = "명지대학교 분실물 센터 운영팀이 운영하는 교내 분실물·습득물 통합 조회·등록·관리 서비스";
 const OLD_WORDING = /비공식|공식 부서|공식 서비스|공식적으로/;
 
+// The 2026-12-15 운영 주체 안내 revision and the 2026-12-11 검색어 통계 one before
+// it (later revisions sit above them).
+const OPERATOR_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-15")!;
+const STAGE3_REVISION = PRIVACY_POLICY_REVISIONS[PRIVACY_POLICY_REVISIONS.indexOf(OPERATOR_REVISION) + 1];
+
 describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방침 7항)", () => {
   it("is a notice-only revision: no consent version moves", () => {
     expect(TERMS_REVISIONS[0].consent).toBe("notice");
-    expect(PRIVACY_POLICY_REVISIONS[0].consent).toBe("notice");
+    expect(OPERATOR_REVISION.consent).toBe("notice");
+    expect(OPERATOR_REVISION.summary).toContain("운영 주체 안내");
     expect(TERMS_REVISIONS[0].summary).toContain("이용자의 권리·의무 변경 없음");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
     expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
@@ -39,7 +45,7 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     expect(terms).not.toMatch(OLD_WORDING);
     expect(privacy).not.toMatch(OLD_WORDING);
     expect(privacy).toContain("개인정보처리자는 명지대학교 분실물 센터 운영팀이며, 이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다");
-    expect(PRIVACY_POLICY_REVISIONS[0].summary).not.toMatch(/[가-힣]를명지|안내를명지/);
+    expect(OPERATOR_REVISION.summary).not.toMatch(/[가-힣]를명지|안내를명지/);
     // the no-endorsement scope is kept, in neutral words
     expect(terms).toContain("이 서비스가 명지대학교의 운영이나 보증을 의미하지는 않습니다");
     // the service-change clause and the privacy contact are untouched
@@ -62,8 +68,8 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     expect(stage3Archive.sourceBlob).toBe(blob(stage3Archive.sourceCommit, stage3Archive.sourcePath));
     // the release branch's page file (38b53e8) has this same blob
     expect(stage3Archive.sourceBlob).toBe("c5b35ee197acb109033d3d6d24346aa62636caf9");
-    expect(PRIVACY_POLICY_REVISIONS[1].summary).toContain("검색어 통계");
-    expect(stage3Archive.effectiveDate).toBe(PRIVACY_POLICY_REVISIONS[1].date);
+    expect(STAGE3_REVISION.summary).toContain("검색어 통계");
+    expect(stage3Archive.effectiveDate).toBe(STAGE3_REVISION.date);
     expect(renderToStaticMarkup(ArchivedStage3Page())).toContain(stage3Archive.sectionsHtml);
     expect([...stage3Archive.sectionsHtml.matchAll(/<section\b/g)]).toHaveLength(7);
     expect(stage3Archive.sectionsHtml).toContain("검색어 통계");

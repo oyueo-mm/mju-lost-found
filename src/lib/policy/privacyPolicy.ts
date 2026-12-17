@@ -38,6 +38,21 @@ export type PrivacyPolicyRevision = {
 // Production -- set it at the release.
 export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   {
+    // Preview: set to the actual KST day it reaches Production (단계 5). If the
+    // 2026-12-15 revision reached Production on an earlier day, add its archive
+    // (history/<commit>) before this one is released.
+    date: "2026-12-17",
+    summary:
+      "1·2·3항에 단계 5 선택 기능을 추가했습니다: 습득물 소유 확인 질문(작성자만 보는 예상 답 메모), 반환 확인·반환 만족도(정해진 선택지, 비공개), AI 추천의 ‘이 물건 아니에요’ 표시(게시글 짝만 저장), 보낸 분과 받은 분이 모두 동의한 감사 후기만 이름 없이 보여 주는 감사 후기 모음(동의 철회 가능, 탈퇴 시 해제). 필수 수집 항목·보관기간·문의처 변경 없음.",
+    consent: "notice",
+    history: {
+      summary: "소유 확인 질문·반환 확인·만족도·추천 피드백·감사 후기 모음 안내",
+      before: "감사 후기는 받은 분 프로필에만 공개, 소유 확인 질문·반환 확인·만족도·추천 피드백 안내 없음",
+      after:
+        "1항 항목 추가(소유 확인 질문, 반환 확인·만족도, 추천 ‘이 물건 아니에요’ 게시글 짝, 감사 후기 모음 공개 동의 시각), 2항 이용·공개 범위(모음은 두 사람 동의·이름 없이, 철회 가능), 3항 탈퇴 시 모음 동의 해제·반환 기록 보관",
+    },
+  },
+  {
     // Preview: set to the actual KST day it reaches Production
     date: "2026-12-15",
     summary: "7항의 서비스 운영 주체 안내를 정리하고(개인정보처리자는 명지대학교 분실물 센터 운영팀), 이용약관 9조도 같은 취지로 바꿨습니다. 수집 항목·보관기간·문의처 변경 없음.",
