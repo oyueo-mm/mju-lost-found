@@ -1,0 +1,78 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S5-FEATURES",
+  "goal": "단계 5 승인 항목(2026-12-17 소유자 지침 11장)을 구현한다: N-2 분실물 상세 질문, N-3 건물 기준 장소·건물 통계, N-1 소유 확인 질문, M-5 추천 피드백, R-5 양측 반환 확인, N-7 반환 만족도, U-5 감사 후기 모음(명시적 동의만), 처리방침 통합 개정, N-5 일부(학교 협의 불필요한 관리자 알림·점검표), N-6 무료 공유만. N-4는 출시 뒤. Production 배포 금지.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "단계 5 기능 개발",
+  "branch": "claude/project-thread-x461s4",
+  "prs": [123, 125, 126, 127],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/posts/detailQuestions.ts",
+      "src/components/post/DetailChips.tsx",
+      "src/components/post/PostForm.tsx",
+      "src/lib/posts/buildings.ts",
+      "src/lib/metrics/buildings.ts",
+      "src/components/admin/BuildingStats.tsx",
+      "prisma/migrations/20261217000000_stage5_ownership_feedback/",
+      "src/lib/posts/ownershipCheck.ts",
+      "src/lib/posts/returnFeedback.ts",
+      "src/lib/recommendation/feedback.ts",
+      "src/lib/thanks/service.ts",
+      "src/app/(main)/thanks/",
+      "src/app/(policy)/policy/privacy/page.tsx",
+      "src/lib/policy/privacyPolicy.ts",
+      "src/lib/admin/season.ts",
+      "src/app/(main)/admin/page.tsx"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-medium",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "rationale": "코디네이터 배정(단계 5 기능 묶음). 고위험 PR은 별도 Opus High 심층 검증 세션",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "#123 N-2: verify.sh, 오프라인 평가 변형(detail-variants)", "result": "pass" },
+    { "name": "#125 N-3: verify.sh, 층·호 보존 회귀", "result": "pass" },
+    { "name": "#126 N-1: verify.sh, 로컬 PGlite 마이그레이션 적용, next build(c76d530)", "result": "pass" },
+    { "name": "#127 M-5·R-5·N-7·U-5·처리방침: verify.sh 4756, next build", "result": "pass" },
+    { "name": "N-5: verify.sh 4719", "result": "pass" }
+  ],
+  "verification": { "scope": "#123 pass, #125 c84e406 재검증 pass, #126 c76d530 재검증 pass, #127 e294f72 fail 1건(처리방침 2항 문구) → 9db6280 수정·재검증 요청, #128 점검표 pass·작업 기록 형식 수정", "status": "pending", "sha": null },
+  "approvals": [
+    { "item": "#126 단계 5 추가형 마이그레이션(DO $$·RLS·REVOKE 포함) 소유자 병합", "state": "pending" },
+    { "item": "#127 처리방침 개정 소유자 병합", "state": "pending" },
+    { "item": "단계 5 Production 마이그레이션·배포", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "#123→#125→#126→#127 순서(Depends-on). #126·#127 소유자 병합" },
+  "deploy": { "target": "preview", "state": "pending", "blocked_by": "자동 Preview. Production 금지" },
+  "wait": { "kind": "user_action", "action": "#126·#127 소유자 병합, 출시 때 Production 마이그레이션·배포 승인", "detail": "처리방침 시행일 2026-12-17은 잠정, 출시일로 정정" },
+  "checkpoint": "N-2·N-3·N-1·피드백 묶음·N-5 구현 완료. N-6은 코드 변경 없음(아래 결정). N-4 출시 뒤.",
+  "remaining": [
+    "출시 때 처리방침 시행일 정정, 2026-12-15판이 먼저 Production에 반영되면 그 판 보존본 추가(보존본 이메일 예외 경로 추가는 소유자 판단)",
+    "N-4 출시 뒤 실제 수치를 보고 결정",
+    "반환 확인·만족도·추천 피드백 합계를 관리자 통계에 보이는 것은 실제 데이터가 쌓인 뒤"
+  ],
+  "next_steps": [
+    "#127 심층 검증 결과 반영",
+    "N-6 카카오 링크 공유는 소유자가 Kakao Developers 앱 등록·JavaScript 키 발급(자격 증명) 뒤에만"
+  ],
+  "decisions": [
+    { "what": "N-2 상세 질문은 새 필드 없이 설명 마지막 줄에 고정 형식으로 기록", "why": "임베딩 입력(제목·설명·분류·장소)을 그대로 쓰고 마이그레이션이 없다. 오프라인 평가에서 짧은 설명에 상세를 더하면 Top-1 0.714→0.750" },
+    { "what": "N-3 같은 건물 가점은 넣지 않음", "why": "M-6에서 장소 근접 가점 효과가 없었다. 건물 이름 정규화와 건물별 통계만" },
+    { "what": "단계 5 새 수집은 '중대한 확대'가 아니라고 판단해 기능 플래그 없이 구현, 처리방침은 notice 개정", "why": "고정 선택지·글 짝·작성자만 보는 메모뿐이고 필수 항목·보관기간·제3자 제공 변화 없음. Production은 어차피 소유자 승인" },
+    { "what": "U-5 모음은 보낸 분 동의와 받은 분 공개가 모두 있을 때만", "why": "받은 분의 프로필 공개는 받은 분 결정, 모음 공개는 글쓴이 결정이라 둘 다 필요" },
+    { "what": "N-5는 저장 없는 월 단위 대략 기간과 기존 화면 링크 점검표만, 폐기·이관 기준 없음", "why": "학사 일정·처리 기준은 학교 협의 대상. 기존 R-4 장기 보관 목록 안내로만 연결" },
+    { "what": "N-6은 코드 변경 없음", "why": "휴대폰의 기기 공유창(Web Share)이 이미 카카오톡을 포함한다. 카카오 SDK 공유는 앱 등록·키 발급(소유자 자격 증명)이 필요" },
+    { "what": "U-5 받은 분 쪽은 모음 안내 뒤(THANK_COLLECTION_SINCE = 처리방침 단계 5 개정 시행일)의 프로필 공개만 인정", "why": "심층 검증 지적: 기존 프로필 공개는 모음 공개 동의가 아니다. 다시 공개하면 포함" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
+  "updated_at": "2026-12-17T08:50:00Z"
+}
