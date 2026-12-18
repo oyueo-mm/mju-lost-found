@@ -23,6 +23,8 @@ import { ChevronLeftIcon, ImageOffIcon, ShieldIcon } from "@/components/icons";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 import { postTypeLabelKey } from "@/lib/i18n/labels";
+import type { TranslationKey } from "@/lib/i18n/translate";
+import { ownershipCheckFor } from "@/lib/posts/ownershipCheck";
 
 // 채팅방 (Phase 3-B). Header: the other person (profile link, 신고) and the
 // post as one small row -- photo, 분실물/습득물, its status, title, 게시글
@@ -79,6 +81,25 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
       };
     } catch (error) {
       console.error("Failed to load the room's return state", error);
+      return null;
+    }
+  })();
+
+  // N-1 소유 확인 질문 in a found post's room, until the return: the finder sees
+  // the question with their own memo, the other person the question to answer
+  // in the chat. It never blocks sending or completing.
+  const ownership = await (async () => {
+    // person-to-person rooms only (an organization room has several managers)
+    const postId = room.post.id;
+    if (postDeleted || postId === null || room.post.type !== "found" || room.post.completed || room.counterpart.kind !== "user") return null;
+    try {
+      const post = await prisma.foundPost.findUnique({ where: { id: postId }, select: { userId: true } });
+      if (!post) return null;
+      const isAuthor = post.userId === user.id;
+      const view = await ownershipCheckFor(postId, { isAuthor });
+      return view && { ...view, isAuthor };
+    } catch (error) {
+      console.error("Failed to load the room's ownership question", error);
       return null;
     }
   })();
@@ -184,6 +205,16 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
           </Link>
         )}
       </header>
+
+      {ownership && (
+        <section aria-label={t("ownership.chat.label")} className="flex shrink-0 flex-col gap-0.5 rounded-lg bg-muted/70 px-3.5 py-2.5 text-sm" data-ownership-chat>
+          <p className="font-semibold text-foreground">
+            {t(ownership.isAuthor ? "ownership.chat.author" : "ownership.chat.claimant", { question: t(`ownership.question.${ownership.question}` as TranslationKey) })}
+          </p>
+          {ownership.isAuthor && ownership.note && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t("ownership.chat.note", { note: ownership.note })}</p>}
+          <p className="text-xs text-muted-foreground">{t(ownership.isAuthor ? "ownership.chat.authorHint" : "ownership.chat.claimantHint")}</p>
+        </section>
+      )}
 
       {returnState?.canComplete && <ChatReturnPanel chatRoomId={room.id} postType={returnState.postType} />}
 
