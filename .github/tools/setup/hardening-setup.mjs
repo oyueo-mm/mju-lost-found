@@ -10,11 +10,16 @@
 //        1. the auto-merge App gets two more permissions: Commit statuses write, Issues write (browser: App settings →
 //           Save, then the installation's "Review request" → Accept; the tool opens both pages and waits)
 //        2. environment `owner-approval`: required reviewer = you, admins cannot bypass, deployment branch vercel only
-//        3. repository variables MJU_AUTOMERGE_APP_ID, MJU_AUTOMERGE_BOT_LOGIN, MJU_GUARD_SOURCE=app,
-//           MJU_GUARD_SOURCE_SINCE=<now>; the executor runs once and must post an App `merge-guard` status
-//           (on failure the variables are put back and nothing else changes)
-//        4. rulesets `vercel` and `production`: NO bypass actors (your admin bypass ends), `merge-guard` required from
-//           the App, `verify` from GitHub Actions; production: 0 approvals (your approval is the environment step)
+//        3. probe: auto-merge.yml probe=true runs a job whose App token has statuses write only (it cannot merge) and
+//           must post `merge-guard-probe` (required by no ruleset) on the vercel commit; on failure nothing else changes
+//           (the executor cannot be this pre-check: it refuses to act until step 5's rules are in force)
+//        4. repository variables MJU_AUTOMERGE_APP_ID, MJU_AUTOMERGE_BOT_LOGIN, MJU_GUARD_SOURCE=app,
+//           MJU_GUARD_SOURCE_SINCE=<now, kept on a re-run>
+//        5. rulesets `vercel` and `production`: NO bypass actors (your admin bypass ends), `merge-guard` required from
+//           the App, `verify` from GitHub Actions; production: 0 approvals (your approval is the environment step);
+//           then the executor runs once and must post an App `merge-guard` on an open PR (end-to-end check)
+//           Between 4 and 5 nothing can merge (fail closed). After a failure anywhere, re-run apply: every step is
+//           idempotent and the undo file keeps the state from before the first apply.
 //        5. y/N: MJU_SESSION_SANDBOX=on (only after the cloud Setup script was updated to the same vercel commit)
 //        6. y/N: MJU_PREVIEW_SMOKE=on (Preview smoke after each Preview deploy)
 //        7. integrity watch runs once (no finding expected)
@@ -34,12 +39,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { HARDENING_PERMISSIONS, OWNER, REPO, installationProblems } from "./automerge-setup.mjs";
 import { ACTIONS_APP_ID, rulesProblems } from "../../../scripts/ci/hardening.mjs";
+import { PROBE_CONTEXT } from "../../../scripts/ci/github-write.mjs"; // required by no ruleset
+export { PROBE_CONTEXT };
 
 export const APPROVAL_ENV = "owner-approval";
 export const AUTOMERGE_ENV = "automerge";
 export const UNDO_FILE = "hardening-undo.json";
 export const VARIABLES = ["MJU_AUTOMERGE_APP_ID", "MJU_AUTOMERGE_BOT_LOGIN", "MJU_GUARD_SOURCE", "MJU_GUARD_SOURCE_SINCE", "MJU_SESSION_SANDBOX", "MJU_PREVIEW_SMOKE"];
-const NEEDED_ON_VERCEL = [".github/workflows/owner-approval.yml", ".github/workflows/integrity-watch.yml", "scripts/ci/hardening.mjs", "scripts/ci/owner-approval.mjs"];
+const NEEDED_ON_VERCEL = [".github/workflows/owner-approval.yml", ".github/workflows/integrity-watch.yml", "scripts/ci/hardening.mjs", "scripts/ci/owner-approval.mjs", "scripts/ci/app-probe.mjs"];
 
 // ---------------------------------------------------------------- pure (tested: scripts/ci/hardeningSetup.test.ts)
 
@@ -132,6 +139,26 @@ export function installationIdentityProblems(inst, repos, appId) {
   if (repos == null) out.push("installation repositories unreadable");
   else out.push(...installationProblems(inst, repos));
   return out;
+}
+
+/** The probe's status from the App's bot, created at or after `since` (ms; 2 minutes of clock skew allowed). */
+export function probeSeen(statuses, bot, since) {
+  return (statuses ?? []).some((s) => s?.context === PROBE_CONTEXT && s.state === "success" && s.creator?.login === bot && s.creator?.type === "Bot"
+    && Date.parse(s.created_at ?? "") >= since - 120_000);
+}
+
+/**
+ * Variables the switch sets. MJU_GUARD_SOURCE_SINCE (integrity-watch: App-sourced merges from then on) is kept when a
+ * previous run already switched to the App, so re-running apply never moves the watch window forward.
+ */
+export function switchVariables(vars, appId, bot, now) {
+  const keepSince = vars?.MJU_GUARD_SOURCE === "app" && vars?.MJU_GUARD_SOURCE_SINCE;
+  return { MJU_AUTOMERGE_APP_ID: String(appId), MJU_AUTOMERGE_BOT_LOGIN: bot, MJU_GUARD_SOURCE_SINCE: keepSince || now, MJU_GUARD_SOURCE: "app" };
+}
+
+/** A previous apply already changed something the undo file must describe as it was before (then do not write a new one). */
+export function alreadySwitched(state) {
+  return state?.vars?.MJU_GUARD_SOURCE === "app" || (state?.rulesets ?? []).some((rs) => !(rs.bypass_actors ?? []).length);
 }
 
 /** The auto-merge App's bot login from PRs it merged (merged_by), or null. */
@@ -255,10 +282,30 @@ async function ensureApprovalEnvironment(ownerId) {
   console.log(`환경 ${APPROVAL_ENV} 확인: 검토자=소유자, 관리자 우회 불가, vercel 브랜치만`);
 }
 
-/** The executor posts an App merge-guard on some open PR within ~12 minutes (proves statuses:write and the variables). */
+/**
+ * Pre-check before any variable or ruleset change: auto-merge.yml's `probe` job (statuses-only App token, cannot merge)
+ * posts `merge-guard-probe` on the vercel commit it ran on. Waits up to ~6 minutes for that status from the App's bot.
+ * (The executor itself refuses to act until the hardened rules are in force, so it cannot be the pre-check.)
+ */
+async function appProbeWorks(bot) {
+  const since = Date.now();
+  const shas = new Set([get(`repos/${REPO}/git/ref/heads/vercel`).object.sha]);
+  execFileSync("gh", ["workflow", "run", "auto-merge.yml", "--repo", REPO, "--ref", "vercel", "-f", "probe=true"], { stdio: ["ignore", "ignore", "inherit"] });
+  console.log("App 상태 게시 시험을 시작했습니다(병합 권한 없는 토큰, 규칙·변수 변경 전). 최대 6분 기다립니다…");
+  for (let k = 0; k < 12; k += 1) {
+    await sleep(30_000);
+    shas.add(get(`repos/${REPO}/git/ref/heads/vercel`).object.sha); // the run may start on a newer vercel commit
+    for (const sha of shas) {
+      if (probeSeen(getOr(`repos/${REPO}/commits/${sha}/statuses?per_page=100`) ?? [], bot, since)) { console.log(`App 상태 게시 확인: ${PROBE_CONTEXT} on ${sha.slice(0, 7)}`); return true; }
+    }
+  }
+  return false;
+}
+
+/** After the switch: the executor posts the App merge-guard on some open PR within ~12 minutes (the real path end to end). */
 async function appStatusWorks(bot) {
   const open = (get(`repos/${REPO}/pulls?state=open&base=vercel&per_page=50`) ?? []).filter((p) => p.head?.repo?.full_name === REPO);
-  if (!open.length) { console.log("열린 PR이 없어 App 상태 게시를 확인할 대상이 없습니다(다음 PR에서 자동 확인)."); return true; }
+  if (!open.length) { console.log("열린 PR이 없어 실행기의 App merge-guard 게시는 다음 PR에서 확인됩니다."); return true; }
   execFileSync("gh", ["workflow", "run", "auto-merge.yml", "--repo", REPO, "--ref", "vercel"], { stdio: ["ignore", "ignore", "inherit"] });
   console.log(`자동 병합 실행기를 시작했습니다. App의 merge-guard 상태를 기다립니다(최대 12분, 열린 PR ${open.length}개)…`);
   for (let k = 0; k < 24; k += 1) {
@@ -273,6 +320,7 @@ async function appStatusWorks(bot) {
 
 function saveUndo(state) {
   if (existsSync(UNDO_FILE)) { console.log(`${UNDO_FILE}이 이미 있어 덮어쓰지 않습니다(첫 적용 전 상태 보존).`); return; }
+  if (alreadySwitched(state)) { console.log(`이전 apply가 이미 일부 적용한 상태라 ${UNDO_FILE}을 새로 만들지 않습니다(처음 적용한 폴더의 파일이 원래 상태다).`); return; }
   writeFileSync(UNDO_FILE, JSON.stringify({ at: new Date().toISOString(), rulesets: state.rulesets, vars: state.vars }, null, 2), { mode: 0o600 });
   console.log(`되돌리기 정보 저장: ${UNDO_FILE}(커밋하지 마세요)`);
 }
@@ -307,30 +355,31 @@ async function main() {
   }
   console.log(`변수: ${VARIABLES.map((v) => `${v}=${state.vars[v] ?? "없음"}`).join(", ")}`);
   if (pre.problems.length || !bot || !appId) { console.log(`\n먼저 해결할 것:\n- ${[...pre.problems, ...ident.problems].join("\n- ")}`); process.exitCode = 1; return; }
-  if (argv[0] !== "apply") { console.log("\n(dry run) apply가 할 일: App 권한 2개 추가(브라우저) → 환경 owner-approval → 변수·실행기 시험 → 규칙 우회 제거·App merge-guard 필수 → (y/N) 세션 격리·Preview 스모크 → 무결성 감시 1회"); return; }
+  if (argv[0] !== "apply") { console.log("\n(dry run) apply가 할 일: App 권한 2개 추가(브라우저) → 환경 owner-approval → App 상태 게시 시험(병합 권한 없는 토큰) → 변수 → 규칙 우회 제거·App merge-guard 필수 → 실행기 확인 → (y/N) 세션 격리·Preview 스모크 → 무결성 감시 1회"); return; }
   if (state.rulesets.length !== 2) throw new Error(`expected one vercel and one production ruleset, found ${state.rulesets.map((r) => r.name).join(", ") || "none"}`);
 
   saveUndo(state);
   await ensurePermissions(bot, appId, ask);
   await ensureApprovalEnvironment(state.user.id);
 
-  setVariable("MJU_AUTOMERGE_APP_ID", String(appId));
-  setVariable("MJU_AUTOMERGE_BOT_LOGIN", bot);
-  setVariable("MJU_GUARD_SOURCE_SINCE", new Date().toISOString());
-  setVariable("MJU_GUARD_SOURCE", "app");
-  if (!(await appStatusWorks(bot))) {
-    for (const v of ["MJU_GUARD_SOURCE", "MJU_AUTOMERGE_APP_ID", "MJU_AUTOMERGE_BOT_LOGIN", "MJU_GUARD_SOURCE_SINCE"]) { const old = state.vars[v]; if (old == null) deleteVariable(v); else setVariable(v, old); }
-    throw new Error("the executor did not post an App merge-guard status: variables restored, rulesets unchanged (check the Auto merge run log)");
-  }
+  // pre-check with no merge power and nothing switched yet (the executor waits for the hardened rules, so it cannot be it)
+  if (!(await appProbeWorks(bot))) throw new Error(`the App did not post ${PROBE_CONTEXT} (Actions → Auto merge → the probe run's log): no variable or ruleset was changed; fix it and re-run apply`);
 
-  for (const rs of state.rulesets) { send("PUT", `repos/${REPO}/rulesets/${rs.id}`, hardenedRuleset(rs, appId)); }
+  // the switch: variables, then the rulesets right after. In between both paths fail closed: the executor stops
+  // (rulesInForce) and merge-guard.yml posts only merge-guard/decision, so nothing merges. A failure here: re-run apply.
+  for (const [k, v] of Object.entries(switchVariables(state.vars, appId, bot, new Date().toISOString()))) setVariable(k, v);
+  const resume = "re-run apply (each step is idempotent) or restore: node .github/tools/setup/hardening-setup.mjs restore";
+  for (const rs of state.rulesets) {
+    try { send("PUT", `repos/${REPO}/rulesets/${rs.id}`, hardenedRuleset(rs, appId)); } catch (e) { throw new Error(`ruleset ${rs.name}: ${e.message} (${resume})`); }
+  }
   for (const b of ["vercel", "production"]) {
     const p = rulesProblems(get(`repos/${REPO}/rules/branches/${b}`), appId);
-    if (p.length) throw new Error(`${b} rules after the change: ${p.join(", ")} (restore: node .github/tools/setup/hardening-setup.mjs restore)`);
+    if (p.length) throw new Error(`${b} rules after the change: ${p.join(", ")} (${resume})`);
   }
   const after = state.rulesets.map((rs) => get(`repos/${REPO}/rulesets/${rs.id}`));
-  if (after.some((rs) => (rs.bypass_actors ?? []).length)) throw new Error("a ruleset still has bypass actors");
+  if (after.some((rs) => (rs.bypass_actors ?? []).length)) throw new Error(`a ruleset still has bypass actors (${resume})`);
   console.log("규칙 확인: vercel·production 우회 없음, merge-guard(App)·verify(Actions) 필수");
+  if (!(await appStatusWorks(bot))) throw new Error(`the executor did not post an App merge-guard on an open PR within 12 minutes (Actions → Auto merge log). Nothing merges meanwhile (fail closed); ${resume}`);
 
   if ((await ask("\n클라우드 Setup script를 이 vercel 커밋으로 갱신했습니까? 그렇다면 세션 격리 기준을 켭니다(MJU_SESSION_SANDBOX=on) [y/N] ")).toLowerCase() === "y") setVariable("MJU_SESSION_SANDBOX", "on");
   if ((await ask("Preview 배포 뒤 스모크 시험을 켤까요(MJU_PREVIEW_SMOKE=on) [y/N] ")).toLowerCase() === "y") setVariable("MJU_PREVIEW_SMOKE", "on");

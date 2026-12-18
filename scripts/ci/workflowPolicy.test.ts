@@ -60,13 +60,17 @@ describe("workflow policy", () => {
   it("auto-merge.yml: the App key only in the dormant, owner-gated apply job with environment automerge", () => {
     const t = code(workflows.find((w) => w.name === "auto-merge.yml")!.text);
     const apply = t.slice(t.indexOf("\n  apply:"));
-    const plan = t.slice(t.indexOf("\n  plan:"), t.indexOf("\n  apply:"));
+    const plan = t.slice(t.indexOf("\n  plan:"), t.indexOf("\n  probe:"));
     expect(apply).toMatch(/environment: automerge/);
     expect(apply).toMatch(/vars\.MJU_AUTOMERGE == 'on'/);
     expect(apply).toMatch(/github\.triggering_actor == github\.repository_owner/);
     expect(plan).toMatch(/vars\.MJU_AUTOMERGE != 'on'/);
     expect(plan).not.toMatch(/secrets\.|environment:|write/);
-    expect([...t.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1])).toEqual(["MJU_AUTOMERGE_APP_KEY"]);
+    // a probe dispatch runs only the probe job, never the executor
+    expect(apply).toMatch(/inputs\.probe != true/);
+    expect(plan).toMatch(/inputs\.probe != true/);
+    expect([...t.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1])).toEqual(["MJU_AUTOMERGE_APP_KEY", "MJU_AUTOMERGE_APP_KEY"]);
+    expect([...apply.matchAll(/secrets\.([A-Z_]+)/g)]).toHaveLength(1);
     expect(t).not.toMatch(/npm (ci|install)|verify\.sh|ref:\s*\$\{\{|refs\/pull\//);
     expect(t).toMatch(/persist-credentials:\s*false/);
     expect(apply.split("\n").filter((l) => /^\s+run:/.test(l)).map((l) => l.trim())).toEqual(["run: node scripts/ci/merge-executor.mjs --apply"]);
@@ -74,6 +78,22 @@ describe("workflow policy", () => {
     // stays inside the App token's 60-minute life
     expect(apply).toContain("(github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel')");
     expect(Number(/timeout-minutes: (\d+)/.exec(apply)?.[1])).toBeLessThanOrEqual(60);
+  });
+
+  it("auto-merge.yml probe: owner dispatch on vercel only, a statuses-only App token, nothing but app-probe.mjs", () => {
+    const t = code(workflows.find((w) => w.name === "auto-merge.yml")!.text);
+    const probe = t.slice(t.indexOf("\n  probe:"), t.indexOf("\n  apply:"));
+    const cond = /if: >-\n([\s\S]*?)\n    runs-on/.exec(probe)?.[1] ?? "";
+    for (const c of ["vars.MJU_AUTOMERGE == 'on'", "github.ref == 'refs/heads/vercel'", "github.event_name == 'workflow_dispatch'", "inputs.probe == true", "github.triggering_actor == github.repository_owner"]) expect(cond).toContain(c);
+    expect(cond).not.toMatch(/\|\|/);
+    expect(probe).toMatch(/environment: automerge/);
+    // the App token asks for statuses write only (no contents / pull requests / workflows / issues: it cannot merge)
+    expect([...probe.matchAll(/^\s+permission-([a-z-]+):/gm)].map((m) => m[1])).toEqual(["statuses"]);
+    // the job's own GITHUB_TOKEN reads the checkout only
+    expect(/permissions:\n((?:\s{6}.+\n)+)/.exec(probe)?.[1].trim()).toBe("contents: read");
+    expect(probe.split("\n").filter((l) => /^\s+run:/.test(l)).map((l) => l.trim())).toEqual(["run: node scripts/ci/app-probe.mjs"]);
+    expect(probe).not.toMatch(/github\.token|GH_TOKEN/);
+    expect(Number(/timeout-minutes: (\d+)/.exec(probe)?.[1])).toBeLessThanOrEqual(10);
   });
 
   it("ci.yml merge-test: own check name, own concurrency group, same-repository heads only, no cache saved", () => {
@@ -148,10 +168,12 @@ describe("workflow policy", () => {
     expect(run.split("\n")[1].trim()).toBe("node scripts/ci/merge-guard.mjs --stalled --apply");
   });
 
-  it("only the automation scripts import the write helpers (2026-12-17: + owner-approval, integrity-watch, protected workflows)", () => {
+  it("only the automation scripts import the write helpers (2026-12-17: + owner-approval, integrity-watch, protected workflows; 2026-12-18: + app-probe, statuses-only probe)", () => {
     const dir = join(process.cwd(), "scripts", "ci");
     const users = readdirSync(dir).filter((f) => /\.mjs$/.test(f) && f !== "github-write.mjs" && /github-write\.mjs/.test(readFileSync(join(dir, f), "utf8"))).sort();
-    expect(users).toEqual(["dependabot-cleanup.mjs", "integrity-watch.mjs", "merge-executor.mjs", "merge-guard.mjs", "merge-watch.mjs", "owner-approval.mjs"]);
+    expect(users).toEqual(["app-probe.mjs", "dependabot-cleanup.mjs", "integrity-watch.mjs", "merge-executor.mjs", "merge-guard.mjs", "merge-watch.mjs", "owner-approval.mjs"]);
+    // the probe uses the probe writer and nothing else
+    expect([...readFileSync(join(dir, "app-probe.mjs"), "utf8").matchAll(/import \{([^}]+)\} from "\.\/github-write\.mjs"/g)].map((m) => m[1].trim())).toEqual(["postAppProbeStatus"]);
   });
 
   it("hardening workflows: owner approval waits in environment owner-approval before any App write; integrity watch only reads, alerts and asks", () => {
