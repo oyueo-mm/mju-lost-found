@@ -21,13 +21,18 @@
 //      Everything it replaces is saved first to hardening-undo.json (next to this checkout's root, not committed).
 //   node .github/tools/setup/hardening-setup.mjs restore    put the saved rulesets and variables back (the admin bypass
 //                                                           returns); the environment and App permissions stay
+//   --app-id <ID>   the auto-merge App's id (App settings → "App ID"). Needed for a private App: GET apps/<slug> answers
+//                   404 to gh's OAuth login and gh cannot list App installations. Every other source that answers (the
+//                   installation list, comments the App posted here, the MJU_AUTOMERGE_APP_ID variable) must agree, and
+//                   a readable installation must be this account's, this repository only (resolveAppId, appIdentity).
+//   --slug <name>   the App's slug when no merged PR shows its bot yet
 //
 // After the switch: a PR that only you may merge gets an "Owner approval" run that waits for you (GitHub web or mobile →
 // Actions → the run → Review deployments → Approve). Merging in the GitHub UI no longer works for anyone, you included.
 import { spawnSync, execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
-import { HARDENING_PERMISSIONS, OWNER, REPO } from "./automerge-setup.mjs";
+import { HARDENING_PERMISSIONS, OWNER, REPO, installationProblems } from "./automerge-setup.mjs";
 import { ACTIONS_APP_ID, rulesProblems } from "../../../scripts/ci/hardening.mjs";
 
 export const APPROVAL_ENV = "owner-approval";
@@ -85,6 +90,50 @@ export function missingPermissions(perms) {
   return Object.entries(HARDENING_PERMISSIONS).filter(([k, v]) => perms?.[k] !== v).map(([k, v]) => `${k}:${v}`);
 }
 
+/** GitHub's own Apps (Actions, Dependabot): never the auto-merge App. Requiring merge-guard from Actions would let any pushed workflow post it. */
+export const GITHUB_OWNED_APP_IDS = new Set([ACTIONS_APP_ID, 29110]);
+
+/**
+ * The auto-merge App's id, from every source that answered, as [name, value] pairs: the owner's --app-id (App settings
+ * → "App ID"), GET apps/<slug>, the owner's installation list, comments the App posted here, the repository variable.
+ * A private App is invisible to GET apps/<slug> under gh's OAuth login (HTTP 404) and gh cannot list App installations,
+ * so then --app-id is the only source. Every source that answered must agree; none, or a GitHub-owned id, stops.
+ * @returns {{ id: number|null, sources: string[], problems: string[] }}
+ */
+export function resolveAppId(slug, sources) {
+  const problems = [], seen = [];
+  for (const [name, raw] of sources ?? []) {
+    if (raw == null || raw === "") continue;
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n) || n <= 0 || String(raw).trim() !== String(n)) { problems.push(`${name}: App ID ${JSON.stringify(raw)} is not a positive integer`); continue; }
+    if (GITHUB_OWNED_APP_IDS.has(n)) { problems.push(`${name}: ${n} is a GitHub-owned App (Actions/Dependabot), not ${slug}`); continue; }
+    seen.push([name, n]);
+  }
+  const ids = [...new Set(seen.map(([, n]) => n))];
+  if (ids.length > 1) problems.push(`App ID sources disagree: ${seen.map(([k, n]) => `${k}=${n}`).join(", ")}`);
+  if (!seen.length && !problems.length) problems.push(`App ID not readable for ${slug}: pass --app-id <ID> (https://github.com/settings/apps/${slug} → "App ID")`);
+  return { id: problems.length ? null : ids[0], sources: seen.map(([k]) => k), problems };
+}
+
+/** App ids from comments the App's bot posted (performed_via_github_app of that slug); one per distinct id. */
+export function appIdsFromComments(comments, slug) {
+  const ids = new Set();
+  for (const c of comments ?? []) {
+    const a = c?.performed_via_github_app;
+    if (c?.user?.login === `${slug}[bot]` && a?.slug === slug && a.id != null) ids.add(a.id);
+  }
+  return [...ids];
+}
+
+/** Problems with the App's installation as the owner sees it: another App id, account or scope (installationProblems). */
+export function installationIdentityProblems(inst, repos, appId) {
+  const out = [];
+  if (Number(inst?.app_id) !== Number(appId)) out.push(`installation app_id ${inst?.app_id ?? "?"} is not App ID ${appId}`);
+  if (repos == null) out.push("installation repositories unreadable");
+  else out.push(...installationProblems(inst, repos));
+  return out;
+}
+
 /** The auto-merge App's bot login from PRs it merged (merged_by), or null. */
 export function botFromMerges(prs) {
   const skip = new Set(["dependabot[bot]", "github-actions[bot]"]);
@@ -105,6 +154,8 @@ function gh(args, input) {
 }
 const get = (path) => gh(["-X", "GET", path]);
 const getOr = (path, fallback = null) => { try { return get(path); } catch (e) { if (e.notFound) return fallback; throw e; } };
+/** A read that may be refused (private App, OAuth token): { ok, value } or { ok: false, error: "HTTP 404" }. */
+const tryRead = (path) => { try { return { ok: true, value: get(path) }; } catch (e) { return { ok: false, error: /HTTP \d+/.exec(e.message)?.[0] ?? e.message }; } };
 const send = (method, path, body) => gh(["-X", method, path, "--input", "-"], JSON.stringify(body ?? {}));
 const variable = (name) => getOr(`repos/${REPO}/actions/variables/${name}`)?.value ?? null;
 const setVariable = (name, value) => execFileSync("gh", ["variable", "set", name, "--repo", REPO, "--body", value], { stdio: ["ignore", "ignore", "inherit"] });
@@ -123,6 +174,29 @@ function findBot(argSlug) {
   const full = [];
   for (const p of closed.filter((x) => x.merged_at).slice(0, 15)) { full.push(get(`repos/${REPO}/pulls/${p.number}`)); const b = botFromMerges(full); if (b) return b; }
   return null;
+}
+
+/** The App's id from every readable source (resolveAppId) and its installation when the owner's login can list it. */
+function appIdentity(slug, explicit, variableValue) {
+  const notes = [], src = [];
+  if (explicit != null) src.push(["--app-id", explicit]);
+  const pub = tryRead(`apps/${slug}`);
+  if (pub.ok && pub.value?.slug === slug) src.push([`apps/${slug}`, pub.value.id]);
+  else if (!pub.ok) notes.push(`apps/${slug}: ${pub.error} (비공개 App은 gh 로그인으로 조회되지 않음)`);
+  const list = tryRead("user/installations?per_page=100");
+  const install = list.ok ? (list.value?.installations ?? []).find((i) => i.app_slug === slug) ?? null : null;
+  if (install) src.push(["installation", install.app_id]);
+  else notes.push(list.ok ? `설치 목록에 ${slug} 없음` : `설치 목록: ${list.error} (gh 로그인은 App 설치 목록을 읽지 못함)`);
+  const comments = tryRead(`repos/${REPO}/issues/comments?per_page=100&sort=created&direction=desc`);
+  for (const id of comments.ok ? appIdsFromComments(comments.value, slug) : []) src.push(["App comment", id]);
+  if (variableValue != null) src.push(["MJU_AUTOMERGE_APP_ID", variableValue]);
+  const r = resolveAppId(slug, src);
+  if (list.ok && !install) r.problems.push(`${slug} is not installed for ${OWNER}`);
+  if (install && r.id != null) {
+    const repos = tryRead(`user/installations/${install.id}/repositories?per_page=100`);
+    r.problems.push(...installationIdentityProblems(install, repos.ok ? repos.value?.repositories ?? [] : null, r.id));
+  }
+  return { ...r, id: r.problems.length ? null : r.id, notes, install };
 }
 
 function readState() {
@@ -147,11 +221,12 @@ function preChecks(user) {
   return { problems: out, tip };
 }
 
-async function ensurePermissions(slug, ask) {
+async function ensurePermissions(slug, appId, ask) {
   const appSlug = slug.replace(/\[bot\]$/, "");
   for (let k = 0; k < 4; k += 1) {
     let inst = null;
     try { inst = (get("user/installations?per_page=100")?.installations ?? []).find((i) => i.app_slug === appSlug) ?? null; } catch { inst = null; }
+    if (inst && Number(inst.app_id) !== Number(appId)) throw new Error(`installation of ${appSlug} has app_id ${inst.app_id}, not ${appId}`);
     if (inst && !missingPermissions(inst.permissions).length) { console.log("App 권한 확인: statuses write, issues write"); return inst; }
     const miss = inst ? missingPermissions(inst.permissions) : Object.entries(HARDENING_PERMISSIONS).map(([a, b]) => `${a}:${b}`);
     console.log(`\nApp 권한 추가 필요(${miss.join(", ")}).\n1) ${`https://github.com/settings/apps/${appSlug}/permissions`} → Repository permissions: Commit statuses = Read and write, Issues = Read and write → Save changes`);
@@ -219,21 +294,24 @@ async function main() {
   const state = readState();
   const pre = preChecks(state.user);
   const bot = findBot(val("--slug"));
-  const appId = bot ? getOr(`apps/${bot.replace(/\[bot\]$/, "")}`)?.id ?? null : null;
+  const ident = bot ? appIdentity(bot.replace(/\[bot\]$/, ""), val("--app-id"), state.vars.MJU_AUTOMERGE_APP_ID) : { id: null, sources: [], problems: ["App을 찾지 못함: --slug <App 이름>"], notes: [] };
+  const appId = ident.id;
   const envProblems = approvalEnvironmentProblems(state.env, state.policies, state.user.id);
-  console.log(`자동 병합 App: ${bot ?? "찾지 못함(--slug <App 이름>)"}${appId ? ` id ${appId}` : ""}`);
+  console.log(`자동 병합 App: ${bot ?? "찾지 못함(--slug <App 이름>)"}${appId ? ` id ${appId}(확인: ${ident.sources.join(", ")})` : ""}`);
+  for (const n of ident.notes) console.log(`  - ${n}`);
+  if (appId && ident.sources.length === 1 && ident.sources[0] === "--app-id") console.log("  - App ID는 소유자 지정값이다. 다른 출처가 없어 대조하지 못했다. 잘못된 값이면 규칙 적용 뒤 병합이 막힌다(열리지 않음). 이 App이 상태를 게시하는지는 apply의 실행기 시험이 확인한다.");
   console.log(`환경 ${APPROVAL_ENV}: ${envProblems.length ? envProblems.join("; ") : "정상"}`);
   for (const rs of state.rulesets) {
     const p = rulesProblems(rs.rules, appId);
     console.log(`규칙 ${rs.name}: 우회 ${(rs.bypass_actors ?? []).length}개${p.length ? `, ${p.join(", ")}` : ""}`);
   }
   console.log(`변수: ${VARIABLES.map((v) => `${v}=${state.vars[v] ?? "없음"}`).join(", ")}`);
-  if (pre.problems.length || !bot || !appId) { console.log(`\n먼저 해결할 것:\n- ${[...pre.problems, ...(bot && appId ? [] : ["App을 찾지 못함: --slug <App 이름>"])].join("\n- ")}`); process.exitCode = 1; return; }
+  if (pre.problems.length || !bot || !appId) { console.log(`\n먼저 해결할 것:\n- ${[...pre.problems, ...ident.problems].join("\n- ")}`); process.exitCode = 1; return; }
   if (argv[0] !== "apply") { console.log("\n(dry run) apply가 할 일: App 권한 2개 추가(브라우저) → 환경 owner-approval → 변수·실행기 시험 → 규칙 우회 제거·App merge-guard 필수 → (y/N) 세션 격리·Preview 스모크 → 무결성 감시 1회"); return; }
   if (state.rulesets.length !== 2) throw new Error(`expected one vercel and one production ruleset, found ${state.rulesets.map((r) => r.name).join(", ") || "none"}`);
 
   saveUndo(state);
-  await ensurePermissions(bot, ask);
+  await ensurePermissions(bot, appId, ask);
   await ensureApprovalEnvironment(state.user.id);
 
   setVariable("MJU_AUTOMERGE_APP_ID", String(appId));

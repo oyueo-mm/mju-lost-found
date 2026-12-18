@@ -76,6 +76,7 @@
    node .github/tools/setup/hardening-setup.mjs          # 확인만(바꾸지 않음)
    node .github/tools/setup/hardening-setup.mjs apply    # 적용
    ```
+   자동 병합 App은 비공개라 `GET apps/<slug>`가 gh 로그인에 404를 준다. gh는 App 설치 목록도 읽지 못한다. 그래서 App 설정 페이지의 App ID를 `--app-id <ID>`로 넘긴다(예: `apply --app-id 6246596`). 도구는 읽히는 다른 출처를 모두 대조하고, 하나라도 다르면 멈춘다. 다른 출처는 공개 조회, 설치 목록, 이 저장소에 App이 단 댓글, 저장소 변수다. 설치 목록이 읽히면 이 계정·이 저장소만·권한도 확인한다. GitHub 소유 App(Actions 15368·Dependabot 29110)의 ID는 거부한다. 지정값만 있을 때 잘못된 ID는 규칙 적용 뒤 병합을 막는 쪽으로만 실패한다. 그 App이 상태를 게시하지 않으니 열리지 않는다. 첫 소유자 승인 뒤에는 App 댓글이 생겨 재실행 때 자동 대조된다.
    `apply` 중 할 일: 브라우저 두 화면(App 권한 페이지에서 Commit statuses·Issues를 Read and write로 Save, 설치 화면에서 Accept), y/N 두 번(2번을 마쳤으면 세션 격리 y, Preview 스모크 y 권장). 도구가 실행기 시험(App 상태 게시)에 실패하면 변수를 되돌리고 멈춘다(Ruleset은 그대로).
 4. **PC 정책 재설치 1회**(`install-managed.ps1 -Apply`, 관리자 PowerShell·UAC): 통합된 #111 가드 개선(임시 파일 정리 허용, 매달린 링크·조상 와일드카드 확인, `ci-rerun` 최신 커밋만)과 `pr-create` 허용을 PC 가드에 반영한다. Windows 관리 설정 자체는 바뀌지 않는다.
 5. 그 뒤 소유자 병합 대상 PR은 휴대폰 알림의 Approve(4장)로만 처리한다.
