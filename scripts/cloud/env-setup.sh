@@ -5,9 +5,9 @@
 #          (3) 고정 초기화 스크립트 /opt/mju/session-init.sh (4) 고정 권한 가드 /opt/mju/permission-guard.mjs 설치
 #          (5) 가드로 검사하며 실행하는 하네스 /opt/mju/mju-run.mjs 와 실행 파일 /usr/local/bin/mju-run
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
-#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm}, loopback 도우미 lo-up.py.
+#              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=66580c0b66fc permission-guard sha256(12)=1f6f58a72b31 mju-run sha256(12)=11f7fb526b7b mju-broker sha256(12)=8ece704b02c9 mju-sandbox sha256(12)=8814fd84fea3 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=80be8509830c permission-guard sha256(12)=1f6f58a72b31 mju-run sha256(12)=bafe85f8a2e4 mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -253,8 +253,30 @@ if [ "$(sandbox "cd $(q "$repo") && git -c core.fsmonitor=false rev-parse --is-s
   if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then "$NODE" "$BRK" exec git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; else git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; fi && note "history=unshallowed" || note "history=FAIL"
 else note "history=full"; fi
 
+# 4-1) Prisma 스키마 엔진. 의존성은 --ignore-scripts로 설치하므로 @prisma/engines가 엔진을 받지 않고, 격리는 오프라인이라
+#      prisma generate가 엔진을 내려받지 못해 실패했다(2026-12-17 새 컨테이너 실측 prisma=FAIL). 바깥에서 고정 호스트의 고정
+#      경로만 받아 같은 호스트의 sha256과 맞을 때만, 격리 안에서 읽기 전용인 /run/mju/prisma에 둔다. 격리 안 명령에는
+#      PRISMA_SCHEMA_ENGINE_BINARY로 알려 준다(mju-sandbox.sh). 엔진 커밋은 격리 안에서 읽은 40자리 16진수만 쓴다
+#      (저장소·의존성 코드는 바깥에서 실행하지 않고, 바깥 root가 저장소 쪽 링크를 따라 읽거나 쓰지 않는다).
+if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then
+  ev=$(sandbox "cat $(q "$repo")/node_modules/@prisma/engines-version/package.json" 2>/dev/null | grep -o '"enginesVersion": *"[0-9a-f]\{40\}"' | grep -o '[0-9a-f]\{40\}' | head -1)
+  if [ -z "$ev" ]; then note "prisma_engine=unknown"
+  elif [ "$(cat /run/mju/prisma/version 2>/dev/null)" = "$ev" ] && [ -x /run/mju/prisma/schema-engine ]; then note "prisma_engine=cached"
+  else
+    pt=$(mktemp -d "$LOG/prisma.XXXXXX") && base="https://binaries.prisma.sh/all_commits/$ev/debian-openssl-3.0.x"
+    if curl -fsS -m 180 -o "$pt/se.gz" "$base/schema-engine.gz" && curl -fsS -m 30 -o "$pt/se.gz.sha256" "$base/schema-engine.gz.sha256" \
+       && [ "$(sha256sum "$pt/se.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$pt/se.gz.sha256")" ] && gunzip -c "$pt/se.gz" > "$pt/se" && chmod 755 "$pt/se"; then
+      install -d -m 755 /run/mju/prisma && mv -f "$pt/se" /run/mju/prisma/schema-engine && echo "$ev" > /run/mju/prisma/version && note "prisma_engine=ok"
+    else note "prisma_engine=FAIL"; fi
+    rm -rf "$pt"
+  fi
+fi
+
 # 5) 생성물(저장소 의존성 코드 실행: 격리 안에서)
-sandbox "cd $(q "$repo") && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
+# generate는 schema-engine을 쓰지 않지만 CLI가 시작할 때 binaries.prisma.sh에서 엔진·체크섬을 받으려 한다(오프라인 격리라
+# ECONNREFUSED, 2026-12-17 실측). 4-1이 받아 둔 엔진이 있으면 격리가 그 경로를 알려 주고(mju-sandbox.sh), 받지 못했으면 이 명령에만
+# 자리표시 경로를 지정해 내려받기를 건너뛴다. migrate·db는 세션 초기화에서 쓰지 않는다.
+sandbox "cd $(q "$repo") && PRISMA_SCHEMA_ENGINE_BINARY=\"\${PRISMA_SCHEMA_ENGINE_BINARY:-/bin/true}\" npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
 sandbox "cd $(q "$repo") && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
@@ -3832,11 +3854,6 @@ export function envSession(env = process.env) {
 }
 export const RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function cmdRecord(args) {
-  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 고정 중개자가 바깥에서 이 고정본으로 다시 실행한다(진짜 세션 ID로).
-  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
-    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
-    process.exit(r.status ?? 1);
-  }
   const [kind, ...rest] = args;
   const f = {};
   for (let k = 0; k < rest.length; k += 2) {
@@ -3844,6 +3861,12 @@ function cmdRecord(args) {
     f[rest[k].slice(2)] = rest[k + 1];
   }
   if (!/^\d{1,9}$/.test(f.pr ?? "")) die(2, "사용법: mju-run record <verify|security|decision> --pr <n> …");
+  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 인자 형식을 먼저 본 뒤(격리 안팎 같은 종료 코드), 고정 중개자가 바깥에서
+  // 이 고정본으로 다시 실행한다(진짜 세션 ID로).
+  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
+    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  }
   const repo = repoFromRemoteUrl(REMOTE);
   const cwd = process.cwd();
   const g = run(["gh", "api", `repos/${repo}/pulls/${f.pr}`], { cwd });
@@ -3993,6 +4016,20 @@ fail() { echo "MJU-SANDBOX: $1" >&2; exit 125; }
 [ -n "$cmd" ] || fail "실행할 명령이 없다"
 command -v unshare >/dev/null && command -v nsenter >/dev/null || fail "unshare·nsenter가 없어 격리할 수 없다"
 
+# 격리 안 명령 앞에 붙는 준비 문장: fd 8 닫기, 원래 PATH(앞에 대행 명령)와 변수 복원, 바깥이 받아 둔 Prisma 스키마 엔진
+# (격리는 오프라인이라 prisma CLI가 엔진을 내려받지 못한다: session-init.sh 4-1). 값은 환경 변수로만 넘긴다.
+# shellcheck disable=SC2016
+PRE='exec 8<&-; export PATH="/opt/mju/netbin:${MJU_USER_PATH:-/opt/node24/bin:/usr/local/bin:/usr/bin:/bin}"; eval "${MJU_KEEP_ENV:-}"; unset MJU_USER_PATH MJU_KEEP_ENV; if [ -z "${PRISMA_SCHEMA_ENGINE_BINARY:-}" ] && [ -x /run/mju/prisma/schema-engine ]; then export PRISMA_SCHEMA_ENGINE_BINARY=/run/mju/prisma/schema-engine; fi; '
+
+# 이미 격리 안이면(격리된 명령이 mju-shell.sh·mju-sandbox.sh를 다시 부른 경우: 자체 시험, 잘못 설정된 초기화) 겹쳐 만들지
+# 않고 그대로 실행한다. 겹쳐 만들면 잠긴 마운트를 다시 붙이지 못해 모든 명령이 125로 멈췄다(2026-12-17 새 컨테이너 실측).
+# 세 조건이 모두 맞아야 한다: 격리 표시, 바깥 root가 아닌 사용자 이름공간(uid_map이 전체 범위가 아님), 이 네트워크
+# 이름공간에 루프백만 있음. 바깥(자격 증명이 닿는 곳)에서는 셋째 조건이 맞지 않으므로 격리를 건너뛰지 않는다.
+if [ "${MJU_SANDBOXED:-}" = 1 ] && ! grep -qE '^ *0 +0 +4294967295 *$' /proc/self/uid_map 2>/dev/null \
+   && [ "$(awk -F: 'NR>2 { gsub(/ /, "", $1); print $1 }' /proc/net/dev 2>/dev/null | grep -vx lo | wc -l)" = 0 ]; then
+  exec /bin/bash -c "$PRE$cmd"
+fi
+
 # 공유 오프라인 네트워크 네임스페이스(처음 한 번). 백그라운드 서버(localhost)를 다음 명령이 쓸 수 있게 공유한다.
 if ! mountpoint -q "$NET" 2>/dev/null; then
   install -d -m 700 "$RUN" 2>/dev/null
@@ -4007,38 +4044,119 @@ fi
 
 # 읽기 전용으로 잠글 경로. 새 마운트 네임스페이스에서 바깥 권한으로 잠근 뒤 사용자 네임스페이스로 들어가므로
 # 안에서는 다시 쓰기 가능으로 바꾸거나(remount) 풀(umount) 수 없다(MNT_LOCK_READONLY).
-RO="/etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log/mju-guard /root/.claude /root/.claude.json \
+# 맨 앞의 "/"가 파일 시스템 전체를 읽기 전용으로 잠근다(2026-12-17 재검증 B1: 경로 단위로만 잠그면 격리 안 코드가 잠긴 경로의
+# 부모 폴더 이름을 바꾸고 같은 이름으로 새 폴더를 만들어 바깥에서 보이는 ~/.claude·~/.gitconfig·~/.local/bin 내용을 바꿀 수
+# 있었다). 그 뒤의 개별 경로는 이중 잠금이다(마운트 지점이 되어 이름을 바꿀 수 없다).
+RO="/ /etc /usr /opt /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run/mju /var/log/mju-guard /root/.claude /root/.claude.json \
 /root/.config/gh /root/.config/git /root/.gitconfig /root/.npmrc /root/.ccr /root/.ssh /root/.netrc /root/.git-credentials \
 /root/.bashrc /root/.profile /root/.bash_profile /usr/local/bin \
 /root/.local/bin /root/.cargo/bin /root/.bun/bin /nix /home/user/.claude /home/user/.mcp.json"
-# PATH에 들어 있는 홈 폴더(~/.local/bin 등)와 /nix는 바깥 단계가 쓰지 않지만 함께 잠근다(심어 둔 실행 파일이 다른 경로로
-# 바깥에서 실행되지 않게). /home/user/.claude는 프로젝트 설정(settings.local.json의 env·hooks·helper)이 격리 안 쓰기로
-# 바뀌지 않게 잠근다(없으면 빈 폴더를 만들어 잠근다).
+# /home/user/.claude는 프로젝트 설정(settings.local.json의 env·hooks·helper)이 격리 안 쓰기로 바뀌지 않게 잠근다(없으면 만든다).
 [ -e /home/user/.claude ] || install -d -m 755 /home/user/.claude 2>/dev/null
-RW="/root/.claude/shell-snapshots"
+# 쓰기를 다시 여는 경로(그 밖은 모두 읽기 전용): 임시 폴더, 프로젝트 공유 폴더, 저장소(/home/user 아래 점으로 시작하지 않는
+# 폴더: 붙인 저장소들), npm 캐시(무결성 해시로 검사됨), 셸 스냅숏. 각각 마운트 지점이 되어 이름을 바꿀 수 없고, 부모는 읽기 전용이다.
+# /dev·/proc는 잠그지 않는다(/proc는 격리 안에서 새로 붙인다).
+[ -d /root/.npm ] || install -d -m 755 /root/.npm 2>/dev/null
+RW="/tmp /var/tmp /mnt/project-files /root/.npm /root/.claude/shell-snapshots"
+for d in /home/user/*; do case "$d" in *[[:space:]]*) continue ;; esac; [ -d "$d" ] && [ ! -L "$d" ] && RW="$RW $d"; done
+# 격리 안에서 쓸 대행 명령용 폴더는 / 를 잠그기 전에 만든다(잠근 뒤에는 /run이 읽기 전용).
+install -d -m 755 /run/mju-real 2>/dev/null
 
-# 격리 안 명령 앞에 붙는 준비 문장: fd 8 닫기, 원래 PATH(앞에 대행 명령)와 변수 복원. 값은 환경 변수로만 넘긴다.
-# shellcheck disable=SC2016
-PRE='exec 8<&-; export PATH="/opt/mju/netbin:${MJU_USER_PATH:-/opt/node24/bin:/usr/local/bin:/usr/bin:/bin}"; eval "${MJU_KEEP_ENV:-}"; unset MJU_USER_PATH MJU_KEEP_ENV; '
-export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE"
+# 시스템 호출 필터(vsock·io_uring 차단, mju-seccomp.py). 없으면 실행하지 않는다(실패 닫힘).
+SECCOMP=/opt/mju/mju-seccomp.py
+[ -f "$SECCOMP" ] && [ -x "$PY" ] || fail "시스템 호출 필터($SECCOMP)나 python3가 없다"
+export MJU_SANDBOXED=1 MJU_SANDBOX_CMD="$cmd" MJU_SANDBOX_RO="$RO" MJU_SANDBOX_RW="$RW" MJU_SANDBOX_PRE="$PRE" MJU_SANDBOX_PY="$PY" MJU_SANDBOX_SECCOMP="$SECCOMP"
 # 네트워크 네임스페이스 파일은 $RUN 안의 마운트라, 아래에서 $RUN을 (재귀 없이) 다시 붙이면 가려진다(자체 시험 2026-12-17:
 # nsenter EINVAL). 잠그기 전에 열어 둔 fd로 들어간다. fd는 격리 명령을 실행하기 직전에 닫는다.
 exec 8<"$NET" || fail "$NET을 열 수 없다"
 # shellcheck disable=SC2016
 exec unshare -m --propagation private -- /bin/bash -p -c '
 set -u
+# 경로가 지금 보이는 마운트의 id(열린 fd의 mnt_id = mountinfo의 id)
+mid() { sed -n "s/^mnt_id:[[:space:]]*//p" /proc/self/fdinfo/7 7<"$1" 2>/dev/null; }
 for p in $MJU_SANDBOX_RO; do
   [ -e "$p" ] || continue
   r=$(readlink -f -- "$p") || continue
-  mount --bind "$r" "$r" 2>/dev/null && mount -o remount,bind,ro "$r" 2>/dev/null || { echo "MJU-SANDBOX: $p 잠금 실패" >&2; exit 125; }
+  # 재귀(--rbind): 비재귀 bind는 (1) /opt/claude-code 같은 하위 마운트를 가리고(실측 2026-12-17: 격리 안에서 claude CLI가
+  # 사라져 권한 하네스가 ENOENT), (2) 하위 마운트가 있는 /usr를 다시 붙일 때 EINVAL로 실패할 수 있다.
+  # /run/mju만 재귀 없이 붙여 오프라인 네트워크 이름공간 파일 마운트를 가린다.
+  # "/"는 다시 붙이지 않고 이 마운트 이름공간의 사본을 읽기 전용으로 바꾼다(위에 붙이면 프로세스 루트에서 보이지 않는다).
+  case "$r" in
+    /) true ;;
+    /run/mju) mount --bind "$r" "$r" 2>/dev/null ;;
+    *) mount --rbind "$r" "$r" 2>/dev/null ;;
+  esac && mount -o remount,bind,ro "$r" 2>/dev/null || { echo "MJU-SANDBOX: $p 잠금 실패" >&2; exit 125; }
+  [ "$r" = /run/mju ] && continue
+  # 하위 마운트도 모두 읽기 전용으로(쓰기 가능한 하위 마운트가 잠금을 우회하지 못하게). 못 잠그면 실행하지 않는다(실패 닫힘).
+  # 대상은 방금 붙인 마운트(그 경로를 연 fd의 mnt_id: 재사용될 수 있는 id의 크기 순서에 기대지 않는다)의 자손뿐이다.
+  # 다른 마운트에 덮여 경로로 닿지 않는 마운트(옛 마운트 아래 가려진 것)는 격리 안에서도 닿지 않으므로 건너뛴다.
+  top=$(mid "$r"); [ -n "$top" ] || { echo "MJU-SANDBOX: $p 마운트 확인 실패" >&2; exit 125; }
+  declare -A P M
+  while read -r id par _ _ mp _; do P[$id]=$par; M[$id]=$(printf "%b" "$mp"); done < /proc/self/mountinfo
+  for id in "${!P[@]}"; do
+    [ "$id" = "$top" ] && continue
+    a=$id n=0
+    while [ -n "${P[$a]:-}" ] && [ "$a" != "$top" ] && [ "${P[$a]}" != "$a" ] && [ $n -lt 200 ]; do a=${P[$a]}; n=$((n + 1)); done
+    [ "$a" = "$top" ] || continue
+    mp=${M[$id]}
+    # /proc(격리 안에서 새로 붙임)·/dev(장치·공유 메모리)는 잠그지 않고, /sys는 가능한 만큼만 읽기 전용으로 바꾼다.
+    case "$mp" in
+      /proc|/proc/*|/dev|/dev/*) continue ;;
+      /sys|/sys/*) mount -o remount,bind,ro "$mp" 2>/dev/null; continue ;;
+    esac
+    if [ -d "$mp" ] || [ -f "$mp" ]; then [ "$(mid "$mp")" = "$id" ] || continue; fi
+    mount -o remount,bind,ro "$mp" 2>/dev/null || { echo "MJU-SANDBOX: $mp 하위 마운트 잠금 실패" >&2; exit 125; }
+  done
+  unset P M top
 done
+# 쓰기를 다시 연다: 재귀로 붙여 그 아래의 잠긴 마운트는 읽기 전용 그대로 두고, 맨 위 마운트만 쓰기 가능으로 바꾼다.
 for p in $MJU_SANDBOX_RW; do
   [ -d "$p" ] || continue
-  mount --bind "$p" "$p" 2>/dev/null && mount -o remount,bind,rw "$p" 2>/dev/null || true
+  r=$(readlink -f -- "$p") || continue
+  mount --rbind "$r" "$r" 2>/dev/null && mount -o remount,bind,rw "$r" 2>/dev/null || echo "MJU-SANDBOX: $p 쓰기 열기 실패(읽기 전용으로 남음)" >&2
 done
+# 대행 명령 덧씌우기(2026-12-17 실측): Claude Code의 셸 스냅숏이 명령 앞에서 PATH를 되돌려 PATH 앞의 /opt/mju/netbin이 사라진다
+# (격리 안 gh·git fetch가 프록시 loopback ECONNREFUSED). PATH와 무관하게 진짜 gh·git 자리에서 대행 명령이 실행되도록 그 파일
+# 위에 덧씌운다. 진짜 git은 /run/mju-real/git(읽기 전용 tmpfs)로 옮겨 대행 명령이 호출한다. 실패하면 알리고 계속한다(기능만 잃음).
+ov_fail() { echo "MJU-SANDBOX: 대행 명령 덧씌우기 실패($1): gh·git 네트워크 명령이 동작하지 않는다" >&2; }
+if [ -x /opt/mju/netbin/git ] && [ -x /opt/mju/netbin/gh ]; then
+  g=$(readlink -f -- /usr/bin/git)
+  if [ -d /run/mju-real ] && mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /run/mju-real 2>/dev/null \
+     && : > /run/mju-real/git && mount --bind "$g" /run/mju-real/git 2>/dev/null && mount -o remount,bind,ro /run/mju-real/git 2>/dev/null \
+     && mount -o remount,ro /run/mju-real 2>/dev/null; then
+    mount --bind /opt/mju/netbin/git "$g" 2>/dev/null || ov_fail git
+  else ov_fail git-real; fi
+  for gh in /usr/local/bin/gh /usr/bin/gh /opt/node24/bin/gh; do
+    [ -f "$gh" ] && { mount --bind /opt/mju/netbin/gh "$(readlink -f -- "$gh")" 2>/dev/null || ov_fail "$gh"; }
+  done
+fi
+# 커밋 서명 도구(중개자가 처음 고정한 경로, /run/mju/signer) 위에 서명 대행 명령을 덧씌운다: 서명 도구는 바깥 네트워크의 로컬
+# 서버가 필요해 격리 안에서는 실패한다. 덧씌운 마운트도 잠긴 원본의 읽기 전용을 물려받는다.
+s=$(head -n 1 /run/mju/signer 2>/dev/null)
+if [ -n "$s" ] && [ -f "$s" ] && [ -x /opt/mju/netbin/code-sign ]; then mount --bind /opt/mju/netbin/code-sign "$s" 2>/dev/null || ov_fail code-sign; fi
+# 작업 폴더를 새 마운트 위에서 다시 찾는다(이전 작업 폴더는 붙이기 전의, 이제 읽기 전용인 마운트를 가리킨다).
+cd -- "$PWD" 2>/dev/null || cd /
+# 유닉스 소켓 가리기(2026-12-17 재검증 B1: 공유 /tmp에 바깥 Claude Code 제어 소켓 /tmp/cc-socks/<pid>.sock이 보이고 연결됐다).
+# 경로 소켓은 읽기 전용 마운트 위에서도 연결된다(쓰기 권한 검사가 소켓에는 읽기 전용 파일 시스템을 따지지 않는다). 그래서
+# (1) 바깥 서비스가 소켓을 두는 폴더(/tmp/cc-socks, /run/sandbox-telemetry)는 빈 읽기 전용 tmpfs로 덮어 나중에 생기는 소켓도
+# 가리고, (2) 그 밖에 지금 보이는 소켓 파일은 /dev/null을 덮어 연결할 수 없게 한다. 중개자 소켓(/run/mju/broker.sock)만 남긴다.
+# 추상 이름공간 소켓은 네트워크 이름공간별이라 오프라인 이름공간에서 바깥 것에 닿지 않는다. 명령마다 새 격리라 매번 다시 찾는다.
+# 못 가리면 실행하지 않는다(실패 닫힘).
+for d in /tmp/cc-socks /run/sandbox-telemetry; do
+  [ -d "$d" ] || continue
+  mount -t tmpfs -o ro,nosuid,nodev,noexec,mode=0755 tmpfs "$d" 2>/dev/null || { echo "MJU-SANDBOX: $d 가리기 실패" >&2; exit 125; }
+done
+keep=$(readlink -f /run/mju/broker.sock 2>/dev/null)
+while IFS= read -r -d "" s; do
+  [ "$s" = "$keep" ] && continue
+  mount --bind /dev/null "$s" 2>/dev/null || { echo "MJU-SANDBOX: 소켓 $s 가리기 실패" >&2; exit 125; }
+done < <( { find /tmp /var/tmp /run -maxdepth 4 -type s -print0; find /root /mnt /dev -maxdepth 3 -type s -print0; find /home -maxdepth 3 -path "*/node_modules" -prune -o -type s -print0; } 2>/dev/null )
+# /dev/shm은 바깥과 공유하지 않는다(격리마다 새 tmpfs). 못 붙이면 실행하지 않는다.
+if [ -d /dev/shm ]; then mount -t tmpfs -o nosuid,nodev,mode=1777 tmpfs /dev/shm 2>/dev/null || { echo "MJU-SANDBOX: /dev/shm 분리 실패" >&2; exit 125; }; fi
 c=$MJU_SANDBOX_PRE$MJU_SANDBOX_CMD
-unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE
-exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- /bin/bash -c "$c"
+py=$MJU_SANDBOX_PY sc=$MJU_SANDBOX_SECCOMP
+unset MJU_SANDBOX_CMD MJU_SANDBOX_RO MJU_SANDBOX_RW MJU_SANDBOX_PRE MJU_SANDBOX_PY MJU_SANDBOX_SECCOMP
+exec nsenter --net=/proc/self/fd/8 -- unshare -r -p -f --kill-child --mount-proc -- "$py" -I -S "$sc" /bin/bash -c "$c"
 '
 MJU_EOF
 cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'
@@ -4054,13 +4172,14 @@ cat > /opt/mju/mju-broker.mjs <<'MJU_EOF'
 //                 push는 가드가 allow한 것만(claude/* 브랜치, 강제 아님).
 //   npm ci|install|… 공개 레지스트리에서 받기만(--ignore-scripts). 저장소에 .npmrc가 있으면 거부.
 //   record        고정본 mju-run record를 중개자 환경(진짜 세션 ID)으로 실행. 세션 ID를 격리 안에서 바꿀 수 없다.
+//   sign          git 커밋 서명(-Y sign -n git -f <설정된 키>)만, 처음 고정한 서명 도구로, 내용만 주고받는다(아래 "커밋 서명").
 // 사용:
 //   node mju-broker.mjs serve                  소켓 서버(세션 초기화·가드가 시작)
 //   node mju-broker.mjs ensure                 살아 있지 않으면 시작
-//   node mju-broker.mjs client <op> [인자…]    격리 안 대행 명령이 쓰는 클라이언트(op: gh git git-pull npm record)
+//   node mju-broker.mjs client <op> [인자…]    격리 안 대행 명령이 쓰는 클라이언트(op: gh git git-pull npm record sign)
 //   node mju-broker.mjs exec <op> [인자…]      바깥의 신뢰된 호출자(세션 초기화)가 같은 검사로 직접 실행
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -4284,6 +4403,68 @@ export function plan(op, argv, cwd0) {
   }
 }
 
+// ── 커밋 서명(sign) ──────────────────────────────────────────────────────────────────────────────────────────
+// 클라우드 환경의 서명 도구(전역 git 설정 gpg.ssh.program)는 바깥 네트워크 이름공간의 로컬 서버에 서명을 요청해 오프라인 격리
+// 안에서는 실패한다. 격리 안 netbin/code-sign이 서명할 내용(최대 SIGN_MAX)만 보내면, 중개자가 고정한 서명 도구를 자기 전용 폴더에서
+// git과 같은 인자로 실행해 서명을 돌려준다. 격리 안의 경로를 바깥에서 읽거나 쓰지 않는다(심볼릭 링크로 바깥 파일을 덮어쓰지 못하게).
+// 서명 도구는 처음 한 번 고정한다(SIGNER_PIN): /tmp/code-sign 같은 링크는 격리 안에서 바꿀 수 있으므로 실제 경로가 /opt 아래
+// (격리 안에서 읽기 전용) 일반 실행 파일일 때만, /opt/mju는 제외. 서명 능력은 격리 전 세션과 같다(이 세션의 커밋 서명).
+export const SIGN_MAX = 128 * 1024;
+export const SIGNER_PIN = join(RUN_DIR, "signer");
+function globalGit(key) {
+  const v = gitOut(["config", "--global", "--get", key], "/");
+  return v == null ? null : v.trim() || null;
+}
+/** 고정된 서명 도구(없으면 처음 한 번 전역 설정에서 정한다). 반환: { path, argv0 } 또는 null.
+ *  argv0: 설정에 적힌 이름(클라우드 서명 도구는 한 실행 파일이 호출 이름으로 기능을 고른다: /tmp/code-sign → environment-manager). */
+export function signer({ pin = SIGNER_PIN, program = () => globalGit("gpg.ssh.program") } = {}) {
+  const ok = (p) => {
+    try { const st = statSync(p); return st.isFile() && (st.mode & 0o111) !== 0 && p.startsWith("/opt/") && !p.startsWith("/opt/mju/"); } catch { return false; }
+  };
+  const read = () => {
+    try {
+      const [p, a] = readFileSync(pin, "utf8").split("\n");
+      return ok(p) && /^[A-Za-z0-9._-]{1,64}$/.test(a ?? "") ? { path: p, argv0: a } : null;
+    } catch { return undefined; }
+  };
+  const cur = read(); if (cur !== undefined) return cur;
+  const prog = program(); if (!prog) return null;
+  let real; try { real = realpathSync(prog); } catch { return null; }
+  const argv0 = prog.split("/").pop();
+  if (!ok(real) || !/^[A-Za-z0-9._-]{1,64}$/.test(argv0)) return null;
+  try { writeFileSync(pin, `${real}\n${argv0}\n`, { mode: 0o644, flag: "wx" }); } catch { /* 다른 프로세스가 먼저 고정 */ }
+  return read() ?? null;
+}
+/** git이 서명 도구를 부르는 인자(-Y sign -n git -f <키> <파일>)인지와 키가 전역 설정의 서명 키인지(순수). */
+export function checkSignArgs(argv, key) {
+  if (!Array.isArray(argv) || argv.length !== 7) return deny("sign: git 서명 인자 형식(-Y sign -n git -f <키> <파일>)이 아니다");
+  const [y, s, n, ns, f, k] = argv;
+  if (y !== "-Y" || s !== "sign" || n !== "-n" || ns !== "git" || f !== "-f") return deny("sign: git 커밋 서명(-Y sign -n git)만 한다");
+  if (!key || k !== key) return deny("sign: 설정된 서명 키가 아니다");
+  return { ok: true };
+}
+function signRequest(req, send, sock) {
+  const done = (c) => { send({ t: "x", c }); sock.end(); };
+  const key = globalGit("user.signingkey");
+  const c = checkSignArgs(req.argv, key);
+  const data = typeof req.data === "string" ? Buffer.from(req.data, "base64") : null;
+  const reason = !c.ok ? c.reason : !data || data.length > SIGN_MAX ? "sign: 서명할 내용 형식·크기" : globalGit("gpg.format") !== "ssh" ? "sign: gpg.format이 ssh가 아니다" : null;
+  const prog = reason ? null : signer();
+  log({ op: "sign", bytes: data?.length ?? null, ok: !reason && !!prog, reason: reason ?? (prog ? undefined : "서명 도구 없음") });
+  if (reason || !prog) { send({ t: "deny", m: reason ?? "sign: 고정된 서명 도구가 없다" }); sock.end(); return; }
+  let dir;
+  try {
+    dir = mkdtempSync(join(RUN_DIR, "sign-"));
+    const file = join(dir, "buffer");
+    writeFileSync(file, data, { mode: 0o600 });
+    const r = spawnSync(prog.path, ["-Y", "sign", "-n", "git", "-f", key, file], { argv0: prog.argv0, cwd: dir, env: safeEnv(), timeout: 120000, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1024 * 1024 });
+    if (r.stderr?.length) send({ t: "e", d: r.stderr.toString("base64") });
+    if (r.status === 0 && existsSync(`${file}.sig`)) send({ t: "sig", d: readFileSync(`${file}.sig`).toString("base64") });
+    done(r.status ?? 1);
+  } catch (e) { send({ t: "e", d: Buffer.from(`${e.message}\n`).toString("base64") }); done(1); }
+  finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
+}
+
 function log(entry) {
   try { appendFileSync(LOGFILE, JSON.stringify({ t: new Date().toISOString(), ...entry }).slice(0, 2000) + "\n", { mode: 0o600 }); } catch { /* 무시 */ }
 }
@@ -4304,6 +4485,7 @@ function serve() {
       if (nl < 0) return;
       started = true;
       let req; try { req = JSON.parse(buf.slice(0, nl)); } catch { send({ t: "deny", m: "요청 형식" }); sock.end(); return; }
+      if (req.op === "sign") { signRequest(req, send, sock); return; }
       const p = plan(req.op, req.argv, req.cwd);
       log({ op: req.op, argv: (req.argv ?? []).slice(0, 12).map((x) => String(x).slice(0, 120)), cwd: req.cwd, ok: p.ok, reason: p.reason });
       if (!p.ok) { send({ t: "deny", m: p.reason }); sock.end(); return; }
@@ -4316,6 +4498,8 @@ function serve() {
       sock.on("close", () => { if (child.exitCode === null) child.kill("SIGTERM"); });
     });
   });
+  // 서명 도구를 격리 안 코드가 돌기 전에(세션 초기화가 중개자를 시작할 때) 고정한다. mju-sandbox.sh가 이 경로에 대행 명령을 덧씌운다.
+  signer();
   server.listen(SOCKET, () => { writeFileSync(PIDFILE, String(process.pid), { mode: 0o600 }); log({ op: "serve", pid: process.pid }); });
 }
 
@@ -4335,11 +4519,18 @@ export function ensure() {
 
 // ── 클라이언트(격리 안) ───────────────────────────────────────────────────────────────────────────────────────
 function client(op, argv) {
+  // sign: 서명할 내용은 격리 안에서 읽어 요청에 싣고, 돌아온 서명은 격리 안에서 <파일>.sig로 쓴다(git이 읽는 위치).
+  let data, sigPath;
+  if (op === "sign") {
+    sigPath = `${argv.at(-1)}.sig`;
+    try { const b = readFileSync(argv.at(-1)); if (b.length > SIGN_MAX) throw new Error("too large"); data = b.toString("base64"); }
+    catch (e) { process.stderr.write(`MJU-BROKER: 서명할 파일을 읽지 못했다(${e.message})\n`); return Promise.resolve(2); }
+  }
   return new Promise((done) => {
     const sock = net.connect(SOCKET);
     let buf = "", code = null;
     sock.on("error", (e) => { process.stderr.write(`MJU-SANDBOX: 네트워크 중개자에 연결하지 못했다(${e.code}). 다음 명령 때 권한 가드가 다시 시작한다\n`); done(125); });
-    sock.on("connect", () => sock.write(JSON.stringify({ v: 1, op, argv, cwd: process.cwd() }) + "\n"));
+    sock.on("connect", () => sock.write(JSON.stringify({ v: 1, op, argv, cwd: process.cwd(), ...(data ? { data } : {}) }) + "\n"));
     sock.on("data", (d) => {
       buf += d.toString("utf8");
       let nl;
@@ -4348,6 +4539,7 @@ function client(op, argv) {
         let f; try { f = JSON.parse(line); } catch { continue; }
         if (f.t === "o") process.stdout.write(Buffer.from(f.d, "base64"));
         else if (f.t === "e") process.stderr.write(Buffer.from(f.d, "base64"));
+        else if (f.t === "sig" && sigPath) writeFileSync(sigPath, Buffer.from(f.d, "base64"));
         else if (f.t === "x") code = f.c;
         else if (f.t === "deny") { process.stderr.write(`MJU-BROKER 거부: ${f.m}\n`); code = 126; }
       }
@@ -4397,6 +4589,98 @@ flags = struct.unpack("16sH", fcntl.ioctl(s, SIOCGIFFLAGS, struct.pack("16sH", b
 fcntl.ioctl(s, SIOCSIFFLAGS, struct.pack("16sH", b"lo", flags | IFF_UP))
 print("lo up")
 MJU_EOF
+cat > /opt/mju/mju-seccomp.py <<'MJU_EOF'
+# MJU Find 세션 격리 시스템 호출 필터(고정본, Setup script가 /opt/mju/mju-seccomp.py로 설치). 사용: python3 -I -S mju-seccomp.py <프로그램> [인자…]
+# mju-sandbox.sh가 격리 안 명령을 이 필터 아래에서 실행한다. 필터는 자식 프로세스에 그대로 물려지고 풀 수 없다(no_new_privs).
+#
+# 막는 것(2026-12-17 재검증 비차단 권고, 실측):
+#   AF_VSOCK socket()   네트워크 이름공간은 vsock을 나누지 않는다. 격리 안에서도 호스트(CID 2)에 연결 시도가 바깥과 똑같이
+#                       닿았다(ECONNRESET). 호스트 쪽 서비스에 닿지 못하게 EAFNOSUPPORT로 거부한다.
+#   io_uring_*          IORING_OP_SOCKET으로 socket() 필터를 피할 수 있어 ENOSYS(라이브러리는 일반 시스템 호출로 돌아간다).
+#   다른 아키텍처·x32   32비트 호출 규약(socketcall 등)으로 필터를 피하지 못하게 프로세스를 끝낸다 / ENOSYS.
+# 지원 아키텍처가 아니거나 필터를 설치하지 못하면 실행하지 않는다(실패 닫힘, 종료 코드 125).
+import ctypes
+import errno
+import os
+import platform
+import struct
+import sys
+
+ARCH = {
+    # machine: (AUDIT_ARCH, socket, io_uring_setup, io_uring_enter, io_uring_register, x32 비트)
+    "x86_64": (0xC000003E, 41, 425, 426, 427, 0x40000000),
+    "aarch64": (0xC00000B7, 198, 425, 426, 427, None),
+}
+AF_VSOCK = 40
+RET_ALLOW = 0x7FFF0000
+RET_KILL = 0x80000000
+RET_ERRNO = 0x00050000
+
+
+def fail(msg):
+    sys.stderr.write("MJU-SANDBOX: " + msg + "\n")
+    sys.exit(125)
+
+
+def program(machine):
+    arch, sock, ur_setup, ur_enter, ur_reg, x32 = ARCH[machine]
+    LD, JEQ, JGE, RET = 0x20, 0x15, 0x35, 0x06
+    out = []  # (code, jt, jf, k) — jt/jf는 이름표(아래에서 상대 거리로 바꾼다)
+
+    def ins(code, k, jt=0, jf=0):
+        out.append([code, jt, jf, k])
+
+    ins(LD, 4)                                   # arch
+    ins(JEQ, arch, 0, "kill")
+    ins(LD, 0)                                   # nr
+    if x32 is not None:
+        ins(JGE, x32, "enosys", 0)
+    ins(JEQ, sock, "sock", 0)
+    for nr in (ur_setup, ur_enter, ur_reg):
+        ins(JEQ, nr, "enosys", 0)
+    ins(RET, RET_ALLOW)
+    labels = {"sock": len(out)}
+    ins(LD, 16)                                  # args[0] 하위 32비트(리틀 엔디언)
+    ins(JEQ, AF_VSOCK, "eafnosupport", 0)
+    ins(RET, RET_ALLOW)
+    labels["eafnosupport"] = len(out); ins(RET, RET_ERRNO | errno.EAFNOSUPPORT)
+    labels["enosys"] = len(out); ins(RET, RET_ERRNO | errno.ENOSYS)
+    labels["kill"] = len(out); ins(RET, RET_KILL)
+    raw = b""
+    for i, (code, jt, jf, k) in enumerate(out):
+        jt = labels[jt] - i - 1 if isinstance(jt, str) else jt
+        jf = labels[jf] - i - 1 if isinstance(jf, str) else jf
+        raw += struct.pack("HBBI", code, jt, jf, k)
+    return raw, len(out)
+
+
+def main():
+    if len(sys.argv) < 2:
+        fail("필터 아래에서 실행할 프로그램이 없다")
+    machine = platform.machine()
+    if machine not in ARCH:
+        fail("시스템 호출 필터가 지원하지 않는 아키텍처: " + machine)
+    raw, n = program(machine)
+    buf = ctypes.create_string_buffer(raw, len(raw))
+
+    class Prog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    prog = Prog(n, ctypes.cast(buf, ctypes.c_void_p))
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:                       # PR_SET_NO_NEW_PRIVS
+        fail("no_new_privs를 켜지 못했다")
+    if libc.prctl(22, 2, ctypes.byref(prog), 0, 0) != 0:       # PR_SET_SECCOMP, SECCOMP_MODE_FILTER
+        fail("시스템 호출 필터를 설치하지 못했다(errno %d)" % ctypes.get_errno())
+    os.environ["MJU_SECCOMP"] = "1"
+    try:
+        os.execv(sys.argv[1], sys.argv[1:])
+    except OSError as e:
+        fail("%s 실행 실패: %s" % (sys.argv[1], e.strerror))
+
+
+main()
+MJU_EOF
 cat > /opt/mju/netbin/gh <<'MJU_EOF'
 #!/bin/sh
 # MJU 격리 대행 명령: gh는 네트워크 중개자가 실행한다(gh api만, 권한 가드 allow 판정만). mju-broker.mjs 머리말.
@@ -4406,12 +4690,33 @@ MJU_EOF
 cat > /opt/mju/netbin/git <<'MJU_EOF'
 #!/bin/sh
 # MJU 격리 대행 명령: 네트워크가 필요한 git push·fetch·ls-remote·pull만 중개자로 보내고 나머지는 진짜 git을 바로 실행한다.
+# 격리 안에서는 mju-sandbox.sh가 이 파일을 진짜 git 위에 덧씌우고(PATH와 무관), 진짜 git은 /run/mju-real/git에 있다.
 N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+REAL=/run/mju-real/git; [ -x "$REAL" ] || REAL=/usr/bin/git
+# 원격이 로컬 저장소(경로·file://)면 네트워크가 필요 없으므로 진짜 git으로 실행한다(시험이 만드는 임시 저장소 등). 격리는
+# 오프라인이라 이 판단이 틀려도 네트워크에는 닿지 않는다(기능만 잃음). 판단: 첫 위치 인자(없으면 현재 브랜치의 원격, 그것도
+# 없으면 origin)의 주소가 / . file:// 로 시작하거나 있는 폴더다.
+local_remote() {
+  shift
+  r=""
+  for a in "$@"; do case "$a" in -*) ;; *) r=$a; break ;; esac; done
+  if [ -z "$r" ]; then
+    b=$("$REAL" symbolic-ref --quiet --short HEAD 2>/dev/null)
+    r=$([ -n "$b" ] && "$REAL" config --get "branch.$b.remote" 2>/dev/null); [ -n "$r" ] || r=origin
+  fi
+  case "$r" in /*|./*|../*|file://*) return 0 ;; *://*|*@*:*) return 1 ;; esac
+  u=$("$REAL" config --get "remote.$r.url" 2>/dev/null) || u=$r
+  case "$u" in /*|./*|../*|file://*) return 0 ;; esac
+  [ -d "$u" ]
+}
+case "${1-}" in
+  push|fetch|ls-remote|pull) local_remote "$@" && exec "$REAL" "$@" ;;
+esac
 case "${1-}" in
   push|fetch|ls-remote) exec "$N" /opt/mju/mju-broker.mjs client git "$@" ;;
   pull) shift; exec "$N" /opt/mju/mju-broker.mjs client git-pull "$@" ;;
 esac
-exec /usr/bin/git "$@"
+exec "$REAL" "$@"
 MJU_EOF
 cat > /opt/mju/netbin/npm <<'MJU_EOF'
 #!/bin/sh
@@ -4424,8 +4729,17 @@ esac
 PATH=$(printf '%s' "$PATH" | sed 's#/opt/mju/netbin:##g'); export PATH
 exec npm "$@"
 MJU_EOF
-chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py
-chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh /opt/mju/netbin/gh /opt/mju/netbin/git /opt/mju/netbin/npm
+cat > /opt/mju/netbin/code-sign <<'MJU_EOF'
+#!/bin/sh
+# MJU 격리 대행 명령: 커밋 서명. 클라우드 환경의 서명 도구는 바깥 네트워크 이름공간의 로컬 서버에 서명을 요청하므로 오프라인
+# 격리 안에서는 실패한다(2026-12-17 실측: 격리 안 git commit 서명 실패). 격리 안에서는 mju-sandbox.sh가 이 파일을 고정된 서명 도구
+# 위에 덧씌우고, 이 파일은 서명할 내용만 중개자에 보낸다. 중개자는 git의 인자 형식(-Y sign -n git -f <설정된 키> <파일>)만
+# 받고, 처음 고정한 서명 도구를 자기 전용 폴더에서 실행해 서명만 돌려준다(격리 안의 경로를 바깥에서 읽거나 쓰지 않는다).
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+exec "$N" /opt/mju/mju-broker.mjs client sign "$@"
+MJU_EOF
+chmod 644 /etc/claude-code/managed-settings.json /opt/mju/permission-guard.mjs /opt/mju/mju-run.mjs /opt/mju/mju-broker.mjs /opt/mju/lo-up.py /opt/mju/mju-seccomp.py
+chmod 755 /opt/mju/session-init.sh /usr/local/bin/mju-run /opt/mju/mju-shell.sh /opt/mju/mju-sandbox.sh /opt/mju/netbin/gh /opt/mju/netbin/git /opt/mju/netbin/npm /opt/mju/netbin/code-sign
 echo "installed managed-settings $(sha256sum /etc/claude-code/managed-settings.json | cut -c1-12), session-init, permission-guard $(sha256sum /opt/mju/permission-guard.mjs | cut -c1-12), mju-run $(sha256sum /opt/mju/mju-run.mjs | cut -c1-12), sandbox $(sha256sum /opt/mju/mju-sandbox.sh | cut -c1-12), broker $(sha256sum /opt/mju/mju-broker.mjs | cut -c1-12)"
 for t in unshare nsenter mountpoint flock python3; do command -v "$t" >/dev/null || echo "WARN: $t 없음(세션 격리가 실패 닫힘으로 명령을 거부한다)"; done
 exit 0

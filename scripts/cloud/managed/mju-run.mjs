@@ -536,11 +536,6 @@ export function envSession(env = process.env) {
 }
 export const RECORD_FLAGS = new Set(["--pr", "--sha", "--session", "--details-file", "--risk", "--result", "--blockers", "--owner", "--scope", "--decision", "--model", "--basis"]);
 function cmdRecord(args) {
-  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 고정 중개자가 바깥에서 이 고정본으로 다시 실행한다(진짜 세션 ID로).
-  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
-    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
-    process.exit(r.status ?? 1);
-  }
   const [kind, ...rest] = args;
   const f = {};
   for (let k = 0; k < rest.length; k += 2) {
@@ -548,6 +543,12 @@ function cmdRecord(args) {
     f[rest[k].slice(2)] = rest[k + 1];
   }
   if (!/^\d{1,9}$/.test(f.pr ?? "")) die(2, "사용법: mju-run record <verify|security|decision> --pr <n> …");
+  // 세션 격리 안(HARDENING.md)에서는 네트워크가 없다: 인자 형식을 먼저 본 뒤(격리 안팎 같은 종료 코드), 고정 중개자가 바깥에서
+  // 이 고정본으로 다시 실행한다(진짜 세션 ID로).
+  if (process.env.MJU_SANDBOXED === "1" && !process.env.MJU_BROKER_CHILD) {
+    const r = spawnSync(process.execPath, [join(here, "mju-broker.mjs"), "client", "record", ...args], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
+  }
   const repo = repoFromRemoteUrl(REMOTE);
   const cwd = process.cwd();
   const g = run(["gh", "api", `repos/${repo}/pulls/${f.pr}`], { cwd });

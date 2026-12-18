@@ -61,8 +61,30 @@ if [ "$(sandbox "cd $(q "$repo") && git -c core.fsmonitor=false rev-parse --is-s
   if [ -f "$BRK" ] && [ ! -e /etc/mju/sandbox-off ]; then "$NODE" "$BRK" exec git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; else git fetch --unshallow --quiet >"$LOG/unshallow.log" 2>&1; fi && note "history=unshallowed" || note "history=FAIL"
 else note "history=full"; fi
 
+# 4-1) Prisma 스키마 엔진. 의존성은 --ignore-scripts로 설치하므로 @prisma/engines가 엔진을 받지 않고, 격리는 오프라인이라
+#      prisma generate가 엔진을 내려받지 못해 실패했다(2026-12-17 새 컨테이너 실측 prisma=FAIL). 바깥에서 고정 호스트의 고정
+#      경로만 받아 같은 호스트의 sha256과 맞을 때만, 격리 안에서 읽기 전용인 /run/mju/prisma에 둔다. 격리 안 명령에는
+#      PRISMA_SCHEMA_ENGINE_BINARY로 알려 준다(mju-sandbox.sh). 엔진 커밋은 격리 안에서 읽은 40자리 16진수만 쓴다
+#      (저장소·의존성 코드는 바깥에서 실행하지 않고, 바깥 root가 저장소 쪽 링크를 따라 읽거나 쓰지 않는다).
+if [ -f "$SBX" ] && [ ! -e /etc/mju/sandbox-off ]; then
+  ev=$(sandbox "cat $(q "$repo")/node_modules/@prisma/engines-version/package.json" 2>/dev/null | grep -o '"enginesVersion": *"[0-9a-f]\{40\}"' | grep -o '[0-9a-f]\{40\}' | head -1)
+  if [ -z "$ev" ]; then note "prisma_engine=unknown"
+  elif [ "$(cat /run/mju/prisma/version 2>/dev/null)" = "$ev" ] && [ -x /run/mju/prisma/schema-engine ]; then note "prisma_engine=cached"
+  else
+    pt=$(mktemp -d "$LOG/prisma.XXXXXX") && base="https://binaries.prisma.sh/all_commits/$ev/debian-openssl-3.0.x"
+    if curl -fsS -m 180 -o "$pt/se.gz" "$base/schema-engine.gz" && curl -fsS -m 30 -o "$pt/se.gz.sha256" "$base/schema-engine.gz.sha256" \
+       && [ "$(sha256sum "$pt/se.gz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$pt/se.gz.sha256")" ] && gunzip -c "$pt/se.gz" > "$pt/se" && chmod 755 "$pt/se"; then
+      install -d -m 755 /run/mju/prisma && mv -f "$pt/se" /run/mju/prisma/schema-engine && echo "$ev" > /run/mju/prisma/version && note "prisma_engine=ok"
+    else note "prisma_engine=FAIL"; fi
+    rm -rf "$pt"
+  fi
+fi
+
 # 5) 생성물(저장소 의존성 코드 실행: 격리 안에서)
-sandbox "cd $(q "$repo") && npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
+# generate는 schema-engine을 쓰지 않지만 CLI가 시작할 때 binaries.prisma.sh에서 엔진·체크섬을 받으려 한다(오프라인 격리라
+# ECONNREFUSED, 2026-12-17 실측). 4-1이 받아 둔 엔진이 있으면 격리가 그 경로를 알려 주고(mju-sandbox.sh), 받지 못했으면 이 명령에만
+# 자리표시 경로를 지정해 내려받기를 건너뛴다. migrate·db는 세션 초기화에서 쓰지 않는다.
+sandbox "cd $(q "$repo") && PRISMA_SCHEMA_ENGINE_BINARY=\"\${PRISMA_SCHEMA_ENGINE_BINARY:-/bin/true}\" npx --no-install prisma generate --config prisma7.config.ts" >"$LOG/prisma.log" 2>&1 && note "prisma=ok" || note "prisma=FAIL(log $LOG/prisma.log)"
 sandbox "cd $(q "$repo") && npx --no-install next typegen" >"$LOG/typegen.log" 2>&1 && note "typegen=ok" || note "typegen=FAIL(log $LOG/typegen.log)"
 
 # 6) 관리 설정 적용 여부(파일 존재·해시만 확인)
