@@ -1,6 +1,6 @@
 // Owner's one-time hardening setup (.github/tools/setup/hardening-setup.mjs): pure parts only, no GitHub.
 import { describe, expect, it } from "vitest";
-import { approvalEnvironmentProblems, botFromMerges, hardenedRuleset, missingPermissions, rulesetBody, rulesetBranch } from "../../.github/tools/setup/hardening-setup.mjs";
+import { appIdsFromComments, approvalEnvironmentProblems, botFromMerges, hardenedRuleset, installationIdentityProblems, missingPermissions, resolveAppId, rulesetBody, rulesetBranch } from "../../.github/tools/setup/hardening-setup.mjs";
 import { installationProblems } from "../../.github/tools/setup/automerge-setup.mjs";
 import { rulesProblems } from "./hardening.mjs";
 
@@ -82,6 +82,43 @@ describe("owner-approval environment and App", () => {
     expect(installationProblems(inst, [{ full_name: "oyueo-mm/mju-lost-found" }])).toEqual([]);
     expect(installationProblems({ ...inst, permissions: { ...inst.permissions, administration: "write" } }, [{ full_name: "oyueo-mm/mju-lost-found" }])).toEqual(["extra permission administration=write"]);
     expect(installationProblems({ ...inst, permissions: { ...inst.permissions, issues: "admin" } }, [{ full_name: "oyueo-mm/mju-lost-found" }])).toEqual(["extra permission issues=admin"]);
+  });
+  it("App ID: owner's --app-id alone is enough for a private App; every source that answers must agree", () => {
+    const slug = "mju-find-automerge-4187";
+    expect(resolveAppId(slug, [["--app-id", "6246596"]])).toEqual({ id: 6246596, sources: ["--app-id"], problems: [] });
+    expect(resolveAppId(slug, [["--app-id", "6246596"], ["installation", 6246596], ["App comment", 6246596]]).id).toBe(6246596);
+    const bad = resolveAppId(slug, [["--app-id", "6246596"], ["installation", 6246597]]);
+    expect(bad.id).toBeNull();
+    expect(bad.problems).toEqual(["App ID sources disagree: --app-id=6246596, installation=6246597"]);
+    expect(resolveAppId(slug, [["MJU_AUTOMERGE_APP_ID", "123"], ["--app-id", "6246596"]]).id).toBeNull();
+    expect(resolveAppId(slug, []).problems[0]).toMatch(/pass --app-id/);
+    expect(resolveAppId(slug, [["--app-id", null], ["MJU_AUTOMERGE_APP_ID", null]]).id).toBeNull();
+  });
+  it("App ID: malformed or GitHub-owned ids stop (an Actions-sourced merge-guard could be posted by any workflow)", () => {
+    const slug = "mju-find-automerge-4187";
+    for (const v of ["0", "-1", "6246596x", "06246596", "1e6", "6.5", " ", "abc"]) expect(resolveAppId(slug, [["--app-id", v]]).id).toBeNull();
+    expect(resolveAppId(slug, [["--app-id", "15368"]]).problems[0]).toMatch(/GitHub-owned/);
+    expect(resolveAppId(slug, [["--app-id", "29110"]]).id).toBeNull();
+    expect(resolveAppId(slug, [["--app-id", "6246596"], ["App comment", 15368]]).id).toBeNull();
+  });
+  it("App ID from the App's own comments only (bot login and performed_via_github_app slug both match)", () => {
+    const slug = "mju-find-automerge-4187";
+    const c = (login: string, app: { id: number; slug: string } | null) => ({ user: { login }, performed_via_github_app: app });
+    expect(appIdsFromComments([c(`${slug}[bot]`, { id: 6246596, slug }), c(`${slug}[bot]`, { id: 6246596, slug })], slug)).toEqual([6246596]);
+    expect(appIdsFromComments([c("github-actions[bot]", { id: 15368, slug: "github-actions" }), c("oyueo-mm", null)], slug)).toEqual([]);
+    expect(appIdsFromComments([c(`${slug}[bot]`, { id: 1, slug: "other" })], slug)).toEqual([]);
+    expect(appIdsFromComments([c(`${slug}[bot]`, { id: 6246596, slug }), c(`${slug}[bot]`, { id: 7, slug })], slug)).toEqual([6246596, 7]);
+    expect(appIdsFromComments(null, slug)).toEqual([]);
+  });
+  it("a readable installation must be this App id, this account, this repository only", () => {
+    const inst = { app_id: 6246596, account: { login: "oyueo-mm" }, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write", metadata: "read" } };
+    const only = [{ full_name: "oyueo-mm/mju-lost-found" }];
+    expect(installationIdentityProblems(inst, only, 6246596)).toEqual([]);
+    expect(installationIdentityProblems(inst, only, 6246597)).toEqual(["installation app_id 6246596 is not App ID 6246597"]);
+    expect(installationIdentityProblems(inst, null, 6246596)).toEqual(["installation repositories unreadable"]);
+    expect(installationIdentityProblems({ ...inst, repository_selection: "all" }, only, 6246596)).toHaveLength(1);
+    expect(installationIdentityProblems({ ...inst, account: { login: "someone" } }, only, 6246596)).toHaveLength(1);
+    expect(installationIdentityProblems(inst, [...only, { full_name: "oyueo-mm/other" }], 6246596)).toHaveLength(1);
   });
   it("finds the App's bot from the PRs it merged", () => {
     expect(botFromMerges([{ merged_by: { login: "oyueo-mm", type: "User" } }, { merged_by: { login: "dependabot[bot]", type: "Bot" } }, { merged_by: { login: "mju-find-automerge-ab12[bot]", type: "Bot" } }])).toBe("mju-find-automerge-ab12[bot]");
