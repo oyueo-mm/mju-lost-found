@@ -116,3 +116,13 @@
 - **/dev/shm.** 바깥과 공유하던 `/dev/shm`을 격리마다 새 tmpfs로 붙인다(못 붙이면 125).
 - **남은 위험: `/tmp/code-sign` 링크.** `/tmp`는 격리 안에서 쓸 수 있어 전역 git 설정이 가리키는 서명 링크를 바꿀 수 있다. 세션의 git 명령은 모두 격리 안에서 돌고(서명은 중개자가 고정한 실제 경로로), 바깥에서 서명 커밋을 하는 프로세스는 확인되지 않았다. 바깥 git이 서명하게 되면 다시 본다.
 - **Claude CLI.** 컨테이너에 `/opt/claude-code/bin/claude`가 있으나 비재귀 bind 때문에 격리 안에서 보이지 않았다. 같은 수정으로 보이게 된다(`CLAUDE_BIN` 불필요). 격리 적용 뒤 하네스 실측은 새 세션에서 다시 한다.
+
+## 11. PR #130 병합본 설치 뒤 실측 (2026-12-18)
+
+#130 병합(f77d3a7)으로 고정한 Setup script가 적용된 새 컨테이너에서, 격리 안 Bash 도구로 그대로 실행했다(경계 완화·우회 없음).
+
+- 시작 줄: `MJU-INIT node=v24.22.3 broker=ok sandbox=on npm_ci=ok prisma_engine=ok prisma=ok typegen=ok managed=03dfb3073ace guard=1f6f58a72b31 policy=latest`.
+- `bash scripts/cloud/sandbox-selftest.sh`: 39항목 모두 PASS, `SANDBOX-SELFTEST ok mode=installed`(10장의 하위 마운트·서명·중개자·seccomp·소켓 가리기·`/dev/shm` 항목 포함).
+- `node scripts/cloud/permissions/harness.mjs --installed`: ok 289 / FAIL 0 / MASKED 0. 10장에서 `spawn claude ENOENT`였던 원인이 해소됐다.
+- `bash scripts/ci/verify.sh --skip-install --skip-build`: 전체 통과(시험 파일 381 통과·1 건너뜀, 시험 4991 통과·14 건너뜀).
+- 격리 안 `mju-run commit`(서명)·`mju-run push`·`mju-run pr-create`: 이 절을 담은 커밋과 PR로 실측했다. 결과는 PR 본문에 적는다.
