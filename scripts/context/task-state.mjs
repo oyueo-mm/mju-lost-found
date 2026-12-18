@@ -196,7 +196,35 @@ export function modelStats(records) {
   return { tasks: records.length, by_tier: by("tier"), by_effort: by("effort"), by_verified: by("verified"), escalated, note: "작업 기록 기준 집계(추정). 실제 토큰 사용량이 아님" };
 }
 
-/** Newest record per id across branches, with duplicate-active and stale warnings. Pure. */
+/** Ledgers every task updates (handover, roadmap, its own record): sharing them is expected, not a collision. */
+export const SHARED_SCOPE = [/^docs\/operations\/handover\.md$/, /^docs\/ROADMAP\.md$/, /^docs\/tasks\/?/];
+
+/** Pure. Two scope entries name the same file, or one is a directory holding the other. */
+export function scopeOverlaps(a, b) {
+  const norm = (p) => String(p ?? "").replace(/^\.\//, "").trim();
+  const x = norm(a), y = norm(b);
+  if (!x || !y || SHARED_SCOPE.some((re) => re.test(x) || re.test(y))) return false;
+  const under = (f, dir) => (dir.endsWith("/") ? f.startsWith(dir) : f === dir || f.startsWith(`${dir}/`));
+  return under(x, y) || under(y, x);
+}
+
+/**
+ * Pure. Pairs of ACTIVE tasks whose scope.files overlap: the same core file changed by two threads at once
+ * (conflicts, duplicate work — AGENTS.md "병렬"). One line per pair, naming the shared entries.
+ */
+export function scopeCollisions(records) {
+  const act = (records ?? []).filter((r) => r?.id && ACTIVE.has(r.status) && Array.isArray(r.scope?.files));
+  const out = [];
+  for (let i = 0; i < act.length; i += 1) {
+    for (let j = i + 1; j < act.length; j += 1) {
+      const shared = act[i].scope.files.filter((a) => act[j].scope.files.some((b) => scopeOverlaps(a, b)));
+      if (shared.length) out.push(`${act[i].id} ↔ ${act[j].id}: both change ${shared.slice(0, 3).join(", ")}${shared.length > 3 ? ` (+${shared.length - 3})` : ""} — sequence them or split the scope`);
+    }
+  }
+  return out;
+}
+
+/** Newest record per id across branches, with duplicate-active, stale and scope-collision warnings. Pure. */
 export function mergeView(sources) {
   const byId = new Map();
   for (const s of sources) if (s.record?.id) byId.set(s.record.id, [...(byId.get(s.record.id) ?? []), s]);
@@ -204,11 +232,19 @@ export function mergeView(sources) {
   for (const [id, list] of [...byId].sort(([a], [b]) => a.localeCompare(b))) {
     list.sort((a, b) => String(b.record.updated_at).localeCompare(String(a.record.updated_at)) || a.ref.localeCompare(b.ref));
     const top = list[0];
-    const activeRefs = [...new Set(list.filter((s) => ACTIVE.has(s.record.status) && s.ref !== "vercel").map((s) => s.ref))];
-    if (activeRefs.length > 1) warnings.push(`${id}: active on several branches (${activeRefs.join(", ")}) — possible duplicate run`);
+    // Two threads running one task = two different branches CLAIMED in the record. A copy that other branches got by
+    // merging vercel keeps the original claim, so it is not a second run (2026-12-17: the old per-ref count listed
+    // up to 100 branches for PERMISSIONS-1, hiding real duplicates).
+    const claims = [...new Set(list.filter((s) => ACTIVE.has(s.record.status) && s.ref !== "vercel").map((s) => s.record.branch || s.ref))];
+    if (claims.length > 1) warnings.push(`${id}: active on several branches (${claims.join(", ")}) — possible duplicate run`);
+    // A second thread that edits the record without changing `branch`: its last edit is reachable from neither the
+    // claimed branch nor vercel (collectRemote sets isCopy from git ancestry; undefined = unknown, not reported).
+    const foreign = [...new Set(list.filter((s) => ACTIVE.has(s.record.status) && s.ref !== "vercel" && s.isCopy === false).map((s) => s.ref))];
+    if (foreign.length) warnings.push(`${id}: record edited on ${foreign.join(", ")}, outside its branch ${top.record.branch ?? "?"} — possible second writer`);
     if (top.commitsAfter > 0 && ACTIVE.has(top.record.status)) warnings.push(`${id}: ${top.commitsAfter} commit(s) on ${top.ref} after the record — check before resuming`);
-    tasks.push({ id, ref: top.ref, status: top.record.status, branch: top.record.branch, prs: top.record.prs, head: top.record.head, updated_at: top.record.updated_at, next: top.record.next_steps?.[0] ?? "" });
+    tasks.push({ id, ref: top.ref, status: top.record.status, branch: top.record.branch, prs: top.record.prs, head: top.record.head, updated_at: top.record.updated_at, next: top.record.next_steps?.[0] ?? "", scope: top.record.scope });
   }
+  warnings.push(...scopeCollisions(tasks));
   return { tasks, warnings };
 }
 
@@ -222,7 +258,11 @@ export function collectRemote(remote = "origin") {
       let record = null;
       try { record = JSON.parse(tryGit(["show", `${ref}:${TASK_DIR}/${f}`]) ?? ""); } catch { continue; }
       const at = tryGit(["log", "-1", "--format=%H", ref, "--", `${TASK_DIR}/${f}`]);
-      sources.push({ ref: ref.replace(`${remote}/`, ""), record, commitsAfter: at ? Number(tryGit(["rev-list", "--count", `${at}..${ref}`]) ?? 0) : 0 });
+      const short = ref.replace(`${remote}/`, "");
+      // a copy = the record's last edit is already on its claimed branch or on vercel (it arrived by a merge)
+      const reach = (target) => at !== null && tryGit(["merge-base", "--is-ancestor", at, `${remote}/${target}`]) !== null;
+      const isCopy = !record?.branch || short === record.branch || reach(record.branch) || reach("vercel");
+      sources.push({ ref: short, record, commitsAfter: at ? Number(tryGit(["rev-list", "--count", `${at}..${ref}`]) ?? 0) : 0, isCopy });
     }
   }
   return sources;

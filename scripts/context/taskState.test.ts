@@ -1,6 +1,6 @@
 // docs/tasks records (scripts/context/task-state.mjs). Also validates the real records in the repository.
 import { describe, expect, it } from "vitest";
-import { validate, checkAll, readDir, resumeChecklist, waitingView, modelStats, mergeView, TASK_DIR } from "./task-state.mjs";
+import { validate, checkAll, readDir, resumeChecklist, waitingView, modelStats, mergeView, scopeOverlaps, scopeCollisions, TASK_DIR } from "./task-state.mjs";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const good = () => ({
@@ -78,8 +78,41 @@ describe("task-state views", () => {
   });
   it("models and remote view", () => {
     expect(modelStats([good()]).by_tier).toEqual({ "sonnet-medium": 1 });
-    const v = mergeView([{ ref: "a", record: good(), commitsAfter: 0 }, { ref: "b", record: good(), commitsAfter: 2 }]);
-    expect(v.warnings.join()).toMatch(/several branches/);
+    const v = mergeView([{ ref: "a", record: good(), commitsAfter: 0 }, { ref: "b", record: { ...good(), branch: "claude/other" }, commitsAfter: 2 }]);
+    expect(v.warnings.join()).toMatch(/several branches \(claude\/(example|other), claude\/(example|other)\)/);
+  });
+  it("a copy carried to other branches by merging vercel is not a second run", () => {
+    const copies = ["claude/example", "claude/x", "claude/y"].map((ref) => ({ ref, record: good(), commitsAfter: 0 }));
+    expect(mergeView(copies).warnings.join()).not.toMatch(/several branches/);
+  });
+  it("a second writer that kept the branch field is still reported (edit reachable from neither branch)", () => {
+    const v = mergeView([
+      { ref: "claude/example", record: good(), commitsAfter: 0, isCopy: true },
+      { ref: "claude/x", record: good(), commitsAfter: 0, isCopy: true },
+      { ref: "claude/y", record: { ...good(), checkpoint: "다른 스레드" }, commitsAfter: 0, isCopy: false },
+    ]);
+    expect(v.warnings.join()).toMatch(/edited on claude\/y, outside its branch claude\/example/);
+    expect(v.warnings.join()).not.toMatch(/claude\/x/);
+  });
+  it("flags two active tasks changing the same core file (duplicate work / conflicts), not shared ledgers", () => {
+    expect(scopeOverlaps("src/components/", "src/components/PostCard.tsx")).toBe(true);
+    expect(scopeOverlaps("scripts/ci/merge-guard.mjs", "scripts/ci/merge-guard.mjs")).toBe(true);
+    expect(scopeOverlaps("scripts/ci", "scripts/ci/x.mjs")).toBe(true);
+    expect(scopeOverlaps("scripts/ci", "scripts/cid.mjs")).toBe(false);
+    expect(scopeOverlaps("src/a.ts", "src/b.ts")).toBe(false);
+    expect(scopeOverlaps("docs/operations/handover.md", "docs/operations/handover.md")).toBe(false);
+    expect(scopeOverlaps("docs/tasks/A.json", "docs/tasks/")).toBe(false);
+    const rec = (id: string, files: string[], status = "in_progress") => ({ ...good(), id, status, branch: `claude/${id}`, scope: { files } });
+    const c = scopeCollisions([
+      rec("A", ["src/components/", "docs/ROADMAP.md"]),
+      rec("B", ["src/components/PostCard.tsx", "docs/ROADMAP.md"]),
+      rec("C", ["scripts/ci/"]),
+      rec("D", ["src/components/"], "done"),
+    ]);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatch(/^A ↔ B: both change src\/components\//);
+    const v = mergeView([{ ref: "claude/A", record: rec("A", ["prisma/schema.prisma"]), commitsAfter: 0 }, { ref: "claude/B", record: rec("B", ["prisma/schema.prisma"]), commitsAfter: 0 }]);
+    expect(v.warnings.join()).toMatch(/A ↔ B/);
   });
 });
 

@@ -20,6 +20,7 @@
 | [D-2 배포 전환·롤백](release-d2-transition.md) | 구버전 저장 차단·새 worker 330초 대기·큐 보존·비파괴 검사 |
 | [D-2 Production 최종 결과](release-d2-production-2026-11-16.md) | 현재 Production 8baa381·공존 보완·53개 테이블 복원·성능 비교 |
 | [D-3 상세 계획](release-d3-plan-2026-11-16.md) | Auth.js 연결·private 수신·참여자 권한·읽음 검증·이벤트 합치기, 미구현 |
+| [세션 연속성·자동 재개·휴대폰 운영](CONTINUITY.md) | 끊긴 턴의 플랫폼 재개, 주기 점검, 중복 작업 감지, 휴대폰으로 하는 소유자 조작 |
 | [보안 후속 항목](security-followups.md) | 삭제 이미지 CDN 잔존·백업 snapshot 일관성 문제 |
 | [기술 의사결정 위임](DECISION-AUTHORITY.md) | 통합 운영 모델의 판단 범위, 소유자 예약 범위(헌법), 위임 병합 기록·이견·보류·상향, 경계 회귀 시험, 개인정보 문서 통상 개정 위임, 소유자 결정 A~D·요청 형식 |
 | [위임 체계 근본 보강](HARDENING.md) | 결정 D: 클라우드 세션 오프라인 격리·네트워크 중개자, App 출처 merge-guard·Ruleset 우회 제거, 환경 `owner-approval` 승인 병합(휴대폰), 무결성 감시·동결, 소유자 1회 설정·되돌리기·남은 위험 |
