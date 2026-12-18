@@ -34,13 +34,19 @@ on:
   schedule:
     - cron: "23,53 * * * *"
   workflow_dispatch:
+    inputs:
+      probe:
+        # hardening setup pre-check (hardening-setup.mjs): only the `probe` job runs, with a statuses-only App token
+        description: App status-posting probe only (no merge)
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   plan:
     if: >-
-      vars.MJU_AUTOMERGE != 'on' && github.ref == 'refs/heads/vercel' &&
+      vars.MJU_AUTOMERGE != 'on' && github.ref == 'refs/heads/vercel' && inputs.probe != true &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,13 +77,49 @@ jobs:
           MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
         run: node scripts/ci/merge-executor.mjs
 
+  probe:
+    # Hardening setup pre-check (HARDENING.md 7장): proves the App can post a commit status here before the setup sets
+    # MJU_GUARD_SOURCE=app and hardens the rulesets (the executor refuses to act until those rules are in force, so it
+    # cannot be the pre-check). The token has statuses write ONLY: this job cannot merge, retarget or comment. It posts
+    # `merge-guard-probe` (required by no ruleset) on the run's vercel commit. Owner dispatch only.
+    if: >-
+      vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' && github.event_name == 'workflow_dispatch' &&
+      inputs.probe == true && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: automerge
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Auto-merge App token (statuses only)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MJU_AUTOMERGE_CLIENT_ID }}
+          private-key: ${{ secrets.MJU_AUTOMERGE_APP_KEY }}
+          permission-statuses: write
+
+      - name: Post the probe status (scripts/ci/app-probe.mjs)
+        env:
+          MJU_MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/ci/app-probe.mjs
+
   apply:
     # one executor at a time across all triggers; a newer pending run replaces an older pending one
     concurrency:
       group: auto-merge
       cancel-in-progress: false
     if: >-
-      vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' &&
+      vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' && inputs.probe != true &&
       (github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner ||
       (vars.MJU_GUARD_SOURCE == 'app' && github.triggering_actor == 'github-actions[bot]'))) ||

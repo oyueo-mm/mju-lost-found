@@ -14,6 +14,7 @@
  *
  * Hardening (docs/operations/HARDENING.md, MJU_GUARD_SOURCE=app):
  *   postAppGuardStatus    required `merge-guard` from the App (ruleset pins its integration id) (auto-merge.yml, App)
+ *   postAppProbeStatus    `merge-guard-probe` (never required): setup pre-check, statuses-only token (auto-merge.yml probe, App)
  *   dispatchOwnerApproval owner-approval.yml run that waits in environment `owner-approval`    (auto-merge.yml, GITHUB_TOKEN)
  *   dispatchClear         owner-approval.yml kind=clear for an integrity freeze               (integrity-watch.yml, GITHUB_TOKEN)
  *   dispatchExecutor      start auto-merge.yml once more after an owner approval              (owner-approval.yml, GITHUB_TOKEN)
@@ -194,6 +195,24 @@ export function postAppGuardStatus(repo, sha, { state, description, targetUrl = 
   if (!sha40(sha)) throw new Error(`bad sha ${sha}`);
   if (!["success", "pending", "failure"].includes(state)) throw new Error(`bad state ${state}`);
   const body = { state, context: GUARD_CONTEXT, description: String(description ?? "").slice(0, 140) };
+  if (targetUrl) body.target_url = targetUrl;
+  return ghApp(["-X", "POST", `repos/${repo}/statuses/${sha}`, "--input", "-"], JSON.stringify(body));
+}
+
+/** Context of the App's status-posting probe: never required by a ruleset, so it decides nothing. */
+export const PROBE_CONTEXT = "merge-guard-probe";
+
+/**
+ * The setup's pre-check (hardening-setup.mjs, before any variable or ruleset change): the App posts one success status
+ * with PROBE_CONTEXT on the vercel commit of the run. Called by auto-merge.yml's `probe` job, whose App token has
+ * statuses write only (it cannot merge), so the probe never needs the hardened rules the executor insists on.
+ */
+export function postAppProbeStatus(repo, sha, { runId, targetUrl = null }) {
+  assertRepo(repo);
+  actionsOnly("postAppProbeStatus");
+  if (!sha40(sha)) throw new Error(`bad sha ${sha}`);
+  if (!/^[0-9]{1,20}$/.test(String(runId ?? ""))) throw new Error(`bad run id ${runId}`);
+  const body = { state: "success", context: PROBE_CONTEXT, description: `App 상태 게시 시험 (run ${runId}), 병합 판정과 무관` };
   if (targetUrl) body.target_url = targetUrl;
   return ghApp(["-X", "POST", `repos/${repo}/statuses/${sha}`, "--input", "-"], JSON.stringify(body));
 }

@@ -1,6 +1,6 @@
 // Owner's one-time hardening setup (.github/tools/setup/hardening-setup.mjs): pure parts only, no GitHub.
 import { describe, expect, it } from "vitest";
-import { appIdsFromComments, approvalEnvironmentProblems, botFromMerges, hardenedRuleset, installationIdentityProblems, missingPermissions, resolveAppId, rulesetBody, rulesetBranch } from "../../.github/tools/setup/hardening-setup.mjs";
+import { PROBE_CONTEXT, alreadySwitched, appIdsFromComments, approvalEnvironmentProblems, botFromMerges, hardenedRuleset, installationIdentityProblems, missingPermissions, probeSeen, resolveAppId, rulesetBody, rulesetBranch, switchVariables } from "../../.github/tools/setup/hardening-setup.mjs";
 import { installationProblems } from "../../.github/tools/setup/automerge-setup.mjs";
 import { rulesProblems } from "./hardening.mjs";
 
@@ -119,6 +119,38 @@ describe("owner-approval environment and App", () => {
     expect(installationIdentityProblems({ ...inst, repository_selection: "all" }, only, 6246596)).toHaveLength(1);
     expect(installationIdentityProblems({ ...inst, account: { login: "someone" } }, only, 6246596)).toHaveLength(1);
     expect(installationIdentityProblems(inst, [...only, { full_name: "oyueo-mm/other" }], 6246596)).toHaveLength(1);
+  });
+  it("probe: only the App bot's success under merge-guard-probe, from this run on", () => {
+    const bot = "mju-find-automerge-4187[bot]";
+    const t0 = Date.parse("2026-12-18T14:00:00Z");
+    const s = (o: Record<string, unknown>) => ({ context: "merge-guard-probe", state: "success", creator: { login: bot, type: "Bot" }, created_at: "2026-12-18T14:01:00Z", ...o });
+    expect(probeSeen([s({})], bot, t0)).toBe(true);
+    expect(probeSeen([s({ created_at: "2026-12-18T13:59:00Z" })], bot, t0)).toBe(true); // clock skew
+    expect(probeSeen([s({ created_at: "2026-12-18T13:50:00Z" })], bot, t0)).toBe(false); // an older run's probe
+    expect(probeSeen([s({ context: "merge-guard" })], bot, t0)).toBe(false);
+    expect(probeSeen([s({ state: "pending" })], bot, t0)).toBe(false);
+    expect(probeSeen([s({ creator: { login: "github-actions[bot]", type: "Bot" } })], bot, t0)).toBe(false);
+    expect(probeSeen([s({ creator: { login: bot, type: "User" } })], bot, t0)).toBe(false);
+    expect(probeSeen(null, bot, t0)).toBe(false);
+  });
+  it("no ruleset ever requires the probe context (it decides nothing)", () => {
+    const rs = { name: "vercel", target: "branch", conditions: { ref_name: { include: ["refs/heads/vercel"], exclude: [] } }, bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }], rules: [{ type: "pull_request", parameters: {} }] };
+    expect(JSON.stringify(hardenedRuleset(rs, 6246596))).not.toContain(PROBE_CONTEXT);
+    expect(PROBE_CONTEXT).toBe("merge-guard-probe");
+  });
+  it("re-running apply: same variables, the watch window start is kept once switched", () => {
+    const now = "2026-12-18T15:00:00.000Z";
+    expect(switchVariables({}, 6246596, "b[bot]", now)).toEqual({ MJU_AUTOMERGE_APP_ID: "6246596", MJU_AUTOMERGE_BOT_LOGIN: "b[bot]", MJU_GUARD_SOURCE_SINCE: now, MJU_GUARD_SOURCE: "app" });
+    expect(switchVariables({ MJU_GUARD_SOURCE: "app", MJU_GUARD_SOURCE_SINCE: "2026-12-18T14:00:00Z" }, 6246596, "b[bot]", now).MJU_GUARD_SOURCE_SINCE).toBe("2026-12-18T14:00:00Z");
+    // a failed earlier run put the variables back: the window starts now
+    expect(switchVariables({ MJU_GUARD_SOURCE: null, MJU_GUARD_SOURCE_SINCE: null }, 6246596, "b[bot]", now).MJU_GUARD_SOURCE_SINCE).toBe(now);
+    expect(switchVariables({ MJU_GUARD_SOURCE: "actions", MJU_GUARD_SOURCE_SINCE: "2026-12-01T00:00:00Z" }, 6246596, "b[bot]", now).MJU_GUARD_SOURCE_SINCE).toBe(now);
+  });
+  it("the undo file is written only from the state before any switch", () => {
+    const rs = (n: number) => ({ bypass_actors: Array.from({ length: n }, () => ({ actor_type: "RepositoryRole" })) });
+    expect(alreadySwitched({ vars: {}, rulesets: [rs(1), rs(1)] })).toBe(false);
+    expect(alreadySwitched({ vars: { MJU_GUARD_SOURCE: "app" }, rulesets: [rs(1), rs(1)] })).toBe(true);
+    expect(alreadySwitched({ vars: {}, rulesets: [rs(0), rs(1)] })).toBe(true);
   });
   it("finds the App's bot from the PRs it merged", () => {
     expect(botFromMerges([{ merged_by: { login: "oyueo-mm", type: "User" } }, { merged_by: { login: "dependabot[bot]", type: "Bot" } }, { merged_by: { login: "mju-find-automerge-ab12[bot]", type: "Bot" } }])).toBe("mju-find-automerge-ab12[bot]");
