@@ -9,7 +9,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({ prisma: db }));
 
 import { activityActor } from "./record";
-import { durationBucket, loadSatisfactionPoints, satisfactionReportOf, SATISFACTION_MIN_ROW, suppressedBuckets, type SatisfactionPoint } from "./returnSatisfaction";
+import { durationBucket, loadSatisfactionPoints, satisfactionReportOf, SATISFACTION_MIN_ROW, suppressedBuckets, HIDDEN_BUCKET, type SatisfactionPoint } from "./returnSatisfaction";
 
 const point = (over: Partial<SatisfactionPoint> = {}): SatisfactionPoint => ({
   side: "owner",
@@ -51,10 +51,9 @@ describe("N-7 satisfactionReportOf", () => {
       { bucket: "owner", n: null, counts: null },
       { bucket: "finder", n: null, counts: null },
     ]);
-    expect(report.byCategory).toEqual([
-      { bucket: "우산", n: null, counts: null },
-      { bucket: "지갑", n: null, counts: null },
-    ]);
+    // hidden categories fold into one unnamed row: no category name is listed
+    expect(report.byCategory).toEqual([{ bucket: HIDDEN_BUCKET, n: null, counts: null }]);
+    expect(JSON.stringify(report.byCategory)).not.toMatch(/우산|지갑/);
     expect(JSON.stringify(report)).not.toMatch(/userId|postId|returnId|actor/);
   });
 
@@ -84,7 +83,9 @@ describe("N-7 satisfactionReportOf", () => {
       expect(hiddenTotal === 0 || hiddenTotal >= SATISFACTION_MIN_ROW).toBe(true);
     }
     expect(report.bySide.every((r) => r.counts === null)).toBe(true);
-    expect(report.byCategory.find((r) => r.bucket === "노트북")).toEqual({ bucket: "노트북", n: null, counts: null });
+    // the lone 노트북 is not named anywhere; it sits in the folded hidden row
+    expect(report.byCategory.some((r) => r.bucket === "노트북")).toBe(false);
+    expect(report.byCategory.at(-1)).toEqual({ bucket: HIDDEN_BUCKET, n: null, counts: null });
   });
 
   // Reproduction from the re-review of 5c6e306: "등록 당일" 12 - "휴대폰" 10 in
@@ -95,9 +96,10 @@ describe("N-7 satisfactionReportOf", () => {
     const wallets = Array.from({ length: 6 }, () => point({ duration: "d4_7", category: "지갑" }));
     const report = satisfactionReportOf([...phones, ...laptops, ...wallets]);
     const sameDay = report.byDuration.find((r) => r.bucket === "same_day");
-    const phone = report.byCategory.find((r) => r.bucket === "휴대폰");
+    // a hidden category is folded away, so "shown" means a named row with counts
+    const phoneShown = report.byCategory.some((r) => r.bucket === "휴대폰" && r.counts !== null);
     // not both shown: one of the two tables is hidden whole
-    expect(sameDay?.counts !== null && phone?.counts !== null).toBe(false);
+    expect(sameDay?.counts != null && phoneShown).toBe(false);
     expect(report.byCategory.every((r) => r.n === null) || report.byDuration.every((r) => r.n === null)).toBe(true);
   });
 
@@ -137,16 +139,6 @@ describe("N-7 satisfactionReportOf", () => {
     const skew = <T,>(xs: readonly T[]) => xs[Math.min(rnd(xs.length), rnd(xs.length), rnd(xs.length))];
     const CATS = ["지갑", "휴대폰", "노트북", "우산", "카드"];
     const DURS = ["same_day", "d1_3", "d4_7", "d8_plus"] as const;
-    const randomPoint = () =>
-      point({
-        side: pick(["owner", "finder"] as const),
-        rating: pick(["good", "okay", "bad"] as const),
-        duration: pick(DURS),
-        category: pick(CATS),
-        route: pick(["person", "institution"] as const),
-        viaRecommendation: rnd(2) === 0,
-        revisit: pick(["no", "yes", "pending"] as const),
-      });
     // anchor: the reader does catch the reviewer's probe on the 601dd20 audit
     // (checked by swapping that version in); here it must pass
     {
@@ -214,7 +206,8 @@ describe("N-7 satisfactionReportOf", () => {
       const known = keys.map(([name, key]) => {
         const rows = report[name] as { bucket: string; n: number | null }[];
         const shown = rows.filter((r) => r.n !== null).map((r) => pts.flatMap((p, i) => (key(p) === r.bucket ? [i] : [])));
-        const rest = pts.flatMap((p, i) => (rows.some((r) => r.n === null && r.bucket === key(p)) ? [i] : []));
+        // hidden = every answer not in a shown row (hidden categories are folded into one unnamed row)
+        const rest = pts.flatMap((p, i) => (rows.some((r) => r.n !== null && r.bucket === key(p)) ? [] : [i]));
         return rest.length ? [...shown, rest] : shown;
       });
       // under MIN_ROW answers nothing is shown at all (checked below)
