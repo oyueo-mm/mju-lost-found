@@ -35,6 +35,8 @@ import { StatsOptOutToggle } from "@/components/admin/StatsOptOutToggle";
 import { AdminActivityView, type DashboardOptions } from "@/components/admin/AdminActivityView";
 import { CategoryStats } from "@/components/admin/CategoryStats";
 import { BuildingStats } from "@/components/admin/BuildingStats";
+import { ReturnSatisfactionStats } from "@/components/admin/ReturnSatisfactionStats";
+import { loadSatisfactionReport } from "@/lib/metrics/returnSatisfaction";
 import { isCategoryBasis, isCategoryScope } from "@/lib/metrics/categories";
 import { isTimelineKind, loadAdminActivity } from "@/lib/metrics/adminActivity";
 import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
@@ -264,12 +266,17 @@ export default async function AdminStatsPage({
     );
   }
 
-  const [data, hourlyCells, dayVisits, multiDayVisits, inflow] = await Promise.all([
+  const [data, hourlyCells, dayVisits, multiDayVisits, inflow, satisfaction] = await Promise.all([
     loadOpsDashboard(period.range, today),
     loadHourlyCells(selection.days),
     visitDays.length === 1 ? loadDayVisits(visitDays[0]) : null,
     visitDays.length > 1 ? loadMultiDayVisits(visitDays) : null,
     visitDays.length ? loadInflow(visitDays) : null,
+    // 단계 5 N-7: totals only; a failure only leaves the section out
+    loadSatisfactionReport().catch((error) => {
+      console.error("Failed to load return satisfaction", error);
+      return null;
+    }),
   ]);
 
   return (
@@ -315,6 +322,7 @@ export default async function AdminStatsPage({
             <>
               <CategoryStats report={data.report.categories} scope={categoryScope} basis={categoryBasis} periodLabel={period.label} query={`${periodQuery}&${keepQuery}`} />
               <BuildingStats report={data.report.buildings} scope={categoryScope} basis={categoryBasis} periodLabel={period.label} />
+              {satisfaction && <ReturnSatisfactionStats report={satisfaction} />}
             </>
           ),
         }}

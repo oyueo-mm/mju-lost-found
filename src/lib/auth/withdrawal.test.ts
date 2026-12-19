@@ -166,6 +166,12 @@ describe("withdrawAccount: 감사 후기", () => {
     expect(notes.filter((c) => c.method === "updateMany").map((c) => c.args)).toEqual([
       { where: { id: { in: [12] } }, data: { publishedAt: null, hiddenAt: expect.any(Date) } },
       { where: { senderUserId: 7, publishedAt: { not: null } }, data: { publishedAt: null } },
+      { where: { senderUserId: 7, senderPublicAt: { not: null } }, data: { senderPublicAt: null } },
+    ]);
+    // N-7: their consented satisfaction answers and the consent end with the account, on both sides
+    expect(calls.filter((c) => c.model === "postReturn" && c.method === "updateMany").map((c) => c.args)).toEqual([
+      { where: { ownerUserId: 7, ownerRating: { not: null } }, data: { ownerRating: null, ownerRatingConsentAt: null } },
+      { where: { finderUserId: 7, finderRating: { not: null } }, data: { finderRating: null, finderRatingConsentAt: null } },
     ]);
   });
 
@@ -180,6 +186,6 @@ describe("withdrawAccount: 감사 후기", () => {
     expect(await withdrawAccount(7)).toEqual({ kind: "ok", held: false });
     const notes = calls.filter((c) => c.model === "thankNote");
     expect(notes.some((c) => c.method === "deleteMany")).toBe(false);
-    expect(notes.filter((c) => c.method === "updateMany")).toHaveLength(1);
+    expect(notes.filter((c) => c.method === "updateMany")).toHaveLength(2);
   });
 });

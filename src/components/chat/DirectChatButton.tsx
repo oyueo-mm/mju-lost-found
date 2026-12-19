@@ -47,7 +47,9 @@ export function DirectChatButton({ postType, postId, isOrganizationPost = false,
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ postType, postId }),
+        // 단계 5 N-7 분석: this post was opened from an AI recommendation card
+        // (SimilarPostsSection adds via=rec to its links)
+        body: JSON.stringify({ postType, postId, ...(new URLSearchParams(window.location.search).get("via") === "rec" && { viaRecommendation: true }) }),
       });
       const json = await res.json();
       if (!res.ok) {

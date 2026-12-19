@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// M-5: the "이 물건 아니에요" server action (its auth chain is not loadable here)
+vi.mock("@/app/(main)/post/recommendationFeedbackActions", () => ({ markRecommendationNotItAction: vi.fn() }));
 
 import { I18nProvider } from "@/lib/i18n/client";
 import { ko } from "@/lib/i18n/messages/ko";
@@ -52,8 +55,16 @@ describe("게시글 상세 추천", () => {
     expect(at("첫째 검은 지갑")).toBeGreaterThan(-1);
     expect(at("첫째 검은 지갑")).toBeLessThan(at("둘째 검은 지갑"));
     expect(at("둘째 검은 지갑")).toBeLessThan(at("셋째 검은 지갑"));
-    for (const id of [3, 1, 2]) expect(html).toContain(`href="/post/${id}?type=found"`);
+    // via=rec: a chat opened from that post records it came from a recommendation (N-7 분석)
+    for (const id of [3, 1, 2]) expect(html).toContain(`href="/post/${id}?type=found&amp;via=rec"`);
     expect(html).toContain("학생회관");
+  });
+
+  it("offers '이 물건 아니에요' only to the post's author (M-5)", () => {
+    expect(render(recs)).not.toContain(ko["recommend.notIt"]);
+    const html = render(recs, { feedbackSourceId: 5 });
+    expect(html.split(ko["recommend.notIt"]).length - 1).toBe(3);
+    expect(html).toContain(ko["recommend.notItHint"]);
   });
 
   it("still shows the small empty state when there is nothing to suggest", () => {

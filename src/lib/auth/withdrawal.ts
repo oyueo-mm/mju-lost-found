@@ -253,6 +253,13 @@ export async function withdrawAccount(userId: number): Promise<WithdrawAccountRe
       // being thanked; the sender shows as 탈퇴한 사용자), but are no longer
       // public anywhere and cannot be published again (lib/thanks).
       await tx.thankNote.updateMany({ where: { senderUserId: userId, publishedAt: { not: null } }, data: { publishedAt: null } });
+      // U-5: and their consent to the public collection goes with the account
+      await tx.thankNote.updateMany({ where: { senderUserId: userId, senderPublicAt: { not: null } }, data: { senderPublicAt: null } });
+      // N-7: their return-satisfaction answers were kept only on their consent
+      // to the linked analysis; that ends with the account. The return record
+      // itself (and the other party's answer) stays.
+      await tx.postReturn.updateMany({ where: { ownerUserId: userId, ownerRating: { not: null } }, data: { ownerRating: null, ownerRatingConsentAt: null } });
+      await tx.postReturn.updateMany({ where: { finderUserId: userId, finderRating: { not: null } }, data: { finderRating: null, finderRatingConsentAt: null } });
 
       // ---- everything else that only belongs to this user
       await tx.keywordAlert.deleteMany({ where: { userId } });

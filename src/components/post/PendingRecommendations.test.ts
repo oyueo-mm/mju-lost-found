@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// M-5: the "이 물건 아니에요" server action (its auth chain is not loadable here)
+vi.mock("@/app/(main)/post/recommendationFeedbackActions", () => ({ markRecommendationNotItAction: vi.fn() }));
 
 import { MAX_POLL_ATTEMPTS, shouldKeepPolling } from "./PendingRecommendations";
 

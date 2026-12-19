@@ -4,7 +4,15 @@ import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth/session";
 import { completeFromChat, type CompleteFromChatResult } from "@/lib/posts/returns";
-import { hideThankNote, sendThankNote, setThankNotePublished, type PublishResult, type SendThankResult } from "@/lib/thanks/service";
+import {
+  hideThankNote,
+  sendThankNote,
+  setThankNotePublished,
+  setThankNoteSenderPublic,
+  type PublishResult,
+  type SendThankResult,
+  type SenderPublicResult,
+} from "@/lib/thanks/service";
 
 // 감사 쪽지 and 채팅방 찾음 완료. The acting account is always the session's
 // (requireUser); the client names only the post or the room and the text --
@@ -23,6 +31,14 @@ export async function setThankNotePublishedAction(noteId: number, published: boo
   if (!Number.isInteger(noteId)) return { ok: false, reason: "not_found" };
   const result = await setThankNotePublished(user.id, noteId, published === true);
   if (result.ok) revalidatePath("/me/thanks");
+  return result;
+}
+
+export async function setThankNoteSenderPublicAction(noteId: number, on: boolean): Promise<SenderPublicResult> {
+  const user = await requireUser();
+  if (!Number.isInteger(noteId)) return { ok: false, reason: "not_found" };
+  const result = await setThankNoteSenderPublic(user.id, noteId, on === true);
+  if (result.ok) revalidatePath("/thanks");
   return result;
 }
 

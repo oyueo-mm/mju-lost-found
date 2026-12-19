@@ -74,6 +74,8 @@ const FOOTER_SECTIONS: { titleKey: TranslationKey; links: { href: string; labelK
     links: [
       { href: "/chat", labelKey: "footer.link.chat" },
       { href: "/notifications", labelKey: "footer.link.notifications" },
+      // 단계 5 U-5: 두 사람이 모두 동의한 감사 쪽지 모음(이름 없이)
+      { href: "/thanks", labelKey: "footer.link.thanks" },
     ],
   },
   {

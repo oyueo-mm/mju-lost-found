@@ -113,9 +113,15 @@ export async function completeFromChat(user: { id: number; isSuspended: boolean;
 }
 
 // Undoing a completion (post page / institution reopen) ends the active
-// return; the row stays, and notes already sent keep pointing at it.
+// return; the row stays, and notes already sent keep pointing at it. The
+// satisfaction ratings and their analysis consent (N-7) go with it: there is
+// no return left for them to describe.
+export function revokedReturnData() {
+  return { revokedAt: new Date(), ownerRating: null, ownerRatingConsentAt: null, finderRating: null, finderRatingConsentAt: null };
+}
+
 export async function revokeActiveReturn(tx: Prisma.TransactionClient, postType: "lost" | "found", postId: number): Promise<void> {
-  await tx.postReturn.updateMany({ where: { postType, postId, revokedAt: null }, data: { revokedAt: new Date() } });
+  await tx.postReturn.updateMany({ where: { postType, postId, revokedAt: null }, data: revokedReturnData() });
 }
 
 export async function activeReturnOf(db: Db, postType: "lost" | "found", postId: number) {

@@ -4,6 +4,7 @@ import { managementScope, inManagementScope, managementHistory } from "@/lib/pos
 import { PostManagement } from "@/components/post/PostManagement";
 import { OwnershipCheckCard } from "@/components/post/OwnershipCheckCard";
 import { ownershipCheckFor } from "@/lib/posts/ownershipCheck";
+import { notItCandidateIds } from "@/lib/recommendation/feedback";
 import { custodyView, MANAGEMENT_ACTION_LABELS } from "@/lib/posts/custodySchema";
 import { FallbackImage } from "@/components/ui/FallbackImage";
 import Link from "next/link";
@@ -301,7 +302,10 @@ export default async function PostDetailPage({
     recommendationsFailed: boolean;
   }> {
     try {
-      const recommendations = await findPostRecommendations(type, post!.id);
+      const all = await findPostRecommendations(type, post!.id);
+      // M-5: the author no longer sees the ones they marked "이 물건 아니에요".
+      const notIt = isOwner ? await notItCandidateIds(type, post!.id).catch(() => new Set<number>()) : null;
+      const recommendations = notIt ? all.filter((r) => !notIt.has(r.id)) : all;
       // 운영 통계: AI 추천 shown on a post page (not the creator's polling).
       if (recommendations.length > 0) recordDaily("recommend.shown");
       return { recommendations, recommendationsFailed: false };
@@ -675,6 +679,7 @@ export default async function PostDetailPage({
         initialRecommendations={recommendations}
         initialFailed={recommendationsFailed}
         pollForResults={justCreated}
+        canGiveFeedback={isOwner}
       />
 
       <CommentSection

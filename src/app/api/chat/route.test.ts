@@ -103,7 +103,33 @@ describe("POST /api/chat", () => {
 
       expect(res.status).toBe(201);
       expect(json.data.id).toBe(200);
-      expect(getOrCreateDirectChatRoom).toHaveBeenCalledWith("lost", 1, sessionUser, undefined);
+      expect(getOrCreateDirectChatRoom).toHaveBeenCalledWith("lost", 1, sessionUser, undefined, false);
+    });
+
+    // 단계 5 N-7: a room opened from an AI recommendation card is marked once
+    // at creation; anything but a literal true is rejected or treated as false.
+    it("passes viaRecommendation only when the body says exactly true", async () => {
+      requireUserForApi.mockResolvedValueOnce({ user: sessionUser });
+      getOrCreateDirectChatRoom.mockResolvedValueOnce({ kind: "ok", data: { id: 202, roomType: "direct" } });
+
+      const res = await POST(
+        new NextRequest("http://localhost/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ postType: "found", postId: 3, viaRecommendation: true }),
+        }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(getOrCreateDirectChatRoom).toHaveBeenCalledWith("found", 3, sessionUser, undefined, true);
+
+      requireUserForApi.mockResolvedValueOnce({ user: sessionUser });
+      const bad = await POST(
+        new NextRequest("http://localhost/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ postType: "found", postId: 3, viaRecommendation: "yes" }),
+        }),
+      );
+      expect(bad.status).toBe(400);
     });
 
     // Phase 12-9 §3/§4: commentId passes through so the room's counterpart
@@ -120,7 +146,7 @@ describe("POST /api/chat", () => {
       );
 
       expect(res.status).toBe(201);
-      expect(getOrCreateDirectChatRoom).toHaveBeenCalledWith("lost", 1, sessionUser, 55);
+      expect(getOrCreateDirectChatRoom).toHaveBeenCalledWith("lost", 1, sessionUser, 55, false);
     });
 
     it("returns 404 for a nonexistent/deleted post", async () => {
