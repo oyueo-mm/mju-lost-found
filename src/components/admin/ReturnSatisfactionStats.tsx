@@ -1,4 +1,4 @@
-import { SATISFACTION_MIN_ROW, REVISIT_DAYS, type SatisfactionReport, type SatisfactionRow } from "@/lib/metrics/returnSatisfaction";
+import { HIDDEN_BUCKET, SATISFACTION_MIN_ROW, REVISIT_DAYS, type SatisfactionReport, type SatisfactionRow } from "@/lib/metrics/returnSatisfaction";
 import { Section } from "@/components/admin/StatsBlocks";
 
 // 운영 통계 > 반환 만족도(단계 5 N-7). 별도 동의를 받은 만족도만, 반환 기록과
@@ -42,7 +42,7 @@ function Table({ title, rows, kind }: { title: string; rows: SatisfactionRow[]; 
           <tbody className="divide-y divide-border">
             {rows.map((r) => (
               <tr key={r.bucket}>
-                <th scope="row" className="py-1.5 pr-3 font-normal text-foreground">{(kind && LABELS[kind][r.bucket]) ?? r.bucket}</th>
+                <th scope="row" className="py-1.5 pr-3 font-normal text-foreground">{r.bucket === HIDDEN_BUCKET ? "그 밖의 분류" : ((kind && LABELS[kind][r.bucket]) ?? r.bucket)}</th>
                 {r.counts && r.n !== null ? (
                   <>
                     <td className="py-1.5 pr-3">{r.n}</td>

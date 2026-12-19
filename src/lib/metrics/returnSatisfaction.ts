@@ -130,14 +130,22 @@ export function crossTableLeak(tables: AuditTable[], total: number): [number, nu
   return null;
 }
 
+// The free-form table (물품 분류) folds its hidden cells into this one row:
+// listing a hidden category by name would still say that such a return
+// exists. Fixed-bucket tables keep their rows (their names are not data).
+export const HIDDEN_BUCKET = "_hidden";
+
 function rowsOf(points: SatisfactionPoint[], t: AuditTable, order: readonly string[] | undefined): SatisfactionRow[] {
   const isHidden = (b: string) => t.whole || t.hidden.has(b);
   const size = (b: string) => t.groups.get(b)!.size;
-  // Hidden category names sort last and alphabetically, so their order does not hint at their size.
   const buckets = order
     ? order.filter((b) => t.groups.has(b))
-    : [...t.groups.keys()].sort((a, b) => Number(isHidden(a)) - Number(isHidden(b)) || (isHidden(a) ? 0 : size(b) - size(a)) || a.localeCompare(b));
+    : [
+        ...[...t.groups.keys()].filter((b) => !isHidden(b)).sort((a, b) => size(b) - size(a) || a.localeCompare(b)),
+        ...([...t.groups.keys()].some(isHidden) ? [HIDDEN_BUCKET] : []),
+      ];
   return buckets.map((bucket) => {
+    if (bucket === HIDDEN_BUCKET) return { bucket, n: null, counts: null };
     if (isHidden(bucket)) return { bucket, n: null, counts: null };
     const g = [...t.groups.get(bucket)!].map((i) => points[i]);
     const counts = Object.fromEntries(RETURN_RATINGS.map((r) => [r, g.filter((p) => p.rating === r).length])) as Record<ReturnRating, number>;
