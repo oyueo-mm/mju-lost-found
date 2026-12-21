@@ -1,0 +1,75 @@
+{
+  "schema": "mju-find-models-v1",
+  "updated_at": "2026-12-21T21:30:00Z",
+  "classes": ["light", "standard", "frontier"],
+  "models": [
+    {
+      "id": "claude-sonnet-5-5",
+      "class": "standard",
+      "status": "active",
+      "guarded_ok": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": null,
+      "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Sonnet 5.5)와 작업 기록" }
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "class": "standard",
+      "status": "canary",
+      "guarded_ok": false,
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": 1000000,
+      "availability": { "state": "declared", "at": "2026-12-21", "evidence": "소유자 안내와 공식 문서. 이 프로젝트에서 실제 응답한 기록은 아직 없음" },
+      "canary": { "target": 3, "baseline": "claude-sonnet-5-5", "roles": ["implementation", "edit"] },
+      "note": "공식 기본 effort가 medium(5.5는 high)이라 같은 effort 이름의 깊이가 다를 수 있다. 시험 적용에서 확인한다."
+    },
+    {
+      "id": "claude-opus-5-5",
+      "class": "frontier",
+      "status": "active",
+      "guarded_ok": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": null,
+      "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Opus 5.5)와 작업 기록 verified=confirmed" }
+    },
+    {
+      "id": "claude-opus-5-6",
+      "class": "frontier",
+      "status": "canary",
+      "guarded_ok": false,
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": 1000000,
+      "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "get_session last_served_model(작업 MODEL-POLICY)" },
+      "canary": { "target": 3, "baseline": "claude-opus-5-5", "roles": ["design"] }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "class": "light",
+      "status": "active",
+      "guarded_ok": false,
+      "efforts": null,
+      "context_tokens": null,
+      "availability": { "state": "declared", "at": "2026-12-21", "evidence": "공식 문서. 이 프로젝트에서 실제 응답한 기록과 effort 지원은 미확인" }
+    },
+    {
+      "id": "claude-fable-5-2",
+      "class": "frontier",
+      "status": "candidate",
+      "guarded_ok": false,
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": null,
+      "availability": { "state": "declared", "at": "2026-12-21", "evidence": "공식 문서" },
+      "note": "단가가 Opus 5.6의 2배이고 운영 결정 게이트(opus 계열)를 통과하지 못한다. 현재 등급으로 풀리지 않는 작업이 생길 때만 시험한다."
+    }
+  ],
+  "roles": {
+    "operations": { "label": "총괄·운영 결정·통합 검토", "needs": "여러 스레드의 상태를 종합한 위험도·우선순위·병합 판단", "min_class": "frontier", "effort": "medium", "guarded": true, "handoff_tokens": 200000, "gate_family": "opus" },
+    "design": { "label": "고난도 설계·연구", "needs": "넓은 코드 이해, 불확실한 원인 분석, 되돌리기 어려운 설계", "min_class": "frontier", "effort": "high", "guarded": false, "handoff_tokens": 200000 },
+    "implementation": { "label": "일반 구현·UI/UX·버그·시험", "needs": "범위가 정해진 코드 변경과 시험 작성", "min_class": "standard", "effort": "medium", "guarded": false, "handoff_tokens": 150000 },
+    "edit": { "label": "단순 수정·병합 준비", "needs": "정해진 패턴의 반복 수정", "min_class": "standard", "effort": "low", "guarded": false, "handoff_tokens": 100000 },
+    "light": { "label": "조회·상태·로그·문서 정리", "needs": "짧은 읽기와 요약, 코드 판단 없음", "min_class": "light", "effort": "low", "guarded": false, "handoff_tokens": 100000 },
+    "verify": { "label": "일반 독립 검증(medium)", "needs": "diff와 시험의 빈틈 찾기", "min_class": "standard", "effort": "medium", "guarded": true, "handoff_tokens": 150000 },
+    "verify-deep": { "label": "심층 독립 검증(high·L4)", "needs": "경계·상태·동시성 결함과 게이트 우회 경로 찾기", "min_class": "frontier", "effort": "high", "guarded": true, "handoff_tokens": 200000 },
+    "security": { "label": "심층 보안 검토", "needs": "권한·개인정보·공급망 공격 경로 분석", "min_class": "frontier", "effort": "high", "guarded": true, "handoff_tokens": 200000 }
+  }
+}

@@ -25,7 +25,9 @@ export const STATUSES = ["planned", "in_progress", "blocked", "review", "done", 
 export const ACTIVE = new Set(["planned", "in_progress", "blocked", "review"]);
 export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 export const RISK_LEVELS = ["low", "medium", "high"];
+/** Records written before 2026-12-21. New records name a `role` of docs/operations/model-registry.json instead. */
 export const MODEL_TIERS = ["opus-xhigh", "opus-high", "opus-medium", "sonnet-medium", "sonnet-low", "haiku-low"];
+export const OUTCOMES = ["success", "partial", "failed"];
 export const MODEL_VERIFIED = ["confirmed", "unverifiable", "mismatch"];
 export const USAGE_STATES = ["ok", "warning", "limit", "unknown"];
 export const TEST_RESULTS = ["pass", "fail", "skipped", "not_run"];
@@ -78,7 +80,13 @@ export function validate(r, file = null, now = Date.now()) {
   const a = r.model_assignment;
   if (!obj(a)) p.push("model_assignment is required");
   else {
-    if (!MODEL_TIERS.includes(a.tier)) p.push(`model_assignment.tier must be one of ${MODEL_TIERS.join(", ")}`);
+    // whether the role exists in the registry is checked by modelPolicy.test.ts (this file holds no model policy)
+    if (a.role !== undefined ? !/^[a-z]+(-[a-z]+)*$/.test(String(a.role)) : !MODEL_TIERS.includes(a.tier)) p.push("model_assignment.role is required (a role of docs/operations/model-registry.json)");
+    const o = a.outcome;
+    if (o !== undefined && o !== null) {
+      if (!obj(o) || !OUTCOMES.includes(o.result) || !isStr(o.source)) p.push(`model_assignment.outcome needs result (${OUTCOMES.join("|")}) and source (실측/추정과 출처)`);
+      else for (const k of ["rework_rounds", "defects_found", "minutes", "output_tokens"]) if (o[k] != null && !(Number.isInteger(o[k]) && o[k] >= 0)) p.push(`model_assignment.outcome.${k} must be a whole number, or null when not measured`);
+    }
     for (const k of ["model", "effort", "rationale"]) if (!isStr(a[k])) p.push(`model_assignment.${k} is required`);
     if (!MODEL_VERIFIED.includes(a.verified)) p.push(`model_assignment.verified must be one of ${MODEL_VERIFIED.join(", ")}`);
     if (a.usage_state !== undefined && !USAGE_STATES.includes(a.usage_state)) p.push(`model_assignment.usage_state must be one of ${USAGE_STATES.join(", ")}`);
@@ -158,7 +166,7 @@ export function resumeChecklist(r, all = []) {
   const items = [
     ["작업·우선순위·위험도", `${r.id} ${r.priority ?? "?"} ${r.risk ?? "?"}`, !r.priority || !r.risk],
     ["목표", r.goal ?? "", !r.goal],
-    ["모델·Effort", a.model ? `${a.model} ${a.effort} (${a.tier}, 실제 확인 ${a.verified})` : "", !a.model],
+    ["모델·Effort", a.model ? `${a.model} ${a.effort} (${a.role ?? a.tier}, 실제 확인 ${a.verified})` : "", !a.model],
     ["변경 범위·선행 작업", `${(r.scope?.files ?? []).join(", ") || "?"} / ${dep.join(", ") || "없음"}`, !r.scope?.files?.length],
     ["브랜치·PR·HEAD", `${r.branch ?? "—"} ${(r.prs ?? []).map((n) => "#" + n).join(" ") || "—"} ${r.head ?? "—"}`, false],
     ["검증", r.verification ? `${r.verification.scope} → ${r.verification.status}${r.verification.sha ? ` @${r.verification.sha.slice(0, 7)}` : ""}` : "", !r.verification],
@@ -191,9 +199,9 @@ export function waitingView(records) {
 
 export function modelStats(records) {
   const withA = records.filter((r) => r?.model_assignment);
-  const by = (k) => withA.reduce((m, r) => ((m[r.model_assignment[k]] = (m[r.model_assignment[k]] ?? 0) + 1), m), {});
+  const by = (k) => withA.filter((r) => r.model_assignment[k] !== undefined).reduce((m, r) => ((m[r.model_assignment[k]] = (m[r.model_assignment[k]] ?? 0) + 1), m), {});
   const escalated = withA.filter((r) => r.model_assignment.escalations?.length).length;
-  return { tasks: records.length, by_tier: by("tier"), by_effort: by("effort"), by_verified: by("verified"), escalated, note: "작업 기록 기준 집계(추정). 실제 토큰 사용량이 아님" };
+  return { tasks: records.length, by_role: by("role"), by_tier: by("tier"), by_effort: by("effort"), by_verified: by("verified"), escalated, note: "작업 기록 기준 집계(추정). 실제 토큰 사용량이 아님" };
 }
 
 /** Ledgers every task updates (handover, roadmap, its own record): sharing them is expected, not a collision. */

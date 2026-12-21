@@ -26,7 +26,8 @@ export function quantile(values, q) {
 export function prMetrics({ pr, checkRuns, comments, commits }) {
   const ci = (checkRuns ?? []).filter((c) => c.name === REQUIRED_CHECK && c.status === "completed").sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
   const lastGreen = ci.filter((c) => c.conclusion === "success").pop();
-  const records = (comments ?? []).filter((c) => TRUSTED.has(c.author_association) && parseVerification(c.body)).map((c) => c.created_at).sort();
+  const verdicts = (comments ?? []).filter((c) => TRUSTED.has(c.author_association)).map((c) => ({ at: c.created_at, v: parseVerification(c.body) })).filter((x) => x.v).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const records = verdicts.map((x) => x.at);
   const firstVerify = records[0] ?? null;
   const rework = firstVerify ? (commits ?? []).filter((c) => (c.parents?.length ?? 1) < 2 && String(c.commit?.committer?.date ?? "") > firstVerify).length : null;
   return {
@@ -38,7 +39,38 @@ export function prMetrics({ pr, checkRuns, comments, commits }) {
     verifyToMerge: firstVerify ? minutes(records[records.length - 1], pr.merged_at) : null,
     verified: Boolean(firstVerify),
     rework,
+    model: implementingModel(commits),
+    firstPass: verdicts.length ? verdicts[0].v.result === "pass" && verdicts[0].v.blockers === 0 : null,
+    blockers: verdicts.length ? verdicts.reduce((n, x) => n + x.v.blockers, 0) : null,
   };
+}
+
+/**
+ * Pure. The model that wrote the PR, from its commits' Co-Authored-By trailers (merge commits skipped): one name,
+ * "혼합" for several, null when no commit names one. The trailer is self-reported and carries no effort level.
+ */
+export function implementingModel(commits) {
+  const names = new Set();
+  for (const c of commits ?? []) {
+    if ((c.parents?.length ?? 1) > 1) continue;
+    for (const m of String(c.commit?.message ?? "").matchAll(/^Co-Authored-By:\s*(Claude [A-Za-z]+ \d+(?:\.\d+)?)\b/gim)) names.add(m[1]);
+  }
+  return names.size > 1 ? "혼합" : ([...names][0] ?? null);
+}
+
+/** Pure. Facts per implementing model for model choice, not a ranking: task difficulty differs between models. */
+export function byModel(rows) {
+  const groups = new Map();
+  for (const r of rows) groups.set(r.model ?? "미기록", [...(groups.get(r.model ?? "미기록") ?? []), r]);
+  return [...groups].map(([model, list]) => {
+    const judged = list.filter((r) => r.firstPass !== null);
+    const mean = (k) => (judged.length ? Math.round((judged.reduce((n, r) => n + (r[k] ?? 0), 0) / judged.length) * 100) / 100 : null);
+    return {
+      model, prs: list.length, verified: judged.length,
+      firstPassShare: judged.length ? Math.round((judged.filter((r) => r.firstPass).length / judged.length) * 100) : null,
+      blockersPerPr: mean("blockers"), reworkPerPr: mean("rework"), openToMergeP50: quantile(list.map((r) => r.openToMerge).filter((x) => x !== null), 0.5),
+    };
+  }).sort((a, b) => b.prs - a.prs);
 }
 
 export function summarize(rows, runs = []) {
@@ -72,7 +104,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   });
   const runs = ghGet(`repos/${repo}/actions/runs?per_page=100`).workflow_runs ?? [];
   const sum = summarize(rows, runs);
-  if (args.includes("--json")) console.log(JSON.stringify({ summary: sum, prs: rows }, null, 2));
+  if (args.includes("--json")) console.log(JSON.stringify({ summary: sum, models: byModel(rows), prs: rows }, null, 2));
   else {
     const f = (s) => (s.n ? `p50 ${s.p50}분 / p90 ${s.p90}분 (n=${s.n})` : "미측정");
     console.log([
@@ -80,6 +112,8 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       `열림→병합: ${f(sum.openToMerge)}`, `CI(${REQUIRED_CHECK}): ${f(sum.ci)}`, `CI 통과→병합(소유자 대기): ${f(sum.greenToMerge)}`,
       `검증 기록→병합: ${f(sum.verifyToMerge)} · 검증 기록 있는 PR ${sum.verifiedShare ?? "미측정"}%`,
       `재작업(검증 뒤 커밋, 추정): ${sum.reworkCommits} · PR CI 실패·취소 비율: ${sum.ciFailShare ?? "미측정"}%`,
+      "구현 모델별(커밋 트레일러 기준, 작업 난이도 차이는 보정하지 않음):",
+      ...byModel(rows).map((m) => `- ${m.model}: PR ${m.prs} · 첫 검증 통과 ${m.firstPassShare ?? "미측정"}% (n=${m.verified}) · PR당 blocker ${m.blockersPerPr ?? "미측정"} · PR당 재작업 커밋 ${m.reworkPerPr ?? "미측정"} · 열림→병합 p50 ${m.openToMergeP50 ?? "미측정"}분`),
       `미측정: ${sum.notMeasured.join("; ")}`,
     ].join("\n"));
   }

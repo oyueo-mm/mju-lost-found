@@ -59,6 +59,7 @@ describe("merge-guard decision", () => {
     expect(classifyRisk([file("docs/tasks/X.json", '+  "checkpoint": "y"')]).risk).toBe("medium");
     expect(classifyRisk([file("docs/operations/handover.md")]).risk).toBe("medium");
     expect(classifyRisk([file("docs/PROJECT_CONTEXT.md")]).risk).toBe("medium");
+    expect(classifyRisk([file("docs/operations/model-registry.json")]).risk).toBe("medium");
     expect(classifyRisk([file("docs/ROADMAP.md")]).risk).toBe("low");
     const approvals = [file("docs/tasks/X.json", '+    { "item": "Production 배포", "state": "approved", "basis": "x" }')];
     expect(decideFor(approvals, { comments: [record("medium")] })).toMatchObject({ state: "pending", autoEligible: false });

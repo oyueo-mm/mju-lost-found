@@ -76,7 +76,9 @@ export const isPolicyDoc = (p) => /^(AGENTS|CLAUDE)\.md$/.test(p);
  * (approvals, waits): an agent must not be able to merge a "승인 받음" record or a changed hand-over after CI alone.
  * medium = independent verification; approval changes in task records are owner-merge (merge-guard.mjs).
  */
-export const isAgentDirective = (p) => /^docs\/tasks\/[^/]+\.json$/.test(p) || /^docs\/(operations\/handover|PROJECT_CONTEXT|CLOUD_DEVELOPMENT)\.md$/.test(p);
+export const isAgentDirective = (p) => /^docs\/tasks\/[^/]+\.json$/.test(p) || /^docs\/(operations\/handover|PROJECT_CONTEXT|CLOUD_DEVELOPMENT)\.md$/.test(p)
+  // decides which model implements, verifies and reviews: never merged after CI alone
+  || p === "docs/operations/model-registry.json";
 // SVG can carry script and CSS can load remote resources (`@import`, `url()`), so those are judged by content below.
 const isStyleAsset = (p) => /\.(css|png|webp|jpe?g|gif|woff2?|ico)$/i.test(p);
 const CSS_REMOTE = /@import|url\s*\(/i;

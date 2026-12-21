@@ -8,7 +8,7 @@ import { planQueue, primaryCause } from "./merge-queue.mjs";
 import { nextStep } from "./merge-watch.mjs";
 import { snapshot, diffSnapshots } from "./pr-events.mjs";
 import { extractFailures, summarizeChecks, mask } from "./ci-digest.mjs";
-import { prMetrics, summarize, quantile } from "./delivery-metrics.mjs";
+import { byModel, implementingModel, prMetrics, summarize, quantile } from "./delivery-metrics.mjs";
 import { summarizeTranscript } from "../context/token-usage.mjs";
 
 const SHA = "a".repeat(40);
@@ -200,6 +200,18 @@ describe("delivery-metrics", () => {
     expect(m).toMatchObject({ openToMerge: 60, ci: 3, greenToMerge: 57, verifyToMerge: 55, verified: true, rework: 1 });
     expect(summarize([m]).merged).toBe(1);
     expect(quantile([1, 2, 3, 4], 0.5)).toBe(2.5);
+    expect(m).toMatchObject({ model: null, firstPass: true, blockers: 0 });
+  });
+  it("groups results by the model named in commit trailers", () => {
+    const commit = (name: string, parents = 1) => ({ parents: Array(parents).fill({}), commit: { message: `fix: x\n\nCo-Authored-By: ${name} <noreply@anthropic.com>`, committer: { date: "2026-12-08T00:00:00Z" } } });
+    expect(implementingModel([commit("Claude Opus 5.6"), commit("Claude Sonnet 5", 2)])).toBe("Claude Opus 5.6");
+    expect(implementingModel([commit("Claude Opus 5.6"), commit("Claude Sonnet 5")])).toBe("혼합");
+    expect(implementingModel([commit("Someone Else")])).toBeNull();
+    const row = (model: string | null, firstPass: boolean | null, blockers: number | null) => ({ model, firstPass, blockers, rework: 0, openToMerge: 10 });
+    expect(byModel([row("A", true, 0), row("A", false, 3), row("A", null, null), row(null, null, null)])).toEqual([
+      { model: "A", prs: 3, verified: 2, firstPassShare: 50, blockersPerPr: 1.5, reworkPerPr: 0, openToMergeP50: 10 },
+      { model: "미기록", prs: 1, verified: 0, firstPassShare: null, blockersPerPr: null, reworkPerPr: null, openToMergeP50: 10 },
+    ]);
   });
 });
 

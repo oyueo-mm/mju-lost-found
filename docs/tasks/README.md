@@ -23,7 +23,7 @@
 | `id`, `goal`, `thread` | 문자열 | 작업 ID(파일명과 같음), 완료 조건이 드러나는 목표, 담당 스레드 제목 |
 | `status` | `planned` `in_progress` `blocked` `review` `done` `abandoned` | `blocked`면 `wait` 또는 `blocked_by` |
 | `priority`, `risk` | `P0`~`P3`, `low` `medium` `high` | 위험도는 DELIVERY-POLICY 3장 |
-| `model_assignment` | `{tier, model, effort, rationale, verified, usage_state?, escalations?[{from,to,why}]}` | `tier`: opus-xhigh·opus-high·opus-medium·sonnet-medium·sonnet-low·haiku-low. `verified`: confirmed·unverifiable·mismatch |
+| `model_assignment` | `{role, model, effort, rationale, verified, usage_state?, escalations?[{from,to,why}], outcome?}` | `role`: [모델 레지스트리](../operations/model-registry.json)의 역할(2026-12-21 이전 기록의 `tier`도 유효). `model`은 실제 실행된 ID. `verified`: confirmed·unverifiable·mismatch. `outcome`(끝날 때): `{result: success/partial/failed, rework_rounds?, defects_found?, minutes?, output_tokens?, source}`, 재지 않은 값은 `null` |
 | `branch`, `prs`, `head` | 문자열·null, 번호 목록, SHA·null | `head`는 마지막으로 검증한 커밋 |
 | `scope.files`, `depends_on` | 문자열 목록, 작업 ID 목록 | 주요 변경 파일(병렬 조율), 선행 작업 |
 | `tests` | `[{name, result: pass/fail/skipped/not_run, sha?}]` | 실제로 실행한 것만 `pass` |
