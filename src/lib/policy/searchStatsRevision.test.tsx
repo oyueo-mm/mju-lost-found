@@ -13,7 +13,7 @@ import PrivacyPolicyHistoryPage from "@/app/(policy)/policy/privacy/history/page
 import ArchivedPage from "@/app/(policy)/policy/privacy/history/23498c4/page";
 
 // The 2026-12-11 revision; later revisions (운영 주체 안내, 단계 5) sit above it.
-const SEARCH_STATS_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-11")!;
+const SEARCH_STATS_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("5항에 검색어 통계"))!; // same Production day as its neighbours, so found by text
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 
