@@ -32,7 +32,8 @@ import { evaluate } from "./merge-readiness.mjs";
 import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { planQueue } from "./merge-queue.mjs";
 import { delegationOn, loadDelegationInput } from "./delegation.mjs";
-import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, frozenState, ownerApprovedRun, rulesProblems, withOwnerApproval } from "./hardening.mjs";
+import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, frozenState, integrityFindings, ownerApprovedRun, RECHECKABLE_FINDING, recheckableFreeze, rulesProblems, withOwnerApproval } from "./hardening.mjs";
+import { resolvePr, WATCH_BOT } from "./integrity-watch.mjs";
 
 /** Hardening switch (HARDENING.md): the App posts the required merge-guard and owner approvals go through the environment. */
 export const appSource = (env = process.env) => env.MJU_GUARD_SOURCE === "app" && Boolean(env.MJU_AUTOMERGE_BOT_LOGIN);
@@ -263,8 +264,36 @@ export async function readFreeze(repo, ghGetAsync, bot) {
     const issues = await ghGetAsync(`repos/${repo}/issues?labels=mju-integrity&state=all&per_page=20`);
     const withComments = [];
     for (const is of issues ?? []) withComments.push({ ...is, comments: await ghGetAsync(`repos/${repo}/issues/${is.number}/comments?per_page=100`) });
-    return frozenState(withComments, bot);
+    return { ...frozenState(withComments, bot), issues: withComments };
   } catch (e) { return { frozen: true, freeze: { key: `unreadable:${String(e?.message ?? e).slice(0, 60)}` } }; }
+}
+
+/**
+ * A freeze of lookup findings only (hardening.recheckableFreeze) is read again: each no-pr commit must now resolve to a
+ * PR whose merge commit it is, merged by the App (the same rule integrity-watch applies), and each rules-unreadable
+ * branch must now return rules with no problem. True only if every finding is disproved; any error or doubt is false
+ * (the freeze stays for the owner's clear).
+ */
+export async function freezeDisproved(repo, ghGetAsync, rf, { botLogin, appId, resolve }) {
+  if (!rf?.findings?.length || !botLogin || !appId) return false;
+  try {
+    for (const f of rf.findings) {
+      const m = RECHECKABLE_FINDING.exec(f);
+      if (!m) return false;
+      const [, branch, short] = m;
+      if (short) {
+        const c = await ghGetAsync(`repos/${repo}/commits/${short}`);
+        const sha = String(c?.sha ?? "");
+        if (!/^[0-9a-f]{40}$/.test(sha) || !sha.startsWith(short)) return false;
+        const pr = await resolve(repo, ghGetAsync, sha, c.commit?.message);
+        if (integrityFindings(branch, [{ sha, date: "", parents: (c.parents ?? []).length, pr }], { botLogin, since: null }).length) return false;
+      } else {
+        const rules = await ghGetAsync(`repos/${repo}/rules/branches/${branch}`);
+        if (rulesProblems(rules, appId).length) return false;
+      }
+    }
+    return true;
+  } catch { return false; }
 }
 
 const explain = (a) => a.kind === "merge" ? `#${a.number} 병합 (head ${a.head.slice(0, 7)}, ${a.why})`
@@ -284,6 +313,19 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   if (apply && !(await rulesInForce(repo, gh.ghGetAsync))) { apply = false; lines.push("중지: vercel 규칙이 PR + verify + merge-guard(App)를 더 이상 요구하지 않음(설정 변경 확인 필요)"); }
   if (apply && appSource()) {
     const fz = await readFreeze(repo, gh.ghGetAsync, process.env.MJU_AUTOMERGE_BOT_LOGIN);
+    // a false alarm (lookup findings that a fresh read disproves) is lifted here, by the App, with a clear record that
+    // names this run; anything else waits for the owner's clear (owner-approval.yml kind=clear)
+    if (fz.frozen && fz.issues) {
+      const rf = recheckableFreeze(fz.issues, process.env.MJU_AUTOMERGE_BOT_LOGIN, WATCH_BOT);
+      if (rf && await freezeDisproved(repo, gh.ghGetAsync, rf, { botLogin: process.env.MJU_AUTOMERGE_BOT_LOGIN, appId: process.env.MJU_AUTOMERGE_APP_ID, resolve: resolvePr })) {
+        try {
+          const w = await import("./github-write.mjs");
+          w.postAppComment(repo, rf.issue, `MJU-INTEGRITY clear run=${process.env.GITHUB_RUN_ID} auto=recheck\n\n다시 조회해 보니 경보 항목(${rf.findings.join(", ")})이 모두 자동 병합 App의 정상 PR 병합·정상 규칙으로 확인되어 동결을 자동 해제했습니다. 실제 검사 없는 병합·다른 주체의 병합·규칙 변경은 자동 해제하지 않습니다.`);
+          lines.push(`무결성 경보 #${rf.issue} 자동 해제: 재조회로 오탐 확인(${rf.findings.join(", ")})`);
+          fz.frozen = false;
+        } catch (e) { lines.push(`자동 해제 기록 실패: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`); }
+      }
+    }
     if (fz.frozen) { apply = false; lines.push(`중지: 무결성 경보로 동결됨(${fz.freeze?.key ?? "-"}, 이슈 #${fz.freeze?.issue ?? "-"}). 해제는 소유자 승인(owner-approval.yml kind=clear)`); }
   }
   const write = apply ? await import("./github-write.mjs") : null;

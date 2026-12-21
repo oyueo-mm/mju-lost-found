@@ -56,6 +56,9 @@
 - `vercel` 푸시 CI 시작 때와 30분마다: `MJU_GUARD_SOURCE_SINCE` 이후 `vercel`·`production`의 모든 first-parent 커밋이 App이 병합한 PR의 병합 커밋인지, 두 브랜치 규칙이 그대로인지 확인한다.
 - 이상(`no-pr`, `merged-by-<계정>`, `not-merge-commit`, 규칙 문제)이면 경보 이슈(라벨 `mju-integrity`, 소유자 지정)에 `MJU-INTEGRITY freeze` 기록을 남기고 즉시 "소유자 승인 clear"를 요청한다. 동결 중 실행기는 아무것도 병합·게시하지 않는다.
 - 동결 기록은 누가 써도 유효(안전한 방향), 해제는 소유자 Approve 뒤 App의 `MJU-INTEGRITY clear`만. "이미 경보한 발견"은 감시 자신의 기록만 센다.
+- 조회 오탐 구분(2026-12-21, 이슈 #147: 정상 App 병합 c13fef1이 일시 조회 실패로 `no-pr` 판정되어 전체 병합 정지). 감시는 `commits/{sha}/pulls`를 3회까지 재조회하고, 그래도 없으면 병합 메시지의 PR 번호로 그 PR의 `merge_commit_sha`가 이 커밋인지 교차 확인한다. 조회 오류는 발견이 아니라 그 실행의 판정 보류(실행 실패 표시, 다음 실행이 다시 확인)다.
+- 자동 해제는 실행기(App)만: 마지막 해제 뒤의 동결 기록이 **모두 감시 자신의 것**이고 발견이 **모두 조회형**(`<브랜치>:<sha>:no-pr`, `<브랜치>:rules-unreadable`)일 때, 다시 조회해 각 커밋이 App이 병합한 PR의 병합 커밋이고 규칙에 문제가 없음이 확인되면 `MJU-INTEGRITY clear run=<실행> auto=recheck`를 남기고 이어서 병합한다. 하나라도 확인이 안 되거나 오류면 동결 유지. `merged-by-<계정>`·`not-merge-commit`·규칙 문제·사람이 남긴 동결은 자동 해제하지 않고 종전대로 소유자 Approve.
+- 소유자 clear 승인 뒤 `owner-approval.yml`이 실행기를 바로 다시 시작한다(전에는 다음 CI 이벤트까지 대기).
 
 ## 6. 소유자 병합 대상이 줄어드는 것
 

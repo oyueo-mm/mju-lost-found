@@ -29,8 +29,43 @@ export function seenFindings(issues) {
   return new Set(own.flatMap((c) => [...String(c.body ?? "").matchAll(/^- finding: (\S+)$/gm)].map((m) => m[1])));
 }
 
+const PR_LOOKUP_TRIES = 3;
+const MERGE_MESSAGE = /^(?:Merge pull request|Release: merge pull request) #(\d{1,7})\b/;
+
+/** Thrown when a commit's PR could not be read (API errors only): the run must not turn that into a finding. */
+export class LookupError extends Error {}
+
+/**
+ * The PR whose merge commit is `sha`, or null when GitHub says there is none. 2026-12-21: commits/{sha}/pulls once
+ * answered without the PR (or failed) for a merge commit it had linked 53 minutes earlier, and the old code turned
+ * that into a `no-pr` finding that froze the executor (issue #147). Now: a few tries, then the PR number in the merge
+ * message (checked against that PR's own merge_commit_sha, so a message alone proves nothing), and a read error is a
+ * LookupError (the run reports it and alerts nothing; the next run checks the same commits again).
+ */
+export async function resolvePr(repo, ghGetAsync, sha, message, { tries = PR_LOOKUP_TRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const asPr = (full) => ({ number: full.number, merge_commit_sha: full.merge_commit_sha, merged_by: full.merged_by?.login ?? null });
+  let errors = 0;
+  for (let t = 0; t < tries; t++) {
+    if (t) await sleep(2000 * t);
+    try {
+      const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
+      const p = (prs ?? []).find((x) => x.merge_commit_sha === sha && x.merged_at) ?? null;
+      if (p) return asPr(await ghGetAsync(`repos/${repo}/pulls/${p.number}`));
+    } catch { errors += 1; }
+  }
+  const m = MERGE_MESSAGE.exec(String(message ?? ""));
+  if (m) {
+    try {
+      const full = await ghGetAsync(`repos/${repo}/pulls/${m[1]}`);
+      if (full?.merged_at && full.merge_commit_sha === sha) return asPr(full);
+    } catch { errors += 1; }
+  }
+  if (errors) throw new LookupError(`PR 조회 실패 ${sha.slice(0, 12)} (${errors}회 오류)`);
+  return null;
+}
+
 /** First-parent commits of a branch tip back to `since` (bounded), with the PR each one merged. */
-export async function loadBranch(repo, ghGetAsync, branch, since) {
+export async function loadBranch(repo, ghGetAsync, branch, since, opts = {}) {
   const out = [];
   let sha;
   try { sha = (await ghGetAsync(`repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch { return { commits: out, missing: true }; }
@@ -38,15 +73,7 @@ export async function loadBranch(repo, ghGetAsync, branch, since) {
     const c = await ghGetAsync(`repos/${repo}/commits/${sha}`);
     const date = c.commit?.committer?.date ?? "";
     if (since && date < since) break;
-    let pr = null;
-    try {
-      const prs = await ghGetAsync(`repos/${repo}/commits/${sha}/pulls`);
-      const p = (prs ?? []).find((x) => x.merge_commit_sha === sha && x.merged_at) ?? null;
-      if (p) {
-        const full = await ghGetAsync(`repos/${repo}/pulls/${p.number}`);
-        pr = { number: p.number, merge_commit_sha: full.merge_commit_sha, merged_by: full.merged_by?.login ?? null };
-      }
-    } catch { pr = null; }
+    const pr = await resolvePr(repo, ghGetAsync, sha, c.commit?.message, opts);
     out.push({ sha, date, parents: (c.parents ?? []).length, pr });
     sha = c.parents?.[0]?.sha;
   }
@@ -64,8 +91,15 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     lines.push("휴면: 소유자 강화 설정(MJU_GUARD_SOURCE=app, MJU_AUTOMERGE_BOT_LOGIN, MJU_AUTOMERGE_APP_ID, MJU_GUARD_SOURCE_SINCE) 전");
   } else {
     const findings = [];
+    let unreadable = false;
     for (const b of BRANCHES) {
-      const { commits, missing } = await loadBranch(repo, gh.ghGetAsync, b, since);
+      let loaded;
+      try { loaded = await loadBranch(repo, gh.ghGetAsync, b, since); }
+      catch (e) {
+        if (!(e instanceof LookupError)) throw e;
+        unreadable = true; lines.push(`${b}: ${e.message}, 이번 실행은 판정 보류(다음 실행에서 다시 확인)`); continue;
+      }
+      const { commits, missing } = loaded;
       if (missing) { lines.push(`${b}: 브랜치 없음`); continue; }
       findings.push(...integrityFindings(b, commits, { botLogin: bot, since }));
       let rules = null;
@@ -90,6 +124,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       lines.push(`경보 게시(이슈 #${issueNo ?? "?"})`);
       if (issueNo) { try { write.dispatchClear(repo, issueNo); lines.push("동결 해제 승인 요청"); } catch (e) { lines.push(`해제 요청 실패: ${String(e?.message ?? e).slice(0, 120)}`); } }
     } else if (fresh.length) lines.push(...fresh.map((f) => `(dry run) finding ${f}`));
+    if (unreadable) process.exitCode = 1;
   }
   console.log(lines.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### integrity watch", "", ...lines.map((l) => `- ${l}`), ""].join("\n"));
