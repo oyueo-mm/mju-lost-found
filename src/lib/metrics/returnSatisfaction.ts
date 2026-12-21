@@ -37,7 +37,9 @@ export type SatisfactionPoint = {
 };
 
 // n and counts are both null for a hidden cell (see suppressedBuckets).
-export type SatisfactionRow = { bucket: string; n: number | null; counts: Record<ReturnRating, number> | null };
+// bucket is null only for the folded row of hidden categories: category is free
+// text, so no string is safe as that marker.
+export type SatisfactionRow = { bucket: string | null; n: number | null; counts: Record<ReturnRating, number> | null };
 export type SatisfactionReport = {
   total: number;
   bySide: SatisfactionRow[];
@@ -133,8 +135,6 @@ export function crossTableLeak(tables: AuditTable[], total: number): [number, nu
 // The free-form table (물품 분류) folds its hidden cells into this one row:
 // listing a hidden category by name would still say that such a return
 // exists. Fixed-bucket tables keep their rows (their names are not data).
-export const HIDDEN_BUCKET = "_hidden";
-
 function rowsOf(points: SatisfactionPoint[], t: AuditTable, order: readonly string[] | undefined): SatisfactionRow[] {
   const isHidden = (b: string) => t.whole || t.hidden.has(b);
   const size = (b: string) => t.groups.get(b)!.size;
@@ -142,11 +142,10 @@ function rowsOf(points: SatisfactionPoint[], t: AuditTable, order: readonly stri
     ? order.filter((b) => t.groups.has(b))
     : [
         ...[...t.groups.keys()].filter((b) => !isHidden(b)).sort((a, b) => size(b) - size(a) || a.localeCompare(b)),
-        ...([...t.groups.keys()].some(isHidden) ? [HIDDEN_BUCKET] : []),
+        ...([...t.groups.keys()].some(isHidden) ? [null] : []),
       ];
   return buckets.map((bucket) => {
-    if (bucket === HIDDEN_BUCKET) return { bucket, n: null, counts: null };
-    if (isHidden(bucket)) return { bucket, n: null, counts: null };
+    if (bucket === null || isHidden(bucket)) return { bucket, n: null, counts: null };
     const g = [...t.groups.get(bucket)!].map((i) => points[i]);
     const counts = Object.fromEntries(RETURN_RATINGS.map((r) => [r, g.filter((p) => p.rating === r).length])) as Record<ReturnRating, number>;
     return { bucket, n: g.length, counts };

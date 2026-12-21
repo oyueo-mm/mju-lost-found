@@ -9,7 +9,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({ prisma: db }));
 
 import { activityActor } from "./record";
-import { durationBucket, loadSatisfactionPoints, satisfactionReportOf, SATISFACTION_MIN_ROW, suppressedBuckets, HIDDEN_BUCKET, type SatisfactionPoint } from "./returnSatisfaction";
+import { durationBucket, loadSatisfactionPoints, satisfactionReportOf, SATISFACTION_MIN_ROW, suppressedBuckets, type SatisfactionPoint } from "./returnSatisfaction";
 
 const point = (over: Partial<SatisfactionPoint> = {}): SatisfactionPoint => ({
   side: "owner",
@@ -52,9 +52,16 @@ describe("N-7 satisfactionReportOf", () => {
       { bucket: "finder", n: null, counts: null },
     ]);
     // hidden categories fold into one unnamed row: no category name is listed
-    expect(report.byCategory).toEqual([{ bucket: HIDDEN_BUCKET, n: null, counts: null }]);
+    expect(report.byCategory).toEqual([{ bucket: null, n: null, counts: null }]);
     expect(JSON.stringify(report.byCategory)).not.toMatch(/우산|지갑/);
     expect(JSON.stringify(report)).not.toMatch(/userId|postId|returnId|actor/);
+  });
+
+  it("a category spelled like a marker is an ordinary category, apart from the folded row", () => {
+    const named = Array.from({ length: 6 }, () => point({ category: "_hidden" }));
+    const rare = Array.from({ length: SATISFACTION_MIN_ROW }, (_, i) => point({ category: `희귀${i}` }));
+    const { byCategory } = satisfactionReportOf([...named, ...rare]);
+    expect(byCategory.map((r) => [r.bucket, r.n])).toEqual([["_hidden", 6], [null, null]]);
   });
 
   it("secondary suppression: hides the smallest shown cell until the hidden cells hold at least MIN_ROW answers", () => {
@@ -85,7 +92,7 @@ describe("N-7 satisfactionReportOf", () => {
     expect(report.bySide.every((r) => r.counts === null)).toBe(true);
     // the lone 노트북 is not named anywhere; it sits in the folded hidden row
     expect(report.byCategory.some((r) => r.bucket === "노트북")).toBe(false);
-    expect(report.byCategory.at(-1)).toEqual({ bucket: HIDDEN_BUCKET, n: null, counts: null });
+    expect(report.byCategory.at(-1)).toEqual({ bucket: null, n: null, counts: null });
   });
 
   // Reproduction from the re-review of 5c6e306: "등록 당일" 12 - "휴대폰" 10 in
