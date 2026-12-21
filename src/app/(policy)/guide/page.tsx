@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { KOREAN_SITE_NAME } from "@/lib/brand";
 import { PRIVACY_CONTACT_TEAM, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
+import { guideFaqSchemaJson } from "@/lib/guideSchema";
 import { SITE_DESCRIPTION } from "@/lib/siteSchema";
 
 // 단계 4 G-2: "명지대 분실물"을 찾는 사람과 AI 검색이 출처로 삼을 수 있는
@@ -132,6 +133,7 @@ const GUIDE_SECTIONS: Section[] = [
 export default function FindGuidePage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: guideFaqSchemaJson() }} />
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-medium tracking-wide text-muted-foreground">이용 안내</p>
         <h1 className="text-xl font-semibold text-foreground">명지대학교 분실물 찾는 법</h1>

@@ -14,6 +14,8 @@ const PRESETS = [
   { label: "인스타그램", source: "instagram", medium: "social" },
   { label: "카카오톡", source: "kakao", medium: "messenger" },
   { label: "포스터 QR", source: "poster_qr", medium: "offline" },
+  { label: "학생회·동아리", source: "council", medium: "partner" },
+  { label: "신입생 안내", source: "orientation", medium: "event" },
 ] as const;
 const field = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground";
 const LABEL = { path: "연결 화면", source: "Source", medium: "Medium", campaign: "Campaign", content: "Content", registry: "등록부" } as const;
