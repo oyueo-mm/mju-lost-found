@@ -23,7 +23,7 @@ const OLD_WORDING = /비공식|공식 부서|공식 서비스|공식적으로/;
 
 // The 2026-12-15 운영 주체 안내 revision and the 2026-12-11 검색어 통계 one before
 // it (later revisions sit above them).
-const OPERATOR_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-15")!;
+const OPERATOR_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("7항의 서비스 운영 주체"))!; // same Production day as its neighbours, so found by text
 const STAGE3_REVISION = PRIVACY_POLICY_REVISIONS[PRIVACY_POLICY_REVISIONS.indexOf(OPERATOR_REVISION) + 1];
 
 describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방침 7항)", () => {

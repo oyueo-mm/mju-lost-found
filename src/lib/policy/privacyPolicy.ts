@@ -41,7 +41,7 @@ export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
     // Preview: set to the actual KST day it reaches Production (단계 5). If the
     // 2026-12-15 revision reached Production on an earlier day, add its archive
     // (history/<commit>) before this one is released.
-    date: "2026-12-17",
+    date: "2026-12-23",
     summary:
       "1·2·3항에 단계 5 선택 기능을 추가했습니다: 습득물 소유 확인 질문(작성자만 보는 예상 답 메모), 반환 확인, 별도 동의를 받는 반환 만족도(정해진 선택지, 본인만 보며 반환 기간·물품 종류·반환 경로·추천 이용·재방문과의 관계를 가명 집계로만 분석, 지우거나 탈퇴하면 삭제), AI 추천의 ‘이 물건 아니에요’ 표시(게시글 짝만 저장), 보낸 분과 받은 분이 모두 동의한 감사 후기만 이름 없이 보여 주는 감사 후기 모음(동의 철회 가능, 탈퇴 시 해제). 필수 수집 항목·보관기간·문의처 변경 없음.",
     consent: "notice",
@@ -54,7 +54,7 @@ export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   },
   {
     // Preview: set to the actual KST day it reaches Production
-    date: "2026-12-15",
+    date: "2026-12-23",
     summary: "7항의 서비스 운영 주체 안내를 정리하고(개인정보처리자는 명지대학교 분실물 센터 운영팀), 이용약관 9조도 같은 취지로 바꿨습니다. 수집 항목·보관기간·문의처 변경 없음.",
     consent: "notice",
     history: {
@@ -65,7 +65,7 @@ export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   },
   {
     // Preview: set to the actual KST day it reaches Production (S3-DATA)
-    date: "2026-12-11",
+    date: "2026-12-23",
     summary:
       "5항에 검색어 통계(검색 글에서 미리 정한 물품명·브랜드·모델·색상 등의 낱말만 골라 게시판·날짜별 검색 횟수와 결과 없음 횟수로 집계, 이름·학번·전화번호·이메일·문장 등 그 밖의 내용은 저장 전에 버림, 정한 낱말이 없는 검색은 횟수와 결과 유무만, 검색한 사람과 연결하지 않음, 90일 보관, 3회 이상 검색된 낱말만 관리자 통계에 표시)와 방문 통계의 화면 간 이동 합계를 추가하고, 2항의 검색 글 안내를 이에 맞춰 고쳤습니다.",
     consent: "notice",
