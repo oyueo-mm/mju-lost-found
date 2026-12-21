@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 
+import { deploymentScope } from "./github";
 import { PRODUCTION_HOST } from "./vercelDeployment.mjs";
 
 // 지금 Production에 실제로 반영된 버전: Production's own answer at
@@ -40,9 +41,13 @@ const cached = unstable_cache(
     if (!live.ok) throw new LiveFailure(live.reason);
     return live;
   },
-  ["live-production-version-v1", PRODUCTION_HOST],
-  { revalidate: 60 },
+  ["live-production-version-v1", PRODUCTION_HOST, deploymentScope()],
+  { revalidate: 60, tags: ["live-production-version"] },
 );
+
+export const resetLiveBackoff = () => {
+  lastFailure = null;
+};
 
 let lastFailure: { until: number; reason: Extract<LiveVersion, { ok: false }>["reason"] } | null = null;
 

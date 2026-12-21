@@ -1,4 +1,4 @@
-import { loadCommitFeed, loadCompare, type CommitFeed, type CompareResult, type DevCommit } from "./github";
+import { GITHUB_REPO, loadBranchHead, loadCommitFeed, loadCompare, type CommitFeed, type CompareResult, type DevCommit } from "./github";
 import { loadDeploymentRecords } from "./deployments";
 import { loadLiveVersion, type LiveVersion } from "./live";
 import {
@@ -105,12 +105,19 @@ export async function loadDevDashboard(
   { selection, unit, author, today }: { selection: DevSelection; unit: DevUnit | null; author: string | null; today: string },
   self: { id: string; viaAlias: boolean } | null,
 ): Promise<DevDashboard> {
-  const [feed, records, vercel, live] = await Promise.all([loadCommitFeed(), loadDeploymentRecords(), loadVercelFeed(), loadLiveVersion()]);
+  const [feed, records, vercel, live, prodHead, previewHead] = await Promise.all([
+    loadCommitFeed(),
+    loadDeploymentRecords(),
+    loadVercelFeed(),
+    loadLiveVersion(),
+    loadBranchHead("production"),
+    loadBranchHead(GITHUB_REPO.branch),
+  ]);
   const report = feed.ok ? buildDevReport(feed.commits, { selection, unit, author, today }) : null;
   const deployments = mergeDeployments(records, vercel.ok ? vercel.deployments : null);
   const graph = graphOf(feed.ok ? feed.commits : []);
-  const production = currentProduction(deployments, live, vercel.ok ? vercel.productionId : null);
-  const preview = currentPreview(deployments, vercel.ok ? vercel.previewAliasId : null, self);
+  const production = currentProduction(deployments, live, vercel.ok ? vercel.productionId : null, prodHead.ok ? prodHead : null);
+  const preview = currentPreview(deployments, vercel.ok ? vercel.previewAliasId : null, self, previewHead.ok ? previewHead : null);
   const releases0 = deployments.filter(isRelease).sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
 
   // GitHub Compare only for pairs off the branch list, few per view

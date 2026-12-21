@@ -25,6 +25,12 @@ export const GITHUB_REPO = { owner: "oyueo-mm", repo: "mju-lost-found", branch: 
 export const REPO_URL = `https://github.com/${GITHUB_REPO.owner}/${GITHUB_REPO.repo}`;
 export const REVALIDATE_SECONDS = 900;
 const PER_PAGE = 100;
+
+// A new deployment starts with its own cache entries: Next's data cache
+// outlives deployments, so without this a release would keep showing the
+// previous list until the interval ran out. The page therefore refreshes
+// by itself right after each deployment.
+export const deploymentScope = () => process.env.VERCEL_DEPLOYMENT_ID ?? "local";
 export const MAX_COMMITS = 1000;
 const MAX_BODY = 800;
 const TIMEOUT_MS = 8000;
@@ -154,11 +160,14 @@ const cachedFeed = unstable_cache(
     if (!feed.ok) throw new FeedFailure(feed);
     return feed;
   },
-  ["github-commit-feed-v3", GITHUB_REPO.owner, GITHUB_REPO.repo, GITHUB_REPO.branch],
+  ["github-commit-feed-v3", GITHUB_REPO.owner, GITHUB_REPO.repo, GITHUB_REPO.branch, deploymentScope()],
   { revalidate: REVALIDATE_SECONDS, tags: ["github-commit-feed"] },
 );
 
 let lastFailure: { until: number; result: Extract<CommitFeed, { ok: false }> } | null = null;
+export const resetCommitFeedBackoff = () => {
+  lastFailure = null;
+};
 
 export async function loadCommitFeed(): Promise<CommitFeed> {
   if (lastFailure && Date.now() < lastFailure.until) return lastFailure.result;
@@ -236,5 +245,44 @@ export async function loadCompare(base: string, head: string): Promise<CompareRe
     misses.set(key, { until: Date.now() + FAILURE_BACKOFF_MS * 3, result });
     if (misses.size > 200) misses.delete(misses.keys().next().value as string);
     return result;
+  }
+}
+
+// ---------- Branch head (GET /repos/{owner}/{repo}/commits/{branch}) ----------
+// The newest commit of a branch: the fallback for "what is live" while the
+// deployment itself cannot say (Production before it carries /api/version).
+// Shown as an estimate, never as a confirmed deployment.
+
+export type BranchHead = { ok: true; sha: string; fetchedAt: string } | { ok: false };
+
+export async function fetchBranchHead(branch: string, fetcher: typeof fetch = fetch, token = process.env.GITHUB_TOKEN): Promise<BranchHead> {
+  if (!/^[A-Za-z0-9._-]{1,60}$/.test(branch)) return { ok: false };
+  try {
+    const res = await fetcher(`https://api.github.com/repos/${GITHUB_REPO.owner}/${GITHUB_REPO.repo}/commits/${branch}`, {
+      headers: headersOf(token),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return { ok: false };
+    const sha = ((await res.json()) as { sha?: unknown }).sha;
+    return typeof sha === "string" && SHA.test(sha) ? { ok: true, sha, fetchedAt: new Date().toISOString() } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function loadBranchHead(branch: string): Promise<BranchHead> {
+  try {
+    return await unstable_cache(
+      async () => {
+        const r = await fetchBranchHead(branch);
+        if (!r.ok) throw new Error("branch head unavailable");
+        return r;
+      },
+      ["github-branch-head-v1", branch, deploymentScope()],
+      { revalidate: 300, tags: ["github-branch-head"] },
+    )();
+  } catch {
+    return { ok: false };
   }
 }
