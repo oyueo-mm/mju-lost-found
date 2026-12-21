@@ -135,6 +135,28 @@ export function classifyRisk(files) {
   return { risk, reasons, files: list.length };
 }
 
+/**
+ * Advisory verification level L0~L4 (docs/operations/RISK-TIERS.md). It NEVER feeds a merge gate: merge-guard and
+ * merge-readiness keep using `risk`. Computed from the same diff; uncertain ⇒ higher level.
+ *  L0 docs/comments/tests only · L1 style/assets only · L2 ordinary features · L3 data-integrity and personal-data
+ *  domains (auth, returns, thanks/feedback, statistics, chat, admin) · L4 production, DB, permission boundary,
+ *  deploy pipeline, auto-merge/delegation policy.
+ */
+const L4_PATHS = [/^\.github\//, /^\.claude\//, /^scripts\/(ci|deployments|db|backup|cloud)\//, /^prisma\//, /^prisma7?\.config\.ts$/, /(^|\/)package(-lock)?\.json$/, /^(vercel\.json|next\.config\.ts|src\/proxy\.ts|\.vercelignore|\.npmrc)$/, /^certs\//, /^(AGENTS|CLAUDE)\.md$/, /^docs\/operations\/(DELIVERY-POLICY|DECISION-AUTHORITY|AUTO-MERGE|RISK-TIERS|PERMISSIONS|HARDENING)\.md$/, /^docs\/tasks\/[^/]+\.json$/];
+const L3_PATHS = [/^src\/lib\/(auth|permissions|security|identity|externalAccess|rateLimit|retention|moderation|chat|thanks|feedback|metrics|report|user)\//, /^src\/app\/api\//, /^src\/app\/\(auth\)\//, /^src\/app\/\(main\)\/admin\//, /(return|thank|stat|ownership|withdraw)/i];
+
+/** @param {{filename: string, previous_filename?: string}[]} files @param {{risk: string}} result */
+export function levelOf(files, result) {
+  const names = (files ?? []).flatMap((f) => [f?.filename, f?.previous_filename]).filter((n) => typeof n === "string" && n);
+  const l4 = names.some((n) => L4_PATHS.some((re) => re.test(n)));
+  if (names.length === 0 || l4) return "L4";
+  if (result.risk === "high") return "L3";
+  if (names.some((n) => /^src\//.test(n) && !isTestOnly(n) && L3_PATHS.some((re) => re.test(n)))) return "L3";
+  if (result.risk === "medium") return "L2";
+  if (names.every((n) => isDocPath(n) || isTestOnly(n))) return "L0";
+  return names.every((n) => isDocPath(n) || isTestOnly(n) || isStyleAsset(n)) ? "L1" : "L0";
+}
+
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   let files = [];
@@ -155,6 +177,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     try { files = JSON.parse(readFileSync(args[0] && args[0] !== "-" ? args[0] : 0, "utf8")); } catch { files = []; }
   }
   const r = classifyRisk(files);
-  if (args.includes("--json")) console.log(JSON.stringify(r));
-  else { console.log(`risk=${r.risk}`); for (const why of r.reasons) console.log(`reason=${why}`); }
+  const level = levelOf(files, r);
+  if (args.includes("--json")) console.log(JSON.stringify({ ...r, level }));
+  else { console.log(`risk=${r.risk}`); console.log(`level=${level} (참고용, 병합 게이트는 risk만 본다)`); for (const why of r.reasons) console.log(`reason=${why}`); }
 }
