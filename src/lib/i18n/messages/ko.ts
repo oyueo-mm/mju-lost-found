@@ -438,7 +438,7 @@ export const ko = {
   "recommend.empty.title": "추천할 {board}이 아직 없어요.",
   "recommend.empty.description": "관련된 {board} 게시글이 등록되면 여기에 표시돼요.",
   "recommend.notIt": "이 물건 아니에요", "recommend.notItHint": "아닌 물건을 표시하면 이 글의 추천에서 빠지고, 추천 정확도를 높이는 데만 쓰여요.", "recommend.notItFailed": "표시하지 못했어요. 잠시 후 다시 시도해 주세요.",
-  "return.confirm.owner": "물건을 돌려받았어요", "return.confirm.finder": "물건을 전해 줬어요", "return.confirm.done": "반환을 확인했어요.", "return.rating.question": "반환 과정은 어땠나요? (선택)", "return.rating.good": "좋았어요", "return.rating.okay": "보통이에요", "return.rating.bad": "아쉬웠어요", "return.error": "저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  "return.rating.open": "만족도 평가", "return.confirm.owner": "물건을 돌려받았어요", "return.confirm.finder": "물건을 전해 줬어요", "return.confirm.done": "반환을 확인했어요.", "return.rating.question": "반환 과정은 어땠나요? (선택)", "return.rating.good": "좋았어요", "return.rating.okay": "보통이에요", "return.rating.bad": "아쉬웠어요", "return.error": "저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
   "return.rating.consent": "(선택) 만족도를 이 반환 기록(물품 분류·반환까지 걸린 시간·반환 방식·추천 이용 여부·이후 재방문 여부)과 연결해 서비스 개선 분석에 쓰는 데 동의합니다. 만족도와 동의는 직접 지우거나 탈퇴하거나 반환이 취소될 때까지 보관하고 그때 함께 삭제해요. 분석 결과는 합계로만 보며, 동의하지 않아도 이용에 제한이 없어요.", "return.rating.withdrawHint": "고른 만족도를 다시 누르면 지워지고 동의도 철회돼요.",
   "return.confirm.partnerDone": "상대방이 반환을 확인했어요.",
 
