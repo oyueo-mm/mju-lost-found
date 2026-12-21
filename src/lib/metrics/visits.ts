@@ -161,7 +161,7 @@ export function channelOf(ref: RefSource, utmSource: string | null): ChannelKey 
 // its own, or "unknown" -- no referrer is not proof of a direct visit
 // (typed address, bookmark, but also in-app browsers and privacy settings
 // that drop the referrer).
-const UTM_SITES: Record<string, RefSource | "qr"> = {
+const UTM_SITES: Record<string, RefSource | "qr" | "share"> = {
   everytime: "everytime",
   et: "everytime",
   instagram: "instagram",
@@ -182,8 +182,10 @@ const UTM_SITES: Record<string, RefSource | "qr"> = {
   poster: "qr",
   poster_qr: "qr",
   "poster-qr": "qr",
+  // 게시글 공유 메뉴가 붙이는 값(share/postShare.ts): 이용자가 직접 퍼뜨린 입소문 유입.
+  share: "share",
 };
-export type SiteKey = RefSource | "qr" | "unknown" | `utm:${string}`;
+export type SiteKey = RefSource | "qr" | "share" | "unknown" | `utm:${string}`;
 export function siteOf(channel: string): SiteKey {
   if (channel.startsWith("utm.")) {
     const v = channel.slice(4);
@@ -196,6 +198,7 @@ export function siteOf(channel: string): SiteKey {
 export function siteLabel(site: SiteKey): string {
   if (site === "unknown") return "출처 확인 불가 (리퍼러 없음)";
   if (site === "qr") return "포스터·QR (UTM)";
+  if (site === "share") return "이용자 공유 링크 (입소문)";
   if (site.startsWith("utm:")) return `기타 UTM: ${site.slice(4)}`;
   return REF_SOURCE_LABELS[site as RefSource] ?? site;
 }
