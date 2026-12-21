@@ -219,6 +219,19 @@ export default async function MePage() {
       >
         {t("me.deactivate")}
       </Link>
+
+      {/* Footer가 홈에서만 보이므로, 정책 문서는 여기서도 늘 찾을 수 있게 한다. */}
+      <nav aria-label={t("footer.section.guide")} className="flex flex-wrap justify-center gap-x-4 gap-y-1 border-t border-border pt-4 text-xs" data-legal-links>
+        <Link href="/policy/terms" prefetch={false} className="inline-flex min-h-6 items-center text-muted-foreground hover:text-foreground">
+          {t("footer.link.terms")}
+        </Link>
+        <Link href="/policy/privacy" prefetch={false} className="inline-flex min-h-6 items-center text-muted-foreground hover:text-foreground">
+          {t("footer.link.privacy")}
+        </Link>
+        <Link href="/policy/community" prefetch={false} className="inline-flex min-h-6 items-center text-muted-foreground hover:text-foreground">
+          {t("footer.link.community")}
+        </Link>
+      </nav>
     </div>
   );
 }
