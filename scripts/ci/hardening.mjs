@@ -140,6 +140,21 @@ export function recheckableFreeze(issues, botLogin, watchBot) {
   return findings.length ? { issue: st.freeze.issue, findings: [...new Set(findings)] } : null;
 }
 
+/**
+ * Pure. Merging may go on: the freeze read right before the merge is none, or exactly the freeze this run disproved
+ * (same record time and key). A freeze posted since (a real alert, or a new lookup alert) stops this run.
+ */
+export function freezeUnchanged(now, disproved) {
+  if (!now?.frozen) return true;
+  return Boolean(disproved && now.freeze?.at === disproved.at && now.freeze?.key === disproved.key);
+}
+
+/** Pure. A clear request for this alert issue was made at or after the freeze (one request per freeze). */
+export function clearRequestedSince(runs, issue, at) {
+  const name = approvalRunName("clear", issue, "");
+  return (runs ?? []).some((r) => String(r?.display_title ?? r?.name ?? "").includes(name) && String(r?.created_at ?? "") >= String(at ?? ""));
+}
+
 /** Pure. A short run name the dedupe can find again: "소유자 승인 merge #12@abcdef1". */
 export const approvalRunName = (kind, n, sha) => `소유자 승인 ${kind} #${n}@${String(sha).slice(0, 7)}`;
 /**

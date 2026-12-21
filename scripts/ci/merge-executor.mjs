@@ -32,7 +32,7 @@ import { evaluate } from "./merge-readiness.mjs";
 import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { planQueue } from "./merge-queue.mjs";
 import { delegationOn, loadDelegationInput } from "./delegation.mjs";
-import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, frozenState, integrityFindings, ownerApprovedRun, RECHECKABLE_FINDING, recheckableFreeze, rulesProblems, withOwnerApproval } from "./hardening.mjs";
+import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings, ownerApprovedRun, RECHECKABLE_FINDING, recheckableFreeze, rulesProblems, withOwnerApproval } from "./hardening.mjs";
 import { resolvePr, WATCH_BOT } from "./integrity-watch.mjs";
 
 /** Hardening switch (HARDENING.md): the App posts the required merge-guard and owner approvals go through the environment. */
@@ -311,19 +311,25 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   let apply = wantApply && process.env.MJU_AUTOMERGE === "on" && Boolean(process.env.MJU_MERGE_TOKEN);
   if (wantApply && !apply) lines.push("dry run: MJU_AUTOMERGE가 on이 아니거나 자동 병합 App 토큰이 없음");
   if (apply && !(await rulesInForce(repo, gh.ghGetAsync))) { apply = false; lines.push("중지: vercel 규칙이 PR + verify + merge-guard(App)를 더 이상 요구하지 않음(설정 변경 확인 필요)"); }
+  let disproved = null;
   if (apply && appSource()) {
     const fz = await readFreeze(repo, gh.ghGetAsync, process.env.MJU_AUTOMERGE_BOT_LOGIN);
-    // a false alarm (lookup findings that a fresh read disproves) is lifted here, by the App, with a clear record that
-    // names this run; anything else waits for the owner's clear (owner-approval.yml kind=clear)
+    // A false alarm (lookup findings that a fresh read disproves) does not stop this run. Nothing is written: the freeze
+    // records stay, every run re-reads them, and a merge re-reads them first (freezeUnchanged), so a real alert posted
+    // at any time stops merging. A lookup freeze that is not disproved asks the owner (once per freeze); anything else
+    // waits for the owner's clear (owner-approval.yml kind=clear), which integrity-watch already requested.
     if (fz.frozen && fz.issues) {
       const rf = recheckableFreeze(fz.issues, process.env.MJU_AUTOMERGE_BOT_LOGIN, WATCH_BOT);
       if (rf && await freezeDisproved(repo, gh.ghGetAsync, rf, { botLogin: process.env.MJU_AUTOMERGE_BOT_LOGIN, appId: process.env.MJU_AUTOMERGE_APP_ID, resolve: resolvePr })) {
-        try {
-          const w = await import("./github-write.mjs");
-          w.postAppComment(repo, rf.issue, `MJU-INTEGRITY clear run=${process.env.GITHUB_RUN_ID} auto=recheck\n\n다시 조회해 보니 경보 항목(${rf.findings.join(", ")})이 모두 자동 병합 App의 정상 PR 병합·정상 규칙으로 확인되어 동결을 자동 해제했습니다. 실제 검사 없는 병합·다른 주체의 병합·규칙 변경은 자동 해제하지 않습니다.`);
-          lines.push(`무결성 경보 #${rf.issue} 자동 해제: 재조회로 오탐 확인(${rf.findings.join(", ")})`);
-          fz.frozen = false;
-        } catch (e) { lines.push(`자동 해제 기록 실패: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`); }
+        lines.push(`무결성 경보 #${rf.issue}: 재조회로 오탐 확인(${rf.findings.join(", ")}), 동결 없이 계속(새 경보가 오면 즉시 중지)`);
+        disproved = fz.freeze;
+        fz.frozen = false;
+      } else if (rf && apply) {
+        const runs = (await gh.ghGetAsync(`repos/${repo}/actions/workflows/owner-approval.yml/runs?per_page=100`).catch(() => null))?.workflow_runs;
+        if (runs && !clearRequestedSince(runs, rf.issue, fz.freeze?.at)) {
+          try { (await import("./github-write.mjs")).dispatchClear(repo, rf.issue); lines.push(`무결성 경보 #${rf.issue}: 재조회로 확인되지 않아 소유자 해제 승인 요청`); }
+          catch (e) { lines.push(`해제 승인 요청 실패: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`); }
+        }
       }
     }
     if (fz.frozen) { apply = false; lines.push(`중지: 무결성 경보로 동결됨(${fz.freeze?.key ?? "-"}, 이슈 #${fz.freeze?.issue ?? "-"}). 해제는 소유자 승인(owner-approval.yml kind=clear)`); }
@@ -373,6 +379,9 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
           if (now.state !== "open" || now.head?.sha !== a.head || now.base?.ref !== BASE || now.draft) { lines.push(`#${a.number} 건너뜀: 판정 뒤 PR이 바뀜`); continue; }
           // the tested combination is head + ctx.tip: if vercel moved meanwhile (an owner merge, GitHub auto-merge),
           // skip; the next round re-reads the tip and tests again
+          // an integrity alert posted while this run worked stops it (with a false alarm disproved above, only that
+          // exact freeze record may stand)
+          if (appSource() && !freezeUnchanged(await readFreeze(repo, gh.ghGetAsync, process.env.MJU_AUTOMERGE_BOT_LOGIN), disproved)) { lines.push(`중지: 실행 중 새 무결성 경보(#${a.number} 병합 안 함)`); awaiting = null; merged = false; break; }
           const tipNow = (await gh.ghGetAsync(`repos/${repo}/git/ref/heads/${BASE}`)).object?.sha;
           if (tipNow !== ctx.tip) { lines.push(`#${a.number} 건너뜀: 판정 뒤 vercel이 바뀜(${String(ctx.tip).slice(0, 7)} → ${String(tipNow).slice(0, 7)})`); merged = true; continue; }
           const sha = write.mergePr(repo, a.number, a.head, `Merge pull request #${a.number} from ${now.head.ref}`);

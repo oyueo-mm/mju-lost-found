@@ -2,12 +2,12 @@
 // integrity watch. No network, no GitHub.
 import { describe, expect, it } from "vitest";
 import {
-  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, frozenState, integrityFindings,
+  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings,
   ownerApprovedRun, recheckableFreeze, rulesProblems, withOwnerApproval,
 } from "./hardening.mjs";
 import { freezeDisproved } from "./merge-executor.mjs";
 import { parseInputs, releaseProblems } from "./owner-approval.mjs";
-import { LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
+import { HOLD_MAX_MS, loadBranch, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
 
 const BOT = "mju-automerge[bot]";
 const H = "a".repeat(40), H2 = "b".repeat(40);
@@ -168,6 +168,45 @@ describe("integrity watch PR lookup (2026-12-21 false no-pr freeze, issue #147)"
     const { get, calls } = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []] });
     expect(await resolvePr(R, get, S, "fix: direct push", { sleep: noSleep })).toBeNull();
     expect(calls.filter((c) => c.endsWith("/pulls")).length).toBe(3);
+  });
+
+  it("a made-up or issue number in a direct push's message (404) is no PR, not a hold (verify 2026-12-21 blocker 1)", async () => {
+    const notFound = () => { throw new Error("gh: Not Found (HTTP 404)"); };
+    for (const n of ["9999999", "147"]) {
+      const { get } = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []], [`repos/${R}/pulls/${n}`]: [notFound] });
+      expect(await resolvePr(R, get, S, `Merge pull request #${n} from x`, { sleep: noSleep })).toBeNull();
+    }
+    // a fallback failure after a primary failure still decides nothing more than the primary: the primary answered once
+    const mixed = api({ [`repos/${R}/commits/${S}/pulls`]: [fail, () => []], [`repos/${R}/pulls/9`]: [fail] });
+    expect(await resolvePr(R, mixed.get, S, "Merge pull request #9 from x", { sleep: noSleep })).toBeNull();
+  });
+
+  it("loadBranch holds a commit whose lookup failed outright only while it is young, then it is a no-pr finding", async () => {
+    const T = Date.parse("2026-12-21T12:00:00Z");
+    const tip = { object: { sha: S } }, c = { sha: S, parents: [], commit: { message: "fix: x", committer: { date: "2026-12-21T11:00:00Z" } } };
+    const mk = () => api({ [`repos/${R}/git/ref/heads/vercel`]: [() => tip], [`repos/${R}/commits/${S}`]: [() => c], [`repos/${R}/commits/${S}/pulls`]: [fail] });
+    const young = await loadBranch(R, mk().get, "vercel", "2026-12-01T00:00:00Z", { now: T, sleep: noSleep });
+    expect(young.held).toEqual([S]);
+    expect(young.commits).toEqual([]);
+    const old = await loadBranch(R, mk().get, "vercel", "2026-12-01T00:00:00Z", { now: T + HOLD_MAX_MS, sleep: noSleep });
+    expect(old.held).toEqual([]);
+    expect(integrityFindings("vercel", old.commits, { botLogin: BOT, since: null })).toEqual([`vercel:${S.slice(0, 12)}:no-pr`]);
+  });
+
+  it("freezeUnchanged: only the exact freeze this run disproved may stand at merge time (verify 2026-12-21 blocker 3)", () => {
+    const f = { at: "2026-12-21T10:59:24Z", key: "vercel:abc:no-pr" };
+    expect(freezeUnchanged({ frozen: false }, null)).toBe(true);
+    expect(freezeUnchanged({ frozen: true, freeze: f }, null)).toBe(false);
+    expect(freezeUnchanged({ frozen: true, freeze: { ...f } }, f)).toBe(true);
+    expect(freezeUnchanged({ frozen: true, freeze: { at: "2026-12-21T11:00:00Z", key: "vercel:def:merged-by-x#9" } }, f)).toBe(false);
+    expect(freezeUnchanged({ frozen: true, freeze: { key: "unreadable:x" } }, f)).toBe(false);
+  });
+
+  it("clearRequestedSince: one owner clear request per freeze", () => {
+    const runs = [{ display_title: "소유자 승인 clear #147@", created_at: "2026-12-21T10:59:26Z" }];
+    expect(clearRequestedSince(runs, 147, "2026-12-21T10:59:24Z")).toBe(true);
+    expect(clearRequestedSince(runs, 147, "2026-12-21T13:00:00Z")).toBe(false);
+    expect(clearRequestedSince(runs, 14, "2026-12-21T10:00:00Z")).toBe(false);
   });
 
   it("read errors are a LookupError, never a finding", async () => {
