@@ -1146,9 +1146,16 @@ export function isProtectedWrite(p) {
 // ask 그대로다. 경로와 링크를 따라간 실제 경로가 모두 해당해야 한다.
 const REVIEWED_FILES = new Set(["agents.md", "claude.md", "codeowners"]);
 const REPLACEABLE_WRITE_OPS = new Set([">", ">>", "&>", "&>>", "mkdir", "touch", "cp"]);
+// 병합 단계에서 검토되는 것은 저장소 안의 파일뿐이다. 저장소 밖(/home/user/CLAUDE.md, 공유 폴더 등)은 ask 그대로 둔다.
+function insideGitRepo(p) {
+  for (let d = P.dirname(p); ; d = P.dirname(d)) {
+    if (existsSync(P.join(d, ".git"))) return true;
+    if (d === P.dirname(d)) return false;
+  }
+}
 function isReviewedPath(p) {
-  if (!inRoots(p) || PROTECTED_PATHS.some(([re]) => re.test(p.split(nodePath.sep).join("/").toLowerCase()))) return false;
-  const ps = cparts(p);
+  const ps = cparts(p); // 정규화한 이름으로 본다(Windows는 `workflows.`도 workflows다)
+  if (!inRoots(p) || !insideGitRepo(p) || PROTECTED_PATHS.some(([re]) => re.test(ps.join("/")))) return false;
   const k = ps.indexOf(".github");
   if (ps.some((x) => x !== ".github" && PROTECTED_DIRS.has(x))) return false;
   if (k >= 0) return !PROTECTED_FILES.has(ps[ps.length - 1]) || REVIEWED_FILES.has(ps[ps.length - 1]);

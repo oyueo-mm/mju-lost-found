@@ -402,8 +402,9 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 | 항목 | 내용 |
 |---|---|
-| 셸 쓰기 → 파일 도구 | 셸의 `>`·`>>`·`mkdir`·`touch`·`cp` 대상이 저장소의 `.github/**`(워크플로 제외)·`AGENTS.md`·`CLAUDE.md`·`CODEOWNERS`이면 ask 대신 **deny + Write·Edit 도구 안내**. 워크플로·`.claude`·`.git`·마이그레이션·`.env`·`.npmrc`·훅 폴더·시스템 경로, `chmod`·`mv`는 ask 그대로. 새로 allow가 된 것은 없다 |
+| 셸 쓰기 → 파일 도구 | 셸의 `>`·`>>`·`mkdir`·`touch`·`cp` 대상이 git 저장소 안의 `.github/**`(워크플로 제외)·`AGENTS.md`·`CLAUDE.md`·`CODEOWNERS`이면 ask 대신 **deny + Write·Edit 도구 안내**. 워크플로·`.claude`·`.git`·마이그레이션·`.env`·`.npmrc`·훅 폴더·시스템 경로, `chmod`·`mv`는 ask 그대로. 새로 allow가 된 것은 없다 |
 | 답이 없는 확인 창 자동 보류 | 클라우드 설치본만: 확인 창이 뜨고 **10분** 동안 답이 없으면 가드의 PermissionRequest 훅이 그 호출을 **거부**한다. 에이전트는 "실행 안 됨, 소유자의 거절이 아님, 재시도·우회 금지, 작업 기록 `user_action`에 남기고 다른 작업 계속"을 받는다. 소유자가 먼저 답하면 그 답이 쓰인다. 훅은 허용을 낼 수 없다(시험 고정). 질문·계획 도구는 제외 |
+| 잘린 GitHub 응답 | 격리 안 `gh` 대행이 출력을 다 내보내기 전에 끝나 큰 응답이 잘리고도 성공으로 보였다(실측: 약 1.3MB 응답, `ops-brief.mjs`가 5번 중 2번 JSON 오류). 정체 점검 자체가 실패하던 원인이라 출력이 끝난 뒤 종료하게 고쳤다(`mju-broker.mjs`) |
 | 감사 기록 | `mju-run audit`가 격리 안에서도 `/var/log/mju-guard`를 읽고, 자동 보류 건수(`PermissionHold`)를 함께 보인다 |
 
 `denyInsteadOfPrompting`(7-3, 켜지 않기로 결정)과 다른 점: 확인 창은 그대로 뜨고, 자리에 있는 소유자는 전처럼 승인한다. 없앤 것은 무한 대기뿐이다. 보류된 단계는 소유자가 돌아와 지시하면 다시 실행하고, 그때 확인 창이 다시 뜬다.

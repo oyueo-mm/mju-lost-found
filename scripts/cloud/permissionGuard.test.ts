@@ -326,7 +326,7 @@ describe("permission guard: replaceable commands are denied with an alternative,
     expect(r.reason).toMatch(/대체: .*Write 도구/);
   });
   it("does not widen it: owner-confirmed and other protected paths stay ask, never allow", () => {
-    for (const cmd of ["cat > .github/workflows/x.yml <<'E'\non: push\nE", "cd .github && echo x > workflows/x.yml", "echo x > .GITHUB/Workflows/x.yml", "echo x > .claude/settings.json", "echo x > .npmrc", "echo x > .github/tools/.npmrc", "echo x > .husky/pre-commit", "chmod +x .github/tools/x.sh", "echo x > /etc/x"]) expect(d(cmd), cmd).toBe("ask");
+    for (const cmd of ["cat > .github/workflows/x.yml <<'E'\non: push\nE", "cd .github && echo x > workflows/x.yml", "echo x > .GITHUB/Workflows/x.yml", "echo x > .claude/settings.json", "echo x > .npmrc", "echo x > .github/tools/.npmrc", "echo x > .husky/pre-commit", "chmod +x .github/tools/x.sh", "echo x > /etc/x", "echo x > /tmp/AGENTS.md", "echo x > /tmp/.github/x.json"]) expect(d(cmd), cmd).toBe("ask");
   });
   it("keeps the normal alternatives allowed", () => {
     for (const cmd of ["sed -n 16p src/a.ts", "sed 's/a/b/' src/a.ts", "cat > src/new.ts <<'EOF'\nexport {};\nEOF"]) expect(d(cmd), cmd).toBe("allow");

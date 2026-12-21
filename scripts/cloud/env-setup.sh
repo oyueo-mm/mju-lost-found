@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=cb6928a4baf2 session-init sha256(12)=80be8509830c permission-guard sha256(12)=9d21e375655a mju-run sha256(12)=c965c63f25ab mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=cb6928a4baf2 session-init sha256(12)=80be8509830c permission-guard sha256(12)=2381b77b6583 mju-run sha256(12)=c965c63f25ab mju-broker sha256(12)=57013eeba776 mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -1451,9 +1451,16 @@ export function isProtectedWrite(p) {
 // ask 그대로다. 경로와 링크를 따라간 실제 경로가 모두 해당해야 한다.
 const REVIEWED_FILES = new Set(["agents.md", "claude.md", "codeowners"]);
 const REPLACEABLE_WRITE_OPS = new Set([">", ">>", "&>", "&>>", "mkdir", "touch", "cp"]);
+// 병합 단계에서 검토되는 것은 저장소 안의 파일뿐이다. 저장소 밖(/home/user/CLAUDE.md, 공유 폴더 등)은 ask 그대로 둔다.
+function insideGitRepo(p) {
+  for (let d = P.dirname(p); ; d = P.dirname(d)) {
+    if (existsSync(P.join(d, ".git"))) return true;
+    if (d === P.dirname(d)) return false;
+  }
+}
 function isReviewedPath(p) {
-  if (!inRoots(p) || PROTECTED_PATHS.some(([re]) => re.test(p.split(nodePath.sep).join("/").toLowerCase()))) return false;
-  const ps = cparts(p);
+  const ps = cparts(p); // 정규화한 이름으로 본다(Windows는 `workflows.`도 workflows다)
+  if (!inRoots(p) || !insideGitRepo(p) || PROTECTED_PATHS.some(([re]) => re.test(ps.join("/")))) return false;
   const k = ps.indexOf(".github");
   if (ps.some((x) => x !== ".github" && PROTECTED_DIRS.has(x))) return false;
   if (k >= 0) return !PROTECTED_FILES.has(ps[ps.length - 1]) || REVIEWED_FILES.has(ps[ps.length - 1]);
@@ -4612,11 +4619,18 @@ async function gitPull(argv) {
   return spawnSync(git, local, { stdio: "inherit" }).status ?? 1;
 }
 
+// 출력이 다 나간 뒤에 끝낸다. 부모가 파이프로 읽으면(execFile) 쓰기가 비동기라, 바로 process.exit하면 큰 응답의 끝이 잘리고도 종료 코드
+// 0이 된다(2026-12-21 실측: 약 1.3MB 응답이 잘려 ops-brief.mjs가 JSON 오류로 5번 중 2번 실패).
+export async function exitAfterFlush(code) {
+  await Promise.all([process.stdout, process.stderr].map((s) => new Promise((r) => s.write("", () => r(undefined)))));
+  process.exit(code);
+}
+
 async function main() {
   const [cmd, op, ...argv] = process.argv.slice(2);
   if (cmd === "serve") return serve();
   if (cmd === "ensure") { process.exit(ensure() ? 0 : 1); }
-  if (cmd === "client") process.exit(op === "git-pull" ? await gitPull(argv) : await client(op, argv));
+  if (cmd === "client") return exitAfterFlush(op === "git-pull" ? await gitPull(argv) : await client(op, argv));
   if (cmd === "exec") {
     if (process.env.MJU_SANDBOXED) { process.stderr.write("MJU-BROKER: exec는 격리 밖의 신뢰된 호출자만\n"); process.exit(126); }
     const p = plan(op, argv, process.cwd());

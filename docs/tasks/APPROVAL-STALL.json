@@ -13,6 +13,8 @@
     "files": [
       "scripts/cloud/managed/permission-guard.mjs",
       "scripts/cloud/managed/mju-run.mjs",
+      "scripts/cloud/managed/mju-broker.mjs",
+      "scripts/cloud/mjuBroker.test.ts",
       "scripts/cloud/managed/managed-settings.json",
       "scripts/cloud/env-setup.sh",
       "scripts/cloud/permissions/sdk-probe.mjs",
