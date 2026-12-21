@@ -33,6 +33,13 @@
       "source": "verify.sh --skip-install 통과(5131), 독립 검증 결과는 PR 댓글"
     }
   },
+  "checkpoint": "PR #155: 로그인 화면 약관·처리방침 링크와 만족도 접은 행 표식(bucket: null) 구현, 74c97da 독립 검증 pass. 작업 기록 형식 수정 뒤 변경분 재검증 대기",
+  "updated_at": "2026-12-21T23:27:00Z",
+  "remaining": ["작업 기록 수정분 재검증", "병합·Preview 확인"],
+  "decisions": [
+    { "what": "접은 행 표식을 문자열 대신 bucket: null로 한다", "why": "분류는 서버에서 자유 문자열이라 어떤 문자열도 표식으로 안전하지 않다" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
   "tests": [
     { "name": "verify.sh --skip-install (vitest 5131 통과·14 건너뜀, build는 CI)", "result": "pass" }
   ],
@@ -40,6 +47,6 @@
   "approvals": [],
   "merge": { "state": "waiting", "blocked_by": "high 경로((auth) 화면)라 독립 검증 필요" },
   "deploy": { "target": "preview", "state": "pending" },
-  "wait": { "kind": "dependency", "detail": "독립 검증(다른 세션)" },
+  "wait": { "kind": "dependency", "detail": "독립 검증(다른 세션)", "on": ["#155"] },
   "next_steps": ["검증 기록 확인 후 병합·Preview 확인", "승인 없이 진행할 수 있는 기존 후보는 남지 않음(남은 것은 새 수집·AI 추론·소유자 설정·실사용 데이터 조건)"]
 }
