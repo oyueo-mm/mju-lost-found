@@ -94,6 +94,41 @@ export default async function AdminDashboardPage() {
   const pendingProposalCount =
     proposalsResult.kind === "ok" ? proposalsResult.data.filter((p) => p.status === "pending").length : 0;
 
+  type Tile = { key: string; href: string; label: string; count?: number; text?: string; tone?: "warn" | "danger" };
+  const warn = (n: number) => (n > 0 ? ("warn" as const) : undefined);
+  const todo: Tile[] = [];
+  if (can(admin, "reports.view")) {
+    todo.push({ key: "urgent", href: "/admin/reports?status=pending&urgent=1", label: "긴급 신고 (불법 성적 콘텐츠, 대기)", count: urgentPendingCount, tone: urgentPendingCount > 0 ? "danger" : undefined });
+    todo.push({ key: "reports", href: "/admin/reports?status=pending", label: "신고 대기", count: pending.total, tone: warn(pending.total) });
+  }
+  if (can(admin, "settings.manage")) todo.push({ key: "feedback", href: "/admin/feedback?status=received", label: "서비스 의견 (접수)", count: pendingFeedbackCount, tone: warn(pendingFeedbackCount) });
+  if (can(admin, "institutions.manage")) todo.push({ key: "org-requests", href: "/admin/organization-requests?status=pending", label: "단체 생성 신청 (대기)", count: pendingOrganizationRequestCount, tone: warn(pendingOrganizationRequestCount) });
+  if (admin.isAdmin) todo.push({ key: "proposals", href: "/admin/proposals", label: "관리자 조치 제안 (대기)", count: pendingProposalCount, tone: warn(pendingProposalCount) });
+  if (can(admin, "users.sanction")) todo.push({ key: "rejoin", href: "/admin/rejoin-requests", label: "재가입 요청 (대기)", count: pendingRejoinCount, tone: warn(pendingRejoinCount) });
+  const todoTotal = todo.reduce((sum, t) => sum + (t.count ?? 0), 0);
+
+  const operations: Tile[] = [];
+  if (canAny(admin, ITEM_PERMISSION_KEYS)) operations.push({ key: "items", href: "/items", label: "기관 물품 현황", text: "접수·보관·인계·반환" });
+  if (canAny(admin, ["stats.operations", "stats.users", "stats.admins"])) operations.push({ key: "stats", href: "/admin/stats", label: "운영 통계", text: "이용 현황·성능 보기" });
+  if (can(admin, "promotion.manage")) operations.push({ key: "utm", href: "/admin/utm", label: "홍보 관리", text: "UTM 링크 생성" });
+  if (can(admin, "settings.manage")) operations.push({ key: "announcements", href: "/admin/announcements", label: "공지사항", count: announcementCount });
+
+  const people: Tile[] = [];
+  if (can(admin, "users.view")) people.push({ key: "users", href: "/admin/users", label: "전체 사용자", count: userCount });
+  if (can(admin, "users.sanction")) people.push({ key: "sanctions", href: "/admin/sanctions", label: "제재 사용자", count: suspendedCount });
+  if (canAny(admin, ["posts.manage", "posts.delete"])) people.push({ key: "posts", href: "/admin/posts", label: "게시글", count: lostCount + foundCount });
+
+  const setup: Tile[] = [];
+  if (can(admin, "institutions.manage")) setup.push({ key: "orgs", href: "/admin/organizations", label: "단체 관리", count: organizationCount });
+  if (can(admin, "access.external")) setup.push({ key: "external", href: "/admin/external-access", label: "외부 관계자 승인", count: externalAccessCount });
+
+  const groups = [
+    { key: "todo", title: "지금 처리할 일", tiles: todo },
+    { key: "operations", title: "운영·홍보", tiles: operations },
+    { key: "people", title: "사용자·게시글", tiles: people },
+    { key: "setup", title: "단체·접근", tiles: setup },
+  ];
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-2">
@@ -123,168 +158,35 @@ export default async function AdminDashboardPage() {
         </section>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-
-        {canAny(admin, ITEM_PERMISSION_KEYS) && (
-        <Link href="/items" className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 hover:border-primary"><span className="text-sm font-medium">기관 물품 현황</span><span className="text-xs text-muted-foreground">접수·보관·인계·반환</span></Link>
-        )}
-        {/* UI/UX 최종 개선: 지금 조치가 필요한 항목(대기 중인 신고/의견/
-            생성 신청)은 warning 색으로, 단순 현황 수치(전체 사용자/게시글/
-            공지/단체 수)는 기존처럼 foreground로 -- 7개 타일이 전부 같은
-            시각적 무게를 가져서 "지금 봐야 할 것"이 묻히던 문제를, 새 색을
-            추가하지 않고 이미 이 페이지의 "최근 신고" 배지가 쓰는 warning
-            토큰만 재사용해 해결한다. */}
-        {can(admin, "reports.view") && (
-        <Link
-          href="/admin/reports?status=pending"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">신고 대기</span>
-          <span className={`text-2xl font-bold ${pending.total > 0 ? "text-warning" : "text-foreground"}`}>
-            {pending.total}
-          </span>
-        </Link>
-        )}
-        {can(admin, "users.view") && (
-        <Link
-          href="/admin/users"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">전체 사용자</span>
-          <span className="text-2xl font-bold text-foreground">{userCount}</span>
-        </Link>
-        )}
-        {/* Phase I: now a real link -- /admin/sanctions (신고 처리와 별개의
-            "제재 기록" 전체 목록 + 이의신청 큐, 이번 phase에서 신규 추가). */}
-        {can(admin, "promotion.manage") && (
-          <Link href="/admin/utm" className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 hover:border-foreground/30">
-            <span className="text-xs text-muted-foreground">홍보 관리</span>
-            <span className="text-sm font-semibold text-foreground">UTM 링크 생성</span>
-          </Link>
-        )}
-        {can(admin, "users.sanction") && (
-        <Link
-          href="/admin/sanctions"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">제재 사용자</span>
-          <span className="text-2xl font-bold text-foreground">{suspendedCount}</span>
-        </Link>
-        )}
-        {canAny(admin, ["posts.manage", "posts.delete"]) && (
-        <Link
-          href="/admin/posts"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">게시글</span>
-          <span className="text-2xl font-bold text-foreground">{lostCount + foundCount}</span>
-        </Link>
-        )}
-        {/* Phase M: new tile -- /admin/announcements. Not a main-nav tab
-            (this phase's own spec), just another entry point off this
-            existing dashboard, same as every other tile here. */}
-        {can(admin, "settings.manage") && (
-        <Link
-          href="/admin/announcements"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">공지사항</span>
-          <span className="text-2xl font-bold text-foreground">{announcementCount}</span>
-        </Link>
-        )}
-        {/* Phase 11-5: new tile -- /admin/feedback. Not a main-nav tab
-            (same "새로운 탭을 추가하지 않는다" rule Phase M's own comment
-            above states), just another entry point off this existing
-            dashboard. */}
-        {can(admin, "settings.manage") && (
-        <Link
-          href="/admin/feedback?status=received"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">서비스 의견 (접수)</span>
-          <span className={`text-2xl font-bold ${pendingFeedbackCount > 0 ? "text-warning" : "text-foreground"}`}>
-            {pendingFeedbackCount}
-          </span>
-        </Link>
-        )}
-        {/* Phase 12-3: new tile -- /admin/organization-requests. 동일한
-            "새로운 탭을 추가하지 않는다" 원칙, 대시보드 타일로만 추가. */}
-        {can(admin, "institutions.manage") && (
-        <Link
-          href="/admin/organization-requests?status=pending"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">단체 생성 신청 (대기)</span>
-          <span
-            className={`text-2xl font-bold ${pendingOrganizationRequestCount > 0 ? "text-warning" : "text-foreground"}`}
-          >
-            {pendingOrganizationRequestCount}
-          </span>
-        </Link>
-        )}
-        {/* Phase 12-6: new tile -- /admin/organizations. 동일한 "새로운
-            탭을 추가하지 않는다" 원칙, 대시보드 타일로만 추가. */}
-        {can(admin, "institutions.manage") && (
-        <Link
-          href="/admin/organizations"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">단체 관리</span>
-          <span className="text-2xl font-bold text-foreground">{organizationCount}</span>
-        </Link>
-        )}
-        {/* Phase 관리자 승인제: new tile -- /admin/proposals. 동일한 "새로운
-            탭을 추가하지 않는다" 원칙, 대시보드 타일로만 추가. */}
-        {admin.isAdmin && (
-        <Link
-          href="/admin/proposals"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">관리자 조치 제안 (대기)</span>
-          <span className={`text-2xl font-bold ${pendingProposalCount > 0 ? "text-warning" : "text-foreground"}`}>
-            {pendingProposalCount}
-          </span>
-        </Link>
-        )}
-        {can(admin, "reports.view") && (
-        <Link
-          href="/admin/reports?status=pending&urgent=1"
-          className={`flex flex-col gap-1 rounded-card border bg-card p-4 transition-colors hover:border-foreground/30 ${urgentPendingCount > 0 ? "border-destructive" : "border-border"}`}
-        >
-          <span className="text-xs text-muted-foreground">긴급 신고 (불법 성적 콘텐츠, 대기)</span>
-          <span className={`text-2xl font-bold ${urgentPendingCount > 0 ? "text-destructive" : "text-foreground"}`}>
-            {urgentPendingCount}
-          </span>
-        </Link>
-        )}
-        {can(admin, "access.external") && (
-        <Link
-          href="/admin/external-access"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">외부 관계자 승인</span>
-          <span className="text-2xl font-bold text-foreground">{externalAccessCount}</span>
-        </Link>
-        )}
-        {canAny(admin, ["stats.operations", "stats.users", "stats.admins"]) && (
-        <Link
-          href="/admin/stats"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">운영 통계</span>
-          <span className="text-sm font-semibold text-foreground">이용 현황·성능 보기</span>
-        </Link>
-        )}
-        {can(admin, "users.sanction") && (
-        <Link
-          href="/admin/rejoin-requests"
-          className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 transition-colors hover:border-foreground/30"
-        >
-          <span className="text-xs text-muted-foreground">재가입 요청 (대기)</span>
-          <span className="text-2xl font-bold text-foreground">{pendingRejoinCount}</span>
-        </Link>
-        )}
-      </div>
+      {/* 관리자 센터 개편: 타일을 "지금 처리할 일 / 운영 현황 / 사용자·콘텐츠 / 단체·설정"으로
+          묶고, 처리할 일이 있는 타일은 색과 "처리 필요" 표시로 먼저 보이게 한다. 권한 확인과 링크는
+          그대로이며 새 조회는 없다. */}
+      {groups.map((group) =>
+        group.tiles.length === 0 ? null : (
+          <section key={group.key} aria-labelledby={`admin-group-${group.key}`} className="flex flex-col gap-2.5" data-admin-group={group.key}>
+            <h2 id={`admin-group-${group.key}`} className="text-sm font-semibold text-foreground">
+              {group.title}
+              {group.key === "todo" && todoTotal > 0 && <span className="ml-2 rounded-full bg-warning-muted px-2 py-0.5 text-xs font-medium text-warning">{todoTotal}건 처리 필요</span>}
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {group.tiles.map((tile) => (
+                <Link
+                  key={tile.key}
+                  href={tile.href}
+                  className={`flex min-h-20 flex-col gap-1 rounded-card border bg-card p-4 transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-primary ${tile.tone === "danger" ? "border-destructive" : "border-border"}`}
+                >
+                  <span className="text-xs break-keep text-muted-foreground">{tile.label}</span>
+                  {tile.count !== undefined ? (
+                    <span className={`text-2xl font-bold ${tile.tone === "danger" ? "text-destructive" : tile.tone === "warn" ? "text-warning" : "text-foreground"}`}>{tile.count}</span>
+                  ) : (
+                    <span className="text-sm font-semibold break-keep text-foreground">{tile.text}</span>
+                  )}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ),
+      )}
 
       {can(admin, "reports.view") && <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">

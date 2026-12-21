@@ -4,7 +4,6 @@ import { QuickActions } from "@/components/home/QuickActions";
 import { CategoryShortcuts } from "@/components/home/CategoryShortcuts";
 import { LandingHero } from "@/components/home/LandingHero";
 import { Hero } from "@/components/home/landing/Hero";
-import { LandingStats } from "@/components/home/landing/LandingStats";
 import { CampusPartners } from "@/components/home/CampusPartners";
 import { RecentPostsSections } from "@/components/home/RecentPostsSections";
 import { getTranslator } from "@/lib/i18n/server";
@@ -23,7 +22,7 @@ const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{
 // subtitle, the AI search with its popular searches, the blue glow, and the
 // 분실물·습득물 등록 buttons -- signed out, those go through sign-in and back to
 // the form; signed in, straight to the form) and the links into the two
-// boards. The real registration counts (LandingStats) come after the posts.
+// boards. (등록 건수 영역은 없앴다.)
 //
 // Both then show the newest lost / found posts as two slowly drifting card
 // rows (RecentPostsSections) -- signed in after the category shortcuts,
@@ -60,7 +59,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       </section>
 
       <RecentPostsSections />
-      <LandingStats />
       <CampusPartners />
     </div>
   );

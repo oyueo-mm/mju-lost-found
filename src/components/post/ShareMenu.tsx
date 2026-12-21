@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { LinkIcon, ShareIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/client";
-import { everytimeShareText, postSharePath, type EverytimeShareFields, type ShareSource } from "@/lib/share/postShare";
+import { postSharePath, type ShareSource } from "@/lib/share/postShare";
 import type { PostType } from "@/lib/posts/schema";
 
 async function copyText(text: string): Promise<boolean> {
@@ -19,22 +19,12 @@ async function copyText(text: string): Promise<boolean> {
 const ITEM =
   "flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:min-h-10";
 
-// 게시글 공유 메뉴: 상세 상단에 아이콘 버튼 하나만 두고, 기기 공유창(Web Share)·
-// 링크 복사·에브리타임용 공유를 한 메뉴에서 고른다. 넓은 화면은 팝오버, 좁은
-// 화면은 하단 시트로 같은 요소를 다르게 배치한다. 링크에는 유입 출처(UTM)만
-// 붙고 개인정보·본문은 담지 않는다. 에브리타임용 공유는 링크만이 아니라 공개된
-// 값으로 만든 짧은 글(+링크)을 복사한다(단계 4 E-1, lib/share/postShare.ts).
-export function ShareMenu({
-  type,
-  id,
-  title,
-  everytime,
-}: {
-  type: PostType;
-  id: number;
-  title: string;
-  everytime?: EverytimeShareFields;
-}) {
+// 게시글 공유 메뉴: 상세 상단에 눈에 띄는 "공유" 버튼 하나를 두고, 기기 공유창
+// (Web Share)·링크 복사를 한 메뉴에서 고른다. 넓은 화면은 팝오버, 좁은 화면은
+// 하단 시트로 같은 요소를 다르게 배치한다. 링크에는 유입 출처(UTM)만 붙고
+// 개인정보·본문은 담지 않는다. 에브리타임용 공유는 없앴다(원본 글 링크 버튼은
+// 그대로).
+export function ShareMenu({ type, id, title }: { type: PostType; id: number; title: string }) {
   const { t } = useI18n();
   const canShare = useSyncExternalStore(
     () => () => {},
@@ -109,13 +99,6 @@ export function ShareMenu({
     say((await copyText(urlFor(source))) ? t("post.share.copied") : t("post.share.failed"));
   };
 
-  const copyForEverytime = async () => {
-    if (!everytime) return copy("everytime");
-    setOpen(false);
-    const ok = await copyText(everytimeShareText(everytime, urlFor("everytime")));
-    say(ok ? t("post.share.everytimeCopied") : t("post.share.failed"));
-  };
-
   const share = async () => {
     setOpen(false);
     try {
@@ -136,9 +119,11 @@ export function ShareMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("post.share.menu")}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+        data-share-trigger
+        className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
-        <ShareIcon className="size-5" />
+        <ShareIcon aria-hidden="true" className="size-4.5" />
+        {t("post.share.menu")}
       </button>
 
       {open && (
@@ -162,10 +147,6 @@ export function ShareMenu({
             <button type="button" role="menuitem" onClick={() => copy("share")} className={ITEM}>
               <LinkIcon className="size-4.5 shrink-0 text-muted-foreground" />
               {t("post.share.copy")}
-            </button>
-            <button type="button" role="menuitem" onClick={copyForEverytime} className={ITEM} data-share-everytime>
-              <LinkIcon className="size-4.5 shrink-0 text-muted-foreground" />
-              {t("post.share.everytime")}
             </button>
           </div>
         </>
