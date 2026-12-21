@@ -43,9 +43,12 @@ import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
 import { AlertIcon, ChevronRightIcon } from "@/components/icons";
 import { OpsDashboardView } from "@/components/admin/dashboard/OpsDashboardView";
 import { loadOpsDashboard } from "@/lib/metrics/opsDashboard";
-import { PreviewSyntheticPanel } from "@/components/admin/PreviewSyntheticPanel";
-import { isSyntheticAllowed } from "@/lib/metrics/synthetic/apply";
-import { SYNTHETIC_SPECS, scenariosInRange } from "@/lib/metrics/synthetic/windows";
+import { SyntheticModeMenu } from "@/components/admin/SyntheticModeMenu";
+import { assembleSynthetic } from "@/lib/metrics/synthetic/assemble";
+import { isSyntheticAllowed } from "@/lib/metrics/synthetic/guard";
+import { countLegacySynthetic } from "@/lib/metrics/synthetic/legacy";
+import { currentSyntheticScenario } from "@/lib/metrics/synthetic/mode";
+import { SYNTHETIC_SCENARIOS, SYNTHETIC_SPECS } from "@/lib/metrics/synthetic/windows";
 
 // 운영 통계 (admin only). Read-only aggregates: no search text stored (only fixed vocabulary words are counted), no member
 // names -- 활성 회원 are counted from HMAC'd daily marks. The 운영 tab is an
@@ -125,8 +128,10 @@ export default async function AdminStatsPage({
   );
 
   const notice = testDataNotice();
-  const syntheticOn = isSyntheticAllowed();
-  const syntheticInRange = syntheticOn ? scenariosInRange(period.range.from, addDays(period.range.until, -1)) : [];
+  // 가상 통계 (Preview only, full administrators): the dashboard is drawn from generated numbers, nothing stored
+  const syntheticOn = isSyntheticAllowed() && Boolean(admin.isAdmin);
+  const scenario = syntheticOn && tab === "ops" ? await currentSyntheticScenario() : null;
+  const legacyRows = syntheticOn ? await countLegacySynthetic().catch(() => 0) : 0;
   const header = (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -149,13 +154,19 @@ export default async function AdminStatsPage({
           <span>{notice}</span>
         </p>
       )}
-      {syntheticOn && syntheticInRange.length > 0 && (
+      {syntheticOn && (
+        <SyntheticModeMenu
+          current={scenario}
+          choices={SYNTHETIC_SCENARIOS.map((value) => ({ value, label: SYNTHETIC_SPECS[value].label, description: SYNTHETIC_SPECS[value].description }))}
+          legacy={legacyRows}
+        />
+      )}
+      {scenario && (
         <p role="note" className="flex gap-2 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-foreground">
           <AlertIcon className="mt-0.5 size-4 shrink-0" />
-          <span>이 기간에는 Preview 가상 통계({syntheticInRange.map((s) => SYNTHETIC_SPECS[s].label).join("·")})가 들어 있습니다. 실제 이용 수치가 아닙니다.</span>
+          <span>가상 통계 · {SYNTHETIC_SPECS[scenario].label} — 합성 데이터이며 실제 이용 수치가 아닙니다.</span>
         </p>
       )}
-      {syntheticOn && admin.isAdmin && <PreviewSyntheticPanel />}
       <nav className="flex flex-wrap gap-1 border-b border-border" aria-label="통계 종류">
         {tabAccess.ops && (
           <Link href={`/admin/stats?${periodQuery}`} aria-current={tab === "ops" ? "page" : undefined} className={tabClass(tab === "ops")}>
@@ -278,18 +289,21 @@ export default async function AdminStatsPage({
     );
   }
 
-  const [data, hourlyCells, dayVisits, multiDayVisits, inflow, satisfaction] = await Promise.all([
-    loadOpsDashboard(period.range, today),
-    loadHourlyCells(selection.days),
-    visitDays.length === 1 ? loadDayVisits(visitDays[0]) : null,
-    visitDays.length > 1 ? loadMultiDayVisits(visitDays) : null,
-    visitDays.length ? loadInflow(visitDays) : null,
-    // 단계 5 N-7: totals only; a failure only leaves the section out
-    loadSatisfactionReport().catch((error) => {
-      console.error("Failed to load return satisfaction", error);
-      return null;
-    }),
-  ]);
+  const synthetic = scenario ? assembleSynthetic(scenario, period.range, today, selection.days) : null;
+  const [data, hourlyCells, dayVisits, multiDayVisits, inflow, satisfaction] = synthetic
+    ? [synthetic.data, synthetic.hourly, null, null, null, synthetic.satisfaction]
+    : await Promise.all([
+        loadOpsDashboard(period.range, today),
+        loadHourlyCells(selection.days),
+        visitDays.length === 1 ? loadDayVisits(visitDays[0]) : null,
+        visitDays.length > 1 ? loadMultiDayVisits(visitDays) : null,
+        visitDays.length ? loadInflow(visitDays) : null,
+        // 단계 5 N-7: totals only; a failure only leaves the section out
+        loadSatisfactionReport().catch((error) => {
+          console.error("Failed to load return satisfaction", error);
+          return null;
+        }),
+      ]);
 
   return (
     <StatsSectionNavigation key={tab}>
@@ -301,7 +315,7 @@ export default async function AdminStatsPage({
         showAdminActivity={tabAccess.admins && canViewAllAdminActivity(admin)}
         slots={{
           optOut: <StatsOptOutToggle />,
-          exportPanel,
+          exportPanel: scenario ? <p className="text-xs text-muted-foreground">가상 통계에서는 내보내기를 제공하지 않습니다(실제 통계 모드에서 내려받으세요).</p> : exportPanel,
           dayVisits: (
             <DayVisitsSection
               controls={
@@ -318,7 +332,8 @@ export default async function AdminStatsPage({
               {dayVisits && <DayVisitsView report={dayVisits} />}
               {multiDayVisits && <MultiDayVisitsView report={multiDayVisits} />}
               {inflow && <InflowView report={inflow} canPromote={tabAccess.promo} />}
-              {visitDays.length === 0 && <p className="text-xs text-muted-foreground">날짜 선택에서 날짜를 골라 주세요.</p>}
+              {scenario && <p className="text-xs text-muted-foreground">가상 통계에서는 날짜별 방문 상세와 유입 분석을 보이지 않습니다(실제 방문 기록이 필요).</p>}
+              {!scenario && visitDays.length === 0 && <p className="text-xs text-muted-foreground">날짜 선택에서 날짜를 골라 주세요.</p>}
             </DayVisitsSection>
           ),
           hourly: (
