@@ -78,16 +78,20 @@ refuses "a pending migration that was not approved" migrate apply "${names[0]}"
 } 2>&1 | tee -a "$LOG"
 grep -q "이미 적용됨" "$LOG"
 
-step "a locked table must not hang the migration (lock_timeout)"
+step "a locked table must not hang the migration"
 LOCKED="postgresql://postgres@127.0.0.1:$PORT/locked"
 node .github/tools/production-backup/selftest-seed.mjs hold-lock "$LOCKED" 45 > "$WORK/lock.log" &
 holder=$!
 for _ in $(seq 20); do grep -q locked "$WORK/lock.log" 2>/dev/null && break; sleep 0.5; done
 t0=$SECONDS
-refuses "migration while the table is locked" env DATABASE_URL="$LOCKED" DIRECT_URL="$LOCKED" node scripts/deployments/release-migrate.mjs apply "${names[@]}"
-took=$((SECONDS - t0)); echo "gave up after ${took}s"
-[ "$took" -lt 35 ] || { echo "::error::lock_timeout is not applied"; exit 1; }
+status=0
+env DATABASE_URL="$LOCKED" DIRECT_URL="$LOCKED" node scripts/deployments/release-migrate.mjs apply "${names[@]}" || status=$?
+took=$((SECONDS - t0)); echo "exit $status after ${took}s"
+if [ "$status" = 0 ] || [ "$took" -ge 35 ]; then echo "::error::the migration waited for the lock"; exit 1; fi
+rows="$("$PG_BIN/psql" -At "$LOCKED" -c "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NULL")"
+echo "unfinished rows left for a person to look at: $rows"
 wait "$holder"
+refuses "a second try before the unfinished row is resolved" env DATABASE_URL="$LOCKED" DIRECT_URL="$LOCKED" node scripts/deployments/release-migrate.mjs apply "${names[@]}"
 
 step "the public log holds no row data"
 if grep -Eq "selftest-marker|example\.invalid|[0-9]+ rows|backup [0-9]+, restored" "$LOG"; then echo "::error::row data in the log"; exit 1; fi
