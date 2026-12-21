@@ -7,6 +7,7 @@ import { addDays } from "@/lib/metrics/daySelection";
 import { GITHUB_REPO, MAX_COMMITS, REPO_URL, REVALIDATE_SECONDS, type CommitFeed, type DevCommit } from "@/lib/devstats/github";
 import { DEV_PERIODS, inSelection, kstDayOf, kstTimeOf, type DevReport, type DevSelection, type DevUnit } from "@/lib/devstats/stats";
 import { EARLIEST_SELECTABLE_DAY, encodeDays } from "@/lib/metrics/daySelection";
+import { DevRefreshButton } from "@/components/admin/DevRefreshButton";
 import { HourlyDayPopover } from "@/components/admin/HourlyDayPopover";
 import type { DeployEnv, DevDashboard } from "@/lib/devstats/dashboard";
 import { graphOf, timeOf, traceCommit, type Change, type CurrentVersion, type Deployment, type Release } from "@/lib/devstats/releases";
@@ -303,6 +304,7 @@ const BASIS_TEXT: Record<CurrentVersion["basis"], string> = {
   api: "Vercel API로 확인",
   self: "이 화면을 보여 준 배포(고정 Preview URL)",
   record: "배포 기록 시점의 확인",
+  branch: "GitHub 브랜치 끝 기준 추정(배포 확인 전)",
   unknown: "확인 불가",
 };
 
@@ -336,6 +338,11 @@ function VersionCard({ title, v, commits, note }: { title: string; v: CurrentVer
             </>
           ) : (
             <p className="text-muted-foreground">이 배포의 기록이 아직 없습니다(생성·완료 시각 확인 불가).</p>
+          )}
+          {v.basis === "branch" && (
+            <p className="text-[11px] text-warning">
+              배포 자체를 확인하지 못해 브랜치의 최신 커밋으로 추정한 값입니다{v.checkedAt ? ` (${kstStamp(v.checkedAt)} 기준)` : ""}. 실제 배포가 아직 끝나지 않았을 수 있습니다.
+            </p>
           )}
           {v.basis === "record" && v.checkedAt && (
             <p className="text-[11px] text-warning">{kstStamp(v.checkedAt)}에 확인한 값입니다. 그 뒤 바뀌었을 수 있습니다.</p>
@@ -461,6 +468,16 @@ export function DevStatsView({ dash, options, today, selectionNotice }: { dash: 
           : dash.deployments.length
             ? `${fmt(dash.deployments.length)}건 (가장 오래된 기록 ${dash.firstRecord ? kstStamp(dash.firstRecord) : "-"}, 그 이전 배포는 확인 불가)`
             : "없음"}
+      </p>
+      <p>
+        Production 버전:{" "}
+        {dash.production.basis === "live"
+          ? `실서비스 직접 확인 · ${dash.production.checkedAt ? kstStamp(dash.production.checkedAt) : ""} 기준(최대 1분)`
+          : `직접 확인 불가 → ${BASIS_TEXT[dash.production.basis]}`}
+        {" · "}Preview 버전: {BASIS_TEXT[dash.preview.basis]}
+      </p>
+      <p className="text-[11px]">
+        새 배포가 시작되면 이 탭은 스스로 새 데이터를 읽습니다. 바로 확인하려면 <DevRefreshButton />
       </p>
     </div>
   );

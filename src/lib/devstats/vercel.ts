@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 
 import { upsertDeployment } from "./deployments";
+import { deploymentScope } from "./github";
 import { fromVercel, PREVIEW_ALIAS, PROJECT_ID, type VercelDeploymentRow } from "./vercelDeployment.mjs";
 
 // 개발 통계 > Vercel API (optional). Only when VERCEL_API_TOKEN is set (a
@@ -89,11 +90,14 @@ const cachedFeed = unstable_cache(
     await storeVercelFeed(feed);
     return feed;
   },
-  ["vercel-deployment-feed-v1", PROJECT_ID],
+  ["vercel-deployment-feed-v1", PROJECT_ID, deploymentScope()],
   { revalidate: VERCEL_REVALIDATE_SECONDS, tags: ["vercel-deployment-feed"] },
 );
 
 let lastFailure: { until: number; reason: Extract<VercelFeed, { ok: false }>["reason"] } | null = null;
+export const resetVercelBackoff = () => {
+  lastFailure = null;
+};
 
 export async function loadVercelFeed(): Promise<VercelFeed> {
   if (!hasVercelToken()) return { ok: false, reason: "no_token" };

@@ -84,3 +84,25 @@ export function previousPeriod(from: string, until: string): { from: string; unt
 // Is the current period still running (it ends after today)? Its last day is
 // then only partly counted, which a comparison has to say.
 export const runsToday = (until: string, today: string) => until > today;
+
+export type Spike = { index: number; value: number; base: number; ratio: number };
+
+// 급증: the one bucket that stands far above the rest. It needs enough
+// measured buckets to know "usual" (median of the others, never a guess from
+// one or two), a floor on the size (a jump from 2 to 9 visits is noise),
+// and at least SPIKE_RATIO times the usual. Unmeasured buckets (null) are
+// not zeros: they are left out.
+export const SPIKE_RATIO = 3;
+export const SPIKE_MIN_VALUE = 30;
+export const SPIKE_MIN_BUCKETS = 5;
+
+export function findSpike(series: (number | null)[]): Spike | null {
+  const measured = series.map((v, index) => ({ v, index })).filter((x): x is { v: number; index: number } => x.v !== null);
+  if (measured.length < SPIKE_MIN_BUCKETS) return null;
+  const peak = measured.reduce((a, b) => (b.v > a.v ? b : a));
+  const others = measured.filter((x) => x.index !== peak.index).map((x) => x.v).sort((a, b) => a - b);
+  const mid = Math.floor(others.length / 2);
+  const base = others.length % 2 ? others[mid] : (others[mid - 1] + others[mid]) / 2;
+  if (peak.v < SPIKE_MIN_VALUE || peak.v < SPIKE_RATIO * Math.max(base, 1)) return null;
+  return { index: peak.index, value: peak.v, base, ratio: peak.v / Math.max(base, 1) };
+}

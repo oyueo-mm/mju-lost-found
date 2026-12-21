@@ -12,7 +12,7 @@ import { StatusCheckView } from "@/components/admin/dashboard/StatusCheckView";
 import { describeRoute, methodOf } from "@/lib/metrics/apiRoutes";
 import { FREE_LIMITS_MB, METRICS, percentileMs, VISIT_SERIES, type Granularity, type TimingRow } from "@/lib/metrics/dashboard";
 import { capacityOutlook, outlookLine } from "@/lib/metrics/capacityOutlook";
-import { deltaOf, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
+import { deltaOf, findSpike, MIN_RATE_SAMPLE, percent, rateOf, runsToday } from "@/lib/metrics/dashboardMeasure";
 import { DURATION_BUCKETS, DURATION_LABELS, PAGES_BUCKETS, PAGES_LABELS } from "@/lib/metrics/flow";
 import type { OpsDashboard } from "@/lib/metrics/opsDashboard";
 import { FUNNEL_STEP_LABELS } from "@/lib/metrics/postFunnelReport";
@@ -213,6 +213,13 @@ export function OpsDashboardView({
   const insights: ReactNode[] = [];
   for (const line of funnel.map(biggestDropLine).filter((l): l is string => l !== null).slice(0, 2)) insights.push(`등록 전환 — ${line}`);
   if (search.unmet[0]) insights.push(`결과 없는 검색이 가장 많은 낱말: ‘${search.unmet[0].term}’(${SEARCH_BOARD_LABELS[search.unmet[0].board]}) ${fmt(search.unmet[0].zero)}회`);
+  // 급증: one bucket far above the usual (홍보·행사 직후). The bucket still running is left out.
+  const running = report.range.until > report.today;
+  const spike = findSpike(sessionsAll.map((v, i) => (running && i === sessionsAll.length - 1 ? null : v)));
+  if (spike) {
+    const at = bucketLabel(bucketSpan(report.range, report.buckets[spike.index]).from, report.range.unit);
+    insights.push(`방문이 ${at}${report.range.unit === "month" ? "월" : report.range.unit === "week" ? "부터 한 주" : ""}에 ${fmt(spike.value)}회로 평소(${fmt(Math.round(spike.base))}회)의 약 ${spike.ratio.toFixed(1)}배였습니다 — 유입 경로·UTM에서 어떤 홍보였는지 확인하세요.`);
+  }
   const zeroRate = rateOf(demandMeasured ? demand.zero : null, demandMeasured ? demand.searches : null);
   if (zeroRate.kind === "rate" && zeroRate.value >= 0.3) insights.push(`검색 ${fmt(demand.searches)}회 중 ${percent(zeroRate.value)}가 결과 0건이었습니다.`);
   if (apiSummary.errorRate !== null && apiSummary.errorRate >= 0.01 && apiSummary.count >= 100) insights.push(`API 오류율(5xx) ${percent(apiSummary.errorRate, 1)} — 서버 상태에서 경로별로 확인하세요.`);
