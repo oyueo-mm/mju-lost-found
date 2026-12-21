@@ -44,10 +44,10 @@ describe("개인정보처리방침 변경 안내", () => {
     // and 검색어 통계 revisions before it keep their own entries)
     expect(notice.summary).toBe(PRIVACY_POLICY_REVISIONS[0].summary);
     expect(notice.summary).toContain("감사 후기 모음");
-    const searchStats = PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-11")!;
+    const searchStats = PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("5항에 검색어 통계"))!;
     expect(searchStats.summary).toContain("검색어 통계");
     expect(searchStats.summary).toContain("90일 보관");
-    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.date === "2026-12-15")!.summary).toContain("운영 주체 안내");
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("7항의 서비스 운영 주체"))!.summary).toContain("운영 주체 안내");
   });
 
   it("renders a non-blocking bar: text, link and a close button, no dialog", () => {

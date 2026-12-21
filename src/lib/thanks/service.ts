@@ -207,7 +207,7 @@ export async function setThankNoteSenderPublic(userId: number, noteId: number, o
 // before that was published for the profile only, so it never shows here until
 // its receiver publishes it again (lib/policy/privacyPolicy.ts; set both dates
 // to the Production day at the release).
-export const THANK_COLLECTION_SINCE = "2026-12-17";
+export const THANK_COLLECTION_SINCE = "2026-12-23";
 const collectionSince = () => new Date(`${THANK_COLLECTION_SINCE}T00:00:00+09:00`);
 
 export type CollectedThankNote = { id: number; body: string; tags: ThankTag[]; publishedAt: Date };
