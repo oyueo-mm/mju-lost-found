@@ -22,6 +22,8 @@ import { ACTIVE, TASK_DIR, readDir, waitingView } from "./task-state.mjs";
 export const HOUR = 3600_000;
 /** Thresholds (minutes / hours). A PR the merge executor may merge should not sit ready this long. */
 export const LIMITS = { autoReadyMin: 60, verifyMin: 90, ciMin: 90, taskClosedH: 24, taskStaleH: 72 };
+/** The auto-merge App's bot login (public in every merge); MJU_AUTOMERGE_BOT_LOGIN overrides it. */
+const DEFAULT_APP_BOT = "mju-find-automerge-4187[bot]";
 const FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
 
 const age = (iso, now) => (iso ? Math.max(0, now - Date.parse(iso)) : null);
@@ -99,15 +101,98 @@ export function classifyTasks(entries, prState = {}, now = Date.now(), lim = LIM
 }
 
 /**
- * Pure. Everything into one list, agent work first.
- * @param {{ prs?: any[], runs?: any, appLag?: string[] | null, tasks?: any, policy?: any, smoke?: any[] }} input
+ * Pure. An owner-merge PR is only the owner's to act on once its approval request (owner-approval.yml, which the merge
+ * executor dispatches once per head) exists, passed its review job and waits at environment `owner-approval`. Then the
+ * finding carries the run link the owner approves. Anything else is the agent's first (2026-12-21: #149 waited three
+ * hours while the owner was told to "merge" it; the only working action was approving that run).
+ * heads = {pr: head sha}; runs = owner-approval.yml runs; jobsByRun = {run id: jobs}.
+ * @param {any[]} items @param {Record<string, string>} heads @param {any[]} runs @param {Record<string, any[]>} jobsByRun @param {number} [now]
  */
-export function summarize({ prs = [], runs, appLag = null, tasks, policy = null, smoke = [] }) {
-  const items = [...prs, ...smoke];
+export function withApprovalState(items, heads, runs, jobsByRun = {}, now = Date.now()) {
+  return items.map((i) => {
+    if (i.kind !== "pr-owner" || !heads[i.pr]) return i;
+    const name = `소유자 승인 merge #${i.pr}@${heads[i.pr]}`;
+    const run = (runs ?? []).find((r) => String(r.display_title ?? r.name ?? "") === name);
+    if (!run) return { ...i, kind: "pr-owner-unrequested", who: "agent", action: `소유자 승인 요청이 이 head에 없다: 실행기 재실행(auto-merge.yml을 vercel에서 workflow_dispatch), 그래도 없으면 Auto merge 실행 로그의 '소유자 승인 요청' 줄 확인` };
+    const minutes = mins(age(run.created_at, now));
+    const jobs = jobsByRun[run.id] ?? [];
+    const review = jobs.find((j) => j.name === "review"), approve = jobs.find((j) => j.name === "approve");
+    if (run.status !== "completed") {
+      if (review && review.conclusion !== "success" && review.status === "completed") return { ...i, kind: "pr-owner-review-failed", who: "agent", minutes, url: run.html_url, action: `승인 요청의 사전 검사 실패(${review.conclusion}): 실행 요약의 '승인 대상 아님' 사유 확인` };
+      if (approve?.status === "waiting") return { ...i, kind: "pr-owner-approve", who: "owner", minutes, url: run.html_url, action: `승인 가능: ${run.html_url} → Review deployments → owner-approval → Approve(휴대폰 GitHub 앱 가능). GitHub에서 PR을 직접 병합하지 않는다` };
+      return { ...i, kind: "pr-owner-pending", who: "none", minutes, url: run.html_url, action: "승인 요청 사전 검사 진행 중" };
+    }
+    if (run.conclusion === "success") {
+      const since = age(run.updated_at, now);
+      if (since != null && since < LIMITS.autoReadyMin * 60000) return { ...i, kind: "pr-owner-approved", who: "none", minutes: mins(since), url: run.html_url, action: "소유자 승인됨: 실행기가 merge-test 뒤 병합 중(대기)" };
+      return { ...i, kind: "pr-merge-stall", who: "agent", minutes: mins(since), url: run.html_url, action: "소유자 승인 뒤에도 미병합: 실행기 재실행(auto-merge.yml dispatch), Auto merge 로그의 중지·대기 줄 확인" };
+    }
+    return { ...i, kind: "pr-owner-request-ended", who: "owner", minutes, url: run.html_url, action: `이 head의 승인 요청이 끝남(${run.conclusion}: 거절·만료): 병합하려면 새 head를 올리거나 소유자가 의사를 알려야 한다` };
+  });
+}
+
+/**
+ * Pure. Approval requests still waiting for a head the PR no longer has (or a closed PR): approving them merges nothing
+ * (owner-approval checks the head), so the owner must not be sent to them.
+ * @param {any[]} runs owner-approval.yml runs @param {Record<string, string>} heads open vercel PRs' head shas
+ */
+export function staleApprovals(runs, heads) {
+  const out = [];
+  for (const r of runs ?? []) {
+    if (r.status === "completed") continue;
+    const m = /^소유자 승인 merge #(\d+)@([0-9a-f]{40})$/.exec(String(r.display_title ?? ""));
+    if (!m || heads[m[1]] === m[2]) continue;
+    out.push({ kind: "approval-stale", who: "none", pr: Number(m[1]), title: "", url: r.html_url, action: `옛 head(${m[2].slice(0, 7)})용 승인 요청이 대기 중: 승인하지 않는다(head가 달라 무효). 안내 목록에서 뺀다` });
+  }
+  return out;
+}
+
+/**
+ * Pure. An integrity freeze (HARDENING.md) stops every merge. Lookup-only freezes are the executor's (it re-reads and
+ * goes on when they are false alarms); other freezes are the owner's, through the clear request run when it waits.
+ * @param {{ frozen: boolean, freeze?: any }} state @param {boolean} recheckable @param {any[]} runs owner-approval.yml runs
+ */
+export function freezeFinding(state, recheckable, runs = []) {
+  if (!state?.frozen) return [];
+  const issue = state.freeze?.issue;
+  const base = { kind: "integrity-freeze", issue, key: state.freeze?.key };
+  if (recheckable) return [{ ...base, who: "agent", action: `무결성 경보 #${issue}(${state.freeze?.key})는 조회형: 실행기가 매 실행 재조회. 다음 Auto merge 실행 로그에 '오탐 확인'이 없으면 원인 확인` }];
+  const run = (runs ?? []).find((r) => String(r.display_title ?? "").startsWith(`소유자 승인 clear #${issue}@`) && r.status !== "completed" && String(r.created_at ?? "") >= String(state.freeze?.at ?? ""));
+  return [run
+    ? { ...base, who: "owner", url: run.html_url, action: `경보 확인 뒤 해제 승인: ${run.html_url} → Review deployments → owner-approval → Approve` }
+    : { ...base, who: "agent", action: `무결성 경보 #${issue} 동결 중인데 대기 중인 해제 요청이 없다: 경보 내용 확인 뒤 integrity-watch 재실행 또는 총괄 보고` }];
+}
+
+/**
+ * Pure. Preview lag without the compare API (the session broker refuses it): the first-parent merge commits of `vercel`
+ * newest first, up to the last Preview's sha, with each PR's files. Null when the walk does not reach that sha or a
+ * commit is not a PR merge (unknown, not "no lag").
+ * @param {{ sha: string, message: string }[]} commits @param {string} lastSha @param {Record<string, string[]>} filesByPr
+ * @param {(f: string) => boolean} isApp
+ */
+export function appLagFromMerges(commits, lastSha, filesByPr, isApp) {
+  const out = [];
+  for (const c of commits ?? []) {
+    if (c.sha === lastSha) return out;
+    const m = /^Merge pull request #(\d+)\b/.exec(c.message ?? "");
+    if (!m || !filesByPr[m[1]]) return null;
+    out.push(...filesByPr[m[1]].filter((f) => isApp(f)));
+  }
+  return null;
+}
+
+/**
+ * Pure. Everything into one list, agent work first.
+ * @param {{ prs?: any[], runs?: any, appLag?: string[] | null, tasks?: any, policy?: any, smoke?: any[], freeze?: any[] }} input
+ */
+export function summarize({ prs = [], runs, appLag = null, tasks, policy = null, smoke = [], freeze = [] }) {
+  const items = [...freeze, ...prs, ...smoke];
   for (const [name, list] of Object.entries(runs?.failures ?? {})) items.push({ kind: "run-failed", who: "agent", workflow: name, runs: list.map((x) => x.id), action: `vercel의 ${name} 실패 ${list.length}건: ci-digest.mjs --sha ${list[0].sha}로 원인 분류(일시 오류면 같은 head에 mju-run ci-rerun, 코드면 수정 PR)` });
   if (appLag?.length) items.push({ kind: "preview-lag", who: runs?.capReached ? "none" : "agent", files: appLag.slice(0, 5), action: runs?.capReached ? `Preview 하루 상한(${runs.cap}) 도달: 다음 앱 변경 병합 때 함께 배포(대기만)` : `앱 파일 ${appLag.length}개가 마지막 Preview에 없다: 최근 Deploy Preview의 gate 사유 확인(하루 상한이면 다음 앱 변경 병합 때 함께 배포, 실패면 ci-digest)` });
   items.push(...(tasks?.findings ?? []));
-  if (policy && policy.state !== "latest") items.push({ kind: "policy-drift", who: "owner", action: `클라우드 정책 설치본이 vercel ${String(policy.tip).slice(0, 12)}보다 뒤처짐: 에이전트가 bootstrap.mjs loader 출력으로 update_environment 제안 → 소유자 승인 1회(CLOUD-ONLY.md 3장)` });
+  // an unreadable status is a system error for the agent, not an owner action (owner asks are only things they can do now)
+  if (policy && policy.state === "unknown") items.push({ kind: "policy-unreadable", who: "agent", action: `정책 설치본 상태를 읽지 못함(${String(policy.error ?? "").slice(0, 80)}): bootstrap.mjs status로 확인` });
+  else if (policy && policy.state !== "latest") items.push({ kind: "policy-drift", who: "owner", action: `클라우드 정책 설치본이 vercel ${String(policy.tip).slice(0, 12)}보다 뒤처짐: 에이전트가 bootstrap.mjs loader 출력으로 update_environment 제안 → 소유자 승인 1회(CLOUD-ONLY.md 3장)` });
   for (const o of tasks?.owner ?? []) items.push({ kind: "owner-action", who: "owner", task: o.task, action: o.action ?? o.detail });
   const order = { agent: 0, owner: 1, none: 2 };
   items.sort((a, b) => order[a.who] - order[b.who]);
@@ -121,6 +206,13 @@ export function render(brief) {
   lines.push(`- Preview: 24시간 배포 ${runs.previewsToday}회(상한 ${runs.cap ?? "운영 변수, 미확인"})${runs.capReached ? " 상한 도달" : ""}, 마지막 성공 ${runs.lastPreviewSha ? runs.lastPreviewSha.slice(0, 7) : "없음"}`);
   lines.push(`- 열린 PR ${brief.openPrs}건, 활성 작업 기록 ${brief.activeTasks}건, 정책 설치본 ${brief.policy ? brief.policy.state : "해당 없음(설치본 없음)"}`);
   lines.push(`- 조치 필요: 에이전트 ${summary.agent}건, 소유자 ${summary.owner}건`, "");
+  // the owner gets every approval that can be given now, in one place, as the Actions run link (never the PR page)
+  const approvals = summary.items.filter((i) => i.who === "owner" && i.url);
+  if (approvals.length) {
+    lines.push("소유자 승인(지금 승인 가능, 사전 검사 통과·승인 단계 대기 확인됨):");
+    for (const i of approvals) lines.push(`- ${i.pr ? `#${i.pr}` : `경보 #${i.issue}`}: ${i.url} → Review deployments → owner-approval → Approve`);
+    lines.push("");
+  }
   if (!summary.items.length) lines.push("정체·실패 없음.");
   for (const i of summary.items) {
     const what = i.pr ? `#${i.pr} ${String(i.title).slice(0, 40)}${i.minutes != null ? ` (${i.minutes}분)` : ""}` : i.task ? `${i.task}${i.hours != null ? ` (${i.hours}시간)` : ""}` : i.workflow ?? i.kind;
@@ -160,13 +252,43 @@ async function main(args) {
     if (st?.[0]?.state === "success") { lastOk = d; break; }
   }
   const updated = Object.fromEntries(open.map((p) => [p.number, p.updated_at]));
-  const prs = classifyPrs(results.map((r) => ({ ...r, ...primaryCause(r) })), updated, now);
+  const heads = Object.fromEntries(open.filter((p) => p.base?.ref === "vercel").map((p) => [p.number, p.head?.sha]));
+  const approvalRuns = (await ghGetAsync(`repos/${repo}/actions/workflows/owner-approval.yml/runs?per_page=50`).catch(() => null))?.workflow_runs ?? [];
+  const jobsByRun = {};
+  for (const r of approvalRuns.filter((x) => x.status !== "completed").slice(0, 10)) {
+    jobsByRun[r.id] = (await ghGetAsync(`repos/${repo}/actions/runs/${r.id}/jobs`).catch(() => null))?.jobs ?? [];
+  }
+  const prs = [...withApprovalState(classifyPrs(results.map((r) => ({ ...r, ...primaryCause(r) })), updated, now), heads, approvalRuns, jobsByRun, now), ...staleApprovals(approvalRuns, heads)];
   const runs = classifyRuns(runsRes.workflow_runs ?? [], deps ?? [], lastOk, now, previewCap());
+
+  let freeze = [];
+  try {
+    const { frozenState, recheckableFreeze } = await import("../ci/hardening.mjs");
+    const { WATCH_BOT } = await import("../ci/integrity-watch.mjs");
+    const bot = process.env.MJU_AUTOMERGE_BOT_LOGIN || DEFAULT_APP_BOT;
+    const issues = await ghGetAsync(`repos/${repo}/issues?labels=mju-integrity&state=all&per_page=20`);
+    const withComments = [];
+    for (const is of issues ?? []) withComments.push({ ...is, comments: await ghGetAsync(`repos/${repo}/issues/${is.number}/comments?per_page=100`) });
+    freeze = freezeFinding(frozenState(withComments, bot), Boolean(recheckableFreeze(withComments, bot, WATCH_BOT)), approvalRuns);
+  } catch (e) { freeze = [{ kind: "integrity-unreadable", who: "agent", action: `무결성 경보 조회 실패(${String(e?.message ?? e).split("\n")[0].slice(0, 80)}): 다음 실행에서 다시 확인` }]; }
 
   let appLag = null;
   if (runs.lastPreviewSha) {
-    const cmp = await ghGetAsync(`repos/${repo}/compare/${runs.lastPreviewSha}...vercel`);
-    appLag = (cmp.files ?? []).map((f) => f.filename).filter((f) => isAppChange(f));
+    try {
+      const cmp = await ghGetAsync(`repos/${repo}/compare/${runs.lastPreviewSha}...vercel`);
+      appLag = (cmp.files ?? []).map((f) => f.filename).filter((f) => isAppChange(f));
+    } catch {
+      // the session broker refuses compare: walk the merge commits and read their PRs' files instead
+      const commits = (await ghGetAsync(`repos/${repo}/commits?sha=vercel&per_page=30`).catch(() => [])).map((c) => ({ sha: c.sha, message: c.commit?.message ?? "" }));
+      const filesByPr = {};
+      for (const c of commits) {
+        if (c.sha === runs.lastPreviewSha) break;
+        const m = /^Merge pull request #(\d+)\b/.exec(c.message);
+        if (!m) break;
+        filesByPr[m[1]] = ((await ghGetAsync(`repos/${repo}/pulls/${m[1]}/files`, { maxPages: 30 }).catch(() => null)) ?? null)?.map((f) => f.filename) ?? undefined;
+      }
+      appLag = appLagFromMerges(commits, runs.lastPreviewSha, filesByPr, isAppChange);
+    }
   }
 
   const entries = readDir(TASK_DIR);
@@ -184,7 +306,7 @@ async function main(args) {
   const lastDeployRun = (runsRes.workflow_runs ?? []).find((r) => r.name === "Deploy Preview" && r.status === "completed");
   const smoke = lastDeployRun ? smokeFindings((await ghGetAsync(`repos/${repo}/actions/runs/${lastDeployRun.id}/jobs`)).jobs, lastDeployRun.id) : [];
 
-  const summary = summarize({ prs, runs, appLag, tasks, policy, smoke });
+  const summary = summarize({ prs, runs, appLag, tasks, policy, smoke, freeze });
   const brief = { at: new Date(now).toISOString(), repo, openPrs: open.length, activeTasks: entries.filter((e) => e.record && ACTIVE.has(e.record.status)).length, runs, appLag, policy, summary };
   console.log(args.includes("--json") ? JSON.stringify(brief, null, 2) : render(brief));
 }

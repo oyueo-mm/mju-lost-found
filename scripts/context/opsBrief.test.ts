@@ -1,6 +1,6 @@
 // Operations brief (scripts/context/ops-brief.mjs): pure classification only, no GitHub.
 import { describe, expect, it } from "vitest";
-import { classifyPrs, classifyRuns, classifyTasks, smokeFindings, summarize, render, LIMITS } from "./ops-brief.mjs";
+import { appLagFromMerges, classifyPrs, classifyRuns, classifyTasks, freezeFinding, smokeFindings, staleApprovals, summarize, render, withApprovalState, LIMITS } from "./ops-brief.mjs";
 
 const NOW = Date.parse("2026-12-16T20:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60000).toISOString();
@@ -108,5 +108,60 @@ describe("summarize/render", () => {
     const text = render({ runs, openPrs: 0, activeTasks: 0, policy: null, summary: summarize({ runs, tasks: { findings: [], owner: [] } }) });
     expect(text).toContain("정체·실패 없음");
     expect(text).toContain("에이전트 0건, 소유자 0건");
+  });
+});
+
+describe("owner approvals (2026-12-21: send the owner only to an Actions run that can be approved now)", () => {
+  const H = "a".repeat(40), OLD = "b".repeat(40);
+  const owner = { kind: "pr-owner", who: "owner", pr: 9, title: "t", action: "o" };
+  const run = (over: Record<string, unknown> = {}) => ({ id: 1, display_title: `소유자 승인 merge #9@${H}`, status: "waiting", conclusion: null, created_at: ago(30), updated_at: ago(30), html_url: "https://github.com/o/r/actions/runs/1", ...over });
+  const jobs = (review: string, approve: string) => ({ 1: [{ name: "review", status: "completed", conclusion: review }, { name: "approve", status: approve, conclusion: null }] });
+
+  it("gives the owner the run link only when the review passed and the run waits at the environment", () => {
+    const [f] = withApprovalState([owner], { 9: H }, [run()], jobs("success", "waiting"), NOW);
+    expect(f).toMatchObject({ kind: "pr-owner-approve", who: "owner", url: "https://github.com/o/r/actions/runs/1" });
+    expect(f.action).toContain("Review deployments");
+  });
+
+  it("routes a missing request, a failed review and a stall after approval to the agent", () => {
+    expect(withApprovalState([owner], { 9: H }, [], {}, NOW)[0]).toMatchObject({ kind: "pr-owner-unrequested", who: "agent" });
+    expect(withApprovalState([owner], { 9: H }, [run()], jobs("failure", "waiting"), NOW)[0]).toMatchObject({ kind: "pr-owner-review-failed", who: "agent" });
+    expect(withApprovalState([owner], { 9: H }, [run({ status: "completed", conclusion: "success", updated_at: ago(5) })], {}, NOW)[0]).toMatchObject({ kind: "pr-owner-approved", who: "none" });
+    expect(withApprovalState([owner], { 9: H }, [run({ status: "completed", conclusion: "success", updated_at: ago(LIMITS.autoReadyMin + 1) })], {}, NOW)[0]).toMatchObject({ kind: "pr-merge-stall", who: "agent" });
+  });
+
+  it("never offers a request made for an older head", () => {
+    expect(withApprovalState([owner], { 9: H }, [run({ display_title: `소유자 승인 merge #9@${OLD}` })], jobs("success", "waiting"), NOW)[0]).toMatchObject({ kind: "pr-owner-unrequested" });
+    expect(staleApprovals([run({ display_title: `소유자 승인 merge #9@${OLD}` }), run()], { 9: H })).toEqual([expect.objectContaining({ kind: "approval-stale", who: "none", pr: 9 })]);
+  });
+
+  it("lists every approvable link once, together, at the top of the brief", () => {
+    const runs = classifyRuns([], [], null, NOW);
+    const prs = withApprovalState([owner, { ...owner, pr: 10 }], { 9: H, 10: H }, [run(), run({ id: 2, display_title: `소유자 승인 merge #10@${H}`, html_url: "https://github.com/o/r/actions/runs/2" })], { ...jobs("success", "waiting"), 2: jobs("success", "waiting")[1] }, NOW);
+    const text = render({ runs, openPrs: 2, activeTasks: 0, policy: null, summary: summarize({ runs, prs, tasks: { findings: [], owner: [] } }) });
+    expect(text.indexOf("소유자 승인(지금 승인 가능")).toBeLessThan(text.indexOf("[소유자]"));
+    expect(text).toContain("#9: https://github.com/o/r/actions/runs/1");
+    expect(text).toContain("#10: https://github.com/o/r/actions/runs/2");
+  });
+
+  it("an integrity freeze: lookup-only is the agent's, others the owner's with the waiting clear run", () => {
+    const st = { frozen: true, freeze: { issue: 147, key: "vercel:abc:no-pr", at: ago(60) } };
+    expect(freezeFinding({ frozen: false }, false)).toEqual([]);
+    expect(freezeFinding(st, true)[0]).toMatchObject({ who: "agent" });
+    expect(freezeFinding(st, false, [run({ display_title: "소유자 승인 clear #147@", created_at: ago(59) })])[0]).toMatchObject({ who: "owner", url: "https://github.com/o/r/actions/runs/1" });
+    expect(freezeFinding(st, false, [])[0]).toMatchObject({ who: "agent" });
+  });
+
+  it("an unreadable policy status is the agent's, not an owner action", () => {
+    const runs = classifyRuns([], [], null, NOW);
+    expect(summarize({ runs, tasks: { findings: [], owner: [] }, policy: { state: "unknown", tip: "", error: "x" } }).items[0]).toMatchObject({ kind: "policy-unreadable", who: "agent" });
+  });
+
+  it("Preview lag from merge commits when compare is refused; unknown when a commit is not a PR merge", () => {
+    const isApp = (f: string) => f.startsWith("src/");
+    const commits = [{ sha: "3", message: "Merge pull request #12 from x" }, { sha: "2", message: "Merge pull request #11 from x" }, { sha: "1", message: "Merge pull request #10 from x" }];
+    expect(appLagFromMerges(commits, "1", { 12: ["src/a.ts", "docs/x.md"], 11: ["scripts/b.mjs"] }, isApp)).toEqual(["src/a.ts"]);
+    expect(appLagFromMerges([{ sha: "3", message: "fix: direct" }, ...commits.slice(1)], "1", {}, isApp)).toBeNull();
+    expect(appLagFromMerges(commits, "zz", { 12: [], 11: [], 10: [] }, isApp)).toBeNull();
   });
 });
