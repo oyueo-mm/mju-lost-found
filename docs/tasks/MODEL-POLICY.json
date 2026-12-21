@@ -1,0 +1,55 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "MODEL-POLICY",
+  "goal": "하네스 지침을 특정 모델 이름이 아니라 역할로 쓰고, 모델 선택·대체·시험 적용·측정을 단일 레지스트리와 도구로 모은다. 위험도별 검증, 독립 검증, 권한 경계, 소유자 승인은 그대로 둔다.",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "모델 독립적 하네스 운용 정책 전환",
+  "branch": "claude/project-thread-pf1uw8",
+  "prs": [151],
+  "head": null,
+  "scope": {
+    "files": [
+      "docs/operations/model-registry.json",
+      "docs/operations/AI-RESOURCE-POLICY.md",
+      "docs/operations/TOKEN-EFFICIENCY.md",
+      "docs/operations/RISK-TIERS.md",
+      "docs/operations/DECISION-AUTHORITY.md",
+      "scripts/context/model-policy.mjs",
+      "scripts/context/modelPolicy.test.ts",
+      "scripts/context/task-state.mjs",
+      "scripts/ci/guarded-models.mjs",
+      "scripts/ci/delivery-metrics.mjs",
+      "scripts/ci/pr-risk.mjs",
+      "AGENTS.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-opus-5-6",
+    "effort": "medium",
+    "rationale": "여러 정책 문서와 게이트를 함께 보는 설계. 총괄이 지정한 모델·Effort(get_session으로 확인)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": { "scope": "L4 심층 독립 검증(다른 세션, verify-deep 역할)", "status": "pending" },
+  "approvals": [{ "item": "PR 병합(AGENTS.md·scripts/ci는 소유자 병합)", "state": "pending" }],
+  "merge": { "state": "waiting", "blocked_by": "CI, 심층 독립 검증, 소유자 승인" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": { "kind": "ci", "detail": "PR CI와 독립 검증", "since": "2026-12-21T21:20:00Z" },
+  "checkpoint": "2ae37f4 심층 검증 fail 1건(B1: 레지스트리만으로 보호 역할 모델 교체) 수정, 재검증 대기",
+  "remaining": ["독립 검증", "소유자 병합", "시험 적용 결과로 승격 판단"],
+  "next_steps": ["독립 검증 결과 반영", "병합 뒤 claude-sonnet-5-6을 일반 구현 3건에 배정하고 outcome 기록"],
+  "decisions": [
+    { "what": "새 모델 2종은 기본으로 바꾸지 않고 비보호 역할의 시험 적용(3건)으로 시작", "why": "이 프로젝트의 결과 기록이 없다. 검증·보안·운영 결정은 검증된 기존 모델을 유지해야 결함을 놓칠 위험이 늘지 않는다" },
+    { "what": "보호 역할의 하한과 거기에 쓸 수 있는 모델 목록은 레지스트리가 아니라 scripts/ci/guarded-models.mjs(소유자 병합)에 둔다", "why": "레지스트리는 소유자 없이 병합되고 자기 등급을 스스로 적는다. 목록만 고쳐 검증 모델을 바꾸는 길을 막는다(독립 검증 B1 반영)" },
+    { "what": "병합 게이트의 운영 결정 모델 계열 조건(delegation.mjs)은 바꾸지 않는다", "why": "위임 경계라 소유자 결정이다. 레지스트리의 gate_family와 일치하는지만 시험한다" },
+    { "what": "별도 벤치마크 없이 실제 PR 기록으로 비교", "why": "커밋 트레일러와 검증 기록으로 모델별 통과율·blocker·재작업이 이미 측정된다. 벤치마크는 토큰만 쓴다" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "측정 전" },
+  "updated_at": "2026-12-21T21:22:00Z"
+}

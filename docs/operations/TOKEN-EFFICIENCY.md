@@ -43,6 +43,8 @@ GitHub 읽기는 모두 `scripts/ci/github-read.mjs`(GET만, `repos/oyueo-mm/...
 | 5시간 한도 상태 | 상태만 확인 가능 | `get_session` `rate_limit_info.status` |
 | 컨텍스트 최대 크기 | 확인 가능 | `get_session` `context_usage.max_tokens` |
 | 모델별·Effort별 배정, 상향 | 기록 기준 추정 | `task-state.mjs models` |
+| 모델별 PR 수·첫 검증 통과율·blocker·재작업·처리 시간 | 측정 가능(커밋 트레일러의 모델 이름, 난이도 미보정) | `delivery-metrics.mjs` |
+| 모델·역할별 작업 결과(성공·재작업·결함·시간·토큰) | 작업 기록 `model_assignment.outcome` | `model-policy.mjs report` |
 | 처리 시간·CI·병합 대기·재작업·CI 실패율 | 측정 가능(GitHub 사실) | `delivery-metrics.mjs` |
 | 사용자 승인·개입 횟수 | 작업 기록 `metrics.owner_questions`·`manual_interventions` | 스레드가 기록 |
 
@@ -52,13 +54,13 @@ GitHub 읽기는 모두 `scripts/ci/github-read.mjs`(GET만, `repos/oyueo-mm/...
 
 비용 ≈ 호출 수 × 평균 컨텍스트이므로 스레드가 길수록 호출마다 더 크게 든다. 기준은 **토큰 수 추정**이며 한도 소진률과 같지 않다.
 
-| 작업 유형 | 모델·Effort | 인계 시점(컨텍스트 추정) |
+| 작업 유형 | 역할(모델·Effort는 `model-policy.mjs show`) | 인계 시점(컨텍스트 추정) |
 | --- | --- | --- |
-| 조회·상태·로그·문서 정리 | Haiku Low | ~100k, 한 건 끝나면 종료 |
-| 병합 준비·단순 수정 | Sonnet Low | ~100k |
-| 일반 구현·일반 검증 | Sonnet Medium | ~150k 또는 PR 1개 완료 |
-| 재검증(같은 PR) | Sonnet Medium (high는 Opus High) | 새 스레드로 시작하고 이전 기록·diff 차이만 읽는다 |
-| 총괄·고난도 설계·심층 보안 | Opus Medium~High | ~200k |
+| 조회·상태·로그·문서 정리 | `light` | ~100k, 한 건 끝나면 종료 |
+| 병합 준비·단순 수정 | `edit` | ~100k |
+| 일반 구현·일반 검증 | `implementation`·`verify` | ~150k 또는 PR 1개 완료 |
+| 재검증(같은 PR) | `verify`(high는 `verify-deep`) | 새 스레드로 시작하고 이전 기록·diff 차이만 읽는다 |
+| 총괄·고난도 설계·심층 보안 | `operations`·`design`·`verify-deep`·`security` | ~200k |
 
 - 인계 = 작업 기록(`docs/tasks/`) 갱신 + 새 스레드. 압축에 의존해 한 스레드를 계속 늘리지 않는다.
 - 선택적 조회: 시작 시 [AGENTS.md](../../AGENTS.md) 표로 필요한 문서의 해당 장만 읽는다. `handover.md`(약 36KB)·`ROADMAP.md`(약 21KB)·`CI_CD.md`(약 22KB)는 통째로 읽지 않는다.
