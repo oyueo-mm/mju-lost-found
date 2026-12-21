@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 
 import { confirmReturnAction, rateReturnAction } from "@/app/(main)/chat/returnFeedbackActions";
 import { useI18n } from "@/lib/i18n/client";
@@ -9,7 +9,7 @@ import { RETURN_RATINGS, type ReturnFeedbackView, type ReturnRating } from "@/li
 const RATING_KEY = { good: "return.rating.good", okay: "return.rating.okay", bad: "return.rating.bad" } as const;
 
 const CHIP =
-  "inline-flex min-h-8 items-center rounded-full border border-success/40 bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
+  "inline-flex min-h-8 items-center rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 
 // R-5·N-7, inside the 반환 완료 card: the partner confirms the return once;
 // each side may pick one optional rating. Neither changes the completion.
@@ -19,7 +19,7 @@ const CHIP =
 // for analysis (unchecked by default); picking the chosen rating again
 // removes it, and the consent with it. 평가를 고르면 창이 닫히고 카드는 다시
 // 간결한 상태로 돌아간다.
-export function ReturnFeedback({ feedback }: { feedback: ReturnFeedbackView }) {
+export function ReturnFeedback({ feedback, leading }: { feedback: ReturnFeedbackView; leading?: ReactNode }) {
   const { t } = useI18n();
   const consentId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -58,25 +58,33 @@ export function ReturnFeedback({ feedback }: { feedback: ReturnFeedbackView }) {
 
   return (
     <>
-      {feedback.canConfirm && !confirmed ? (
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        {leading}
+        {feedback.canConfirm && !confirmed && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              run(() => confirmReturnAction(feedback.returnId), () => setConfirmed(true), setConfirmError);
+            }}
+            className={CHIP}
+          >
+            {t(feedback.role === "owner" ? "return.confirm.owner" : "return.confirm.finder")}
+          </button>
+        )}
+        {/* 평가를 마치면 버튼 모양을 없애고 완료 표시만 남긴다(눌러서 다시 고치거나 철회할 수 있다). */}
         <button
           type="button"
-          disabled={pending}
-          onClick={() => {
-            run(() => confirmReturnAction(feedback.returnId), () => setConfirmed(true), setConfirmError);
-          }}
-          className={CHIP}
+          onClick={openRating}
+          className={rating !== null ? "inline-flex min-h-8 items-center px-1.5 text-xs font-medium text-success underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary" : CHIP}
+          data-rating-open
         >
-          {t(feedback.role === "owner" ? "return.confirm.owner" : "return.confirm.finder")}
+          {rating !== null && <span aria-hidden="true">✓&nbsp;</span>}
+          {t("return.rating.open")}
         </button>
-      ) : (
-        confirmed && <span className="text-xs text-muted-foreground">{t(feedback.completedByMe ? "return.confirm.partnerDone" : "return.confirm.done")}</span>
-      )}
-      <button type="button" onClick={openRating} className={CHIP} data-rating-open>
-        {rating !== null && <span aria-hidden="true">✓&nbsp;</span>}
-        {t("return.rating.open")}
-      </button>
-      {confirmError && <span role="alert" className="text-xs text-destructive">{t("return.error")}</span>}
+      </div>
+      {confirmed && <p className="text-[11px] text-muted-foreground">{t(feedback.completedByMe ? "return.confirm.partnerDone" : "return.confirm.done")}</p>}
+      {confirmError && <p role="alert" className="text-xs text-destructive">{t("return.error")}</p>}
 
       <dialog
         ref={dialogRef}

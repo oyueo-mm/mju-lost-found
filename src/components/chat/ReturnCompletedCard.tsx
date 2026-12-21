@@ -13,25 +13,34 @@ import { ReturnFeedback } from "./ReturnFeedback";
 export function ReturnCompletedCard({
   time,
   thank,
+  thankSent = false,
   feedback = null,
 }: {
   time: string;
   // (kept for the caller; the 나중에 하기 memory is no longer needed)
   returnId?: number;
   thank: { postType: "lost" | "found"; postId: number; receiverName: string | null; postTitle: string; postImageUrl: string | null } | null;
+  // the viewer already sent a 감사 후기: the button gives way to a quiet mark
+  thankSent?: boolean;
   // R-5·N-7: the viewer's own confirmation / rating state (null: not a party)
   feedback?: ReturnFeedbackView | null;
 }) {
   const { t } = useI18n();
+  const thankPart = thank ? (
+    <ThankReviewDialog {...thank} triggerLabel={t("thanks.review.open")} triggerStyle="chip" />
+  ) : thankSent ? (
+    <span className="inline-flex min-h-8 items-center px-1.5 text-xs font-medium text-success">✓ {t("thanks.review.sentTitle")}</span>
+  ) : null;
 
+  // 배경·테두리 없이 가운데 정렬한 채팅 시스템 메시지: 문구, 시각, 그 아래 버튼
   return (
-    <div className="my-2 flex justify-center" data-return-completed>
-      <section role="status" className="flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 rounded-2xl border border-success/30 bg-success-muted px-3.5 py-2 text-center text-xs">
-        <p className="font-semibold text-success">
-          {t("chat.returned.title")} <span className="font-normal text-muted-foreground">{time}</span>
-        </p>
-        {thank && <ThankReviewDialog {...thank} triggerLabel={t("thanks.review.open")} triggerStyle="chip" />}
-        {feedback && <ReturnFeedback feedback={feedback} />}
+    <div className="my-3 flex justify-center px-2" data-return-completed>
+      <section role="status" className="flex max-w-full flex-col items-center gap-1.5 text-center">
+        <div className="flex flex-col items-center">
+          <p className="text-xs font-medium break-keep text-muted-foreground">{t("chat.returned.title")}</p>
+          <p className="text-[11px] text-muted-foreground/80">{time}</p>
+        </div>
+        {feedback ? <ReturnFeedback feedback={feedback} leading={thankPart} /> : thankPart && <div className="flex flex-wrap justify-center gap-1.5">{thankPart}</div>}
       </section>
     </div>
   );
