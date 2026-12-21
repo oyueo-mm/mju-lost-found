@@ -77,8 +77,11 @@ export async function resolvePr(repo, ghGetAsync, sha, message, { tries = PR_LOO
  * First-parent commits of a branch tip back to `since` (bounded), with the PR each one merged. A commit whose lookup
  * failed outright (LookupError) is held (left out of `commits`, listed in `held`) while it is younger than HOLD_MAX_MS;
  * after that it is kept with pr=null, which is a `no-pr` finding.
+ * @param {string} repo @param {(path: string) => Promise<any>} ghGetAsync @param {string} branch @param {string} since
+ * @param {{ now?: number, tries?: number, sleep?: (ms: number) => Promise<void> }} [options]
  */
-export async function loadBranch(repo, ghGetAsync, branch, since, { now = Date.now(), ...opts } = {}) {
+export async function loadBranch(repo, ghGetAsync, branch, since, options = {}) {
+  const { now = Date.now(), ...opts } = options;
   const out = [], held = [];
   let sha;
   try { sha = (await ghGetAsync(`repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch { return { commits: out, held, missing: true }; }
