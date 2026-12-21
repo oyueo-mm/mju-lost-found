@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { HOLD_SECONDS } from "./managed/permission-guard.mjs";
 
 const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const repoSettings = read(".claude/settings.json");
@@ -56,8 +57,8 @@ describe("managed settings", () => {
     expect(managed.hooks.PreToolUse[0].matcher).toBe("Bash|PowerShell");
   });
   // 2026-12-16 감사 기록: 판정(PreToolUse)·실행 결과(PostToolUse·PostToolUseFailure)·사람 확인 창(PermissionRequest)·
-  // auto 분류기 거부(PermissionDenied)를 같은 고정 가드가 기록한다. 가드는 PreToolUse 밖의 이벤트에는 아무것도 출력하지 않는다
-  // (PermissionRequest 훅의 출력은 확인 창에 대신 답할 수 있으므로, 기록만 하고 답하지 않는다: permissionGuard.test.ts).
+  // auto 분류기 거부(PermissionDenied)를 같은 고정 가드가 기록한다. 가드는 PreToolUse 밖의 이벤트에는 아무것도 출력하지 않는다.
+  // 예외 하나: 클라우드 설치본은 답이 없는 확인 창을 HOLD_SECONDS 뒤 거부로만 끝낸다(permissionGuard.test.ts).
   it("audit hooks run the same pinned guard for results, prompts and classifier denials", () => {
     expect(Object.keys(managed.hooks).sort()).toEqual(["PermissionDenied", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart"]);
     for (const ev of ["PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"]) {
@@ -66,6 +67,8 @@ describe("managed settings", () => {
     }
     expect(managed.hooks.PostToolUse[0].matcher).toBe("Bash|PowerShell");
     expect(managed.hooks.PermissionRequest[0].matcher).toBe("*");
+    // 자동 보류(PERMISSIONS.md 12장): 훅이 답하기 전에 시간 초과로 끝나면 다시 무한 대기가 된다
+    expect(managed.hooks.PermissionRequest[0].hooks[0].timeout).toBeGreaterThanOrEqual(HOLD_SECONDS + 30);
   });
   it("the Windows managed settings only register the pinned guard (no machine-wide rules that would reach other projects)", () => {
     // PC 전체에 적용되는 관리 설정에는 규칙·플래그를 두지 않는다. MJU 규칙은 저장소 .claude/settings.json(프로젝트 범위)에 있고,

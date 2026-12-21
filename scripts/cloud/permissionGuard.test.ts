@@ -1,10 +1,10 @@
 // 권한 가드(scripts/cloud/managed/permission-guard.mjs)의 판정표. 문자열이 아니라 실행될 동작으로 판정하는지 본다.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir, sessionBrief, _setRootsForTest, _setTempRootsForTest } from "./managed/permission-guard.mjs";
+import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, auditDir, holdSeconds, holdResponse, HOLD_SECONDS, isNewMigrationDir, sessionBrief, _setRootsForTest, _setTempRootsForTest } from "./managed/permission-guard.mjs";
 
 // 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
@@ -313,6 +313,21 @@ describe("permission guard: replaceable commands are denied with an alternative,
   it("keeps real approvals as ask", () => {
     for (const cmd of ["git push -u -f origin claude/x", "git push origin --delete claude/x", "echo x > .github/workflows/x.yml", "gh workflow run ci.yml"]) expect(d(cmd), cmd).toBe("ask");
   });
+  // 2026-12-21 실측: `cd .github/tools/… && cat > x.mjs <<'E'`가 가드 ask로 스레드를 멈췄다. Write 도구로는 확인 창이 없다.
+  it.each([
+    "cd .github/tools\ncat > new.mjs <<'E'\nexport {};\nE",
+    "cat > .github/tools/x/new.mjs <<'E'\nexport {};\nE",
+    "mkdir -p .github/tools/new-dir",
+    "cp package.json .github/tools/x.json",
+    "echo x >> AGENTS.md",
+  ])("denies shell writes the Write tool can do without a prompt: %s", (cmd) => {
+    const r = decide(cmd, ctx);
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toMatch(/대체: .*Write 도구/);
+  });
+  it("does not widen it: owner-confirmed and other protected paths stay ask, never allow", () => {
+    for (const cmd of ["cat > .github/workflows/x.yml <<'E'\non: push\nE", "cd .github && echo x > workflows/x.yml", "echo x > .GITHUB/Workflows/x.yml", "echo x > .claude/settings.json", "echo x > .npmrc", "echo x > .github/tools/.npmrc", "echo x > .husky/pre-commit", "chmod +x .github/tools/x.sh", "echo x > /etc/x"]) expect(d(cmd), cmd).toBe("ask");
+  });
   it("keeps the normal alternatives allowed", () => {
     for (const cmd of ["sed -n 16p src/a.ts", "sed 's/a/b/' src/a.ts", "cat > src/new.ts <<'EOF'\nexport {};\nEOF"]) expect(d(cmd), cmd).toBe("allow");
   });
@@ -573,6 +588,41 @@ describe("audit log", () => {
     expect(silent).toBe("");
     const recs = readFileSync(join(a, listAuditFiles(a)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     expect(recs.map((r) => `${r.ev}:${r.decision ?? ""}`)).toEqual(["PreToolUse:deny", "PermissionRequest:"]);
+  });
+});
+
+// PERMISSIONS.md 12장: 답이 없는 확인 창은 거부로 끝나고 스레드가 이어진다. 허용은 절대 내지 않는다.
+describe("unanswered prompts are held (denied), never allowed", () => {
+  const req = (tool: string, ev = "PermissionRequest") => ({ hook_event_name: ev, tool_name: tool, tool_input: { command: "git push -f origin claude/x" }, cwd: process.cwd() });
+  it("waits only in the cloud install; the PC copy and the working copy do not", () => {
+    expect(holdSeconds(["node", "g"], "/opt/mju")).toBe(HOLD_SECONDS);
+    for (const dir of ["C:/Program Files/ClaudeCode/mju", process.cwd(), ""]) expect(holdSeconds(["node", "g"], dir), dir).toBe(0);
+    expect(holdSeconds(["node", "g", "--hold-seconds", "2"], "")).toBe(2);
+    expect(holdSeconds(["node", "g", "--hold-seconds", "999"], "")).toBe(HOLD_SECONDS);
+  });
+  it("only answers permission prompts, and only with deny", () => {
+    for (const t of ["Bash", "Edit", "mcp__x__y"]) {
+      const r = holdResponse(req(t), 600);
+      expect(r?.hookSpecificOutput.decision.behavior, t).toBe("deny");
+      expect(r?.hookSpecificOutput.decision.message).toMatch(/10분.*우회하지 않는다.*user_action/);
+    }
+    for (const t of ["AskUserQuestion", "ExitPlanMode"]) expect(holdResponse(req(t), 600), t).toBeNull();
+    for (const ev of ["PreToolUse", "PostToolUse", "PermissionDenied", "SessionStart"]) expect(holdResponse(req("Bash", ev), 600), ev).toBeNull();
+    expect(holdResponse(req("Bash"), 0)).toBeNull();
+  });
+  it("the hook records the prompt at once and the hold after the wait", () => {
+    const a = mkdtempSync(join(tmpdir(), "mju-hold-"));
+    const out = execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs", "--hold-seconds", "1"], { input: JSON.stringify(req("Bash")), encoding: "utf8", env: { ...process.env, MJU_GUARD_AUDIT_DIR: a } });
+    expect(JSON.parse(out).hookSpecificOutput.decision.behavior).toBe("deny");
+    expect(readFileSync(join(a, listAuditFiles(a)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).ev)).toEqual(["PermissionRequest", "PermissionHold"]);
+  });
+  it("mju-run audit reads the system log even where it is not writable (session sandbox)", () => {
+    const sys = mkdtempSync(join(tmpdir(), "mju-sys-"));
+    vi.stubEnv("MJU_GUARD_AUDIT_DIR", "");
+    try {
+      if (process.platform !== "win32") expect(auditDir({ read: true, system: sys })).toBe(sys);
+      expect(auditDir({ read: true, system: join(sys, "none") })).toBe(auditDir());
+    } finally { vi.unstubAllEnvs(); }
   });
 });
 
