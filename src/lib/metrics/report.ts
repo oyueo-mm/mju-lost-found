@@ -18,6 +18,8 @@ import { ACTIVITY_RETENTION_DAYS, API_METRIC_RETENTION_DAYS } from "@/lib/retent
 import { PERIOD_PRESETS, type PeriodPreset } from "./exportOptions";
 import { kstDay } from "./record";
 import { EARLIEST_SELECTABLE_DAY } from "./daySelection";
+import { isSyntheticAllowed } from "./synthetic/guard";
+import { insideOneWindow } from "./synthetic/windows";
 import { DURATION_BUCKETS, PAGES_BUCKETS, type DurationBucket, type PagesBucket } from "./flow";
 import { DEVICE_KINDS, PAGE_KINDS, type DeviceKind, type PageKind } from "./visits";
 import { categoryReport, loadCategoryCounts, type CategoryReport } from "./categories";
@@ -80,6 +82,8 @@ export function coverageSinceDay(firstDay: string | null, from: string, until: s
 
 export function coverageOf(source: CollectionSource | null, from: string, until: string): Coverage {
   if (!source) return "full";
+  // Preview 가상 통계 live in fixed windows before the real collection began; there (and only there) they count as measured
+  if (until > from && insideOneWindow(from, until) && isSyntheticAllowed()) return "full";
   const since = COLLECTION_SINCE[source];
   const sinceDay = since.slice(0, 10);
   const midDay = !since.endsWith("T00:00");

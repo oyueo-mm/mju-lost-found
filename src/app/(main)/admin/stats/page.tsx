@@ -43,6 +43,9 @@ import { canViewAllAdminActivity } from "@/lib/admin/activityLog";
 import { AlertIcon, ChevronRightIcon } from "@/components/icons";
 import { OpsDashboardView } from "@/components/admin/dashboard/OpsDashboardView";
 import { loadOpsDashboard } from "@/lib/metrics/opsDashboard";
+import { PreviewSyntheticPanel } from "@/components/admin/PreviewSyntheticPanel";
+import { isSyntheticAllowed } from "@/lib/metrics/synthetic/apply";
+import { SYNTHETIC_SPECS, scenariosInRange } from "@/lib/metrics/synthetic/windows";
 
 // 운영 통계 (admin only). Read-only aggregates: no search text stored (only fixed vocabulary words are counted), no member
 // names -- 활성 회원 are counted from HMAC'd daily marks. The 운영 tab is an
@@ -122,6 +125,8 @@ export default async function AdminStatsPage({
   );
 
   const notice = testDataNotice();
+  const syntheticOn = isSyntheticAllowed();
+  const syntheticInRange = syntheticOn ? scenariosInRange(period.range.from, addDays(period.range.until, -1)) : [];
   const header = (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -144,6 +149,13 @@ export default async function AdminStatsPage({
           <span>{notice}</span>
         </p>
       )}
+      {syntheticOn && syntheticInRange.length > 0 && (
+        <p role="note" className="flex gap-2 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-foreground">
+          <AlertIcon className="mt-0.5 size-4 shrink-0" />
+          <span>이 기간에는 Preview 가상 통계({syntheticInRange.map((s) => SYNTHETIC_SPECS[s].label).join("·")})가 들어 있습니다. 실제 이용 수치가 아닙니다.</span>
+        </p>
+      )}
+      {syntheticOn && admin.isAdmin && <PreviewSyntheticPanel />}
       <nav className="flex flex-wrap gap-1 border-b border-border" aria-label="통계 종류">
         {tabAccess.ops && (
           <Link href={`/admin/stats?${periodQuery}`} aria-current={tab === "ops" ? "page" : undefined} className={tabClass(tab === "ops")}>
