@@ -2,7 +2,6 @@ import { ScrollReveal } from "@/components/ui/ScrollReveal";
 import { Hero } from "./landing/Hero";
 import { QuickActions } from "./QuickActions";
 import { CategoryShortcuts } from "./CategoryShortcuts";
-import { LandingStats } from "./landing/LandingStats";
 import { FeatureGrid } from "./landing/FeatureGrid";
 import { AiSearchShowcase } from "./landing/AiSearchShowcase";
 import { ImageSearchShowcase } from "./landing/ImageSearchShowcase";
@@ -33,12 +32,10 @@ export function LandingHero() {
         <CategoryShortcuts />
       </div>
 
-      {/* the real newest posts, the same rows a signed-in member sees; the
-          registration counts follow them (모바일 홈 밀도 개선: posts before
-          numbers) */}
+      {/* the real newest posts, the same rows a signed-in member sees
+          (등록 건수 영역은 없앴다) */}
       <div className="flex flex-col gap-10 pt-8 pb-4">
         <RecentPostsSections />
-        <LandingStats />
       </div>
 
       <ScrollReveal replay>

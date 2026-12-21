@@ -348,6 +348,10 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  /* 모바일 줄바꿈: 한국어는 단어(어절) 중간에서 끊지 않고 띄어쓰기에서만 줄을 바꾼다.
+     너무 긴 낱말(URL 등)만 넘치지 않게 끊는다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* Dark mode native form control 진단 Phase: :root의 color-scheme(위) 만으로

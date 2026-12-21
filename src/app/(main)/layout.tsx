@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
+import { HomeOnly } from "@/components/layout/HomeOnly";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { DraftJanitor } from "@/components/post/DraftJanitor";
 import { ActivityBeacon } from "@/components/layout/ActivityBeacon";
@@ -149,10 +150,13 @@ export default async function MainLayout({ children }: { children: React.ReactNo
           유지한다 -- 그쪽은 원래도 Footer가 뷰포트 맨 아래에 정확히
           붙고 있었고, 거기에까지 이 최소 높이를 적용하면 멀쩡하던
           Footer를 굳이 첫 화면 밖으로 밀어내게 된다. */}
-      <main className="mx-auto w-full max-w-4xl wide-board:max-w-6xl min-h-[calc(100dvh-var(--header-height))] flex-1 px-4 py-6 md:min-h-0 md:px-6 md:py-10">
+      <main className="mx-auto w-full max-w-4xl wide-board:max-w-6xl min-h-[calc(100dvh-var(--header-height))] flex-1 px-4 pt-6 pb-24 md:min-h-0 md:px-6 md:pt-10 md:pb-10">
         {children}
       </main>
-      <Footer />
+      {/* Footer는 홈에서만 보인다. 다른 화면은 아래 하단 탭바 여백을 main이 가진다. */}
+      <HomeOnly>
+        <Footer />
+      </HomeOnly>
       <BottomNav unreadChatCount={unreadChat} isAdmin={hasAnyAdminPermission(user)} />
     </div>
   );

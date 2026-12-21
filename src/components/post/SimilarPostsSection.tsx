@@ -14,6 +14,9 @@ import { postTypeLabelKey } from "@/lib/i18n/labels";
 // AI 랭킹 기능이 이미 쓰는 교차 게시판 관례 그대로.
 const OPPOSITE_TYPE: Record<PostType, PostType> = { lost: "found", found: "lost" };
 
+// 추천 영역 간소화: 설명 문구 없이 제목과 가장 비슷한 몇 건만 보인다.
+const MAX_SHOWN = 3;
+
 type SimilarPostsSectionProps = {
   sourceType: PostType;
   recommendations: PostDTO[];
@@ -52,7 +55,7 @@ export function SimilarPostsSection({
   const [hidden, setHidden] = useState<number[]>([]);
   const [feedbackError, setFeedbackError] = useState(false);
   const [feedbackPending, startFeedback] = useTransition();
-  const shown = recommendations.filter((post) => !hidden.includes(post.id));
+  const shown = recommendations.filter((post) => !hidden.includes(post.id)).slice(0, MAX_SHOWN);
   const notIt = (candidateId: number) =>
     startFeedback(async () => {
       setFeedbackError(false);
@@ -70,11 +73,8 @@ export function SimilarPostsSection({
   const boardLabel = t(postTypeLabelKey(targetType));
 
   return (
-    <section className="flex flex-col gap-2 border-t border-border pt-6">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold text-foreground">{t("recommend.title")}</h2>
-        <p className="text-xs break-keep [overflow-wrap:anywhere] text-muted-foreground">{t("recommend.description", { board: boardLabel })}</p>
-      </div>
+    <section className="flex flex-col gap-2" data-recommendations>
+      <h2 className="text-base font-semibold text-foreground">{t("recommend.title")}</h2>
 
       {loadFailed ? (
         <p className="text-sm text-destructive">{t("recommend.error")}</p>
@@ -117,7 +117,6 @@ export function SimilarPostsSection({
           )}
         </div>
       )}
-      {feedbackSourceId !== undefined && shown.length > 0 && <p className="text-xs text-muted-foreground">{t("recommend.notItHint")}</p>}
       {feedbackError && <p role="alert" className="text-xs text-destructive">{t("recommend.notItFailed")}</p>}
     </section>
   );

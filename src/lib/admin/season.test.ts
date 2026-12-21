@@ -17,7 +17,12 @@ describe("N-5 operatingSeason", () => {
   });
 
   it("shows nothing between seasons", () => {
-    for (const day of ["2026-12-25", "2027-01-20", "2027-05-15", "2027-07-20", "2026-11-15"]) expect(operatingSeason(kst(day))).toBeNull();
+    for (const day of ["2027-03-20", "2027-05-15", "2026-11-15", "2026-09-20"]) expect(operatingSeason(kst(day))).toBeNull();
+  });
+
+  it("방학(해를 넘기는 겨울방학 포함)에는 신학기 준비 점검표를 보인다", () => {
+    for (const day of ["2026-12-25", "2027-01-20", "2027-02-14"]) expect(operatingSeason(kst(day))?.key).toBe("winter-break");
+    expect(operatingSeason(kst("2027-07-20"))?.kind).toBe("break");
   });
 
   it("never sets a disposal rule: the end-of-term step points to the long-term list and the agency's own guidance", () => {
@@ -31,7 +36,7 @@ describe("N-5 operatingSeason", () => {
     const season = operatingSeason(kst("2027-03-02"))!;
     const itemsOnly = visibleChecklist(season, (keys) => keys.some((k) => (ITEM_PERMISSION_KEYS as readonly string[]).includes(k)));
     expect(itemsOnly.map((c) => c.href)).toEqual(["/items"]);
-    expect(visibleChecklist(season, () => true)).toHaveLength(4);
+    expect(visibleChecklist(season, () => true)).toHaveLength(5);
     expect(visibleChecklist(season, () => false)).toEqual([]);
   });
 });
