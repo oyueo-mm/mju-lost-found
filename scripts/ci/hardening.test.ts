@@ -2,11 +2,12 @@
 // integrity watch. No network, no GitHub.
 import { describe, expect, it } from "vitest";
 import {
-  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, frozenState, integrityFindings,
-  ownerApprovedRun, rulesProblems, withOwnerApproval,
+  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings,
+  ownerApprovedRun, recheckableFreeze, rulesProblems, withOwnerApproval,
 } from "./hardening.mjs";
+import { freezeDisproved } from "./merge-executor.mjs";
 import { parseInputs, releaseProblems } from "./owner-approval.mjs";
-import { seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
+import { HOLD_MAX_MS, loadBranch, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
 
 const BOT = "mju-automerge[bot]";
 const H = "a".repeat(40), H2 = "b".repeat(40);
@@ -130,5 +131,137 @@ describe("integrity watch", () => {
     const seen = seenFindings(issues);
     expect(seen.has("vercel:def:no-pr")).toBe(true);
     expect(seen.has("vercel:abc:no-pr")).toBe(false);
+  });
+});
+
+describe("integrity watch PR lookup (2026-12-21 false no-pr freeze, issue #147)", () => {
+  const R = "o/r", S = "c".repeat(40), noSleep = async () => {};
+  const merged = { number: 145, merged_at: "2026-12-21T10:06:13Z", merge_commit_sha: S, merged_by: { login: BOT } };
+  const api = (plan: Record<string, (() => unknown)[]>) => {
+    const calls: string[] = [];
+    const get = async (path: string) => {
+      calls.push(path);
+      const q = plan[path];
+      const f = q && (q.length > 1 ? q.shift()! : q[0]);
+      if (!f) throw new Error(`unexpected ${path}`);
+      return f();
+    };
+    return { get, calls };
+  };
+  const fail = () => { throw new Error("HTTP 502"); };
+
+  it("retries a failed or empty commits/{sha}/pulls before deciding", async () => {
+    const { get } = api({ [`repos/${R}/commits/${S}/pulls`]: [fail, () => [], () => [merged]], [`repos/${R}/pulls/145`]: [() => merged] });
+    expect(await resolvePr(R, get, S, "x", { sleep: noSleep })).toEqual({ number: 145, merge_commit_sha: S, merged_by: BOT });
+  });
+
+  it("falls back to the merge message, but only when that PR's own merge commit is this sha", async () => {
+    const ok = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []], [`repos/${R}/pulls/145`]: [() => merged] });
+    expect((await resolvePr(R, ok.get, S, "Merge pull request #145 from claude/x", { sleep: noSleep }))?.number).toBe(145);
+    const other = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []], [`repos/${R}/pulls/145`]: [() => ({ ...merged, merge_commit_sha: "d".repeat(40) })] });
+    expect(await resolvePr(R, other.get, S, "Merge pull request #145 from claude/x", { sleep: noSleep })).toBeNull();
+    const open = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []], [`repos/${R}/pulls/145`]: [() => ({ ...merged, merged_at: null })] });
+    expect(await resolvePr(R, open.get, S, "Merge pull request #145 from claude/x", { sleep: noSleep })).toBeNull();
+  });
+
+  it("a direct push (no PR anywhere) is still null, so the no-pr finding stands", async () => {
+    const { get, calls } = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []] });
+    expect(await resolvePr(R, get, S, "fix: direct push", { sleep: noSleep })).toBeNull();
+    expect(calls.filter((c) => c.endsWith("/pulls")).length).toBe(3);
+  });
+
+  it("a made-up or issue number in a direct push's message (404) is no PR, not a hold (verify 2026-12-21 blocker 1)", async () => {
+    const notFound = () => { throw new Error("gh: Not Found (HTTP 404)"); };
+    for (const n of ["9999999", "147"]) {
+      const { get } = api({ [`repos/${R}/commits/${S}/pulls`]: [() => []], [`repos/${R}/pulls/${n}`]: [notFound] });
+      expect(await resolvePr(R, get, S, `Merge pull request #${n} from x`, { sleep: noSleep })).toBeNull();
+    }
+    // a fallback failure after a primary failure still decides nothing more than the primary: the primary answered once
+    const mixed = api({ [`repos/${R}/commits/${S}/pulls`]: [fail, () => []], [`repos/${R}/pulls/9`]: [fail] });
+    expect(await resolvePr(R, mixed.get, S, "Merge pull request #9 from x", { sleep: noSleep })).toBeNull();
+  });
+
+  it("loadBranch holds a commit whose lookup failed outright only while it is young, then it is a no-pr finding", async () => {
+    const T = Date.parse("2026-12-21T12:00:00Z");
+    const tip = { object: { sha: S } }, c = { sha: S, parents: [], commit: { message: "fix: x", committer: { date: "2026-12-21T11:00:00Z" } } };
+    const mk = () => api({ [`repos/${R}/git/ref/heads/vercel`]: [() => tip], [`repos/${R}/commits/${S}`]: [() => c], [`repos/${R}/commits/${S}/pulls`]: [fail] });
+    const young = await loadBranch(R, mk().get, "vercel", "2026-12-01T00:00:00Z", { now: T, sleep: noSleep });
+    expect(young.held).toEqual([S]);
+    expect(young.commits).toEqual([]);
+    const old = await loadBranch(R, mk().get, "vercel", "2026-12-01T00:00:00Z", { now: T + HOLD_MAX_MS, sleep: noSleep });
+    expect(old.held).toEqual([]);
+    expect(integrityFindings("vercel", old.commits, { botLogin: BOT, since: null })).toEqual([`vercel:${S.slice(0, 12)}:no-pr`]);
+  });
+
+  it("freezeUnchanged: only the exact freeze this run disproved may stand at merge time (verify 2026-12-21 blocker 3)", () => {
+    const f = { at: "2026-12-21T10:59:24Z", key: "vercel:abc:no-pr" };
+    expect(freezeUnchanged({ frozen: false }, null)).toBe(true);
+    expect(freezeUnchanged({ frozen: true, freeze: f }, null)).toBe(false);
+    expect(freezeUnchanged({ frozen: true, freeze: { ...f } }, f)).toBe(true);
+    expect(freezeUnchanged({ frozen: true, freeze: { at: "2026-12-21T11:00:00Z", key: "vercel:def:merged-by-x#9" } }, f)).toBe(false);
+    expect(freezeUnchanged({ frozen: true, freeze: { key: "unreadable:x" } }, f)).toBe(false);
+  });
+
+  it("clearRequestedSince: one owner clear request per freeze", () => {
+    const runs = [{ display_title: "소유자 승인 clear #147@", created_at: "2026-12-21T10:59:26Z" }];
+    expect(clearRequestedSince(runs, 147, "2026-12-21T10:59:24Z")).toBe(true);
+    expect(clearRequestedSince(runs, 147, "2026-12-21T13:00:00Z")).toBe(false);
+    expect(clearRequestedSince(runs, 14, "2026-12-21T10:00:00Z")).toBe(false);
+  });
+
+  it("read errors are a LookupError, never a finding", async () => {
+    const { get } = api({ [`repos/${R}/commits/${S}/pulls`]: [fail] });
+    await expect(resolvePr(R, get, S, "fix: direct push", { sleep: noSleep })).rejects.toBeInstanceOf(LookupError);
+  });
+
+  const watch = (body: string, at = "2026-12-21T10:59:24Z", login = WATCH_BOT) => ({ body, user: { login }, created_at: at });
+  const freezeBody = (...f: string[]) => [`MJU-INTEGRITY freeze key=${f[0]}`, "", "...", "", ...f.map((x) => `- finding: ${x}`)].join("\n");
+  const issue = (first: ReturnType<typeof watch>, comments: ReturnType<typeof watch>[] = []) => [{ number: 147, ...first, comments }];
+
+  it("recheckableFreeze: only the watch's own lookup findings since the last clear", () => {
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`, "production:rules-unreadable"))), BOT, WATCH_BOT))
+      .toEqual({ issue: 147, findings: [`vercel:${S.slice(0, 12)}:no-pr`, "production:rules-unreadable"] });
+    // a real bypass or rules change in the same record keeps the whole freeze for the owner
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`, `vercel:${S.slice(0, 12)}:merged-by-oyueo-mm#9`))), BOT, WATCH_BOT)).toBeNull();
+    expect(recheckableFreeze(issue(watch(freezeBody("vercel:verify-not-required"))), BOT, WATCH_BOT)).toBeNull();
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:not-merge-commit#9`))), BOT, WATCH_BOT)).toBeNull();
+    // a freeze posted by anyone else (a person, a session) is never lifted automatically
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`), undefined, "oyueo-mm")), BOT, WATCH_BOT)).toBeNull();
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`)), [watch("MJU-INTEGRITY freeze key=manual", "2026-12-21T11:00:00Z", "oyueo-mm")]), BOT, WATCH_BOT)).toBeNull();
+    // not frozen (cleared by the App after the freeze)
+    expect(recheckableFreeze(issue(watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`)), [watch("MJU-INTEGRITY clear run=1", "2026-12-21T12:22:05Z", BOT)]), BOT, WATCH_BOT)).toBeNull();
+    // only records after the last clear count: an older owner-cleared record does not block a new lookup freeze
+    const later = issue(watch(freezeBody("vercel:verify-not-required"), "2026-12-20T00:00:00Z"), [watch("MJU-INTEGRITY clear run=1", "2026-12-20T01:00:00Z", BOT), watch(freezeBody(`vercel:${S.slice(0, 12)}:no-pr`))]);
+    expect(recheckableFreeze(later, BOT, WATCH_BOT)?.findings).toEqual([`vercel:${S.slice(0, 12)}:no-pr`]);
+  });
+
+  const opts = { botLogin: BOT, appId: "7", resolve: (r: string, g: (p: string) => Promise<unknown>, s: string, m: string) => resolvePr(r, g, s, m, { sleep: noSleep }) };
+  const goodRules = [
+    { type: "pull_request" }, { type: "non_fast_forward" }, { type: "deletion" },
+    { type: "required_status_checks", parameters: { required_status_checks: [{ context: "verify" }, { context: "merge-guard", integration_id: 7 }] } },
+  ];
+  const commit = { sha: S, parents: [{}, {}], commit: { message: "Merge pull request #145 from claude/x" } };
+
+  it("freezeDisproved: a no-pr commit that now resolves to an App merge, and rules that now read clean", async () => {
+    const { get } = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [() => commit], [`repos/${R}/commits/${S}/pulls`]: [() => [merged]], [`repos/${R}/pulls/145`]: [() => merged], [`repos/${R}/rules/branches/production`]: [() => goodRules] });
+    expect(await freezeDisproved(R, get, { issue: 147, findings: [`vercel:${S.slice(0, 12)}:no-pr`, "production:rules-unreadable"] }, opts)).toBe(true);
+  });
+
+  it("freezeDisproved stays false for a real direct push, another merger, bad rules or any read error", async () => {
+    const f = { issue: 147, findings: [`vercel:${S.slice(0, 12)}:no-pr`] };
+    const direct = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [() => ({ ...commit, commit: { message: "fix: direct" } })], [`repos/${R}/commits/${S}/pulls`]: [() => []] });
+    expect(await freezeDisproved(R, direct.get, f, opts)).toBe(false);
+    const admin = { ...merged, merged_by: { login: "oyueo-mm" } };
+    const other = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [() => commit], [`repos/${R}/commits/${S}/pulls`]: [() => [admin]], [`repos/${R}/pulls/145`]: [() => admin] });
+    expect(await freezeDisproved(R, other.get, f, opts)).toBe(false);
+    const rules = api({ [`repos/${R}/rules/branches/vercel`]: [() => goodRules.slice(1)] });
+    expect(await freezeDisproved(R, rules.get, { issue: 147, findings: ["vercel:rules-unreadable"] }, opts)).toBe(false);
+    const down = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [fail] });
+    expect(await freezeDisproved(R, down.get, f, opts)).toBe(false);
+    const lookupDown = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [() => commit], [`repos/${R}/commits/${S}/pulls`]: [fail], [`repos/${R}/pulls/145`]: [fail] });
+    expect(await freezeDisproved(R, lookupDown.get, f, opts)).toBe(false);
+    const wrongSha = api({ [`repos/${R}/commits/${S.slice(0, 12)}`]: [() => ({ ...commit, sha: "e".repeat(40) })] });
+    expect(await freezeDisproved(R, wrongSha.get, f, opts)).toBe(false);
+    expect(await freezeDisproved(R, direct.get, f, { ...opts, appId: "" })).toBe(false);
   });
 });

@@ -112,6 +112,49 @@ export function integrityFindings(branch, commits, { botLogin, since }) {
   return out;
 }
 
+/** Findings a later read can disprove: a merge whose PR GitHub did not return, or rules it did not return. */
+export const RECHECKABLE_FINDING = /^(vercel|production):(?:([0-9a-f]{12}):no-pr|rules-unreadable)$/;
+
+/**
+ * Pure. The current freeze, when every record of it is the integrity watch's own and every finding in it is a lookup
+ * kind (RECHECKABLE_FINDING), so that a fresh read can show it was a false alarm (2026-12-21, issue #147: a transient
+ * commits/{sha}/pulls answer froze all merging until the owner approved). Null otherwise: a freeze anyone else posted,
+ * a merge by another identity, a merge that is not a PR's merge commit, or any rules problem stays for the owner.
+ * @returns {{ issue: number, findings: string[] } | null}
+ */
+export function recheckableFreeze(issues, botLogin, watchBot) {
+  const st = frozenState(issues, botLogin);
+  if (!st.frozen) return null;
+  const since = st.clear?.at ?? "";
+  const findings = [];
+  for (const is of issues ?? []) {
+    for (const c of [{ body: is.body, user: is.user, created_at: is.created_at }, ...(is.comments ?? [])]) {
+      const body = String(c?.body ?? "");
+      if (!INTEGRITY_FREEZE.test(body) || String(c?.created_at ?? "") <= since) continue;
+      if (c?.user?.login !== watchBot) return null;
+      const lines = [...body.matchAll(/^- finding: (\S+)$/gm)].map((m) => m[1]);
+      if (!lines.length || !lines.every((f) => RECHECKABLE_FINDING.test(f))) return null;
+      findings.push(...lines);
+    }
+  }
+  return findings.length ? { issue: st.freeze.issue, findings: [...new Set(findings)] } : null;
+}
+
+/**
+ * Pure. Merging may go on: the freeze read right before the merge is none, or exactly the freeze this run disproved
+ * (same record time and key). A freeze posted since (a real alert, or a new lookup alert) stops this run.
+ */
+export function freezeUnchanged(now, disproved) {
+  if (!now?.frozen) return true;
+  return Boolean(disproved && now.freeze?.at === disproved.at && now.freeze?.key === disproved.key);
+}
+
+/** Pure. A clear request for this alert issue was made at or after the freeze (one request per freeze). */
+export function clearRequestedSince(runs, issue, at) {
+  const name = approvalRunName("clear", issue, "");
+  return (runs ?? []).some((r) => String(r?.display_title ?? r?.name ?? "").includes(name) && String(r?.created_at ?? "") >= String(at ?? ""));
+}
+
 /** Pure. A short run name the dedupe can find again: "소유자 승인 merge #12@abcdef1". */
 export const approvalRunName = (kind, n, sha) => `소유자 승인 ${kind} #${n}@${String(sha).slice(0, 7)}`;
 /**

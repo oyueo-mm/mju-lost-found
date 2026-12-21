@@ -92,6 +92,9 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     out([...c.lines, `production 병합 ${String(merged).slice(0, 12)}`]);
   } else {
     write.postAppComment(repo, inp.pr, `MJU-INTEGRITY clear run=${run}\n\n소유자가 무결성 경보를 확인하고 동결을 해제했습니다.`);
-    out([...c.lines, "동결 해제 기록 게시"]);
+    // 2026-12-21: without this the executor stayed idle after a clear until some later CI event woke it
+    let started = "실행기 시작";
+    try { write.dispatchExecutor(repo); } catch (e) { started = `실행기 시작 실패(다음 CI 이벤트에서 시작): ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`; }
+    out([...c.lines, `동결 해제 기록 게시, ${started}`]);
   }
 }
