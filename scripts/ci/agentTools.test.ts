@@ -1,7 +1,7 @@
 // Agent status tools ported from YachtLab (docs/operations/TOKEN-EFFICIENCY.md, DELIVERY-POLICY.md).
 // Pure functions only: no network, no gh.
 import { describe, expect, it } from "vitest";
-import { classifyRisk } from "./pr-risk.mjs";
+import { classifyRisk, levelOf } from "./pr-risk.mjs";
 import { formatVerification, parseVerification, findVerification, pickInheritable, samePrChange } from "./verification.mjs";
 import { evaluate } from "./merge-readiness.mjs";
 import { planQueue, primaryCause } from "./merge-queue.mjs";
@@ -14,6 +14,23 @@ import { summarizeTranscript } from "../context/token-usage.mjs";
 const SHA = "a".repeat(40);
 const SHA2 = "b".repeat(40);
 const file = (filename: string, patch = "+x", status = "modified") => ({ filename, patch, status });
+
+describe("pr-risk advisory level L0~L4 (RISK-TIERS.md)", () => {
+  const lv = (files: ReturnType<typeof file>[]) => levelOf(files, classifyRisk(files));
+  it("maps diffs to levels and never below the gate class", () => {
+    expect(lv([file("docs/ROADMAP.md")])).toBe("L0");
+    expect(lv([file("src/app/globals.css", "+.a{padding:4px}")])).toBe("L1");
+    expect(lv([file("src/components/Card.tsx", "+<div className=\"p-2\" />")])).toBe("L2");
+    expect(lv([file("src/lib/thanks/collect.ts", "+const a = 1")])).toBe("L3");
+    expect(lv([file("src/lib/auth/auth.ts")])).toBe("L3");
+    expect(lv([file("scripts/ci/merge-guard.mjs")])).toBe("L4");
+    expect(lv([file("AGENTS.md")])).toBe("L4");
+    expect(lv([])).toBe("L4");
+  });
+  it("a mixed diff takes the highest level", () => {
+    expect(lv([file("docs/ROADMAP.md"), file("prisma/schema.prisma")])).toBe("L4");
+  });
+});
 
 describe("pr-risk (MJU paths)", () => {
   it("docs only are low; a test change gets an independent (medium) verification, a comment-only test change stays low", () => {
