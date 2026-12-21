@@ -7,7 +7,7 @@ const db = {
   foundPost: { findUnique: vi.fn(), update: vi.fn() },
   user: { findUnique: vi.fn() },
   postStatusChange: { create: vi.fn() },
-  postReturn: { create: vi.fn() },
+  postReturn: { create: vi.fn(), count: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
 };
@@ -25,6 +25,7 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([{ status: "찾는 중" }]);
   db.user.findUnique.mockResolvedValue({ withdrawnAt: null });
   db.postReturn.create.mockResolvedValue({ id: 31 });
+  db.postReturn.count.mockResolvedValue(0);
 });
 
 describe("반환 역할", () => {
@@ -36,7 +37,9 @@ describe("반환 역할", () => {
     const s = { postType: "lost" as const, postId: 5, authorId: 10, completed: false, partnerId: 20 };
     expect(canCompleteFromChat(s, 10)).toBe(true);
     expect(canCompleteFromChat({ ...s, partnerId: 10 }, 20)).toBe(false);
-    expect(canCompleteFromChat({ ...s, completed: true }, 10)).toBe(false);
+    expect(canCompleteFromChat({ ...s, completed: true }, 10, true)).toBe(false);
+    // 글 화면에서 완료로 바꿨고 반환 기록이 없으면 기록만 남길 수 있다
+    expect(canCompleteFromChat({ ...s, completed: true }, 10, false)).toBe(true);
     expect(canCompleteFromChat(null, 10)).toBe(false);
   });
 });
@@ -70,10 +73,19 @@ describe("completeFromChat", () => {
 
   it("an already-done post (re-read under the lock) and a withdrawn partner are refused", async () => {
     db.$queryRaw.mockResolvedValueOnce([{ status: "찾음" }]);
+    db.postReturn.count.mockResolvedValueOnce(1);
     expect(await completeFromChat(author, 2)).toEqual({ kind: "already_completed" });
     db.user.findUnique.mockResolvedValueOnce({ withdrawnAt: new Date() });
     expect(await completeFromChat(author, 2)).toEqual({ kind: "forbidden", reason: "partner_unavailable" });
     expect(db.postReturn.create).not.toHaveBeenCalled();
+  });
+
+  it("a post already done on the post page (no return yet): only the return is recorded, the status stays", async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ status: "찾음" }]);
+    expect(await completeFromChat(author, 2)).toMatchObject({ kind: "ok", returnId: 31, ownerUserId: 10, finderUserId: 20 });
+    expect(db.lostPost.update).not.toHaveBeenCalled();
+    expect(db.postStatusChange.create).not.toHaveBeenCalled();
+    expect(db.postReturn.create.mock.calls[0][0].data).toMatchObject({ chatRoomId: 2, completedByUserId: 10 });
   });
 
   it("losing the race on the one-active-return index reads as already completed", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deltaOf, deltaText, previousPeriod, rateOf, rateText } from "./dashboardMeasure";
+import { deltaOf, deltaText, findSpike, previousPeriod, rateOf, rateText } from "./dashboardMeasure";
 
 describe("rates keep 0건, 미측정 and 표본 부족 apart", () => {
   it("never turns a missing count into 0%", () => {
@@ -42,5 +42,21 @@ describe("period comparison", () => {
   it("compares with the period of the same length right before", () => {
     expect(previousPeriod("2026-11-16", "2026-12-16")).toEqual({ from: "2026-10-17", until: "2026-11-16", days: 30 });
     expect(previousPeriod("2026-12-15", "2026-12-16")).toEqual({ from: "2026-12-14", until: "2026-12-15", days: 1 });
+  });
+});
+
+describe("findSpike", () => {
+  const base = [40, 42, 38, 45, 41, 39, 44];
+  it("finds one bucket far above the usual", () => {
+    const s = [...base.slice(0, 3), 260, ...base.slice(3)];
+    expect(findSpike(s)).toMatchObject({ index: 3, value: 260 });
+    expect(findSpike(s)!.ratio).toBeGreaterThan(5);
+  });
+  it("ignores ordinary swings, small numbers, too few buckets and unmeasured buckets", () => {
+    expect(findSpike([40, 42, 38, 90, 41, 39])).toBeNull(); // about 2x
+    expect(findSpike([1, 2, 1, 12, 2, 1, 2])).toBeNull(); // big ratio, tiny numbers
+    expect(findSpike([40, 300, 41])).toBeNull(); // not enough buckets to know "usual"
+    expect(findSpike([null, null, null, 300, 40, 41])).toBeNull(); // unmeasured is not zero
+    expect(findSpike([40, 42, null, 38, 45, 41, 300])?.index).toBe(6);
   });
 });

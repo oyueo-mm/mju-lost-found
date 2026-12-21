@@ -26,7 +26,9 @@ export type CurrentVersion = {
   gitSha: string | null;
   // how it is known: Production's own answer, the Vercel API, the
   // deployment serving this page, or the last time the recorder saw it
-  basis: "live" | "api" | "self" | "record" | "unknown";
+  // "branch": only an estimate from the newest commit of the release
+  // branch (nothing could confirm the deployment itself)
+  basis: "live" | "api" | "self" | "record" | "branch" | "unknown";
   checkedAt: string | null;
 };
 
@@ -153,7 +155,19 @@ export function releasesOf(deployments: Deployment[], graph: Graph, compares: Ma
   });
 }
 
-export function currentProduction(deployments: Deployment[], live: LiveVersion, apiProductionId: string | null): CurrentVersion {
+const fromBranch = (sha: string | null | undefined, at: string | null | undefined, deployments: Deployment[], target: Deployment["target"]): CurrentVersion | null => {
+  if (!sha) return null;
+  // a recorded deployment of that commit makes the estimate concrete
+  const d = deployments.filter((x) => x.target === target && x.gitSha === sha && x.state === "READY").sort((a, b) => timeOf(b).localeCompare(timeOf(a)))[0] ?? null;
+  return { id: d?.id ?? null, deployment: d, gitSha: sha, basis: "branch", checkedAt: at ?? null };
+};
+
+export function currentProduction(
+  deployments: Deployment[],
+  live: LiveVersion,
+  apiProductionId: string | null,
+  branchHead?: { sha: string; fetchedAt: string } | null,
+): CurrentVersion {
   const find = (id: string | null) => deployments.find((d) => d.id === id) ?? null;
   if (live.ok) {
     const d = find(live.deploymentId);
@@ -165,13 +179,18 @@ export function currentProduction(deployments: Deployment[], live: LiveVersion, 
   }
   const seen = deployments.filter((d) => d.target === "production" && d.currentAt).sort((a, b) => b.currentAt!.localeCompare(a.currentAt!))[0];
   if (seen) return { id: seen.id, deployment: seen, gitSha: seen.gitSha, basis: "record", checkedAt: seen.currentAt };
-  return { id: null, deployment: null, gitSha: null, basis: "unknown", checkedAt: null };
+  return fromBranch(branchHead?.sha, branchHead?.fetchedAt, deployments, "production") ?? { id: null, deployment: null, gitSha: null, basis: "unknown", checkedAt: null };
 }
 
 // The fixed Preview URL's deployment: the API's alias, the deployment
 // rendering this page when it was opened through that URL, or the last
 // time the recorder saw it.
-export function currentPreview(deployments: Deployment[], apiAliasId: string | null, self: { id: string; viaAlias: boolean } | null): CurrentVersion {
+export function currentPreview(
+  deployments: Deployment[],
+  apiAliasId: string | null,
+  self: { id: string; viaAlias: boolean } | null,
+  branchHead?: { sha: string; fetchedAt: string } | null,
+): CurrentVersion {
   const find = (id: string | null) => deployments.find((d) => d.id === id) ?? null;
   if (apiAliasId) {
     const d = find(apiAliasId);
@@ -183,7 +202,7 @@ export function currentPreview(deployments: Deployment[], apiAliasId: string | n
   }
   const seen = deployments.filter((d) => d.target === "preview" && d.currentAt).sort((a, b) => b.currentAt!.localeCompare(a.currentAt!))[0];
   if (seen) return { id: seen.id, deployment: seen, gitSha: seen.gitSha, basis: "record", checkedAt: seen.currentAt };
-  return { id: null, deployment: null, gitSha: null, basis: "unknown", checkedAt: null };
+  return fromBranch(branchHead?.sha, branchHead?.fetchedAt, deployments, "preview") ?? { id: null, deployment: null, gitSha: null, basis: "unknown", checkedAt: null };
 }
 
 // Where a commit went: the first release and the first Preview deployment

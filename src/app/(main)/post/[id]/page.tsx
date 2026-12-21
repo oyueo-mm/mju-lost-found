@@ -35,6 +35,7 @@ import { LinkButton } from "@/components/ui/Button";
 import { ChevronRightIcon, ImageOffIcon, EyeIcon } from "@/components/icons";
 import { ExpandableDescription } from "@/components/post/ExpandableDescription";
 import { EverytimeOriginalLink } from "@/components/post/EverytimeOriginalLink";
+import { shareArrivalNotice } from "@/components/share/ShareArrivalNotice";
 import { splitEverytimeLink } from "@/lib/posts/everytimeLink";
 import { isPostIndexable, NO_IMAGE_INDEX_ROBOTS } from "@/lib/posts/indexPolicy";
 import type { TranslationKey } from "@/lib/i18n/translate";
@@ -46,9 +47,7 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import { ShareMenu } from "@/components/post/ShareMenu";
 import { StickyPostAction } from "@/components/post/StickyPostAction";
-import { postShareDescription, type EverytimeShareFields } from "@/lib/share/postShare";
-import { createTranslator } from "@/lib/i18n/translate";
-import { ko } from "@/lib/i18n/messages/ko";
+import { postShareDescription } from "@/lib/share/postShare";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그를
 // 쓴다. 타임존은 언제나 Asia/Seoul 그대로 -- 캠퍼스에서 실제로 일어난
@@ -130,6 +129,7 @@ export async function generateMetadata({
       description,
       alternates: { canonical: `/post/${id}?type=${type}` },
       openGraph: { type: "article", title, description, siteName: t("brand.name") },
+      twitter: { card: "summary_large_image", title, description },
       // 단계 4 G-3: 완료·오래된·사진 글은 색인 제외(기준은 posts/indexPolicy.ts).
       // Preview는 layout의 noindex를 덮어쓰지 않도록 Production에서만 색인 허용을 내본다.
       ...(isPostIndexable(row)
@@ -149,7 +149,7 @@ export default async function PostDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; created?: string }>;
+  searchParams: Promise<{ type?: string; created?: string; utm_source?: string | string[] }>;
 }) {
   // Security audit A-5: brake on floods before any query.
   await guardPublicPage();
@@ -164,7 +164,7 @@ export default async function PostDetailPage({
   };
 
   const { id: idParam } = await params;
-  const { type: typeParam, created } = await searchParams;
+  const { type: typeParam, created, utm_source: utmSource } = await searchParams;
   // Phase 11-2: set only by PostForm's own post-creation redirect (never
   // by an edit, and never by anyone just sharing/revisiting this URL --
   // there's nothing sensitive gated by it, it only turns on the "게시글이
@@ -253,22 +253,6 @@ export default async function PostDetailPage({
   const custodyInfo = post.type === "found" ? custodyView(custody, post.status === "완료") : null;
   const hasPhotos = (post.images?.length ?? 0) >= 2 || Boolean(post.imageUrl);
   const dateText = formatEventDateTime(post);
-  // 단계 4 E-1: 에브리타임용 짧은 글. 이 화면에 공개된 값만, 화면 언어와 관계없이 한국어로.
-  const koT = createTranslator("ko", ko);
-  const koCampus = campusLabelKey(post.campus);
-  const everytimeFields: EverytimeShareFields = {
-    type,
-    title: post.title,
-    category: postCategoryLabel(post, koT),
-    campus: koCampus ? koT(koCampus) : post.campus,
-    place: post.location ?? null,
-    custody:
-      custodyInfo?.place && custodyInfo.stateKey === "post.custody.state.institutionConfirmed"
-        ? { kind: "confirmed", place: custodyInfo.place }
-        : custodyInfo?.place && custodyInfo.stateKey === "post.custody.state.reported"
-          ? { kind: "reported", place: custodyInfo.place }
-          : null,
-  };
 
   // Phase 23: plain Prisma reads (comments, view count already on `post`)
   // -- neither is AI work, so both stay in this page's normal server
@@ -393,6 +377,9 @@ export default async function PostDetailPage({
     </Link>
   );
 
+  // 입소문: 친구의 공유 링크로 처음 들어온 사람에게 한 번 보여 주는 안내(없으면 null).
+  const shareNotice = await shareArrivalNotice(utmSource);
+
   return (
     <div className="flex flex-col gap-6">
       {tempHidden && (
@@ -402,6 +389,7 @@ export default async function PostDetailPage({
         </p>
       )}
       <ViewTracker type={type} postId={post.id} />
+      {shareNotice}
       {justCreated &&
         (isOwner ? (
           // 연속 등록: the next item starts from a fresh form; only the
@@ -435,7 +423,7 @@ export default async function PostDetailPage({
             {/* Phase I section 8: the owner gets the manage menu, any other
                 signed-in user 신고 -- never both, always in this one place. */}
             <div className="flex shrink-0 items-center gap-0.5">
-              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} everytime={everytimeFields} />}
+              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} />}
               {isOwner ? (
                 <PostManageMenu
                   id={post.id}
@@ -467,6 +455,26 @@ export default async function PostDetailPage({
               className="w-fit max-w-full truncate text-sm font-medium text-muted-foreground hover:text-foreground hover:underline"
               iconClassName="size-4 shrink-0"
             />
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground" data-post-meta>
+              {/* 작성일 only: updated_at is not a trustworthy edit time for
+                  older posts (views used to move it). */}
+              <span>{t("post.createdAt", { created: formatDate(post.createdAt, locale) })}</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <EyeIcon aria-hidden="true" className="size-3.5" />
+                <span className="sr-only">{t("post.detail.views")}</span>
+                {post.viewCount}
+              </span>
+              {!hasPhotos && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <ImageOffIcon aria-hidden="true" className="size-3.5" />
+                    {t("post.noImage")}
+                  </span>
+                </>
+              )}
+            </p>
           </div>
 
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-y border-border py-3.5 text-sm">
@@ -559,26 +567,6 @@ export default async function PostDetailPage({
           )}
 
           <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              {/* 작성일 only: updated_at is not a trustworthy edit time for
-                  older posts (views used to move it). */}
-              <span>{t("post.createdAt", { created: formatDate(post.createdAt, locale) })}</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <EyeIcon aria-hidden="true" className="size-3.5" />
-                <span className="sr-only">{t("post.detail.views")}</span>
-                {post.viewCount}
-              </span>
-              {!hasPhotos && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <ImageOffIcon aria-hidden="true" className="size-3.5" />
-                    {t("post.noImage")}
-                  </span>
-                </>
-              )}
-            </p>
             {lastStatusChange && (
               <p>
                 {t("post.lastStatusChange", {

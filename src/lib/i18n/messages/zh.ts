@@ -417,7 +417,7 @@ export const zh: Dictionary = {
   "recommend.empty.title": "目前还没有可推荐的{board}。",
   "recommend.empty.description": "当有相关的{board}帖子发布时，会显示在这里。",
   "recommend.notIt": "不是这件物品", "recommend.notItHint": "标记后，该物品会从本帖的推荐中移除，仅用于提高推荐准确度。", "recommend.notItFailed": "未能保存，请稍后再试。",
-  "return.confirm.owner": "我已拿回物品", "return.confirm.finder": "我已交还物品", "return.confirm.done": "你已确认归还。", "return.rating.question": "归还过程如何？（可选）", "return.rating.good": "很好", "return.rating.okay": "一般", "return.rating.bad": "不太满意", "return.error": "未能保存，请稍后再试。",
+  "return.rating.open": "评价归还", "return.confirm.owner": "我已拿回物品", "return.confirm.finder": "我已交还物品", "return.confirm.done": "你已确认归还。", "return.rating.question": "归还过程如何？（可选）", "return.rating.good": "很好", "return.rating.okay": "一般", "return.rating.bad": "不太满意", "return.error": "未能保存，请稍后再试。",
   "return.rating.consent": "（可选）我同意将评价与此归还记录（物品分类、归还所需时间、归还方式、是否使用推荐、之后是否再次访问）关联，用于服务改进分析。评价和本同意将保存到你自行删除、注销或归还被撤销为止，届时一并删除。分析结果仅以合计形式查看，不同意也不影响使用。", "return.rating.withdrawHint": "再次点击所选评价即可删除，同时撤回同意。",
   "return.confirm.partnerDone": "对方已确认归还。",
 
@@ -483,6 +483,7 @@ export const zh: Dictionary = {
   "notification.delete": "删除通知",
   "notification.deleteFailed": "删除失败。",
 
+  "arrival.share.title": "这是朋友分享的帖子", "arrival.share.body": "如果你在找别的东西，请先搜索。如果还没有，可以设置关键词提醒，有类似帖子时我们会通知你。", "arrival.share.search": "搜索物品", "arrival.share.alert": "接收关键词提醒", "arrival.share.proof": "已有超过 {count} 件物品找到了失主。", "thanks.collection.returned": "已有超过 {count} 件物品通过本服务找到了失主。",
   "arrival.everytime.title": "从 Everytime 过来的吗？", "arrival.everytime.body": "先搜索一下你要找的物品。如果还没有，可以设置关键词提醒，有符合的新帖子时会通知你。", "arrival.everytime.search": "搜索物品", "arrival.everytime.alert": "接收关键词提醒", "arrival.everytime.close": "关闭提示",
   "keywordAlert.title": "关键词提醒",
   "keywordAlert.description": "注册您关心的关键词，符合条件的新帖子发布时会通知您。", "search.zero.title": "暂时没有找到", "search.zero.description": "有包含这些词的新帖子时，我们可以通知您。", "search.zero.alert": "接收新帖提醒", "search.zero.lostPost": "发布失物帖子", "search.zero.relax.title": "减少筛选条件再找一次?", "search.zero.relax.category": "不限分类再搜索", "search.zero.relax.campus": "不限校区再搜索", "search.zero.relax.period": "不限时间再搜索", "keywordAlert.prefill.notice": "已为您填入搜索词。确认后添加提醒，有匹配的新帖子时会通知您。", "keywordAlert.prefill.empty": "请用一两个词输入关键词（例如物品名称），有匹配的新帖子时会通知您。",

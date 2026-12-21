@@ -64,7 +64,7 @@ describe("게시글 상세 추천", () => {
     expect(render(recs)).not.toContain(ko["recommend.notIt"]);
     const html = render(recs, { feedbackSourceId: 5 });
     expect(html.split(ko["recommend.notIt"]).length - 1).toBe(3);
-    expect(html).toContain(ko["recommend.notItHint"]);
+    expect(html).not.toContain(ko["recommend.notItHint"]);
   });
 
   it("still shows the small empty state when there is nothing to suggest", () => {

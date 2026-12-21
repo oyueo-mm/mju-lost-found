@@ -77,7 +77,7 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
       return {
         feedback,
         postType: state.postType,
-        canComplete: canCompleteFromChat(state, user.id) && !!partner && partner.withdrawnAt === null,
+        canComplete: canCompleteFromChat(state, user.id, !!ret) && !!partner && partner.withdrawnAt === null,
         // the return was recorded in this very room (not another room of the post)
         returnHere: state.completed && ret?.chatRoomId === room.id ? ret : null,
         thank,
@@ -125,6 +125,7 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
           time={fmt(r.createdAt)}
           returnId={r.id}
           feedback={returnState.feedback}
+          thankSent={returnState.thank?.alreadySent === true}
           thank={thank && { postType: thank.postType, postId: thank.postId, receiverName: thank.receiver?.nickname ?? null, postTitle: room.post.title, postImageUrl: room.post.imageUrl }}
         />
       ),
@@ -137,7 +138,7 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
   const postStatus = room.post.type === "lost" ? (room.post.completed ? "찾음" : "찾는 중") : room.post.completed ? "완료" : "보관 중";
 
   const roomView = (
-    <div className="flex h-[70dvh] min-h-0 flex-col gap-3 lg:h-full">
+    <div className="flex h-[calc(100dvh-var(--header-height)-4.5rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-3 px-3 pt-3 md:px-6 lg:h-full lg:p-0">
       <header className="flex shrink-0 flex-col gap-2.5 border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <Link href="/chat" aria-label={t("chat.backToList")} className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden">

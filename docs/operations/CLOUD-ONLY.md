@@ -73,14 +73,26 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 | 앱 변경이 Preview에 없음 | GitHub `preview` deployments + compare + `auto-preview.isAppChange` | 에이전트/대기 | 하루 상한이면 대기(다음 앱 변경 병합 때 함께 배포, 수동 실행으로 상한을 넘기지 않는다), 아니면 gate 사유 확인 |
 | 작업 기록의 PR이 모두 닫혔는데 기록은 진행 중(24시간+) | `task-state.readDir` + PR 상태 | 에이전트 | 기록 상태를 실제와 맞춤(승인 항목은 바꾸지 않음 → 바꾸면 소유자 병합) |
 | 작업 기록 72시간 무변화 | 같은 원천 | 에이전트 | 담당 스레드 확인, 끊겼으면 새 스레드에서 `task-state.mjs resume` |
-| 클라우드 정책 설치본 뒤처짐 | `bootstrap.status` | 소유자(승인) | 3장 |
+| 클라우드 정책 설치본 뒤처짐 | `bootstrap.status` | 소유자(승인) | 3장. 상태를 못 읽으면(`policy-unreadable`) 시스템 오류라 에이전트 |
+| 소유자 병합 PR의 승인 요청 상태 | `owner-approval.yml` runs + jobs(`withApprovalState`) | 승인 가능하면 소유자, 아니면 에이전트 | 4-2장 |
+| 옛 head용 승인 요청이 대기 중 | 같은 원천(`staleApprovals`) | 대기 | 소유자에게 안내하지 않는다(승인해도 head 불일치로 무효) |
+| 무결성 동결 | 경보 이슈(`frozenState`·`recheckableFreeze`) | 조회형은 에이전트(실행기 재조회), 그 밖은 대기 중 clear run이 있으면 소유자 | HARDENING.md |
 | 소유자 조작 대기 | `task-state.waitingView` user_action | 소유자 | 총괄이 한 번에 모아 보고 |
 
 첫 실행(2026-12-16)에서 실제로 찾은 것: 작업 기록 5개(`PERMISSIONS-1`, `PREVIEW-ISOLATION`, `S3-DATA`, `VERCEL-TOKEN-DASHBOARD`, `AUTOMERGE-EXPAND`)가 PR 병합·설정이 끝났는데도 진행 중·소유자 조작 대기로 남아 있었다. 그대로면 총괄의 "소유자 할 일" 취합에 이미 끝난 조작 4건이 섞인다. 상태만 실제와 맞췄다(이 PR). 끝난 기록에 남은 미해소 승인 표기(`AUTO-MERGE-CD` 협업자 제외 등)는 승인 기록이라 소유자 판단으로 남겼다.
 
-### 4-1. 하트비트(제안, 아직 만들지 않음)
+### 4-2. 소유자 승인 안내와 작업 종료 조건 (2026-12-21 소유자 원칙, 영구)
 
-감지 도구만으로는 아무도 실행하지 않으면 소용이 없다. 이 저장소의 GitHub `schedule`은 실행이 크게 늦거나 빠진다(AUTO-MERGE 실측) — 예약 Actions는 믿을 수 없다. 대안은 Claude 예약 작업(claude.ai 프로젝트의 scheduled task)이 총괄 세션을 몇 시간마다 깨워 `ops-brief.mjs`를 돌리고, 에이전트 조치가 있을 때만 움직이며 없으면 말없이 끝내는 것이다. 이 PR이 병합된 뒤 총괄이 만든다. 비용은 한 번에 짧은 조회와 판단이므로, 간격은 3~4시간에서 시작해 변화가 없으면 늘린다(7장).
+실측: #149는 CI·독립 검증을 마친 뒤 3시간 넘게 `merge-guard` pending으로 남았다. 고장이 아니라 소유자 병합 대상의 의도된 대기였다. 실행기는 12:49Z에 승인 요청 run을 만들었고, 그 run은 사전 검사를 통과해 승인 단계에서 기다렸다. 그런데 구현 스레드는 "PR을 병합해 주세요"라고 안내했고(PR 페이지에서는 필수 상태 때문에 병합할 수 없다), 스레드는 그 뒤 깨어날 이벤트가 없어 멈췄다. 하트비트가 없었고, `ops-brief.mjs`는 세션 중개자가 compare 조회를 막아 실행 자체가 실패했다.
+
+- 소유자에게 승인을 청하기 전에 실제로 승인할 수 있는 상태인지 확인한다: 현재 head용 `소유자 승인 merge #N@<head>` run이 있고, `review` 잡이 성공했고, `approve` 잡이 `waiting`일 것. 안내는 PR 페이지가 아니라 **그 Actions run 링크**와 "Review deployments → owner-approval → Approve"다. `ops-brief.mjs`의 맨 위 "소유자 승인" 목록이 이것을 모아 준다.
+- 승인 대기와 시스템 오류를 구분한다. 요청 run이 없거나, 사전 검사가 실패했거나, 승인 뒤에도 병합되지 않거나, 상태를 읽지 못한 것은 에이전트 일이다(`pr-owner-unrequested`·`pr-owner-review-failed`·`pr-merge-stall`·`*-unreadable`). 옛 head용 요청은 안내하지 않는다.
+- 승인 요청이 여러 개면 한 번에 모아 안내한다. 승인을 기다리는 동안에도 독립 작업은 계속한다.
+- 작업 종료는 CI·독립 검증 통과가 아니다. **병합 → `vercel` CI → Preview 배포 → Preview smoke 통과**까지 확인해야 끝난다(Production 대상은 출시 절차까지). 소유자 승인이 남으면 스레드는 그 run 링크를 남기고 열어 둔다. 하트비트(4-1)가 다음 확인을 맡는다.
+
+### 4-1. 하트비트
+
+감지 도구만으로는 아무도 실행하지 않으면 소용이 없다. 이 저장소의 GitHub `schedule`은 실행이 크게 늦거나 빠진다(AUTO-MERGE 실측) — 예약 Actions는 믿을 수 없다. 대안은 Claude 예약 작업(claude.ai 프로젝트의 scheduled task)이 총괄 세션을 몇 시간마다 깨워 `ops-brief.mjs`를 돌리고, 에이전트 조치가 있을 때만 움직이며 없으면 말없이 끝내는 것이다. 2026-12-21 확인 시 이 예약 작업은 만들어지지 않은 상태였다(프로젝트 예약 작업은 일회성 재개 하나뿐). 4-2장 개선이 병합되면 총괄이 만든다: 소유자 승인 목록이 전과 같으면 다시 알리지 않고, 새로 승인 가능해진 건과 에이전트 조치만 움직인다. 비용은 한 번에 짧은 조회와 판단이므로, 간격은 3~4시간에서 시작해 변화가 없으면 늘린다(7장).
 
 ## 5. Preview 실제 화면 확인을 PC 밖으로 (소유자 병합 PR)
 
