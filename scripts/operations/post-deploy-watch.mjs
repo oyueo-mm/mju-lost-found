@@ -8,6 +8,7 @@
 //       first logged-in failure came 17 minutes after the deploy)
 //   node scripts/operations/post-deploy-watch.mjs <dpl_…> --around <ISO time> [minutes=10]
 //       one window: <time> - minutes .. <time> + minutes
+//   --counts-only: error messages are replaced by the number of kinds (public Actions log)
 //
 // "loggedIn2xx" counts 2xx responses on API routes that answer 401 without a
 // session -- direct evidence that logged-in requests succeeded. Notes: the
@@ -51,7 +52,8 @@ function summarize(since, until) {
     // prefetch (the redirect is inside the payload), so pages prove nothing.
     loggedIn2xx: rows.filter((r) => LOGGED_IN_API.test(r.requestPath ?? "") && r.responseStatusCode >= 200 && r.responseStatusCode < 300).length,
     status5xx: rows.filter((r) => r.responseStatusCode >= 500).length,
-    errors: errors.length, errorKinds, byClass,
+    // --counts-only (GitHub Actions, a public log): how many kinds, not their text
+    errors: errors.length, errorKinds: process.argv.includes("--counts-only") ? Object.keys(errorKinds).length : errorKinds, byClass,
   };
 }
 

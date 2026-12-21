@@ -1,0 +1,35 @@
+# Proves the cloud backup, restore and migration steps on a throwaway PostgreSQL 18 with made-up rows
+# (.github/tools/production-backup/selftest.sh, docs/operations/PRODUCTION-OPS.md 6장). No secret, no environment, no
+# connection to any Supabase project: the tool refuses a remote database while MJU_BACKUP_SELFTEST=1.
+name: Production backup self-test
+
+on:
+  pull_request:
+    paths:
+      - ".github/actions/production-backup/**"
+      - ".github/tools/production-backup/**"
+      - ".github/workflows/production-backup*.yml"
+      - "scripts/backup/**"
+      - "scripts/deployments/release*.mjs"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Tools
+        run: bash .github/actions/production-backup/install.sh && npm rebuild @prisma/engines
+      - name: Backup, restore check, rehearsal, encryption, store, decryption, second restore, migration
+        run: bash .github/tools/production-backup/selftest.sh

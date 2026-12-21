@@ -1,0 +1,45 @@
+# Daily encrypted backup of Production without the owner's PC (docs/operations/PRODUCTION-OPS.md 3장).
+#
+# Runs only on the owner-merged `production` branch (environment production-backup: deployment branch production, no
+# reviewer because it only reads). production-watch.yml starts it when the newest success is older than 20 hours;
+# anyone who starts it by hand gets the same fixed, read-only procedure and no output beyond "verified".
+# DORMANT until the owner sets the repository variable MJU_PRODUCTION_OPS=on (after the environment holds its secrets).
+#
+# Public log: fixed words only (scripts/backup/restore-check.sh and cli.mjs withhold counts and database messages).
+name: Production backup
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.MJU_PRODUCTION_OPS == 'on' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production-backup
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false # a job that receives secrets restores nothing another run could have written
+      - name: Encrypted, restore-verified backup
+        uses: ./.github/actions/production-backup
+        with:
+          kind: daily
+          database-url: ${{ secrets.BACKUP_DATABASE_URL }}
+          s3-access-key-id: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+          recipients: ${{ vars.AGE_RECIPIENTS }}
+          store-repo: ${{ vars.BACKUP_STORE_REPO }}
+          store-token: ${{ secrets.BACKUP_STORE_TOKEN }}

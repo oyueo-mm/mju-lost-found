@@ -1,0 +1,67 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PRODUCTION-OPS",
+  "goal": "소유자 PC가 꺼져 있어도 Production을 백업·복원 검증·릴리스·마이그레이션·배포·점검·롤백할 수 있게 한다. 기존 하네스와 소유자 승인 환경을 재사용하고 운영 자격증명을 개발 세션에 노출하지 않는다. 12-23 출시를 지연시키지 않으며 소유자 활성화 전까지 휴면이다.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "운영 환경의 완전한 클라우드 전환",
+  "branch": "claude/project-thread-23sb4p",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      ".github/actions/production-backup/",
+      ".github/tools/production-backup/",
+      ".github/workflows/deploy-production.yml",
+      ".github/workflows/rollback-production.yml",
+      ".github/workflows/production-backup.yml",
+      ".github/workflows/production-backup-selftest.yml",
+      ".github/workflows/production-watch.yml",
+      ".github/workflows/release-pr.yml",
+      "scripts/deployments/",
+      "scripts/backup/restore-check.sh",
+      "scripts/backup/productionBackup.test.ts",
+      "scripts/ci/workflow-audit.mjs",
+      "scripts/operations/post-deploy-watch.mjs",
+      "docs/operations/PRODUCTION-OPS.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-opus-5-6",
+    "effort": "high",
+    "rationale": "운영 자격증명·배포·DB의 신뢰 경계 설계라 총괄이 design 역할로 지정(시험 적용)",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "npx vitest run scripts/backup scripts/deployments scripts/ci", "result": "pass" }
+  ],
+  "verification": { "scope": "신뢰 경계(환경·브랜치·단계별 시크릿), 릴리스 판정(releasePolicy), 백업 도구, 롤백·자동 복귀, 공개 로그 노출. 다른 세션의 high 심층 검증과 보안 검토", "status": "pending" },
+  "approvals": [
+    { "item": "구현 PR 소유자 병합(12-23 출시 뒤)", "state": "pending" },
+    { "item": "운영 자격증명의 GitHub 환경 등록과 MJU_PRODUCTION_OPS=on(PRODUCTION-OPS 5장)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "12-23 출시 완료 전 병합 금지(총괄 지시), 소유자 병합" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "checkpoint": "백업·릴리스·롤백·점검·릴리스 PR 워크플로와 스크립트, 단위 시험, 자체 시험 워크플로, 운영 문서 작성",
+  "remaining": [
+    "Draft PR CI와 production-backup-selftest 통과",
+    "독립 심층 검증과 보안 검토(다른 세션)",
+    "출시 뒤 Draft 해제와 소유자 병합",
+    "개인정보처리방침 개정(백업 보관소·주기)과 소유자 활성화",
+    "활성화 직후 첫 백업·롤백 dry-run·복원 훈련"
+  ],
+  "next_steps": ["PR 구독, 실패만 확인"],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-21T23:30:00Z",
+  "decisions": [
+    { "what": "운영 워크플로는 공개 저장소의 production 전용 환경에서 돌리고 비공개 저장소는 암호문 보관소로만 쓴다", "why": "GitHub Free의 비공개 저장소에는 환경 보호·Ruleset이 없어 그곳의 시크릿은 Push 권한 세션에 노출된다" },
+    { "what": "보관소 기본값은 비공개 저장소 Releases, R2·B2는 소유자 선택", "why": "결제 수단과 새 계약 없이 시작할 수 있고 내용은 소유자 공개키로 암호화된다" },
+    { "what": "토큰이 있는 환경의 롤백·승격은 Vercel REST API를 쓴다", "why": "프로젝트 한정 토큰은 CLI의 계정 조회(/v2/user)에서 거부된다" },
+    { "what": "추가형이고 이전 버전 앱과 호환되는 마이그레이션만 자동 경로를 통과한다", "why": "배포 뒤 점검 실패 때 앱만 되돌려도 안전해야 한다" }
+  ]
+}

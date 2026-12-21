@@ -3,6 +3,10 @@
 # mju-find.vercel.app afterwards. No database access; a rollback never undoes
 # a migration. Same `production` environment approval as a deploy.
 #
+# From a phone (docs/operations/PRODUCTION-OPS.md 4장): Actions > Rollback Production > Run workflow, branch
+# `production`, target empty = the previous deployment, dry_run off; then Review deployments.
+# Its own concurrency group: a release waiting for an approval must never hold a rollback back.
+#
 # The local CLI path stays as the emergency fallback (docs/CI_CD.md):
 #   node scripts/deployments/rollback.mjs <dpl_...> --confirm-production [--dry-run]
 name: Rollback Production
@@ -11,8 +15,8 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "dpl_... to roll back to (checked against the forbidden list)"
-        required: true
+        description: "dpl_... to roll back to (empty: the previous production deployment)"
+        required: false
         type: string
       dry_run:
         description: "Only check the target"
@@ -22,7 +26,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: deploy-production
+  group: rollback-production
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +48,7 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - name: Input
-        run: '[[ "$TARGET" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::target must be a dpl_ id"; exit 1; }'
+        run: '[[ -z "$TARGET" || "$TARGET" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::target must be a dpl_ id or empty"; exit 1; }'
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,12 +60,9 @@ jobs:
           node-version: 24
           package-manager-cache: false # v5+ auto-caches npm; secret-receiving job must restore nothing
 
-      # rollback.mjs uses only Node built-ins and the CLI: no app install.
+      # rollback.mjs uses only Node built-ins and, with a token, the Vercel REST API: nothing is installed.
       # No CI/tip gate here on purpose -- a rollback must work even when the
       # newest commit is the broken one (the ref check above still applies).
-      - name: Install the pinned Vercel CLI only (no secrets, no install scripts)
-        run: bash scripts/ci/install-deploy-tools.sh
-
       - name: Link the project
         run: |
           mkdir -p .vercel
@@ -71,6 +72,12 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          args=("$TARGET" --confirm-production)
+          [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+          args=(--confirm-production)
+          if [ -n "$TARGET" ]; then args+=("$TARGET"); else args+=(--previous); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           node scripts/deployments/rollback.mjs "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Public pages after the rollback
+        if: inputs.dry_run == false
+        run: node scripts/deployments/production-smoke.mjs | tee -a "$GITHUB_STEP_SUMMARY"

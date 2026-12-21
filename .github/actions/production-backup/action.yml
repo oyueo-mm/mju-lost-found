@@ -1,0 +1,99 @@
+# One encrypted, restore-verified backup of Production (docs/operations/PRODUCTION-OPS.md 3장).
+# Used by production-backup.yml (daily) and deploy-production.yml (before a release), in environment production-backup.
+#
+# Least privilege per step: the database and Storage keys exist only in `Read Production`, the store token only in
+# `Store`. Every install runs before any credential is in the environment, without install scripts, from lockfiles with
+# integrity hashes. Plaintext exists only on this runner and is removed in every case.
+name: Production backup
+description: Read-only snapshot, restore check, migration rehearsal, age encryption, private store
+inputs:
+  kind:
+    description: daily | release
+    required: true
+  migrations:
+    description: Space separated migration folder names to rehearse on the restored copy (release)
+    required: false
+    default: ""
+  database-url:
+    description: BACKUP_DATABASE_URL (backup_reader, session pooler)
+    required: true
+  s3-access-key-id:
+    description: Supabase Storage S3 key id
+    required: true
+  s3-secret-access-key:
+    description: Supabase Storage S3 secret
+    required: true
+  recipients:
+    description: AGE_RECIPIENTS (public keys)
+    required: true
+  store-repo:
+    description: Private repository that keeps the encrypted files (owner/name)
+    required: true
+  store-token:
+    description: Fine-grained token for that repository only (Contents write)
+    required: true
+outputs:
+  tag:
+    description: Name of the stored backup
+    value: ${{ steps.store.outputs.tag }}
+runs:
+  using: composite
+  steps:
+    - name: Settings present
+      shell: bash
+      env:
+        KIND: ${{ inputs.kind }}
+        HAS: ${{ inputs.database-url != '' && inputs.s3-access-key-id != '' && inputs.s3-secret-access-key != '' && inputs.store-token != '' }}
+        RECIPIENTS: ${{ inputs.recipients }}
+        STORE_REPO: ${{ inputs.store-repo }}
+      run: |
+        [ "$HAS" = "true" ] || { echo "::error::production-backup 환경의 시크릿이 비어 있습니다(PRODUCTION-OPS.md 5장)"; exit 1; }
+        [ -n "$RECIPIENTS" ] && [ -n "$STORE_REPO" ] || { echo "::error::변수 AGE_RECIPIENTS, BACKUP_STORE_REPO가 필요합니다"; exit 1; }
+        [ "$KIND" = "daily" ] || [ "$KIND" = "release" ] || { echo "::error::kind"; exit 1; }
+
+    - name: PostgreSQL 18 and pgvector, tools from lockfiles (no secrets, no install scripts)
+      shell: bash
+      run: bash .github/actions/production-backup/install.sh
+
+    - name: Read Production (backup_reader, one read-only snapshot)
+      shell: bash
+      env:
+        BACKUP_DATABASE_URL: ${{ inputs.database-url }}
+        SUPABASE_S3_ACCESS_KEY_ID: ${{ inputs.s3-access-key-id }}
+        SUPABASE_S3_SECRET_ACCESS_KEY: ${{ inputs.s3-secret-access-key }}
+        PG_BIN: /usr/lib/postgresql/18/bin
+      run: umask 077; node .github/tools/production-backup/cli.mjs dump "$RUNNER_TEMP/mju-backup/plain"
+
+    - name: Restore check on a throwaway database (and migration rehearsal)
+      shell: bash
+      env:
+        PG_BIN: /usr/lib/postgresql/18/bin
+        MIGRATIONS: ${{ inputs.migrations }}
+      run: |
+        dirs=()
+        for m in $MIGRATIONS; do
+          [[ "$m" =~ ^[0-9]{14}_[a-z0-9_]+$ ]] || { echo "::error::migration name"; exit 1; }
+          dirs+=("$PWD/prisma/migrations/$m")
+        done
+        bash scripts/backup/restore-check.sh "$RUNNER_TEMP/mju-backup/plain" ${dirs[@]+"${dirs[@]}"}
+        echo "- 복원 검증 통과${MIGRATIONS:+, 마이그레이션 리허설: $MIGRATIONS}" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Encrypt for the owner's keys, remove the plaintext
+      shell: bash
+      env:
+        AGE_RECIPIENTS: ${{ inputs.recipients }}
+        KIND: ${{ inputs.kind }}
+      run: umask 077; node .github/tools/production-backup/cli.mjs seal "$RUNNER_TEMP/mju-backup/plain" "$RUNNER_TEMP/mju-backup/sealed" "$KIND"
+
+    - name: Store, read back, prune
+      id: store
+      shell: bash
+      env:
+        BACKUP_STORE_REPO: ${{ inputs.store-repo }}
+        BACKUP_STORE_TOKEN: ${{ inputs.store-token }}
+      run: node .github/tools/production-backup/cli.mjs publish "$RUNNER_TEMP/mju-backup/sealed"
+
+    - name: Remove everything
+      if: always()
+      shell: bash
+      run: rm -rf -- "${RUNNER_TEMP:?}/mju-backup"

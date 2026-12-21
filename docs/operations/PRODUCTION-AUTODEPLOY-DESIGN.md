@@ -1,5 +1,7 @@
 # Production 자동 배포 설계 (설계만, 비활성)
 
+> 릴리스마다 소유자가 승인하는 클라우드 경로는 [PRODUCTION-OPS](PRODUCTION-OPS.md)에 구현돼 있다(휴면). 이 문서는 그 다음 단계인 "승인 없는 자동 배포"의 설계다.
+
 상태: **설계 문서. 활성화되지 않았다.** 소유자 지침(2026-12-17) 13장: "Production 자동 배포 체계를 설계하되, 현재 Production 배포 보류 정책은 그대로 유지한다. 소유자 승인과 검증을 거친 뒤에만 활성화한다." 활성화는 소유자 결정 D(Production 자동 운영의 최초 승인·범위)다([DECISION-AUTHORITY](DECISION-AUTHORITY.md) 11장).
 
 지금 Production은 종전대로다: `production` 브랜치 릴리스 PR(소유자 병합) → 소유자 PC에서 `scripts/deployments/deploy.mjs production`(승인 참조·스키마 호환 게이트·CSP·도메인 확인). GitHub의 `production` 환경에는 시크릿이 없고 `deploy-production.yml`은 배포할 수 없다([PREVIEW-ISOLATION](PREVIEW-ISOLATION.md) 5장, [CI_CD](../CI_CD.md) 6장).

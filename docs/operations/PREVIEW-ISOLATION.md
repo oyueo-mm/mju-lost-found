@@ -89,6 +89,8 @@ Preview DB 마이그레이션이 실패해 일부만 적용되면 에이전트�
 4. 배포 뒤 확인은 에이전트가 공개 주소로 한다(`/api/version` 커밋 대조, 공개 페이지).
 5. 긴급 수정: `vercel`에 먼저 병합하고 같은 방식으로 릴리스 PR. `production`에 직접 PR한 경우 바로 `production → vercel` 역병합 PR을 연다.
 
+> 2026-12-22: PC 없는 릴리스 경로(휴면)와 자격증명 등록의 새 전제·남은 위험은 [PRODUCTION-OPS](PRODUCTION-OPS.md) 1·7장에 있다. 소유자가 활성화를 결정하기 전에는 이 장이 그대로 유효하다.
+
 GitHub의 `deploy-production.yml`·`rollback-production.yml`은 `production` 브랜치 전용으로 바꿔 남긴다. 시크릿을 등록하면 위 3장의 "자격증명 부재" 보장이 "환경 승인(소프트)"으로 약해진다. 등록은 두 번째 승인자 계정을 둔 뒤 별도 승인으로만 검토한다.
 
 ## 6. 로컬 테스트 DB (사용자 개입 없는 전용 경로)
