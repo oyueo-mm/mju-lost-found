@@ -7,7 +7,7 @@ import {
 } from "./hardening.mjs";
 import { freezeDisproved } from "./merge-executor.mjs";
 import { parseInputs, releaseProblems } from "./owner-approval.mjs";
-import { HOLD_MAX_MS, loadBranch, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
+import { ANCHORS, HOLD_MAX_MS, loadBranch, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
 
 const BOT = "mju-automerge[bot]";
 const H = "a".repeat(40), H2 = "b".repeat(40);
@@ -191,6 +191,37 @@ describe("integrity watch PR lookup (2026-12-21 false no-pr freeze, issue #147)"
     const old = await loadBranch(R, mk().get, "vercel", "2026-12-01T00:00:00Z", { now: T + HOLD_MAX_MS, sleep: noSleep });
     expect(old.held).toEqual([]);
     expect(integrityFindings("vercel", old.commits, { botLogin: BOT, since: null })).toEqual([`vercel:${S.slice(0, 12)}:no-pr`]);
+  });
+
+  it("an anchored walk checks a backdated direct push and ends only at the anchor (verify 2026-12-21 follow-up)", async () => {
+    const A = "a".repeat(40), D = "d".repeat(40), M = "e".repeat(40);
+    const commits: Record<string, unknown> = {
+      [M]: { sha: M, parents: [{ sha: D }], commit: { message: "Merge pull request #145 from x", committer: { date: "2026-12-21T10:06:13Z" } } },
+      [D]: { sha: D, parents: [{ sha: A }], commit: { message: "fix: direct", committer: { date: "2020-01-01T00:00:00Z" } } },
+    };
+    const mergedM = { ...merged, merge_commit_sha: M };
+    const plan = {
+      [`repos/${R}/git/ref/heads/vercel`]: [() => ({ object: { sha: M } })],
+      [`repos/${R}/commits/${M}`]: [() => commits[M]], [`repos/${R}/commits/${D}`]: [() => commits[D]],
+      [`repos/${R}/commits/${M}/pulls`]: [() => [mergedM]], [`repos/${R}/pulls/145`]: [() => mergedM],
+      [`repos/${R}/commits/${D}/pulls`]: [() => []],
+      [`repos/${R}/commits/${A}`]: [() => ({ sha: A, parents: [], commit: { message: "root", committer: { date: "2019-01-01T00:00:00Z" } } })],
+      [`repos/${R}/commits/${A}/pulls`]: [() => []],
+    };
+    const since = "2026-12-18T14:31:34Z";
+    // the old date-bounded walk stops at the backdated commit and never sees it
+    const dated = await loadBranch(R, api(plan).get, "vercel", since, { sleep: noSleep });
+    expect(integrityFindings("vercel", dated.commits, { botLogin: BOT, since })).toEqual([]);
+    const anchored = await loadBranch(R, api(plan).get, "vercel", since, { anchor: A, sleep: noSleep });
+    expect(anchored.anchored).toBe(true);
+    expect(integrityFindings("vercel", anchored.commits, { botLogin: BOT, since: null })).toEqual([`vercel:${D.slice(0, 12)}:no-pr`]);
+    // an anchor the first-parent walk never meets (rewritten history) is reported
+    const lost = await loadBranch(R, api(plan).get, "vercel", since, { anchor: "f".repeat(40), sleep: noSleep });
+    expect(lost.anchored).toBe(false);
+  });
+
+  it("the anchors are full shas for both watched branches", () => {
+    for (const b of ["vercel", "production"]) expect(ANCHORS[b as keyof typeof ANCHORS]).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("freezeUnchanged: only the exact freeze this run disproved may stand at merge time (verify 2026-12-21 blocker 3)", () => {

@@ -16,7 +16,15 @@ import { appendFileSync } from "node:fs";
 import { frozenState, integrityFindings, RECHECKABLE_FINDING, rulesProblems } from "./hardening.mjs";
 
 export const BRANCHES = ["vercel", "production"];
-const MAX_WALK = 200;
+export const MAX_WALK = 500;
+
+/**
+ * Where each branch stood when the hardening switched on (MJU_GUARD_SOURCE_SINCE 2026-12-18T14:31:34Z): the watch checks
+ * every first-parent commit above these, whatever dates the commits carry (2026-12-21: a direct push with a backdated
+ * committer date used to end the date-bounded walk before it, so it was never checked). vercel: merge of #133
+ * (merged 14:29:12Z); production: its tip, untouched since 2026-11-22. Moving an anchor is an owner merge (scripts/ci).
+ */
+export const ANCHORS = { vercel: "ec32418fa098bb7584755c60d11382b1ce57c1f0", production: "109545e41e7f5397629c5f86d226516f2ae29731" };
 
 export const WATCH_BOT = "github-actions[bot]";
 
@@ -78,17 +86,19 @@ export async function resolvePr(repo, ghGetAsync, sha, message, { tries = PR_LOO
  * failed outright (LookupError) is held (left out of `commits`, listed in `held`) while it is younger than HOLD_MAX_MS;
  * after that it is kept with pr=null, which is a `no-pr` finding.
  * @param {string} repo @param {(path: string) => Promise<any>} ghGetAsync @param {string} branch @param {string} since
- * @param {{ now?: number, tries?: number, sleep?: (ms: number) => Promise<void> }} [options]
+ * @param {{ now?: number, anchor?: string | null, tries?: number, sleep?: (ms: number) => Promise<void> }} [options]
  */
 export async function loadBranch(repo, ghGetAsync, branch, since, options = {}) {
-  const { now = Date.now(), ...opts } = options;
+  const { now = Date.now(), anchor = null, ...opts } = options;
   const out = [], held = [];
   let sha;
   try { sha = (await ghGetAsync(`repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch { return { commits: out, held, missing: true }; }
   for (let k = 0; k < MAX_WALK && sha; k++) {
+    // with an anchor the walk ends only there: a commit's dates are whatever its author wrote, so they never end it
+    if (anchor && sha === anchor) return { commits: out, held, missing: false, anchored: true };
     const c = await ghGetAsync(`repos/${repo}/commits/${sha}`);
     const date = c.commit?.committer?.date ?? "";
-    if (since && date < since) break;
+    if (!anchor && since && date < since) break;
     let pr = null;
     try { pr = await resolvePr(repo, ghGetAsync, sha, c.commit?.message, opts); }
     catch (e) {
@@ -99,7 +109,8 @@ export async function loadBranch(repo, ghGetAsync, branch, since, options = {}) 
     out.push({ sha, date, parents: (c.parents ?? []).length, pr });
     sha = c.parents?.[0]?.sha;
   }
-  return { commits: out, held, missing: false };
+  // an anchor that the first-parent walk never reached: history was rewritten, or the walk hit MAX_WALK
+  return { commits: out, held, missing: false, anchored: anchor ? false : undefined };
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
@@ -115,9 +126,11 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     const findings = [];
     let unreadable = false;
     for (const b of BRANCHES) {
-      const { commits, held, missing } = await loadBranch(repo, gh.ghGetAsync, b, since);
+      const { commits, held, missing, anchored } = await loadBranch(repo, gh.ghGetAsync, b, since, { anchor: ANCHORS[b] ?? null });
       if (missing) { lines.push(`${b}: 브랜치 없음`); continue; }
-      findings.push(...integrityFindings(b, commits, { botLogin: bot, since }));
+      // anchored: every commit above the anchor counts, whatever its date says
+      findings.push(...integrityFindings(b, commits, { botLogin: bot, since: ANCHORS[b] ? null : since }));
+      if (anchored === false) findings.push(`${b}:anchor-not-reached`);
       if (held.length) { unreadable = true; lines.push(`${b}: PR 조회 실패로 판정 보류 ${held.map((s) => s.slice(0, 12)).join(", ")} (다음 실행에서 다시 확인, ${HOLD_MAX_MS / 3600_000}시간 넘으면 no-pr)`); }
       let rules = null;
       try { rules = await gh.ghGetAsync(`repos/${repo}/rules/branches/${b}`); } catch { findings.push(`${b}:rules-unreadable`); }
