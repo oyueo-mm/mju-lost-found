@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { listThankCollection } from "@/lib/thanks/service";
 import { ThankTagList } from "@/components/thanks/ThankTagList";
 import { ReportButton } from "@/components/report/ReportButton";
+import { publicReturnedCount } from "@/lib/thanks/publicStats";
 import { getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 
@@ -20,7 +21,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ThankCollectionPage() {
   const t = await getTranslator();
   const day = (d: Date) => new Intl.DateTimeFormat(LOCALE_INTL_TAG[t.locale], { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(d);
-  const [notes, viewer] = await Promise.all([
+  const [returned, notes, viewer] = await Promise.all([
+    publicReturnedCount(),
     listThankCollection().catch((error) => {
       console.error("Failed to load the thank note collection", error);
       return null;
@@ -33,6 +35,7 @@ export default async function ThankCollectionPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold text-foreground">{t("thanks.collection.title")}</h1>
         <p className="text-xs leading-relaxed text-muted-foreground">{t("thanks.collection.intro")}</p>
+        {returned !== null && <p className="text-sm font-medium text-foreground">{t("thanks.collection.returned", { count: returned })}</p>}
       </div>
       {notes === null ? (
         <div className="rounded-card border border-destructive/30 bg-destructive-muted p-10 text-center text-sm text-destructive">{t("thanks.page.loadFailed")}</div>

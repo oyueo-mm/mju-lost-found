@@ -483,6 +483,7 @@ export const zh: Dictionary = {
   "notification.delete": "删除通知",
   "notification.deleteFailed": "删除失败。",
 
+  "arrival.share.title": "这是朋友分享的帖子", "arrival.share.body": "如果你在找别的东西，请先搜索。如果还没有，可以设置关键词提醒，有类似帖子时我们会通知你。", "arrival.share.search": "搜索物品", "arrival.share.alert": "接收关键词提醒", "arrival.share.proof": "已有超过 {count} 件物品找到了失主。", "thanks.collection.returned": "已有超过 {count} 件物品通过本服务找到了失主。",
   "arrival.everytime.title": "从 Everytime 过来的吗？", "arrival.everytime.body": "先搜索一下你要找的物品。如果还没有，可以设置关键词提醒，有符合的新帖子时会通知你。", "arrival.everytime.search": "搜索物品", "arrival.everytime.alert": "接收关键词提醒", "arrival.everytime.close": "关闭提示",
   "keywordAlert.title": "关键词提醒",
   "keywordAlert.description": "注册您关心的关键词，符合条件的新帖子发布时会通知您。", "search.zero.title": "暂时没有找到", "search.zero.description": "有包含这些词的新帖子时，我们可以通知您。", "search.zero.alert": "接收新帖提醒", "search.zero.lostPost": "发布失物帖子", "search.zero.relax.title": "减少筛选条件再找一次?", "search.zero.relax.category": "不限分类再搜索", "search.zero.relax.campus": "不限校区再搜索", "search.zero.relax.period": "不限时间再搜索", "keywordAlert.prefill.notice": "已为您填入搜索词。确认后添加提醒，有匹配的新帖子时会通知您。", "keywordAlert.prefill.empty": "请用一两个词输入关键词（例如物品名称），有匹配的新帖子时会通知您。",

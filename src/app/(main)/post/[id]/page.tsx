@@ -35,6 +35,7 @@ import { LinkButton } from "@/components/ui/Button";
 import { ChevronRightIcon, ImageOffIcon, EyeIcon } from "@/components/icons";
 import { ExpandableDescription } from "@/components/post/ExpandableDescription";
 import { EverytimeOriginalLink } from "@/components/post/EverytimeOriginalLink";
+import { shareArrivalNotice } from "@/components/share/ShareArrivalNotice";
 import { splitEverytimeLink } from "@/lib/posts/everytimeLink";
 import { isPostIndexable, NO_IMAGE_INDEX_ROBOTS } from "@/lib/posts/indexPolicy";
 import type { TranslationKey } from "@/lib/i18n/translate";
@@ -130,6 +131,7 @@ export async function generateMetadata({
       description,
       alternates: { canonical: `/post/${id}?type=${type}` },
       openGraph: { type: "article", title, description, siteName: t("brand.name") },
+      twitter: { card: "summary_large_image", title, description },
       // 단계 4 G-3: 완료·오래된·사진 글은 색인 제외(기준은 posts/indexPolicy.ts).
       // Preview는 layout의 noindex를 덮어쓰지 않도록 Production에서만 색인 허용을 내본다.
       ...(isPostIndexable(row)
@@ -149,7 +151,7 @@ export default async function PostDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; created?: string }>;
+  searchParams: Promise<{ type?: string; created?: string; utm_source?: string | string[] }>;
 }) {
   // Security audit A-5: brake on floods before any query.
   await guardPublicPage();
@@ -164,7 +166,7 @@ export default async function PostDetailPage({
   };
 
   const { id: idParam } = await params;
-  const { type: typeParam, created } = await searchParams;
+  const { type: typeParam, created, utm_source: utmSource } = await searchParams;
   // Phase 11-2: set only by PostForm's own post-creation redirect (never
   // by an edit, and never by anyone just sharing/revisiting this URL --
   // there's nothing sensitive gated by it, it only turns on the "게시글이
@@ -393,6 +395,9 @@ export default async function PostDetailPage({
     </Link>
   );
 
+  // 입소문: 친구의 공유 링크로 처음 들어온 사람에게 한 번 보여 주는 안내(없으면 null).
+  const shareNotice = await shareArrivalNotice(utmSource);
+
   return (
     <div className="flex flex-col gap-6">
       {tempHidden && (
@@ -402,6 +407,7 @@ export default async function PostDetailPage({
         </p>
       )}
       <ViewTracker type={type} postId={post.id} />
+      {shareNotice}
       {justCreated &&
         (isOwner ? (
           // 연속 등록: the next item starts from a fresh form; only the
