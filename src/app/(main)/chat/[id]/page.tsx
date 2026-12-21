@@ -125,6 +125,7 @@ export default async function ChatRoomPage({ params }: { params: Promise<{ id: s
           time={fmt(r.createdAt)}
           returnId={r.id}
           feedback={returnState.feedback}
+          thankSent={returnState.thank?.alreadySent === true}
           thank={thank && { postType: thank.postType, postId: thank.postId, receiverName: thank.receiver?.nickname ?? null, postTitle: room.post.title, postImageUrl: room.post.imageUrl }}
         />
       ),

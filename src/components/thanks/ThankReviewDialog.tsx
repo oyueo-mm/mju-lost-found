@@ -67,7 +67,7 @@ export function ThankReviewDialog({
   return (
     <>
       {triggerStyle === "chip" ? (
-        <button type="button" onClick={open} className="inline-flex min-h-8 items-center rounded-full border border-success/40 bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+        <button type="button" onClick={open} className="inline-flex min-h-8 items-center rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
           {triggerLabel}
         </button>
       ) : triggerStyle === "link" ? (
