@@ -148,8 +148,46 @@ describe("owner approvals (2026-12-21: send the owner only to an Actions run tha
     const st = { frozen: true, freeze: { issue: 147, key: "vercel:abc:no-pr", at: ago(60) } };
     expect(freezeFinding({ frozen: false }, false)).toEqual([]);
     expect(freezeFinding(st, true)[0]).toMatchObject({ who: "agent" });
-    expect(freezeFinding(st, false, [run({ display_title: "소유자 승인 clear #147@", created_at: ago(59) })])[0]).toMatchObject({ who: "owner", url: "https://github.com/o/r/actions/runs/1" });
+    const clear = run({ display_title: "소유자 승인 clear #147@", created_at: ago(59) });
+    expect(freezeFinding(st, false, [clear], jobs("success", "waiting"))[0]).toMatchObject({ kind: "integrity-clear-approve", who: "owner", url: "https://github.com/o/r/actions/runs/1" });
     expect(freezeFinding(st, false, [])[0]).toMatchObject({ who: "agent" });
+  });
+
+  it("a clear request is approvable only once its approve job waits (verify 2026-12-21 #150 blocker 2)", () => {
+    const st = { frozen: true, freeze: { issue: 147, key: "vercel:abc:merged-by-x#9", at: ago(60) } };
+    const clear = run({ display_title: "소유자 승인 clear #147@", created_at: ago(59) });
+    const reviewing = { 1: [{ name: "review", status: "in_progress", conclusion: null }, { name: "approve", status: "queued", conclusion: null }] };
+    for (const [j, want] of [[reviewing, { who: "none" }], [jobs("failure", "queued"), { who: "agent" }], [{}, { kind: "approval-unreadable", who: "agent" }]] as const) {
+      const [f] = freezeFinding(st, false, [clear], j as Record<string, unknown[]>);
+      expect(f).toMatchObject(want);
+      expect((f as { url?: string }).url).toBeUndefined();
+    }
+  });
+
+  it("a finished request is split by the job that ended it, and never listed as approvable (verify 2026-12-21 #150 blocker 1)", () => {
+    const done = (review: string, approve: string | null, apply: string | null) => ({ 1: [
+      { name: "review", status: "completed", conclusion: review },
+      { name: "approve", status: "completed", conclusion: approve },
+      { name: "apply", status: "completed", conclusion: apply },
+    ] });
+    const ended = run({ status: "completed", conclusion: "failure" });
+    const cases: [Record<string, unknown[]>, string, string][] = [
+      [done("failure", "skipped", "skipped"), "pr-owner-review-failed", "agent"],
+      [done("success", "success", "failure"), "pr-owner-apply-failed", "agent"],
+      [done("success", "failure", "skipped"), "pr-owner-request-ended", "owner"],
+      [done("success", "cancelled", "skipped"), "pr-owner-request-ended", "owner"],
+      [{}, "approval-unreadable", "agent"],
+    ];
+    const runs0 = classifyRuns([], [], null, NOW);
+    for (const [j, kind, who] of cases) {
+      const prs = withApprovalState([owner], { 9: H }, [ended], j, NOW);
+      expect(prs[0]).toMatchObject({ kind, who });
+      expect(prs[0].url).toBeUndefined();
+      const text = render({ runs: runs0, openPrs: 1, activeTasks: 0, policy: null, summary: summarize({ runs: runs0, prs, tasks: { findings: [], owner: [] } }) });
+      expect(text).not.toContain("소유자 승인(지금 승인 가능");
+    }
+    // an in-progress review is pending, not approvable
+    expect(withApprovalState([owner], { 9: H }, [run()], { 1: [{ name: "review", status: "in_progress", conclusion: null }, { name: "approve", status: "queued", conclusion: null }] }, NOW)[0]).toMatchObject({ kind: "pr-owner-pending", who: "none" });
   });
 
   it("an unreadable policy status is the agent's, not an owner action", () => {

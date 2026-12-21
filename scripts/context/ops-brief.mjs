@@ -115,20 +115,43 @@ export function withApprovalState(items, heads, runs, jobsByRun = {}, now = Date
     const run = (runs ?? []).find((r) => String(r.display_title ?? r.name ?? "") === name);
     if (!run) return { ...i, kind: "pr-owner-unrequested", who: "agent", action: `소유자 승인 요청이 이 head에 없다: 실행기 재실행(auto-merge.yml을 vercel에서 workflow_dispatch), 그래도 없으면 Auto merge 실행 로그의 '소유자 승인 요청' 줄 확인` };
     const minutes = mins(age(run.created_at, now));
-    const jobs = jobsByRun[run.id] ?? [];
-    const review = jobs.find((j) => j.name === "review"), approve = jobs.find((j) => j.name === "approve");
-    if (run.status !== "completed") {
-      if (review && review.conclusion !== "success" && review.status === "completed") return { ...i, kind: "pr-owner-review-failed", who: "agent", minutes, url: run.html_url, action: `승인 요청의 사전 검사 실패(${review.conclusion}): 실행 요약의 '승인 대상 아님' 사유 확인` };
-      if (approve?.status === "waiting") return { ...i, kind: "pr-owner-approve", who: "owner", minutes, url: run.html_url, action: `승인 가능: ${run.html_url} → Review deployments → owner-approval → Approve(휴대폰 GitHub 앱 가능). GitHub에서 PR을 직접 병합하지 않는다` };
-      return { ...i, kind: "pr-owner-pending", who: "none", minutes, url: run.html_url, action: "승인 요청 사전 검사 진행 중" };
-    }
-    if (run.conclusion === "success") {
+    // `url` is set only on an approvable run (the brief's approval list is built from APPROVABLE kinds); others carry
+    // `ref` for the agent's reading
+    const ref = run.html_url;
+    if (run.status === "completed" && run.conclusion === "success") {
       const since = age(run.updated_at, now);
-      if (since != null && since < LIMITS.autoReadyMin * 60000) return { ...i, kind: "pr-owner-approved", who: "none", minutes: mins(since), url: run.html_url, action: "소유자 승인됨: 실행기가 merge-test 뒤 병합 중(대기)" };
-      return { ...i, kind: "pr-merge-stall", who: "agent", minutes: mins(since), url: run.html_url, action: "소유자 승인 뒤에도 미병합: 실행기 재실행(auto-merge.yml dispatch), Auto merge 로그의 중지·대기 줄 확인" };
+      if (since != null && since < LIMITS.autoReadyMin * 60000) return { ...i, kind: "pr-owner-approved", who: "none", minutes: mins(since), ref, action: "소유자 승인됨: 실행기가 merge-test 뒤 병합 중(대기)" };
+      return { ...i, kind: "pr-merge-stall", who: "agent", minutes: mins(since), ref, action: "소유자 승인 뒤에도 미병합: 실행기 재실행(auto-merge.yml dispatch), Auto merge 로그의 중지·대기 줄 확인" };
     }
-    return { ...i, kind: "pr-owner-request-ended", who: "owner", minutes, url: run.html_url, action: `이 head의 승인 요청이 끝남(${run.conclusion}: 거절·만료): 병합하려면 새 head를 올리거나 소유자가 의사를 알려야 한다` };
+    const st = approvalStage(run, jobsByRun[run.id]);
+    if (st === "approvable") return { ...i, kind: "pr-owner-approve", who: "owner", minutes, url: run.html_url, action: `승인 가능: ${run.html_url} → Review deployments → owner-approval → Approve(휴대폰 GitHub 앱 가능). GitHub에서 PR을 직접 병합하지 않는다` };
+    if (st === "unreadable") return { ...i, kind: "approval-unreadable", who: "agent", minutes, ref, action: "승인 요청 run의 잡 상태를 읽지 못함: 다음 점검에서 다시 확인(소유자 안내 보류)" };
+    if (st === "pending") return { ...i, kind: "pr-owner-pending", who: "none", minutes, ref, action: "승인 요청 사전 검사 진행 중" };
+    if (st === "review-failed") return { ...i, kind: "pr-owner-review-failed", who: "agent", minutes, ref, action: "승인 요청의 사전 검사 실패: 실행 요약의 '승인 대상 아님' 사유 확인(새 head면 실행기가 새 요청)" };
+    if (st === "apply-failed") return { ...i, kind: "pr-owner-apply-failed", who: "agent", minutes, ref, action: "소유자 승인 뒤 기록·실행기 시작 단계 실패: apply 잡 로그 확인, 같은 head 재승인 필요 여부 판단" };
+    // the approve step itself ended without success: the owner rejected it or the request expired. Not approvable.
+    return { ...i, kind: "pr-owner-request-ended", who: "owner", minutes, ref, action: `이 head의 승인 요청이 소유자 단계에서 끝남(거절·만료, ${run.conclusion}). 승인할 수 없다: 병합하려면 새 head를 올리거나 소유자가 의사를 알려야 한다` };
   });
+}
+
+/** Kinds that may appear in the brief's "approve now" list: an Actions run whose approve job waits at the environment. */
+export const APPROVABLE = new Set(["pr-owner-approve", "integrity-clear-approve"]);
+
+/**
+ * Pure. Where an owner-approval run stands, from its jobs (review → approve [environment owner-approval] → apply).
+ * approvable: review succeeded and approve waits at the environment. review-failed / apply-failed: system side.
+ * owner-ended: the approve step ended without success (rejected, expired, cancelled). unreadable: no jobs read.
+ * @param {any} run @param {any[] | undefined} jobs
+ */
+export function approvalStage(run, jobs) {
+  if (!Array.isArray(jobs) || !jobs.length) return "unreadable";
+  const job = (n) => jobs.find((j) => j.name === n);
+  const review = job("review"), approve = job("approve"), apply = job("apply");
+  if (review?.status === "completed" && review.conclusion !== "success") return "review-failed";
+  if (run.status !== "completed") return review?.conclusion === "success" && approve?.status === "waiting" ? "approvable" : "pending";
+  if (review?.conclusion !== "success") return "review-failed";
+  if (approve?.conclusion === "success") return apply?.conclusion === "success" ? "done" : "apply-failed";
+  return "owner-ended";
 }
 
 /**
@@ -142,7 +165,7 @@ export function staleApprovals(runs, heads) {
     if (r.status === "completed") continue;
     const m = /^소유자 승인 merge #(\d+)@([0-9a-f]{40})$/.exec(String(r.display_title ?? ""));
     if (!m || heads[m[1]] === m[2]) continue;
-    out.push({ kind: "approval-stale", who: "none", pr: Number(m[1]), title: "", url: r.html_url, action: `옛 head(${m[2].slice(0, 7)})용 승인 요청이 대기 중: 승인하지 않는다(head가 달라 무효). 안내 목록에서 뺀다` });
+    out.push({ kind: "approval-stale", who: "none", pr: Number(m[1]), title: "", ref: r.html_url, action: `옛 head(${m[2].slice(0, 7)})용 승인 요청이 대기 중: 승인하지 않는다(head가 달라 무효). 안내 목록에서 뺀다` });
   }
   return out;
 }
@@ -152,15 +175,18 @@ export function staleApprovals(runs, heads) {
  * goes on when they are false alarms); other freezes are the owner's, through the clear request run when it waits.
  * @param {{ frozen: boolean, freeze?: any }} state @param {boolean} recheckable @param {any[]} runs owner-approval.yml runs
  */
-export function freezeFinding(state, recheckable, runs = []) {
+export function freezeFinding(state, recheckable, runs = [], jobsByRun = {}) {
   if (!state?.frozen) return [];
   const issue = state.freeze?.issue;
   const base = { kind: "integrity-freeze", issue, key: state.freeze?.key };
   if (recheckable) return [{ ...base, who: "agent", action: `무결성 경보 #${issue}(${state.freeze?.key})는 조회형: 실행기가 매 실행 재조회. 다음 Auto merge 실행 로그에 '오탐 확인'이 없으면 원인 확인` }];
   const run = (runs ?? []).find((r) => String(r.display_title ?? "").startsWith(`소유자 승인 clear #${issue}@`) && r.status !== "completed" && String(r.created_at ?? "") >= String(state.freeze?.at ?? ""));
-  return [run
-    ? { ...base, who: "owner", url: run.html_url, action: `경보 확인 뒤 해제 승인: ${run.html_url} → Review deployments → owner-approval → Approve` }
-    : { ...base, who: "agent", action: `무결성 경보 #${issue} 동결 중인데 대기 중인 해제 요청이 없다: 경보 내용 확인 뒤 integrity-watch 재실행 또는 총괄 보고` }];
+  if (!run) return [{ ...base, who: "agent", action: `무결성 경보 #${issue} 동결 중인데 대기 중인 해제 요청이 없다: 경보 내용 확인 뒤 integrity-watch 재실행 또는 총괄 보고` }];
+  const st = approvalStage(run, jobsByRun[run.id]);
+  if (st === "approvable") return [{ ...base, kind: "integrity-clear-approve", who: "owner", url: run.html_url, action: `경보 확인 뒤 해제 승인: ${run.html_url} → Review deployments → owner-approval → Approve` }];
+  if (st === "review-failed") return [{ ...base, who: "agent", ref: run.html_url, action: `해제 요청의 사전 검사 실패: 실행 요약 확인(경보 이슈·동결 기록 상태)` }];
+  if (st === "unreadable") return [{ ...base, kind: "approval-unreadable", who: "agent", ref: run.html_url, action: "해제 요청 run의 잡 상태를 읽지 못함: 다음 점검에서 다시 확인(소유자 안내 보류)" }];
+  return [{ ...base, who: "none", ref: run.html_url, action: "해제 요청 사전 검사 진행 중" }];
 }
 
 /**
@@ -207,7 +233,7 @@ export function render(brief) {
   lines.push(`- 열린 PR ${brief.openPrs}건, 활성 작업 기록 ${brief.activeTasks}건, 정책 설치본 ${brief.policy ? brief.policy.state : "해당 없음(설치본 없음)"}`);
   lines.push(`- 조치 필요: 에이전트 ${summary.agent}건, 소유자 ${summary.owner}건`, "");
   // the owner gets every approval that can be given now, in one place, as the Actions run link (never the PR page)
-  const approvals = summary.items.filter((i) => i.who === "owner" && i.url);
+  const approvals = summary.items.filter((i) => i.who === "owner" && APPROVABLE.has(i.kind) && i.url);
   if (approvals.length) {
     lines.push("소유자 승인(지금 승인 가능, 사전 검사 통과·승인 단계 대기 확인됨):");
     for (const i of approvals) lines.push(`- ${i.pr ? `#${i.pr}` : `경보 #${i.issue}`}: ${i.url} → Review deployments → owner-approval → Approve`);
@@ -253,12 +279,19 @@ async function main(args) {
   }
   const updated = Object.fromEntries(open.map((p) => [p.number, p.updated_at]));
   const heads = Object.fromEntries(open.filter((p) => p.base?.ref === "vercel").map((p) => [p.number, p.head?.sha]));
-  const approvalRuns = (await ghGetAsync(`repos/${repo}/actions/workflows/owner-approval.yml/runs?per_page=50`).catch(() => null))?.workflow_runs ?? [];
+  const approvalRes = await ghGetAsync(`repos/${repo}/actions/workflows/owner-approval.yml/runs?per_page=50`).catch(() => null);
+  const approvalRuns = approvalRes?.workflow_runs ?? [];
+  // jobs only for the runs a finding reads: the current head's merge request of each open PR, and waiting clear requests
+  const wanted = new Set(Object.entries(heads).map(([n, h]) => `소유자 승인 merge #${n}@${h}`));
   const jobsByRun = {};
-  for (const r of approvalRuns.filter((x) => x.status !== "completed").slice(0, 10)) {
-    jobsByRun[r.id] = (await ghGetAsync(`repos/${repo}/actions/runs/${r.id}/jobs`).catch(() => null))?.jobs ?? [];
+  for (const r of approvalRuns.filter((x) => wanted.has(String(x.display_title)) || (String(x.display_title).startsWith("소유자 승인 clear #") && x.status !== "completed"))) {
+    const j = (await ghGetAsync(`repos/${repo}/actions/runs/${r.id}/jobs`).catch(() => null))?.jobs;
+    if (Array.isArray(j)) jobsByRun[r.id] = j; // missing = unreadable (approvalStage), never "approvable"
   }
-  const prs = [...withApprovalState(classifyPrs(results.map((r) => ({ ...r, ...primaryCause(r) })), updated, now), heads, approvalRuns, jobsByRun, now), ...staleApprovals(approvalRuns, heads)];
+  const classified = classifyPrs(results.map((r) => ({ ...r, ...primaryCause(r) })), updated, now);
+  const prs = approvalRes
+    ? [...withApprovalState(classified, heads, approvalRuns, jobsByRun, now), ...staleApprovals(approvalRuns, heads)]
+    : [...classified.map((i) => (i.kind === "pr-owner" ? { ...i, kind: "approval-unreadable", who: "agent", action: "owner-approval 실행 목록을 읽지 못함: 다음 점검에서 다시 확인(소유자 안내 보류)" } : i))];
   const runs = classifyRuns(runsRes.workflow_runs ?? [], deps ?? [], lastOk, now, previewCap());
 
   let freeze = [];
@@ -269,7 +302,7 @@ async function main(args) {
     const issues = await ghGetAsync(`repos/${repo}/issues?labels=mju-integrity&state=all&per_page=20`);
     const withComments = [];
     for (const is of issues ?? []) withComments.push({ ...is, comments: await ghGetAsync(`repos/${repo}/issues/${is.number}/comments?per_page=100`) });
-    freeze = freezeFinding(frozenState(withComments, bot), Boolean(recheckableFreeze(withComments, bot, WATCH_BOT)), approvalRuns);
+    freeze = freezeFinding(frozenState(withComments, bot), Boolean(recheckableFreeze(withComments, bot, WATCH_BOT)), approvalRuns, jobsByRun);
   } catch (e) { freeze = [{ kind: "integrity-unreadable", who: "agent", action: `무결성 경보 조회 실패(${String(e?.message ?? e).split("\n")[0].slice(0, 80)}): 다음 실행에서 다시 확인` }]; }
 
   let appLag = null;

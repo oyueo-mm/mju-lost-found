@@ -53,7 +53,7 @@
 
 ## 5. 무결성 감시 (`integrity-watch.yml`)
 
-- `vercel` 푸시 CI 시작 때와 30분마다: 전환 시점의 고정 앵커(`integrity-watch.mjs` `ANCHORS`, vercel `ec32418`·production `109545e`) 위의 `vercel`·`production` 모든 first-parent 커밋이(2026-12-21 전에는 `MJU_GUARD_SOURCE_SINCE`와 커밋 시각으로 끊어서, 커밋 시각을 과거로 꾸민 직접 Push가 검사 밖으로 빠졌다. 이제 날짜는 걷기를 끝내지 못하고, 앵커에 닿지 못하면 `anchor-not-reached` 발견이다. 걷기 상한 500개. 앵커 이동은 scripts/ci 소유자 병합) App이 병합한 PR의 병합 커밋인지, 두 브랜치 규칙이 그대로인지 확인한다.
+- `vercel` 푸시 CI 시작 때와 30분마다: 전환 시점의 고정 앵커(`integrity-watch.mjs` `ANCHORS`, vercel `ec32418`·production `109545e`) 위의 `vercel`·`production` 모든 first-parent 커밋이(2026-12-21 전에는 `MJU_GUARD_SOURCE_SINCE`와 커밋 시각으로 끊어서, 커밋 시각을 과거로 꾸민 직접 Push가 검사 밖으로 빠졌다. 이제 날짜는 걷기를 끝내지 못하고, 앵커에 닿지 못하면 `anchor-not-reached` 발견이다. 걷기 상한 500개. 앵커 이동은 scripts/ci 소유자 병합: 커밋 1개에 API 2~3회라 위 커밋이 약 300개가 되기 전, 감시가 발견 0건으로 확인한 최신 `vercel` 병합 커밋으로 옮긴다) App이 병합한 PR의 병합 커밋인지, 두 브랜치 규칙이 그대로인지 확인한다.
 - 이상(`no-pr`, `merged-by-<계정>`, `not-merge-commit`, 규칙 문제)이면 경보 이슈(라벨 `mju-integrity`, 소유자 지정)에 `MJU-INTEGRITY freeze` 기록을 남기고 즉시 "소유자 승인 clear"를 요청한다. 동결 중 실행기는 아무것도 병합·게시하지 않는다.
 - 동결 기록은 누가 써도 유효(안전한 방향), 해제는 소유자 Approve 뒤 App의 `MJU-INTEGRITY clear`만. "이미 경보한 발견"은 감시 자신의 기록만 센다.
 - 조회 오탐 구분(2026-12-21, 이슈 #147: 정상 App 병합 c13fef1이 일시 조회 실패로 `no-pr` 판정되어 전체 병합 정지). 감시는 `commits/{sha}/pulls`를 3회까지 재조회하고, 그래도 없으면 병합 메시지의 PR 번호로 그 PR의 `merge_commit_sha`가 이 커밋인지 교차 확인한다. 대체 조회 실패(없는 번호·이슈 번호의 404 포함)는 "그 PR 아님"이다. `commits/{sha}/pulls`가 매번 오류일 때만 그 커밋을 판정 보류(실행 실패 표시)하고, 커밋 시각부터 6시간이 지나면 `no-pr`로 판정한다. 규칙 검사는 보류와 무관하게 항상 한다.
