@@ -41,7 +41,7 @@ export function prMetrics({ pr, checkRuns, comments, commits }) {
     rework,
     model: implementingModel(commits),
     firstPass: verdicts.length ? verdicts[0].v.result === "pass" && verdicts[0].v.blockers === 0 : null,
-    blockers: verdicts.length ? verdicts.reduce((n, x) => n + x.v.blockers, 0) : null,
+    blockers: verdicts.length ? verdicts[0].v.blockers : null, // first record only: a re-verification repeats open blockers
   };
 }
 
@@ -113,7 +113,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       `검증 기록→병합: ${f(sum.verifyToMerge)} · 검증 기록 있는 PR ${sum.verifiedShare ?? "미측정"}%`,
       `재작업(검증 뒤 커밋, 추정): ${sum.reworkCommits} · PR CI 실패·취소 비율: ${sum.ciFailShare ?? "미측정"}%`,
       "구현 모델별(커밋 트레일러 기준, 작업 난이도 차이는 보정하지 않음):",
-      ...byModel(rows).map((m) => `- ${m.model}: PR ${m.prs} · 첫 검증 통과 ${m.firstPassShare ?? "미측정"}% (n=${m.verified}) · PR당 blocker ${m.blockersPerPr ?? "미측정"} · PR당 재작업 커밋 ${m.reworkPerPr ?? "미측정"} · 열림→병합 p50 ${m.openToMergeP50 ?? "미측정"}분`),
+      ...byModel(rows).map((m) => `- ${m.model}: PR ${m.prs} · 첫 검증 통과 ${m.firstPassShare ?? "미측정"}% (n=${m.verified}) · 첫 검증 blocker/PR ${m.blockersPerPr ?? "미측정"} · PR당 재작업 커밋 ${m.reworkPerPr ?? "미측정"} · 열림→병합 p50 ${m.openToMergeP50 ?? "미측정"}분`),
       `미측정: ${sum.notMeasured.join("; ")}`,
     ].join("\n"));
   }

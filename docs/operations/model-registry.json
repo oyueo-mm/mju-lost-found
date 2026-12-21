@@ -7,7 +7,6 @@
       "id": "claude-sonnet-5-5",
       "class": "standard",
       "status": "active",
-      "guarded_ok": true,
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": null,
       "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Sonnet 5.5)와 작업 기록" }
@@ -16,7 +15,6 @@
       "id": "claude-sonnet-5-6",
       "class": "standard",
       "status": "canary",
-      "guarded_ok": false,
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": 1000000,
       "availability": { "state": "declared", "at": "2026-12-21", "evidence": "소유자 안내와 공식 문서. 이 프로젝트에서 실제 응답한 기록은 아직 없음" },
@@ -27,7 +25,6 @@
       "id": "claude-opus-5-5",
       "class": "frontier",
       "status": "active",
-      "guarded_ok": true,
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": null,
       "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Opus 5.5)와 작업 기록 verified=confirmed" }
@@ -36,7 +33,6 @@
       "id": "claude-opus-5-6",
       "class": "frontier",
       "status": "canary",
-      "guarded_ok": false,
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": 1000000,
       "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "get_session last_served_model(작업 MODEL-POLICY)" },
@@ -46,7 +42,6 @@
       "id": "claude-haiku-5-5",
       "class": "light",
       "status": "active",
-      "guarded_ok": false,
       "efforts": null,
       "context_tokens": null,
       "availability": { "state": "declared", "at": "2026-12-21", "evidence": "공식 문서. 이 프로젝트에서 실제 응답한 기록과 effort 지원은 미확인" }
@@ -55,7 +50,6 @@
       "id": "claude-fable-5-2",
       "class": "frontier",
       "status": "candidate",
-      "guarded_ok": false,
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": null,
       "availability": { "state": "declared", "at": "2026-12-21", "evidence": "공식 문서" },

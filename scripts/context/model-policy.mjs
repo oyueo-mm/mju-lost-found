@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
  * Role-based model selection (docs/operations/AI-RESOURCE-POLICY.md). Model names live only in
- * docs/operations/model-registry.json; policy documents name roles. No network, no model calls: it cannot detect
+ * docs/operations/model-registry.json, except the owner-merged list of models allowed in guarded roles
+ * (scripts/ci/guarded-models.mjs); policy documents name roles. No network, no model calls: it cannot detect
  * new models or switch a running thread. It recommends what to pass when a thread is created.
  *
- *   check                      validate the registry against the floors below
+ *   check                      validate the registry against the guarded roles' floors and models
  *   show                       role -> model/effort table
  *   select --role <role> [--risk low|medium|high] [--difficulty simple|normal|hard] [--retry N]
  *          [--context <tokens>] [--usage ok|warning|limit|unknown] [--exclude id,id] [--json]
@@ -12,6 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { FLOORS, GUARDED_MODELS } from "../ci/guarded-models.mjs";
 import { readDir, TASK_DIR } from "./task-state.mjs";
 
 export const REGISTRY = "docs/operations/model-registry.json";
@@ -20,17 +22,6 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const STATUSES = ["candidate", "canary", "active", "suspended", "retired"];
 export const AVAILABILITY = ["confirmed", "declared", "unavailable"];
 
-/**
- * Minimums the registry cannot lower: a better or cheaper model never relaxes verification or operations. They sit in
- * code, not in the registry, so editing the model list alone cannot weaken them.
- * @type {Record<string, {min_class: string, effort: string}>}
- */
-export const FLOORS = {
-  operations: { min_class: "frontier", effort: "medium" },
-  verify: { min_class: "standard", effort: "medium" },
-  "verify-deep": { min_class: "frontier", effort: "high" },
-  security: { min_class: "frontier", effort: "high" },
-};
 const CLASSES = ["light", "standard", "frontier"];
 /** Assumed when a model's context size is not recorded. */
 const UNKNOWN_CONTEXT = 200000;
@@ -52,9 +43,10 @@ export function modelId(text) {
 /**
  * Problems in the registry (empty = valid).
  * @param {any} reg
+ * @param {Readonly<Record<string, string>>} [guardedModels]
  * @returns {string[]}
  */
-export function validateRegistry(reg) {
+export function validateRegistry(reg, guardedModels = GUARDED_MODELS) {
   if (reg?.schema !== SCHEMA) return [`schema must be "${SCHEMA}"`];
   const p = [];
   if (JSON.stringify(reg.classes) !== JSON.stringify(CLASSES)) p.push(`classes must be ${CLASSES.join(", ")}`);
@@ -70,8 +62,7 @@ export function validateRegistry(reg) {
     if (m.efforts !== null && !(Array.isArray(m.efforts) && m.efforts.length && m.efforts.every((e) => eff(e) >= 0))) p.push(`${at}.efforts must be a list or null (unknown)`);
     if (m.context_tokens !== null && !Number.isInteger(m.context_tokens)) p.push(`${at}.context_tokens must be a number or null (unknown)`);
     if (!AVAILABILITY.includes(m.availability?.state) || !isStr(m.availability?.evidence)) p.push(`${at}.availability needs state and evidence`);
-    if (typeof m.guarded_ok !== "boolean") p.push(`${at}.guarded_ok must be true or false`);
-    else if (m.guarded_ok && !(m.status === "active" && m.availability?.state === "confirmed")) p.push(`${at}.guarded_ok needs an active model confirmed in this project`);
+    if (guardedModels[m.id] !== undefined && guardedModels[m.id] !== m.class) p.push(`${at}.class differs from scripts/ci/guarded-models.mjs (${guardedModels[m.id]})`);
     if (m.status === "canary") {
       const c = m.canary;
       if (!Number.isInteger(c?.target) || c.target < 1 || !ids.includes(c.baseline) || !Array.isArray(c.roles) || !c.roles.length) p.push(`${at}.canary needs target, baseline and roles`);
@@ -90,7 +81,7 @@ export function validateRegistry(reg) {
     if (cls(r.min_class) < cls(f.min_class)) p.push(`roles.${name}.min_class is below the floor ${f.min_class}`);
     if (eff(r.effort) < eff(f.effort)) p.push(`roles.${name}.effort is below the floor ${f.effort}`);
   }
-  if (!p.length) for (const name of Object.keys(roles)) if (select(reg, { role: name }).action === "hold") p.push(`roles.${name}: no usable model`);
+  if (!p.length) for (const name of Object.keys(roles)) if (select(reg, { role: name, guardedModels }).action === "hold") p.push(`roles.${name}: no usable model`);
   return p;
 }
 
@@ -99,10 +90,10 @@ export function validateRegistry(reg) {
  * registry order. A guarded role never takes a canary and never drops below its class or effort: with nothing left it
  * holds.
  * @param {any} reg
- * @param {{role: string, risk?: string, difficulty?: string, retry?: number, context?: number, usage?: string, exclude?: string[], trials?: Record<string, number>}} opt
+ * @param {{role: string, risk?: string, difficulty?: string, retry?: number, context?: number, usage?: string, exclude?: string[], trials?: Record<string, number>, guardedModels?: Readonly<Record<string, string>>}} opt
  * @returns {{action: "use" | "defer" | "hold", role: string, model: string | null, effort: string | null, canary: boolean, fallbacks: {model: string, effort: string}[], reasons: string[]}}
  */
-export function select(reg, { role, risk = "medium", difficulty = "normal", retry = 0, context = 0, usage = "unknown", exclude = [], trials = {} }) {
+export function select(reg, { role, risk = "medium", difficulty = "normal", retry = 0, context = 0, usage = "unknown", exclude = [], trials = {}, guardedModels = GUARDED_MODELS }) {
   const r = reg.roles?.[role];
   if (!r) throw new Error(`unknown role "${role}" (${Object.keys(reg.roles ?? {}).join(", ")})`);
   const reasons = [];
@@ -120,7 +111,7 @@ export function select(reg, { role, risk = "medium", difficulty = "normal", retr
     if (exclude.includes(m.id) || m.availability.state === "unavailable" || cls(m.class) < minClass) return false;
     if (r.gate_family && !m.id.includes(r.gate_family)) return false;
     if (context > (m.context_tokens ?? UNKNOWN_CONTEXT) * 0.8) return false;
-    if (r.guarded) return m.status === "active" && m.guarded_ok;
+    if (r.guarded) return m.status === "active" && m.availability.state === "confirmed" && guardedModels[m.id] === m.class;
     return m.status === "active" || (m.status === "canary" && risk !== "high" && m.canary.roles.includes(role));
   };
   const order = (m) => cls(m.class) * 10 + (collecting(m) ? 0 : m.status === "active" ? 1 : 2);

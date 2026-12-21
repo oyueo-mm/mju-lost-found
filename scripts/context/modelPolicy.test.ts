@@ -1,7 +1,9 @@
 // Role-based model selection (scripts/context/model-policy.mjs) and the real registry in the repository.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canaryVerdicts, FLOORS, loadRegistry, modelId, outcomeReport, select, validateRegistry } from "./model-policy.mjs";
+import { FLOORS } from "../ci/guarded-models.mjs";
+import { reservedPath } from "../ci/delegation.mjs";
+import { canaryVerdicts, loadRegistry, modelId, outcomeReport, select, validateRegistry } from "./model-policy.mjs";
 import { readDir, TASK_DIR } from "./task-state.mjs";
 
 const OLD = "claude-sonnet-5-5";
@@ -11,7 +13,7 @@ const BIG_NEW = "claude-opus-5-6";
 const EFFORTS = ["low", "medium", "high"];
 type Model = Record<string, unknown> & { id: string };
 const model = (id: string, cls: string, over: object = {}): Model => ({
-  id, class: cls, status: "active", guarded_ok: true, efforts: EFFORTS, context_tokens: 500000, availability: { state: "confirmed", evidence: "x" }, ...over,
+  id, class: cls, status: "active", efforts: EFFORTS, context_tokens: 500000, availability: { state: "confirmed", evidence: "x" }, ...over,
 });
 /** Own fixture: the tests below hold whatever models the repository registry lists later. */
 const reg = () => ({
@@ -19,10 +21,10 @@ const reg = () => ({
   classes: ["light", "standard", "frontier"],
   models: [
     model(OLD, "standard"),
-    model(NEW, "standard", { status: "canary", guarded_ok: false, availability: { state: "declared", evidence: "x" }, canary: { target: 3, baseline: OLD, roles: ["implementation"] } }),
+    model(NEW, "standard", { status: "canary", availability: { state: "declared", evidence: "x" }, canary: { target: 3, baseline: OLD, roles: ["implementation"] } }),
     model(BIG, "frontier"),
-    model(BIG_NEW, "frontier", { status: "canary", guarded_ok: false, canary: { target: 3, baseline: BIG, roles: ["implementation"] } }),
-    model("claude-haiku-5-5", "light", { guarded_ok: false, efforts: null, context_tokens: null }),
+    model(BIG_NEW, "frontier", { status: "canary", canary: { target: 3, baseline: BIG, roles: ["implementation"] } }),
+    model("claude-haiku-5-5", "light", { efforts: null, context_tokens: null }),
   ],
   roles: Object.fromEntries(
     ([["operations", "frontier", "medium", true], ["implementation", "standard", "medium", false], ["light", "light", "low", false], ["verify", "standard", "medium", true], ["verify-deep", "frontier", "high", true], ["security", "frontier", "high", true]] as const)
@@ -56,12 +58,28 @@ describe("floors", () => {
       delete gone.roles[role];
       expect(validateRegistry(gone).join()).toContain(`roles.${role} is required`);
     }
-    const early = reg();
-    early.models[1].guarded_ok = true;
-    expect(validateRegistry(early).join()).toMatch(/guarded_ok needs an active model/);
     const sneaky = reg();
     (sneaky.models[1].canary as { roles: string[] }).roles = ["verify"];
     expect(validateRegistry(sneaky).join()).toMatch(/verify is unknown or guarded/);
+  });
+  // 2026-12-21 independent verification of PR #151, blocker B1: the registry merges without the owner and describes itself
+  it("editing the registry alone cannot put another model into a guarded role", () => {
+    expect(reservedPath("scripts/ci/guarded-models.mjs")).not.toBeNull();
+    const promote = (id: string) => {
+      const r = loadRegistry();
+      const m = r.models.find((x: Model) => x.id === id);
+      Object.assign(m, { class: "frontier", status: "active", efforts: null, guarded_ok: true, availability: { state: "confirmed", evidence: "x" } });
+      r.models = [m, ...r.models.filter((x: Model) => x !== m)];
+      return r;
+    };
+    for (const id of ["claude-haiku-5-5", NEW, BIG_NEW]) {
+      for (const role of Object.keys(FLOORS)) {
+        const s = select(promote(id), { role });
+        expect([s.model, ...s.fallbacks.map((f) => f.model)], `${id} ${role}`).not.toContain(id);
+      }
+    }
+    expect(validateRegistry(promote(OLD)).join()).toMatch(/class differs from scripts\/ci\/guarded-models/);
+    expect(select(promote(OLD), { role: "security" }).model).toBe(BIG);
   });
   it("a guarded role never gets a canary, never drops effort, and holds when nothing qualifies", () => {
     expect(select(reg(), { role: "verify-deep", difficulty: "simple" })).toMatchObject({ model: BIG, effort: "high", fallbacks: [] });
