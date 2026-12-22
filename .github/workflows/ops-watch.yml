@@ -1,0 +1,53 @@
+# Ops watch (scripts/operations/ops-watch.mjs, docs/operations/OPS-WATCH.md): the rule-based replacement for the
+# 3-hourly AI operations check. Reads ops-brief, rechecks new findings, keeps ONE state issue (label mju-ops-watch),
+# comments only when something new needs the owner or an AI, and labels the issue mju-ai-queue for AI work.
+# A normal run writes nothing. No model, no secret, no environment, vercel's copy of the scripts only, no npm.
+#
+# Triggers: an hourly schedule for time-based stalls (GitHub really starts only some of them; the script decides by
+# elapsed time, never by the clock) and a failed CI / Deploy Preview / Auto merge run on vercel (event, not polling).
+# DORMANT until the owner sets the repository variable MJU_OPS_WATCH=on.
+name: Ops watch
+
+on:
+  schedule:
+    - cron: "29 * * * *"
+  workflow_run:
+    workflows: [CI, Deploy Preview, Auto merge]
+    types: [completed]
+    branches: [vercel]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ops-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: >-
+      vars.MJU_OPS_WATCH == 'on' && github.ref == 'refs/heads/vercel' &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped' && github.event.workflow_run.conclusion != 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      deployments: read
+      actions: read
+      issues: write # the state issue, its notices and the AI queue label
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Detect, recheck, notify only on change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+        run: node scripts/operations/ops-watch.mjs --apply

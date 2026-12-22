@@ -29,6 +29,7 @@
 | [프로젝트 맥락](../PROJECT_CONTEXT.md) · [로드맵](../ROADMAP.md) | 새 세션 진입점, 우선순위와 백로그 |
 | [클라우드 개발](../CLOUD_DEVELOPMENT.md) · [CI/CD](../CI_CD.md) | Claude Code Web 환경, GitHub Actions 배포 체계와 전환 단계 |
 | [PC 없이 도는 운영](CLOUD-ONLY.md) | PC 의존 목록·대체 경로, 정체 감지(`ops-brief.mjs`), 소유자에게 남는 것, PC를 꺼도 되는 조건 |
+| [운영 이상 감지](OPS-WATCH.md) | AI 상시 점검을 대체하는 규칙 기반 감시(`ops-watch.yml`): 재확인·중복 제거·쿨다운, AI 대기열, 소유자 결정 |
 
 기존 상세 지침은 복제하지 않고 아래 원문을 연결합니다.
 

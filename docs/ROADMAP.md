@@ -76,6 +76,8 @@
 
 ## 백로그 (작은 개선·기술 부채)
 
+- 운영 이상 감지 전환(2026-12-23, [OPS-WATCH.md](operations/OPS-WATCH.md)): AI 3시간 점검 중단, `ops-watch.yml`(휴면, `MJU_OPS_WATCH=on`) 소유자 병합 대기. 후속: #156 병합 뒤 production-watch에 같은 재확인·쿨다운 적용, 소유자 결정 4건(6장).
+
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
 - Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7)는 병합 없이 닫혔다(2026-12-16 확인). 워크플로의 액션은 커밋 SHA로 고정돼 있으며, 버전을 올리려면 워크플로 변경(high, 독립 검증 후 소유자 병합)으로 따로 진행한다.
 - ~~의존성 보안 경고~~: `npm audit --omit=dev` 9건 중 6건을 prisma 7.10.1·전이 의존성 갱신으로 해소(PR #119, 소유자 병합 대상). 남은 `effect`(high 3건)는 `@prisma/config`가 고정한 CLI 전용 의존성이라 상류 수정 대기.
