@@ -8,7 +8,8 @@ import { LogoMark } from "@/components/layout/Logo";
 import { ShieldIcon, ChevronRightIcon, BookIcon } from "@/components/icons";
 import { PrivacyConsentButton } from "./PrivacyConsentButton";
 import { hasCurrentIdentityConsent } from "@/lib/identity/service";
-import { ACTIVITY_RECORD_RETENTION, COLLECTED_ITEMS, STATISTICS_PURPOSE } from "./consentText";
+import { AccountExitOptions } from "@/components/account/AccountExitOptions";
+import { ACTIVITY_RECORD_RETENTION, BACKUP_CHANGE_NOTICE, BACKUP_NOTICE, COLLECTED_ITEMS, STATISTICS_PURPOSE } from "./consentText";
 
 // Phase 8: the actual items/purposes below are drawn directly from this
 // app's real schema and features (see prisma/schema.prisma, and this
@@ -98,6 +99,17 @@ export default async function PrivacyConsentPage({
           )}
         </div>
 
+        {/* 2026-12-23 재동의: what is different from the screen they agreed
+            to before, shown up front (not folded) to members asked again. */}
+        {isReconsent && needsPrivacy && (
+          <div className="flex w-full flex-col gap-1.5 rounded-card border border-primary/30 bg-primary-muted p-4 text-xs text-foreground">
+            <p className="font-semibold text-primary">이번에 달라진 점</p>
+            <p>복구용 백업의 보관 기간·목적·파기 방법을 이 화면에 새로 안내합니다.</p>
+            <p className="text-muted-foreground">{BACKUP_CHANGE_NOTICE.before}</p>
+            <p className="text-muted-foreground">{BACKUP_CHANGE_NOTICE.after}</p>
+          </div>
+        )}
+
         {/* Same base card language every other card in this app uses
             (PostCard.tsx: rounded-card border border-border bg-card, no
             shadow at rest) -- deliberately not the login card's own
@@ -115,6 +127,14 @@ export default async function PrivacyConsentPage({
             <p className="text-muted-foreground">
               분실물을 등록하고 검색하고 연락하기 위해 사용됩니다. {STATISTICS_PURPOSE}
             </p>
+          </div>
+
+          {/* 백업의 보관·목적·파기: visible without opening the details. */}
+          <div className="flex flex-col gap-1 border-t border-border pt-3">
+            <p className="font-medium">{BACKUP_NOTICE.title}</p>
+            <p className="text-muted-foreground">{BACKUP_NOTICE.purpose}</p>
+            <p className="text-muted-foreground">{BACKUP_NOTICE.retention}</p>
+            <p className="text-muted-foreground">{BACKUP_NOTICE.destruction}</p>
           </div>
 
           {/* Native <details>/<summary> -- no JS, no client component
@@ -147,7 +167,7 @@ export default async function PrivacyConsentPage({
                 <p>
                   계정 정보는 회원 계정이 유지되는 동안(계정 비활성화 중에도) 보유합니다. 게시글,
                   댓글·답글, 채팅 메시지 및 첨부 정보는 이용자가 직접 삭제하거나 서비스 운영상 삭제 사유가
-                  발생할 때까지 보유될 수 있습니다. 회원탈퇴 시 계정의 직접 식별정보는 즉시 삭제되며, 채팅
+                  발생할 때까지 보유될 수 있습니다. 회원탈퇴 시 계정의 직접 식별정보는 서비스에서 즉시 삭제되며(백업 사본에는 아래 &lsquo;복구용 백업&rsquo; 기간 동안 남을 수 있음), 채팅
                   메시지 본문은 탈퇴 후 90일, 처리가 끝난 신고·제재·이의신청 기록과 관련 증거는 처리 완료 후
                   1년간 보관한 뒤 삭제합니다(처리 중인 신고의 대상 정보는 처리가 끝날 때까지 보관). 관계
                   법령에 따라 일정 기간 보존이 필요한 정보가 있는 경우에는 해당 법령에서 정한 기간 동안
@@ -157,6 +177,13 @@ export default async function PrivacyConsentPage({
                   </Link>
                   을 확인해주세요.
                 </p>
+              </section>
+
+              <section className="flex flex-col gap-1">
+                <h3 className="font-medium text-foreground">{BACKUP_NOTICE.title}</h3>
+                <p>{BACKUP_NOTICE.purpose}</p>
+                <p>{BACKUP_NOTICE.retention}</p>
+                <p>{BACKUP_NOTICE.destruction}</p>
               </section>
             </div>
           </details>
@@ -213,6 +240,18 @@ export default async function PrivacyConsentPage({
             </button>
           </form>
         </div>
+
+        {/* 동의하지 않는 길: besides signing out, a member may leave the
+            service from here (the API only needs a signed-in session; /me is
+            not reachable before consenting). Same options as /suspended. */}
+        <details className="w-full text-sm">
+          <summary className="cursor-pointer text-center text-xs text-muted-foreground underline hover:text-foreground">
+            동의하지 않고 계정 비활성화 · 회원탈퇴
+          </summary>
+          <div className="mt-3">
+            <AccountExitOptions />
+          </div>
+        </details>
       </div>
     </div>
   );

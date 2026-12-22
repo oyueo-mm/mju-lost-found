@@ -47,8 +47,8 @@ const productionMember = {
   deletedAt: null,
   isSuspended: false,
   suspendedUntil: null,
-  privacyConsentAt: new Date("2026-10-14T03:00:00Z"),
-  privacyConsentVersion: "2026-10-14",
+  privacyConsentAt: new Date("2026-12-23T03:00:00Z"),
+  privacyConsentVersion: "2026-12-23",
   termsAcceptedAt: new Date("2026-10-14T03:00:00Z"),
   termsVersion: "2026-10-04",
   identityConsentAt: new Date("2026-10-14T03:00:00Z"),
@@ -112,16 +112,16 @@ describe("3. 동의 기록이 정확하게 유지", () => {
     const { CURRENT_IDENTITY_CONSENT_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } = await import("./terms");
     row = { id: 9, privacyConsentAt: null, privacyConsentVersion: null, termsAcceptedAt: null, termsVersion: null, identityConsentAt: null, identityConsentVersion: null };
     const user = await recordRequiredConsents(9, CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_IDENTITY_CONSENT_VERSION);
-    expect(user).toMatchObject({ privacyConsentVersion: "2026-10-16", termsVersion: "2026-10-04", identityConsentVersion: "2026-10-14" });
+    expect(user).toMatchObject({ privacyConsentVersion: "2026-12-23", termsVersion: "2026-10-04", identityConsentVersion: "2026-10-14" });
   });
 
   it("leaves an accepted earlier record as it is (only the outdated terms are stamped)", async () => {
     const { recordRequiredConsents } = await import("./user");
     const { CURRENT_IDENTITY_CONSENT_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } = await import("./terms");
     const at = new Date("2026-10-14T03:00:00Z");
-    row = { id: 1, privacyConsentAt: at, privacyConsentVersion: "2026-10-14", termsAcceptedAt: at, termsVersion: "2026-09-27", identityConsentAt: at, identityConsentVersion: "2026-10-14" };
+    row = { id: 1, privacyConsentAt: at, privacyConsentVersion: "2026-12-23", termsAcceptedAt: at, termsVersion: "2026-09-27", identityConsentAt: at, identityConsentVersion: "2026-10-14" };
     const user = await recordRequiredConsents(1, CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_IDENTITY_CONSENT_VERSION);
-    expect(user).toMatchObject({ privacyConsentVersion: "2026-10-14", privacyConsentAt: at, identityConsentVersion: "2026-10-14", termsVersion: "2026-10-04" });
+    expect(user).toMatchObject({ privacyConsentVersion: "2026-12-23", privacyConsentAt: at, identityConsentVersion: "2026-10-14", termsVersion: "2026-10-04" });
     expect(user.termsAcceptedAt).not.toBe(at);
   });
 
@@ -130,5 +130,17 @@ describe("3. 동의 기록이 정확하게 유지", () => {
     row = { id: 2, privacyConsentAt: new Date(), privacyConsentVersion: "2026-10-05", termsAcceptedAt: new Date(), termsVersion: "2026-10-04", identityConsentAt: null, identityConsentVersion: null };
     const user = await recordRequiredConsents(2, "2026-10-04", "2026-10-16", "2026-10-14");
     expect(user).toMatchObject({ privacyConsentVersion: "2026-10-16", identityConsentVersion: "2026-10-14" });
+  });
+
+  it("re-stamps a Production member (2026-10-14 / 2026-10-16 consent) with the 2026-12-23 consent, keeping the 이름·소속 record", async () => {
+    const { recordRequiredConsents } = await import("./user");
+    const { CURRENT_IDENTITY_CONSENT_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } = await import("./terms");
+    for (const old of ["2026-10-14", "2026-10-16"]) {
+      const at = new Date("2026-10-14T03:00:00Z");
+      row = { id: 3, privacyConsentAt: at, privacyConsentVersion: old, termsAcceptedAt: at, termsVersion: CURRENT_TERMS_VERSION, identityConsentAt: at, identityConsentVersion: "2026-10-14" };
+      const user = await recordRequiredConsents(3, CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, CURRENT_IDENTITY_CONSENT_VERSION);
+      expect(user).toMatchObject({ privacyConsentVersion: "2026-12-23", identityConsentVersion: "2026-10-14", identityConsentAt: at, termsAcceptedAt: at });
+      expect(user.privacyConsentAt).not.toBe(at);
+    }
   });
 });

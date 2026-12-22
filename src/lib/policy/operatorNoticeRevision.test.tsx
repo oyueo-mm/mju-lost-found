@@ -27,13 +27,15 @@ const OPERATOR_REVISION = PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsW
 const STAGE3_REVISION = PRIVACY_POLICY_REVISIONS[PRIVACY_POLICY_REVISIONS.indexOf(OPERATOR_REVISION) + 1];
 
 describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방침 7항)", () => {
-  it("is a notice-only revision: no consent version moves", () => {
+  it("is a notice-only revision itself (the consent version moves only with the later 2026-12-23 backup revision)", () => {
     expect(TERMS_REVISIONS[0].consent).toBe("notice");
     expect(OPERATOR_REVISION.consent).toBe("notice");
     expect(OPERATOR_REVISION.summary).toContain("운영 주체 안내");
     expect(TERMS_REVISIONS[0].summary).toContain("이용자의 권리·의무 변경 없음");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
-    expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
+    expect(PRIVACY_POLICY_REVISIONS.indexOf(OPERATOR_REVISION)).toBeGreaterThan(0); // a later revision sits above it
+    expect(PRIVACY_POLICY_REVISIONS[0].consent).toBe("reconsent");
+    expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
   });
 
