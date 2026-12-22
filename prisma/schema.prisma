@@ -2370,10 +2370,10 @@ model UploadIntent {
 
 // ---------- 단계 5 (migration 20261217000000_stage5_ownership_feedback) ----------
 
-// N-1 소유 확인 질문: one fixed question per found post and the finder's own
-// private memo of the expected answer (shown to the author only).
-// Never decides anything by itself -- a wrong answer never blocks a chat or a
-// return (lib/posts/ownershipCheck.ts).
+// N-1 소유 확인 질문: removed from the app before its first Production release
+// (no screen or server path reads or writes it). The table stays because its
+// migration also creates other things; account withdrawal still deletes rows
+// (lib/auth/withdrawal.ts).
 model OwnershipCheck {
   foundPostId Int       @id @map("found_post_id")
   foundPost   FoundPost @relation(fields: [foundPostId], references: [id], onDelete: Cascade)

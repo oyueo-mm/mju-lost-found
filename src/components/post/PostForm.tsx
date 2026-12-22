@@ -1066,23 +1066,31 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
           />
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium text-foreground">
-            {t("form.description")}
-            <RequiredMark />
-          </span>
-          <textarea
-            name="description"
-            required
-            rows={5}
-            maxLength={POST_DESCRIPTION_MAX_LENGTH}
-            placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
-            defaultValue={initialValues?.description}
-            onChange={(event) => setDescriptionText(event.target.value)}
-            disabled={fieldsLocked}
-            className={FIELD_CLASS}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5 text-sm">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium text-foreground">
+              {t("form.description")}
+              <RequiredMark />
+            </span>
+            <textarea
+              name="description"
+              required
+              rows={5}
+              maxLength={POST_DESCRIPTION_MAX_LENGTH}
+              placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
+              defaultValue={initialValues?.description}
+              onChange={(event) => setDescriptionText(event.target.value)}
+              disabled={fieldsLocked}
+              aria-describedby={type === "found" ? "found-description-hint" : undefined}
+              className={FIELD_CLASS}
+            />
+          </label>
+          {type === "found" && (
+            <p id="found-description-hint" className="text-xs text-muted-foreground">
+              {t("form.found.descriptionHint")}
+            </p>
+          )}
+        </div>
 
       </section>
 
@@ -1406,10 +1414,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
         <div className="flex flex-col gap-2 border-t border-border px-3.5 py-3">
           <ul className="flex list-disc flex-col gap-1 pl-4">
             {type === "found" ? (
-              <>
-                <li>{t("form.found.noticeHandover")}</li>
-                <li>{t("form.found.noticeVerify")}</li>
-              </>
+              <li>{t("form.found.noticeHandover")}</li>
             ) : (
               <>
                 <li>{t("form.lostRewardPrivacyNotice")}</li>
@@ -1418,7 +1423,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
             )}
           </ul>
           <p className="font-medium text-foreground">{t(type === "found" ? "form.found.noticeMore" : "form.lost.noticeMore")}</p>
-          {(type === "found" ? (["form.foundLegalNotice", "form.foundNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
+          {(type === "found" ? (["form.foundLegalNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
             <p key={key}>{t(key).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</p>
           ))}
         </div>
