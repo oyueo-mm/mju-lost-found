@@ -42,7 +42,7 @@ describe("동의 화면", () => {
     }
     expect(html).toContain("이번에 달라진 점");
     expect(html).toContain(BACKUP_CHANGE_NOTICE.before);
-    expect(html).toContain("선택 동의는 추가되지 않았습니다");
+    expect(html).toContain("이 화면에서 선택 동의를 새로 받지 않습니다");
   });
 
   it("does not show the 'what changed' box to a first-time member, but still the backup notice", async () => {
