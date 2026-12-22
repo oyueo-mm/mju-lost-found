@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { objectFile, sourceFromEnv } from "../../.github/tools/production-backup/source.mjs";
 import { recipientsFrom, sha256 } from "../../.github/tools/production-backup/seal.mjs";
-import { FILES, kstDay, openStore, planCloudRetention, publishBackup, releaseStore, tagFor } from "../../.github/tools/production-backup/store.mjs";
+import { bucketStore, FILES, kstDay, openStore, planCloudRetention, publishBackup, releaseStore, tagFor } from "../../.github/tools/production-backup/store.mjs";
 
 const url = (user: string, host = "aws-0-ap-northeast-2.pooler.supabase.com", port = 5432) => `postgresql://${user}:x@${host}:${port}/postgres?sslmode=disable`;
 
@@ -42,24 +42,28 @@ describe("encryption settings", () => {
   });
 });
 
-describe("retention: 7 daily, 4 weekly, release backups two weeks", () => {
+describe("retention: 7 daily, 4 weekly, 3 monthly, release backups two weeks", () => {
   const day = (n: number) => new Date(Date.UTC(2027, 0, 31) - n * 86400_000).toISOString().slice(0, 10);
   const daily = (n: number, run = 1) => `backup-${day(n)}-daily-${run}`;
-  it("keeps about five weeks and nothing older", () => {
-    const tags = Array.from({ length: 90 }, (_, i) => daily(i));
+  it("keeps the same backups as the laptop rule, about three months at most", () => {
+    const tags = Array.from({ length: 200 }, (_, i) => daily(i));
     const pruned = planCloudRetention(tags, day(0));
     const kept = tags.filter((t) => !pruned.includes(t));
     for (let i = 0; i < 7; i++) expect(kept).toContain(daily(i));
-    expect(kept.length).toBeLessThanOrEqual(11);
-    expect(Math.max(...kept.map((t) => tags.indexOf(t)))).toBeLessThanOrEqual(35);
+    expect(kept.length).toBeLessThanOrEqual(14);
+    expect(kept).toEqual(expect.arrayContaining(["backup-2026-12-31-daily-1", "backup-2026-11-30-daily-1"]));
+    expect(Math.max(...kept.map((t) => tags.indexOf(t)))).toBeLessThanOrEqual(93);
+    // sparse: an old backup does not stay only because nothing newer replaced it
+    expect(planCloudRetention([daily(0), daily(1), daily(2), daily(94), daily(150)], day(0))).toEqual([daily(150), daily(94)]);
   });
   it("one backup per day counts, the newest run; a recent release backup is never pruned; foreign names never listed", () => {
-    const tags = [daily(0, 2), daily(0, 10), ...Array.from({ length: 12 }, (_, i) => daily(i + 1)), `backup-${day(12)}-release-5`, `backup-${day(40)}-release-5`, "v1.0", "backup-x"];
+    const tags = [daily(0, 2), daily(0, 10), ...Array.from({ length: 12 }, (_, i) => daily(i + 1)), `backup-${day(12)}-release-5`, daily(40), `backup-${day(41)}-release-5`, "v1.0", "backup-x"];
     const pruned = planCloudRetention(tags, day(0));
     expect(pruned).toContain(daily(0, 2));
     expect(pruned).not.toContain(daily(0, 10));
     expect(pruned).not.toContain(`backup-${day(12)}-release-5`);
-    expect(pruned).toContain(`backup-${day(40)}-release-5`);
+    expect(pruned).not.toContain(daily(40)); // the newest of its month
+    expect(pruned).toContain(`backup-${day(41)}-release-5`);
     expect(pruned).not.toContain("v1.0");
     expect(pruned).not.toContain("backup-x");
   });
@@ -129,8 +133,28 @@ describe("release store", () => {
     await expect(publishBackup(releaseStore({ repo: "o/store", token: "t", fetchFn: gh.fetchFn }), "backup-2027-01-02-daily-1", files, "2027-01-02")).rejects.toThrow(/not private/);
     expect(gh.calls.filter((c) => !c.startsWith("GET"))).toEqual([]);
   });
+  it("a bucket: listed only when complete, leftovers and pruned backups are deleted, other objects never touched", async () => {
+    const objects = new Map<string, Buffer>([["backup-2027-01-01-daily-1/backup.tar.age", Buffer.from("half")], ["backup-notes.txt", Buffer.from("x")], ["backup-2026-09-01-daily-1/backup.tar.age", Buffer.from("o")], ["backup-2026-09-01-daily-1/manifest.json", Buffer.from("o")]]);
+    let corrupt = false;
+    const s3 = { put: async (k: string, b: Buffer) => void objects.set(k, corrupt ? Buffer.from("bad") : b), get: async (k: string) => objects.get(k)!, keys: async () => [...objects.keys()], del: async (k: string) => void objects.delete(k) };
+    const store = bucketStore({ s3 });
+    expect(await store.list()).toEqual(["backup-2026-09-01-daily-1"]);
+    for (const n of [2, 3, 4]) await publishBackup(store, `backup-2027-01-0${n}-daily-1`, files, `2027-01-0${n}`);
+    expect((await store.list()).sort()).toEqual(["backup-2027-01-02-daily-1", "backup-2027-01-03-daily-1", "backup-2027-01-04-daily-1"]);
+    expect(objects.has("backup-2027-01-01-daily-1/backup.tar.age")).toBe(false);
+    expect(objects.has("backup-notes.txt")).toBe(true);
+    await expect(store.put("backup-2027-01-04-daily-1", files)).rejects.toThrow(/already exists/);
+    corrupt = true;
+    await expect(publishBackup(store, "backup-2027-01-05-daily-1", files, "2027-01-05")).rejects.toThrow(/read back/);
+    expect(await store.list()).toHaveLength(3);
+    expect([...objects.keys()].some((k) => k.startsWith("backup-2027-01-05"))).toBe(false);
+  });
   it("a folder store exists only in the self-test", () => {
     expect(() => openStore({ BACKUP_STORE_DIR: "/tmp/x" })).toThrow();
-    expect(() => openStore({ BACKUP_STORE_REPO: "o/store" })).toThrow(/token/);
+    expect(() => openStore({ BACKUP_STORE: "github:o/store" })).toThrow(/token/);
+    const bucket = `r2:${"0a".repeat(16)}/mju-find-backup`;
+    expect(() => openStore({ BACKUP_STORE: bucket, BACKUP_STORE_TOKEN: "only-one-part" })).toThrow(/access key id/);
+    expect(openStore({ BACKUP_STORE: bucket, BACKUP_STORE_TOKEN: "id:part" })).toHaveProperty("dropDrafts");
+    for (const bad of ["", "o/store", "r2:x/y", "https://example.com", `r2:${"0a".repeat(16)}/a/b`]) expect(() => openStore({ BACKUP_STORE: bad, BACKUP_STORE_TOKEN: "id:part" })).toThrow(/BACKUP_STORE must/);
   });
 });

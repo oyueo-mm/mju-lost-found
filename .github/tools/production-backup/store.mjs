@@ -1,21 +1,23 @@
-// Where the encrypted cloud backups are kept: GitHub Releases of a PRIVATE repository (free, no payment method), one
-// release per backup with backup.tar.age and manifest.json. A `file:` store (a local folder) is for the self-test.
+// Where the encrypted cloud backups are kept (the owner's choice, PRODUCTION-OPS.md 3장): BACKUP_STORE is
+//   r2:<account id>/<bucket>   Cloudflare R2, one folder per backup; BACKUP_STORE_TOKEN = <access key id>:<secret>
+//                              of a token for that one bucket (Object Read & Write)
+//   github:<owner>/<name>      Releases of a PRIVATE repository, one release per backup; BACKUP_STORE_TOKEN = a
+//                              fine-grained token for that one repository (Contents: read and write)
+// each holding backup.tar.age and manifest.json. A folder store (BACKUP_STORE_DIR) is for the self-test only.
 //
-// The token is a fine-grained personal access token for that one repository (Contents: read and write). It can read only
-// ciphertext; it can also delete, so the store is not a protection against someone who takes over the GitHub account
-// (PRODUCTION-OPS.md 7장: a second, locked copy is the owner's later choice).
+// The credential can read only ciphertext; it can also delete, unless the bucket has a lock rule (R2 only).
 import fs from "node:fs";
 import path from "node:path";
 
-import { selectKeep } from "../../../scripts/backup/retention.mjs";
+import { POLICY, selectKeep } from "../../../scripts/backup/retention.mjs";
 import { sha256 } from "./seal.mjs";
 
 export const FILES = ["backup.tar.age", "manifest.json"];
 const TAG = /^backup-(\d{4}-\d{2}-\d{2})-(daily|release)-(\d{1,20})$/;
-/** Newest 7 days and the newest backup of each of the newest 4 weeks: about 5 weeks at most. */
-export const CLOUD_POLICY = { daily: 7, weekly: 4, monthly: 0 };
-/** Deleted accounts must leave the backups too: nothing older than this is kept, even when backups were sparse. */
-export const MAX_AGE_DAYS = 35;
+/** Same rule as the laptop's automatic backups (7 daily, 4 weekly, 3 monthly): one promise in the privacy policy. */
+export const CLOUD_POLICY = POLICY;
+/** Deleted accounts must leave the backups too: nothing older than this ("about 3 months") is kept, even when sparse. */
+export const MAX_AGE_DAYS = 93;
 /** A backup taken for a release stays at least this long, whatever the daily rule says. */
 export const RELEASE_KEEP_DAYS = 14;
 
@@ -57,7 +59,7 @@ function fileStore(root) {
 
 /** @param {{ repo: string, token: string, fetchFn?: typeof fetch }} opts */
 export function releaseStore({ repo, token, fetchFn = fetch }) {
-  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo ?? "")) throw new Error("BACKUP_STORE_REPO must be owner/name");
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo ?? "")) throw new Error("BACKUP_STORE must be github:owner/name");
   if (!token) throw new Error("the backup store token is missing");
   const call = async (method, url, { body, type = "application/json", accept = "application/vnd.github+json", ok = [200, 201, 204] } = {}) => {
     const res = await fetchFn(url, { method, body, headers: { Authorization: `Bearer ${token}`, Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "mju-find-production-backup", ...(body === undefined ? {} : { "Content-Type": type }) }, signal: AbortSignal.timeout(300_000) });
@@ -121,6 +123,69 @@ export function releaseStore({ repo, token, fetchFn = fetch }) {
   };
 }
 
+/**
+ * An S3-compatible bucket (Cloudflare R2). The manifest is written last: a backup without it is an upload that failed,
+ * is never listed, and is removed by the next run.
+ * @param {{ s3: { put(key: string, body: Buffer): Promise<void>, get(key: string): Promise<Buffer>, keys(): Promise<string[]>, del(key: string): Promise<void> } }} opts
+ */
+export function bucketStore({ s3 }) {
+  const [archive, manifest] = FILES;
+  const split = async () => {
+    const byTag = new Map();
+    for (const key of await s3.keys()) {
+      const [tag, name, more] = key.split("/");
+      if (more !== undefined || !TAG.test(tag) || !FILES.includes(name)) continue; // not ours: never listed, never deleted
+      byTag.set(tag, [...(byTag.get(tag) ?? []), name]);
+    }
+    return byTag;
+  };
+  const at = (tag, name) => { if (!TAG.test(tag) || !FILES.includes(name)) throw new Error("bad backup name"); return `${tag}/${name}`; };
+  const drop = async (tag, names) => { for (const n of [manifest, archive]) if (names.includes(n)) await s3.del(at(tag, n)); };
+  return {
+    async put(tag, files) {
+      if ((await split()).has(tag)) throw new Error("this backup name already exists");
+      try {
+        for (const name of [archive, manifest]) {
+          await s3.put(at(tag, name), files[name]);
+          if (sha256(await s3.get(at(tag, name))) !== sha256(files[name])) throw new Error("the uploaded backup does not read back identically");
+        }
+      } catch (error) {
+        await drop(tag, FILES).catch(() => {});
+        throw error;
+      }
+    },
+    get: (tag, name) => s3.get(at(tag, name)),
+    async list() { return [...await split()].filter(([, names]) => names.length === FILES.length).map(([tag]) => tag); },
+    // a lock rule of the bucket may refuse this for some days; the next run tries again
+    async dropDrafts() { for (const [tag, names] of await split()) if (names.length < FILES.length) await drop(tag, names).catch(() => {}); },
+    async remove(tag) { await drop(tag, (await split()).get(tag) ?? []); },
+  };
+}
+
+/** The four calls bucketStore needs, on one R2 bucket. The SDK is loaded on first use. */
+export function r2Client({ account, bucket, accessKeyId, secretAccessKey }) {
+  let loaded;
+  const sdk = () => (loaded ??= import("@aws-sdk/client-s3").then((m) => ({
+    m,
+    // R2 does not take the SDK's default checksums (developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3)
+    client: new m.S3Client({ endpoint: `https://${account}.r2.cloudflarestorage.com`, region: "auto", credentials: { accessKeyId, secretAccessKey }, requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED" }),
+  })));
+  return {
+    async put(key, body) { const { m, client } = await sdk(); await client.send(new m.PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: "application/octet-stream" })); },
+    async get(key) { const { m, client } = await sdk(); return Buffer.from(await (await client.send(new m.GetObjectCommand({ Bucket: bucket, Key: key }))).Body.transformToByteArray()); },
+    async del(key) { const { m, client } = await sdk(); await client.send(new m.DeleteObjectCommand({ Bucket: bucket, Key: key })); },
+    async keys() {
+      const { m, client } = await sdk(), out = [];
+      for (let next; ;) {
+        const page = await client.send(new m.ListObjectsV2Command({ Bucket: bucket, Prefix: "backup-", ContinuationToken: next }));
+        out.push(...(page.Contents ?? []).map((o) => o.Key));
+        if (!page.IsTruncated) return out;
+        next = page.NextContinuationToken;
+      }
+    },
+  };
+}
+
 /** @param {Record<string, string | undefined>} env */
 export function openStore(env) {
   const file = env.BACKUP_STORE_DIR;
@@ -128,7 +193,13 @@ export function openStore(env) {
     if (env.MJU_BACKUP_SELFTEST !== "1") throw new Error("a folder store is accepted only in the self-test");
     return fileStore(path.resolve(file));
   }
-  return releaseStore({ repo: env.BACKUP_STORE_REPO ?? "", token: env.BACKUP_STORE_TOKEN ?? "" });
+  const where = env.BACKUP_STORE ?? "", token = env.BACKUP_STORE_TOKEN ?? "";
+  if (where.startsWith("github:")) return releaseStore({ repo: where.slice("github:".length), token });
+  const r2 = /^r2:([0-9a-f]{32})\/([a-z0-9][a-z0-9-]{1,61}[a-z0-9])$/.exec(where);
+  if (!r2) throw new Error("BACKUP_STORE must be r2:<account id>/<bucket> or github:<owner>/<name>");
+  const key = /^([^\s:]+):([^\s:]+)$/.exec(token);
+  if (!key) throw new Error("the backup store token must be <access key id>:<secret access key>");
+  return bucketStore({ s3: r2Client({ account: r2[1], bucket: r2[2], accessKeyId: key[1], secretAccessKey: key[2] }) });
 }
 
 /** Stores a sealed backup (read back and compared), then prunes by the retention rule. */

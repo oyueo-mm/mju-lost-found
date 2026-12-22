@@ -24,7 +24,7 @@
 - 저장소와 Actions 로그는 공개다. 스크립트는 판정·ID·마이그레이션 이름만 출력하고 행 수·DB 오류 문구를 숨긴다. 산출물 업로드는 없다.
 - 승인 경로·필수 검사·게이트는 그대로다. 새 워크플로는 보호 목록(`PROTECTED_WORKFLOWS`)에 있어 바꾸려면 소유자 병합이 필요하다.
 
-비공개 저장소 `mju-find-backup`의 기존 백업 워크플로를 쓰지 않는 이유: GitHub Free의 비공개 저장소에는 환경 보호와 Ruleset이 없어서(2026-12-21 API 응답과 공식 문서) 그곳의 시크릿은 Push 권한이 있는 세션에 노출된다. 공개 저장소에서는 무료로 쓸 수 있어 실행은 이 저장소에서 하고, 그 저장소는 **암호문 보관소**로만 쓴다.
+비공개 저장소 `mju-find-backup`의 기존 백업 워크플로를 쓰지 않는 이유: GitHub Free의 비공개 저장소에는 환경 보호와 Ruleset이 없어서(2026-12-21 API 응답과 공식 문서) 그곳의 시크릿은 Push 권한이 있는 세션에 노출된다. 공개 저장소에서는 무료로 쓸 수 있어 실행은 이 저장소에서 하고, 그 저장소는 쓰더라도 **암호문 보관소**로만 쓴다(3장).
 
 ## 2. 릴리스 순서
 
@@ -40,20 +40,19 @@
 ## 3. 백업
 
 - 원본: `backup_reader`(읽기 전용, 세션 풀러, TLS 검증)의 한 스냅샷과 Storage 전용 S3 키. 소유자 역할·service_role은 받지 않는다. public 스키마 전체와 사진이 대상이고 Supabase 내부 스키마(auth 등)는 없다.
-- 순서: 덤프 → 체크섬·복원 검증(PostgreSQL 18 + pgvector 임시 DB, 기존 `verify-restore.mjs`) → age 암호화 → 평문 삭제 → 보관소에 올리고 다시 받아 대조 → 오래된 것 정리.
+- 순서: 덤프 → 체크섬·복원 검증(PostgreSQL 18 + pgvector 임시 DB, 기존 `verify-restore.mjs`) → age 암호화 → 평문 삭제 → 보관소에 올리고 다시 받아 대조 → 오래된 것과 올리다 만 것 정리.
 - 복호화 키는 소유자만 오프라인으로 가진다. GitHub에는 공개키만 있어 보관소나 시크릿이 새도 내용을 읽을 수 없다. **키를 잃으면 백업도 읽을 수 없으므로 키 2개를 서로 다른 곳에 둔다.**
-- 보관: 최근 7일 매일분 + 최근 4주 주간분, 최장 35일(탈퇴한 사람의 정보가 백업에 오래 남지 않게), 배포 전 백업은 2주. 새 백업을 확인한 뒤에만 지우고, 3개 미만이 남게 되면 지우지 않는다.
+- 보관: 노트북 자동 백업과 같은 규칙(최근 7일분, 주별 최근 4개, 월별 최근 3개), 최장 93일(처리방침의 "약 3개월"). 배포 전 백업은 2주 동안 따로 남기고 그 뒤 같은 규칙을 따른다. 새 백업을 확인한 뒤에만 지우고, 3개 미만이 남게 되면 지우지 않는다.
 - 주기: `production-watch.yml`이 마지막 성공 뒤 20시간이 지나면 시작하고 30시간이 지나면 알린다. 이 저장소의 예약 실행은 하루 4~7회만 실제로 돈다(2026-12 실측). 그래서 시각이 아니라 경과 시간으로 판단한다.
 
-보관소 선택(소유자 결정):
+보관소 선택(소유자 결정, 변수 `BACKUP_STORE` 하나로 바꾼다). 둘 다 구현돼 있고 실제 계정으로는 아직 돌려 보지 않았다.
 
 | 안 | 비용 | 장점 | 한계 |
 | --- | --- | --- | --- |
-| **A. 비공개 저장소 Releases(권장 시작점, 구현됨)** | 무료, 결제 수단 불필요 | 새 계약 없음, 저장소 하나만 쓰는 토큰 | GitHub 계정을 잃으면 함께 잃음, 삭제 잠금 없음 |
-| B. Cloudflare R2(2026-11-22 결정안) | 10GB까지 무료, 결제 수단 등록 | 다른 회사, 삭제 잠금 | 어댑터 추가 필요, 초과 과금 가능 |
-| C. Backblaze B2 | 10GB까지 무료 | 다른 회사 | 어댑터 추가 필요, 잠금 조건 확인 필요 |
+| **A. Cloudflare R2(권장)** `r2:<계정 ID>/<버킷>` | 매달 10GB까지 무료(백업 1개 약 25MB × 최대 20개 안팎). 결제 수단 등록이 필요할 수 있음 | GitHub과 다른 회사라 한쪽 계정을 잃어도 남음. 처리 위탁 계약(DPA)이 셀프서비스 약관에 포함됨. 버킷 잠금으로 며칠간 삭제를 막을 수 있음 | 새 계정·결제 수단, 무료 범위 초과 시 과금 |
+| B. 비공개 저장소 Releases `github:oyueo-mm/mju-find-backup` | 무료, 결제 수단 없음 | 새 계약 없음 | GitHub 계정을 잃으면 함께 잃음, 삭제 잠금 없음. **무료 개인 계정에 GitHub의 DPA가 적용되는지 확인되지 않아** 개인정보 처리 위탁의 근거가 약함 |
 
-A로 시작하고, 노트북 백업은 켤 수 있을 때 두 번째 사본으로 유지한다.
+2026-12-22에 권장안을 B에서 A로 바꿨다. 암호화돼 있어도 회원 정보의 사본이므로 위탁 계약의 근거가 분명한 쪽을 택한다. 노트북 백업은 켤 수 있을 때 두 번째 사본으로 유지한다.
 
 ## 4. 점검·장애 대응
 
@@ -77,12 +76,13 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 
 브라우저만으로 할 수 있다. 값은 GitHub 설정 화면에만 입력하고 대화·이슈에 붙여 넣지 않는다.
 
-먼저 결정할 것: ① 운영 자격증명을 GitHub 환경에 등록(보안 경계 변경, PREVIEW-ISOLATION 5장의 "소유자 PC에만 둔다"를 대체) ② 백업 보관소(권장 A) ③ 개인정보처리방침 개정(백업을 GitHub(미국)에 암호화 보관, 매일·최장 35일). **③의 개정본을 게시하기 전에는 백업을 켜지 않는다.**
+먼저 결정할 것: ① 운영 자격증명을 GitHub 환경에 등록(보안 경계 변경, PREVIEW-ISOLATION 5장의 "소유자 PC에만 둔다"를 대체) ② 백업 보관소(권장 A, 3장) ③ 개인정보처리방침 개정안(8장). **③의 개정본이 Production에 게시되고 고지 기간이 끝나기 전에는 백업을 켜지 않는다.** 앱 배포·롤백만 먼저 켤 수는 없다(배포 전 백업이 필수라서).
 
-1. 이 구현 PR의 병합과, 이를 포함한 릴리스 병합을 승인한다. 그 릴리스의 배포까지는 PC 절차다. `production` 브랜치에 이 파일들이 있어야 다음이 동작한다.
+1. 이 구현 PR과 처리방침 개정 PR의 병합을 승인하고, 둘을 포함한 릴리스를 PC 절차로 한 번 배포한다(DB 변경 없음). `production` 브랜치에 이 파일들이 있어야 다음이 동작한다.
 2. [Environments](https://github.com/oyueo-mm/mju-lost-found/settings/environments)에서 환경 3개를 만든다(`production`은 이미 있으면 수정). 공통: Deployment branches = Selected branches, `production` 하나. `production-db`와 `production`은 Required reviewers = 본인, "Allow administrators to bypass" 해제, "Prevent self-review" 해제.
 3. 값 준비:
-   - 보관소 토큰: [세분화 토큰](https://github.com/settings/personal-access-tokens/new), 저장소 `mju-find-backup`만, Contents 읽기·쓰기만, 만료 1년.
+   - 보관소 A: [Cloudflare R2](https://dash.cloudflare.com/?to=/:account/r2)에서 버킷 하나(공개 접근 끔, 위치 힌트 아시아·태평양), 잠금 규칙 7일(보관 규칙보다 짧아야 정리가 된다), 그 버킷만의 Object Read & Write API 토큰.
+   - 보관소 B를 고른 경우: [세분화 토큰](https://github.com/settings/personal-access-tokens/new), 저장소 `mju-find-backup`만, Contents 읽기·쓰기만, 만료 1년.
    - [Vercel 토큰](https://vercel.com/account/settings/tokens): Production 프로젝트 한정, 만료 지정.
    - Supabase [Production 프로젝트](https://supabase.com/dashboard/project/tmifqtyxojtuoejxjrng): Storage S3 액세스 키, 세션 풀러(5432) 주소. **DB 비밀번호를 재설정하지 않는다**(운영 앱이 끊긴다). 기존 값을 쓴다.
    - 복구 키 2개: 개인 기기에서 `node .github/tools/production-backup/cli.mjs keygen <파일>` 또는 `age-keygen`. 공개키(`age1…`)만 등록한다.
@@ -90,7 +90,7 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 
    | 환경 | Secrets | Variables |
    | --- | --- | --- |
-   | `production-backup` | `BACKUP_DATABASE_URL`(backup_reader), `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`, `BACKUP_STORE_TOKEN` | `AGE_RECIPIENTS`(쉼표로 2개), `BACKUP_STORE_REPO`=`oyueo-mm/mju-find-backup` |
+   | `production-backup` | `BACKUP_DATABASE_URL`(backup_reader), `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`, `BACKUP_STORE_TOKEN`(A는 `액세스 키 ID:비밀 키`, B는 토큰) | `AGE_RECIPIENTS`(쉼표로 2개), `BACKUP_STORE`(3장 표의 값) |
    | `production-db` | `PRODUCTION_DIRECT_URL` | 없음 |
    | `production` | `VERCEL_TOKEN`, `PRODUCTION_DB_GATE_URL`(backup_reader 주소와 같음) | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `PRODUCTION_SUPABASE_URL` |
 
@@ -103,7 +103,7 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 
 - 비밀값 없는 자체 시험: `production-backup-selftest.yml`(PR마다). 이 저장소의 실제 마이그레이션으로 만든 임시 DB에서 덤프 → 복원 → 리허설 → 암호화 → 보관 → 복호화 → 재복원 → 마이그레이션 적용을 돌리고, 손상 백업·다른 키·미승인 마이그레이션 거부, 잠긴 표에서 멈추지 않는지, 로그에 행 데이터가 없는지를 본다.
 - 활성화 직후(에이전트가 결과 확인): Production backup 수동 실행 성공, Rollback Production dry_run 성공(프로젝트 한정 토큰으로 REST API가 되는지 **여기서 처음 실측**), 첫 배포의 40분 로그 관찰 단계(`vercel logs`가 이 토큰으로 되는지 미실측, 실패해도 배포에는 영향 없음), watch 1회 정상.
-- 복원 훈련(활성화 때와 매년, 소유자 개인 기기): 보관소의 최신 Release에서 두 파일을 받아 `AGE_IDENTITY_FILE=<키 파일> node .github/tools/production-backup/cli.mjs open backup.tar.age <빈 폴더>` → `PG_BIN=… bash scripts/backup/restore-check.sh <폴더>`. 키 2개를 각각 확인하고, 끝나면 평문을 지운다.
+- 복원 훈련(활성화 때와 매년, 소유자 개인 기기): 보관소에서 최신 백업의 두 파일을 받아 `AGE_IDENTITY_FILE=<키 파일> node .github/tools/production-backup/cli.mjs open backup.tar.age <빈 폴더>` → `PG_BIN=… bash scripts/backup/restore-check.sh <폴더>`. 키 2개를 각각 확인하고, 끝나면 평문을 지운다.
 
 ## 7. 남은 위험
 
@@ -112,5 +112,21 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 - 클라우드 세션의 GitHub 권한도 소유자 계정과 같다. 세션이 환경 승인 API(`pending_deployments`)를 부르지 못하게 막는 것은 GitHub가 아니라 세션의 권한 가드와 중개자 규칙이다. 그 장치가 뚫리면 승인 ②·③도 뚫린다.
 - 같은 권한으로 GitHub 배포 기록과 상태를 만들 수 있다. 그래서 Preview 증거는 배포 기록이 아니라 `vercel` 브랜치의 `deploy-preview.yml` 실행에서 읽는다.
 - 의존성(prisma, pg, aws-sdk, age-encryption, vercel)은 자격증명이 있는 작업에서 실행된다. 잠금 파일·무결성 해시·설치 스크립트 금지로 줄이지만 없애지는 못한다.
-- 보관소 토큰은 삭제도 할 수 있다. 삭제 잠금이 필요하면 3장의 B로 옮긴다.
+- 보관소 토큰은 삭제도 할 수 있다. R2는 잠금 규칙으로 최근 백업의 삭제를 막고, GitHub 보관소는 막을 수 없다.
 - 로그인한 사용자의 오류는 공개 점검으로 잡지 못한다. 배포 뒤 40분 로그 관찰과 사용자 신고로 보완한다.
+
+## 8. 개인정보처리방침 개정안(활성화용, 미게시)
+
+PR #157의 3항 문구(0ebe5ce 기준: 자동 백업 매일, 일 7·주 4·월 3, 최장 약 3개월. 배포 전 수동 백업은 늦어도 6개월)를 기준으로 한다. 클라우드 사본은 배포 전 백업까지 모두 자동 정리되어 약 3개월을 넘지 않으므로 **바뀌는 것은 사본을 두는 곳뿐**이다. #157의 최종 문구가 달라지면 이 안도 맞춘다. 게시는 활성화 직전 릴리스에서 별도 PR로 한다.
+
+- 3항 백업 문단 끝에 추가: "암호화한 백업 사본은 4항의 클라우드 저장소에도 같은 기간 보관하며, 복호화 키는 운영자만 가집니다."
+- 4항 수탁자 목록에 추가(보관소 A): "Cloudflare, Inc.([공식 처리방침](https://www.cloudflare.com/privacypolicy/)의 개인정보 보호책임자 이메일): 복구용 백업을 보관합니다. 이전 항목은 3항 백업에 포함된 회원·작성·이용 기록과 이미지이며, 운영자가 암호화한 파일을 매일, 그리고 서비스 변경 전에 암호화된 통신으로 전송합니다. 보관 국가는 게시 전 버킷 위치로 확정해 적고, 보관기간은 3항과 같습니다."
+- 4항에 이전 근거 추가: "국외 처리 위탁·보관은 개인정보 보호법 제28조의8제1항제3호에 따라 서비스 제공에 필요한 범위에서 이 방침에 공개하고 합니다." 거부 방법·효과는 기존 문장(7항 이메일, 필수 처리 중단 시 이용 제한)에 "백업 사본만 따로 제외할 수 없어 탈퇴로 처리하며, 사본은 보관기간이 끝나면 삭제됩니다"를 더한다.
+- 2항·3항의 수집 항목, 이용 목적, 보관기간은 바뀌지 않는다.
+
+재동의와 고지(2026-12-22 검토):
+
+- 법 제28조의8제1항제3호가목은 계약 이행에 필요한 처리 위탁·보관이면 같은 조 제2항의 사항(이전 항목, 국가·시기·방법, 이전받는 자, 이용 목적·보유 기간, 거부 방법·절차·효과)을 처리방침에 공개하는 것으로 국외 이전을 허용한다. 시행령 제31조제1항제2호는 이전 근거와 그 사항을 처리방침에 적게 한다. 따라서 **재동의 없이 고지로 처리한다**(`consent: "notice"`).
+- 근거는 [개인정보보호위원회 국외 이전 안내](https://pipc.go.kr/np/default/page.do?mCode=D060040010)와 [제28조의8 조문](https://casenote.kr/법령/개인정보_보호법/제28조의8)의 검색 결과로 확인했다. 이 세션은 해당 사이트에 직접 접속할 수 없어 **조문 원문 대조는 게시 전 확인 항목**이다. 시행령은 2026년 11월, 법은 2027년 3월 시행 개정이 있어 게시 시점의 조문을 다시 본다.
+- 남은 판단: 복구용 백업이 "계약 이행에 필요한 보관"에 해당한다는 것은 합리적인 해석이지만 공식 확답은 아니다. 불확실성을 줄이려면 같은 항 나목(전자우편 등으로 알림)도 함께 쓸 수 있다.
+- 고지: 개정본을 게시하고 서비스 안 변경 안내를 띄운 뒤 **7일 지나서 백업을 켠다**(법정 기간이 아니라 운영 판단). 그동안 변경 전 전문을 보존한다(`service-copy` 규칙과 동일).

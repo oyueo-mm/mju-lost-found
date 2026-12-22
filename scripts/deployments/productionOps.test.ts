@@ -53,6 +53,8 @@ describe("migrations of a release", () => {
     ["another role list", block(revoke, "FOREACH r IN ARRAY ARRAY['anon','postgres'] LOOP")],
     ["a second statement inside the string", block(revoke.replace("FROM %I", "FROM %I; DROP TABLE x"))],
     ["a name that is not plain", block(revoke.replace('"Item"', '"I" FROM x; DROP TABLE "I"'))],
+    ["the start in a comment", `-- ${block(revoke)} DROP TABLE "Item";`],
+    ["another statement on its last line", `${block(revoke)} DROP TABLE "Item";`],
     ["another dollar tag around it", `DO $x$ BEGIN EXECUTE 'x'; ${block(revoke)} END $x$;`],
   ])("refuses a block with %s", (_, sql) => {
     expect(migrationSafety("m", sql).problems.length).toBeGreaterThan(0);

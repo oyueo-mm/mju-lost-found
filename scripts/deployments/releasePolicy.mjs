@@ -24,13 +24,14 @@ export function releaseMigrations(nameStatus) {
 /**
  * The one DO block that is read: this repository's usual tail of a new-table migration, matched as a WHOLE. Both the
  * looped values and every statement are fixed, the only free part is a plain table or sequence name, and the role goes
- * through %I. Anything else inside $$ stays unreadable and goes to the manual procedure.
+ * through %I. It has to stand on lines of its own, so taking it out never changes what the rest means (e.g. a comment).
+ * Anything else inside $$ stays unreadable and goes to the manual procedure.
  */
 const REVOKE_LINE = String.raw`EXECUTE format\('REVOKE ALL ON (?:TABLE|SEQUENCE) public\."[A-Za-z0-9_]+" FROM %I', r\);\s*`;
 const REVOKE_ONLY_DO = new RegExp(
-  String.raw`DO \$\$\s*DECLARE r text;\s*BEGIN\s+FOREACH r IN ARRAY ARRAY\['anon', ?'authenticated'\] LOOP\s+` +
+  String.raw`^[ \t]*DO \$\$\s*DECLARE r text;\s*BEGIN\s+FOREACH r IN ARRAY ARRAY\['anon', ?'authenticated'\] LOOP\s+` +
   String.raw`(?:IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = r\) THEN\s+(?:${REVOKE_LINE})+END IF;|(?:${REVOKE_LINE})+)` +
-  String.raw`\s*END LOOP;\s*END \$\$;`, "g");
+  String.raw`\s*END LOOP;\s*END \$\$;[ \t]*$`, "gm");
 const dropRevokeOnlyBlocks = (sql) => sql.replace(REVOKE_ONLY_DO, "");
 /** Tightening access of client roles does not affect the previous app version (it connects as the table owner). */
 const TIGHTEN = [/^ALTER TABLE (ONLY )?\S+ ENABLE ROW LEVEL SECURITY$/, /^REVOKE ALL (PRIVILEGES )?ON (TABLE |SEQUENCE )?\S+ FROM (PUBLIC|ANON|AUTHENTICATED)(, (PUBLIC|ANON|AUTHENTICATED))*$/];

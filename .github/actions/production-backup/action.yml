@@ -26,11 +26,11 @@ inputs:
   recipients:
     description: AGE_RECIPIENTS (public keys)
     required: true
-  store-repo:
-    description: Private repository that keeps the encrypted files (owner/name)
+  store:
+    description: "BACKUP_STORE, where the encrypted files are kept (r2:<account id>/<bucket> or github:<owner>/<name>)"
     required: true
   store-token:
-    description: Fine-grained token for that repository only (Contents write)
+    description: Credential for that bucket or repository only (store.mjs)
     required: true
 outputs:
   tag:
@@ -45,10 +45,10 @@ runs:
         KIND: ${{ inputs.kind }}
         HAS: ${{ inputs.database-url != '' && inputs.s3-access-key-id != '' && inputs.s3-secret-access-key != '' && inputs.store-token != '' }}
         RECIPIENTS: ${{ inputs.recipients }}
-        STORE_REPO: ${{ inputs.store-repo }}
+        STORE: ${{ inputs.store }}
       run: |
         [ "$HAS" = "true" ] || { echo "::error::production-backup 환경의 시크릿이 비어 있습니다(PRODUCTION-OPS.md 5장)"; exit 1; }
-        [ -n "$RECIPIENTS" ] && [ -n "$STORE_REPO" ] || { echo "::error::변수 AGE_RECIPIENTS, BACKUP_STORE_REPO가 필요합니다"; exit 1; }
+        [ -n "$RECIPIENTS" ] && [ -n "$STORE" ] || { echo "::error::변수 AGE_RECIPIENTS, BACKUP_STORE가 필요합니다"; exit 1; }
         [ "$KIND" = "daily" ] || [ "$KIND" = "release" ] || { echo "::error::kind"; exit 1; }
 
     - name: PostgreSQL 18 and pgvector, tools from lockfiles (no secrets, no install scripts)
@@ -89,7 +89,7 @@ runs:
       id: store
       shell: bash
       env:
-        BACKUP_STORE_REPO: ${{ inputs.store-repo }}
+        BACKUP_STORE: ${{ inputs.store }}
         BACKUP_STORE_TOKEN: ${{ inputs.store-token }}
       run: node .github/tools/production-backup/cli.mjs publish "$RUNNER_TEMP/mju-backup/sealed"
 

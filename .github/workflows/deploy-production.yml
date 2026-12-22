@@ -18,7 +18,7 @@
 #
 # Environments:
 #   production-backup  secrets BACKUP_DATABASE_URL, SUPABASE_S3_ACCESS_KEY_ID, SUPABASE_S3_SECRET_ACCESS_KEY,
-#                      BACKUP_STORE_TOKEN; vars AGE_RECIPIENTS, BACKUP_STORE_REPO
+#                      BACKUP_STORE_TOKEN; vars AGE_RECIPIENTS, BACKUP_STORE
 #   production-db      secret PRODUCTION_DIRECT_URL (reviewer: owner)
 #   production         secrets VERCEL_TOKEN (project-scoped), PRODUCTION_DB_GATE_URL (backup_reader; schema metadata
 #                      gate); vars VERCEL_ORG_ID, VERCEL_PROJECT_ID, PRODUCTION_SUPABASE_URL (reviewer: owner)
@@ -107,7 +107,7 @@ jobs:
           s3-access-key-id: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
           s3-secret-access-key: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
           recipients: ${{ vars.AGE_RECIPIENTS }}
-          store-repo: ${{ vars.BACKUP_STORE_REPO }}
+          store: ${{ vars.BACKUP_STORE }}
           store-token: ${{ secrets.BACKUP_STORE_TOKEN }}
 
   migrate:

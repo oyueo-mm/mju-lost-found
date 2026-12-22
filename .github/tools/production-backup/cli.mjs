@@ -4,7 +4,7 @@
 //
 //   dump <dir>                          read Production (backup_reader + Storage S3 key) into <dir>, summary next to it
 //   seal <dir> <out> daily|release      encrypt for AGE_RECIPIENTS (no other credential), then delete <dir>
-//   publish <out>                       store in the private repository, read back, prune (BACKUP_STORE_TOKEN only)
+//   publish <out>                       store (BACKUP_STORE), read back, prune (BACKUP_STORE_TOKEN only)
 //   list                                names of the stored backups
 //   fetch <name> <dir>                  download one stored backup (still encrypted)
 //   open <file.tar.age> <dir>           decrypt with the identity file in AGE_IDENTITY_FILE (owner's drill, self-test)
