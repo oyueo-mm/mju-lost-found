@@ -7,8 +7,8 @@
   "risk": "high",
   "thread": "AI 상시 점검을 이상 감지로 전환",
   "branch": "claude/project-thread-nw96pg",
-  "prs": [],
-  "head": null,
+  "prs": [161],
+  "head": "b86150d0a7510a3ee69470ab3b67b15a1cb18dc8",
   "scope": {
     "files": [
       "scripts/operations/ops-watch.mjs",
@@ -28,7 +28,7 @@
   },
   "checkpoint": "ops-watch 구현·시험 통과, 세션에서 쓰기 없는 실데이터 실행 확인. 3시간 AI 점검 예약 작업은 꺼짐(2026-12-22 18:56Z, 총괄 확인)",
   "updated_at": "2026-12-22T19:08:00Z",
-  "remaining": ["PR 생성", "독립 심층 검증(L4: 새 예약·workflow_run 워크플로, issues 쓰기)", "출시 완료 뒤 소유자 병합", "MJU_OPS_WATCH=on 뒤 첫 실가동 확인", "#156 병합 뒤 production-watch에 같은 판정 적용"],
+  "remaining": ["독립 심층 검증(L4: 새 예약·workflow_run 워크플로, issues 쓰기)", "출시 완료 뒤 소유자 병합", "MJU_OPS_WATCH=on 뒤 첫 실가동 확인", "#156 병합 뒤 production-watch에 같은 판정 적용"],
   "decisions": [
     { "what": "감지는 ops-brief.mjs를 하위 프로세스로 그대로 재사용하고 판정 층만 추가", "why": "중복 시스템 금지(소유자), ops-brief를 고치는 PR #159와 충돌 없음" },
     { "what": "상태는 닫지 않는 이슈 한 건의 본문 표식에 두고, 알림은 댓글로만", "why": "본문 수정은 알림이 없어 정상·회복 때 소음이 없고, 별도 저장소·시크릿이 필요 없다" },
