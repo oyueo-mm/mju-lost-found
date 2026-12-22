@@ -22,7 +22,7 @@ import {
 // 2026-10-16 (124b88fcedc572eb, the first three parts) is the Production text;
 // 2026-12-23 adds the backup notice and what changed.
 const SCREEN_FINGERPRINTS: Record<string, string> = {
-  "2026-12-23": "f7b77cd6c305e152",
+  "2026-12-23": "512d2aa013724944",
 };
 
 const fingerprint = () =>
@@ -51,8 +51,8 @@ describe("동의 화면 문구와 동의 버전", () => {
     expect(BACKUP_CHANGE_NOTICE.after).toContain("개인정보처리방침의 변경 내역");
     expect(BACKUP_CHANGE_NOTICE.after).not.toContain("이용 목적은 달라지지 않았고");
     expect(BACKUP_NOTICE.destruction).toContain("백업에 남을 수 있습니다");
-    expect(BACKUP_NOTICE.destruction).toContain("백업 이후의 탈퇴·삭제를 확인해 다시 반영합니다");
-    expect(policy).toContain("백업 이후의 탈퇴·삭제를 확인해 다시 반영합니다");
+    expect(BACKUP_NOTICE.destruction).toContain("확인할 수 없으면 복구 시점을 공지해 다시 요청을 받습니다");
+    expect(policy).toContain("확인할 수 없으면 복구 시점을 공지해 다시 요청을 받습니다");
     expect(BACKUP_CHANGE_NOTICE.before).toContain("주별 최근 4개");
   });
 

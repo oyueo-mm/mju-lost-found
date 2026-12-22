@@ -98,6 +98,22 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
 - 실제 복원: 새(빈) Supabase 프로젝트에 같은 migration을 적용하지 말고, `extensions` 스키마와 `vector` 확장을 만든 뒤
   `pg_restore --no-owner --no-privileges db/public.dump`, Storage 파일을 같은 경로·MIME으로 다시 올린다. **운영 중인 DB 위에
   덮어쓰지 않는다.**
+- **복구 후 삭제 재적용(처리방침 3항의 약속)**: 덤프는 백업 시점의 스냅샷이라 그 뒤의 보관기간 만료·탈퇴·삭제가 모두 되살아난다. 복원 DB를
+  앱에 연결해 서비스를 다시 열기 **전에** 아래를 한다(복원 중 앱은 새 DB에 연결하지 않는다).
+  1) **보관기간 정리**: 정리 작업(`runRetention`)은 매일 03:00(KST) cron(`GET /api/admin/settings`, `CRON_SECRET`)으로만 돈다. 복원 DB에 연결한
+     배포에서 Vercel 대시보드의 Cron Jobs에서 이 경로를 즉시 실행(Run)하거나, 서비스를 닫은 채 다음 03:00 실행을 기다린다. 결과는 Vercel 로그의
+     `retention run` 줄로 확인하고, 이 줄을 확인하기 전에는 서비스를 열지 않는다(`CRON_SECRET`은 꺼내 쓰지 않는다).
+  2) **백업 이후 탈퇴·삭제 대조**: 손상된 기존 DB를 읽을 수 있으면 읽기 전용으로 (a) `User.withdrawn_at`이 백업 시각 이후인 회원, (b) 복원 DB에는 있으나 기존 DB에는 없거나
+     삭제 표시(`deleted_at`·`removed_at`)가 붙은 `LostPost`·`FoundPost`·`Comment`(사용자가 직접 삭제한 것)를 뽑아 목록을 만든다. 목록의 각 항목은 운영 DB 변경이므로
+     소유자 승인 뒤 항목별로 다시 삭제·탈퇴 처리한다(일괄 SQL 금지, 처리한 목록을 작업 기록에 남긴다). 사진은 같은 경로로 Storage에서 지운다.
+  3) **대조할 수 없을 때**(기존 DB를 읽을 수 없음): 서비스를 다시 열 때 복구 시점(백업 일시)을 공지하고, 그 이후에 탈퇴·삭제를 요청했던 이용자는
+     다시 요청해 달라고 안내한다(문의처로도 받는다). 이 경우 마지막 백업 이후(보통 1일 이내)의 요청은 기록이 없어 알 수 없다.
+- **백업 사본 목록 확인(소유자 PC, 읽기 전용)**: 이름·날짜만 본다. 파일을 열거나 옮기거나 지우지 않는다.
+  ```
+  Get-ChildItem "$env:USERPROFILE\mju-lost-found-backups" | Sort-Object LastWriteTime | Select-Object Name, LastWriteTime
+  ```
+  처리방침의 보관 약속과 대조한다: `auto-*`는 일 7·주 4·월 3개 안팎, `weekly-*`·`release-*`·`production-*-pre-*`·`*-pre-*` 같은 수동·배포 전·예전 사본은
+  마지막 수정일이 다음 배포의 복원 검증 뒤이거나 6개월을 넘었으면 삭제 후보다. 삭제는 소유자가 목록을 확인한 뒤 직접 한다(에이전트는 지우지 않는다).
 - 암호: Windows 자격 증명 관리자(이 PC·이 Windows 사용자만, DPAPI 보호)에 둔다. 사용자 환경변수·파일·채팅에 두지 않는다.
   같은 암호를 암호 관리자에도 보관하고 2명 이상이 안다(잃으면 복원 불가, PC를 바꾸면 새 PC에서 다시 저장).
   ```
