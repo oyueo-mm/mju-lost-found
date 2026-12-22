@@ -6,6 +6,7 @@ import { evaluate } from "./merge-readiness.mjs";
 import { classifyRisk } from "./pr-risk.mjs";
 import { guardDecision } from "./merge-guard.mjs";
 import { mergedRecord, planActions } from "./merge-executor.mjs";
+import { awaitsOwnerOnly } from "./hardening.mjs";
 import {
   collectRecords, delegationOn, evaluateDelegation, formatDecision, formatSecurity, implementerSessions, lockfileIssues, manifestIssues,
   namesPersonalData, parseDecision, parseSecurity, parseVerifyRecord, privacyReviewReasons, reservedPath, reservedReasons, splitOwnerReasons,
@@ -202,6 +203,21 @@ describe("privacy documents and personal-data fields (owner guideline 10장: rou
   });
   it("a substantive expansion goes to the owner through the reviewer (owner=privacy), not through the path", () => {
     expect(judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]).owner).toEqual(["escalated:security:privacy"]);
+  });
+  it("regression #157: once escalated, missing delegation records no longer hide the PR from the owner's approval request", () => {
+    const g = judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]);
+    expect(g).toMatchObject({ state: "pending", owner: ["escalated:security:privacy"], ops: [], delegated: null, autoEligible: false });
+    expect(awaitsOwnerOnly(g, { blockers: [], waiting: [] })).toBe(true);
+    // an operations decision naming the owner also counts, and its model is no longer required for a delegated merge
+    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy", model: "claude-sonnet-5-6" })]).ops).toEqual([]);
+  });
+  it("regression #157: holds, disputes and self-verification still keep an escalated PR from the owner", () => {
+    const esc = [verify(VER), security(SEC, { owner: "privacy" })];
+    expect(judge(page, [...esc, decision(OPS, { decision: "hold" })]).ops).toEqual([`ops:hold:${OPS}`]);
+    expect(judge(page, [...esc, verify(IMPL)]).ops).toEqual(expect.arrayContaining([`ops:self-verify:${IMPL}`]));
+    expect(judge(page, [...esc, verify(T1, { result: "fail", blockers: 1 })]).ops.join(",")).toMatch(/ops:disputed:verify/);
+    expect(judge(page, esc, { implementers: null }).ops).toEqual(["ops:implementers-unreadable"]);
+    for (const p of [[...esc, decision(OPS, { decision: "hold" })], [...esc, verify(IMPL)]]) expect(awaitsOwnerOnly(judge(page, p), { blockers: [], waiting: [] })).toBe(false);
   });
   it("with delegation off the old rule holds: the owner merges privacy documents", () => {
     const readiness = evaluate({ pr: pr(), files: page, checkRuns: green, comments: [] });

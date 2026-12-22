@@ -32,6 +32,8 @@ import { delegationOn, describeDelegation, evaluateDelegation, loadDelegationInp
  * auto-merge is enabled only after `verify` succeeded on the current head, and a new push turns it off again.
  */
 export const ENABLE_WAITS = new Set(["mergeable-unknown"]);
+// delegation codes that only say a record for a delegated merge is missing; moot once the PR goes to the owner
+const MOOT_WHEN_ESCALATED = /^ops:(security-missing|decision-missing|decision-model|decision-before-review|attest-missing:)/;
 /** PR authors whose PRs may merge without the owner. Agent sessions push and open PRs as the owner account. */
 export const AUTO_AUTHORS = new Set(["oyueo-mm"]);
 /** Policy text that changes what agents may do or how delivery is gated: always the owner's merge, whatever its risk. */
@@ -337,8 +339,14 @@ export function guardDecision(readiness, { author, files, approvals = null, isol
     judged = evaluateDelegation({ records: delegation.records, shas: delegation.shas, implementers: delegation.implementers, delegable, attests: requiredAttests(split.delegable), unattributed: delegation.unattributed ?? 0 });
     if (delegation.commentsComplete === false && delegable) judged.pending.push("ops:comments-unreadable");
     owner = [...(reserved.length ? [...new Set([...owner, ...reserved])] : []), ...judged.escalated];
-    // pending reasons hold any PR (disagreement, self-verification); missing records only matter for delegable ones
-    ops = [...judged.hold, ...judged.pending];
+    // pending reasons hold any PR (disagreement, self-verification); missing records only matter for delegable ones.
+    // Once a reviewer or the decision escalated to the owner, the records a delegated merge would need (a passing
+    // owner=none security review, the operations decision, attestations) are moot: the owner decides instead. Left in
+    // `ops`, they kept the PR out of awaitsOwnerOnly, so the executor never requested the owner's approval
+    // (2026-12-22, #157: security owner=privacy, no decision → ops:security-missing,ops:decision-missing, no request).
+    // Holds, disputes and self-verification still hold an escalated PR.
+    const pending = judged.escalated.length ? judged.pending.filter((p) => !MOOT_WHEN_ESCALATED.test(p)) : judged.pending;
+    ops = [...judged.hold, ...pending];
     if (delegable && !judged.escalated.length && !ops.length) delegated = { reasons: split.delegable, ...judged.basis };
   }
   const codes = (list) => list.map((x) => x.code).join(",");
