@@ -18,11 +18,11 @@ const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ")
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 
 describe("검색어 통계 개정 (개인정보처리방침)", () => {
-  it("is a notice-only revision: no consent version moves", () => {
-    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("notice");
+  it("is a notice-only revision itself (the consent version moves only with the later 2026-12-23 backup revision)", () => {
+    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("reconsent");
     expect(SEARCH_STATS_REVISION.consent).toBe("notice");
     expect(SEARCH_STATS_REVISION.summary).toContain("검색어 통계");
-    expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
+    expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
     // the per-member notification of the 감사 후기 revision keeps its own date
     expect(POLICY_REVISION_NOTICE.effectiveDate).toBe("2026-11-05");

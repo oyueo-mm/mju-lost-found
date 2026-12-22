@@ -36,3 +36,23 @@ export const COLLECTED_ITEMS: { label: string; detail: string }[] = [
   ACTIVITY_RECORD_ITEM,
   { label: "자동 수집 정보", detail: "해시 처리된 IP(비로그인 AI 검색 이용량 제한), 로그인 세션·언어 설정·조회수 집계용 쿠키" },
 ];
+
+// 백업 보관·목적·파기 (consent screen version 2026-12-23): the same rules as
+// /policy/privacy §3 (backup paragraph) and docs/operations.md §5. Changing
+// this text means a new CURRENT_PRIVACY_VERSION.
+export const BACKUP_NOTICE = {
+  title: "복구용 백업의 보관과 파기",
+  purpose:
+    "서비스 장애나 데이터 손상 때 되돌릴 수 있도록 DB와 사진을 매일 암호화해 백업합니다. 복구와 복원 가능 여부 확인(복원·변경 사전 시험) 외의 목적으로는 열람·이용하지 않습니다.",
+  retention:
+    "자동 백업은 최근 7일분, 주별 최근 4개, 월별 최근 3개를 보관해 최장 약 3개월 남습니다. 서비스 변경 전에 만드는 수동 백업은 다음 변경의 복원 검증이 끝나면 삭제하며, 복원 검증에 실패한 사본과 예전 주별 사본도 운영자가 확인해 늦어도 6개월 안에 삭제합니다.",
+  destruction:
+    "새 백업의 복원 검증이 성공하면 오래된 사본의 전자 파일을 삭제합니다. 탈퇴·삭제하기 전에 저장된 정보는 이 백업 사본이 삭제될 때까지 백업에 남을 수 있습니다. 백업으로 서비스를 복구할 때는 다시 열기 전에 보관기간이 지난 정보를 다시 삭제하고, 백업 이후의 탈퇴·삭제를 확인해 다시 반영합니다. 확인할 수 없는 요청이 있을 수 있으면 복구 시점을 공지하고 다시 요청을 받습니다.",
+} as const;
+
+// Shown only to members asked to agree again: what differs from before.
+export const BACKUP_CHANGE_NOTICE = {
+  before: "이전 안내(개인정보처리방침 3항)에는 백업을 주별 최근 4개만 보관한다고 적혀 있었습니다.",
+  after:
+    "실제로는 위와 같이 일·주·월 단위로 최장 약 3개월 보관해 왔으며(2026년 11월 중순부터), 이를 방침과 이 화면에 정확히 적었습니다. 수집하는 항목과 이용 목적은 달라지지 않았고, 선택 동의는 추가되지 않았습니다.",
+} as const;

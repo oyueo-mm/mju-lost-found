@@ -19,7 +19,7 @@ const ids = [], posts = [];
 const marker = `ops-flow-${crypto.randomUUID()}`;
 const checks = [];
 const user = async (kind, admin = false) => {
-  const row = (await db.query(`INSERT INTO "User" (email,name,nickname,is_admin,privacy_consent_version,terms_version,identity_consent_version,privacy_consent_at,terms_accepted_at,updated_at) VALUES ($1,'test',$2,$3,'2026-10-16','2026-10-04','2026-10-14',now(),now(),now()) RETURNING id,email`, [`${marker}-${kind}@mju.ac.kr`, `${marker}-${kind}`, admin])).rows[0];
+  const row = (await db.query(`INSERT INTO "User" (email,name,nickname,is_admin,privacy_consent_version,terms_version,identity_consent_version,privacy_consent_at,terms_accepted_at,updated_at) VALUES ($1,'test',$2,$3,'2026-12-23','2026-10-04','2026-10-14',now(),now(),now()) RETURNING id,email`, [`${marker}-${kind}@mju.ac.kr`, `${marker}-${kind}`, admin])).rows[0];
   ids.push(row.id);
   const salt = "authjs.session-token";
   row.cookie = `${salt}=${await encode({ token: { userId: row.id, nickname: kind }, secret: createHash("sha256").update(env.DIRECT_URL + ":local-item-operations").digest("hex"), salt, maxAge: 3600 })}`;
