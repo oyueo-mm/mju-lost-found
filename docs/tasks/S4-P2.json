@@ -65,18 +65,27 @@
   "approvals": [
     { "item": "Production 배포", "state": "pending" }
   ],
-  "merge": { "state": "merged", "blocked_by": "#101~#110·#112·#114·#118 병합(이 기록 PR #117 제외). 선행 PR 병합 뒤 merge-guard가 자동 재판정되지 않는 결함은 PR 본문 편집으로 우회, 하네스 개선 후보로 코디네이터에 보고" },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "자동 Preview. Production은 출시 승인 전 금지" },
-  "wait": { "kind": "user_action", "action": "출시 시점에 Production 배포를 승인하고, M-5·R-5·U-5(처리방침 개정·새 수집 동반) 착수 여부를 판단", "detail": "Preview 확인 항목은 remaining" },
-  "checkpoint": "P2 5개, P3 중 새 수집 없는 E-3·C-5·X-5, 접근성 점검 확대(#118, 93개 화면), 백로그 2건(정지 판단 시각 인자, 운영 문서 .env 예시) 완료. 남은 P3 M-5·R-5·U-5는 처리방침 개정·새 수집 동반이라 소유자 판단 보류, O-5·M-4는 AI 추론 보류, C-4는 C-1 결과 조건.",
+  "merge": {
+    "state": "merged",
+    "blocked_by": null
+  },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
+  "wait": {
+    "kind": "user_action",
+    "action": "출시 시점에 Production 배포를 승인",
+    "detail": "Preview 확인 항목은 remaining"
+  },
+  "checkpoint": "P2 5개, P3 중 새 수집 없는 E-3·C-5·X-5, 접근성 점검 확대, 백로그 2건 완료. #101~#110·#112·#114·#117~#120 모두 병합(#119는 2026-12-17). Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884). 남은 P3였던 M-5·R-5·U-5는 단계 5(S5-FEATURES)에서 승인·구현됨, O-5·M-4는 AI 추론 보류, C-4는 C-1 결과 조건",
   "remaining": [
     "Preview에서 /items 미충족 수요·/admin/utm 요약 글·휴대폰 사진 먼저 등록·에브리타임 유입 안내·용량 추이·접근성 수정(푸터·강조 바탕) 확인",
     "화면 낭독기(VoiceOver·TalkBack) 실제 흐름은 실기기 필요(release-verification.md 3장), 미확인"
   ],
   "next_steps": [
-    "소유자 판단 뒤 M-5·R-5·U-5 착수 여부 결정",
-    "#119(의존성 보안 업데이트, package.json·lockfile) 소유자 병합",
-    "승인 없이 할 일 소진 근거(2026-12-16 21:50Z 점검): 전체 release-check 22/22·mobile-perf 초과 0/6·a11y 93화면 위반 0·API 라우트 인증 게이트 점검 이상 없음, 의존성 취약점은 #119로 9→3(잔여 effect는 prisma CLI 고정), 후보 X-2·O-3는 문서로 마무리(#120). 남은 후보는 모두 조건부: M-5·R-5·U-5(새 수집·처리방침), O-5·M-4(AI 추론 보류), C-1·C-4(출시 뒤 CPU 기준선), U-1·G-5·O-3 지정(소유자 계정·설정), U-3(실물 게시 장소·시기 소유자 판단), X-2 실행(실기기). 백로그 남은 것: imageEmbeddingDino 제거(마이그레이션 승인), Windows 전용 스크립트·로컬 worktree(소유자 PC), 액션 버전 갱신(워크플로 high), .ts 운영 도구 Production 경로(필요해질 때). eslint 경고 3건은 소유자 병합 경로·평가 스크립트라 가치 낮아 보류"
+    "출시 승인 대기",
+    "조건부 후보: C-1·C-4(출시 뒤 CPU 기준선), U-1·G-5·O-3 지정(소유자 계정·설정), U-3(소유자 판단), X-2(실기기)"
   ],
   "decisions": [
     { "what": "S-4는 기존 검색어 통계의 unmet(허용 어휘, 0건 3회 이상)에서 분실물 게시판을 빼고 습득물·전체를 합쳐 상위 5개, 보관 탭(/items?view=stored)에만", "why": "새 수집 없이 기관 담당자가 미등록 보관물을 찾게 하려는 것. 분실물 게시판 검색은 습득물 등록 수요가 아님" },
@@ -91,5 +100,5 @@
     { "what": "#118 넘치는 관리자 표 래퍼에 tabIndex=0, 처리방침 현재판은 수탁자 목록 ul에 [&_a]:underline(이메일 줄·문구 불변)", "why": "키보드로 가로 스크롤 가능하게. 이메일 줄 수정은 mju-run 개인정보 검사가 막아(정상) 상위 요소에 스타일. 넓은 화면에서도 탭 순서에 드는 것은 비차단으로 남김" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-16T21:50:00Z"
+  "updated_at": "2026-12-21T23:19:03Z"
 }

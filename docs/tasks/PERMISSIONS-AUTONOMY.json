@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "PERMISSIONS-AUTONOMY",
   "goal": "반복 권한 승인 근본 해결(소유자 지시 2026-12-16): 읽기·검색·로그·상태·임시 파일·테스트·빌드는 자동, 정책상 허용된 Git·CI 실행·Preview 배포·자동 병합은 자율, 복합 명령은 부분별 판정, 정책 불일치가 안전한 읽기까지 막지 않게, 불일치·설치 실패 자동 진단, 같은 원인의 승인 반복 방지. 소유자 경계(Production·권한 확대·보안 완화·비가역 데이터·비밀 외부 전송·비용)는 고정 계층이 유지하고, 판단 근거·결과는 감사 기록에 남긴다",
-  "status": "review",
+  "status": "done",
   "priority": "P0",
   "risk": "high",
   "thread": "반복 권한 승인 근본 해결",
@@ -61,10 +61,9 @@
     }
   ],
   "verification": {
-    "scope": "가드 판정 변경(파서, 워크플로 실행, 새 마이그레이션, sleep, local-test-db, 감사 경로 보호, 불일치 판정), 감사 훅·autoMode 규칙, mju-run doctor/audit/migration-new",
-    "status": "pending",
-    "sha": null,
-    "record": null
+    "scope": "#96 최종 HEAD 독립 검증 pass(9cf89b8 fail 2건 반영 뒤 재검증)",
+    "status": "passed",
+    "sha": "94d73cd21dab2759a24fa230034df3fd1a147678"
   },
   "approvals": [
     {
@@ -84,25 +83,18 @@
     }
   ],
   "merge": {
-    "state": "waiting",
-    "blocked_by": "후속 PR 독립 검증과 소유자 병합(정책 파일)",
-    "commit": null
+    "state": "merged",
+    "blocked_by": null
   },
   "deploy": {
     "target": "none",
     "state": "not_applicable"
   },
-  "checkpoint": "2026-12-16: 원인 실측(PC 설치본 5cd66e1이 vercel보다 뒤처져 엄격 모드가 모든 호출을 확인으로, 재설치는 PS 5.1 BOM 오류로 실패 PR #84; 클라우드는 구버전 가드·새 마이그레이션 폴더 ask·파이프 뒤 ; 파서 결함). 가드·감사·doctor·관리 설정 구현, 단위 테스트 통과",
-  "remaining": [
-    "high 재검증(9cf89b8 fail blockers=2: local-test-db psql 접속 대상, migration-new 링크 → 반영 완료, 두 부분 재검증)",
-    "소유자 병합",
-    "PC: PR #84 병합 뒤 git pull + install-managed.ps1 -Apply, 이 PR 병합 뒤 한 번 더",
-    "클라우드: Setup script 로더 갱신 뒤 새 스레드에서 mju-run doctor·audit 실측"
-  ],
+  "checkpoint": "#96 병합(2026-12-16 20:00Z), PR #84 병합, PC install-managed 소유자 완료(프로젝트 메모리 2026-12-18). approvals의 pending 값은 이번 정리에서 바꾸지 않았다",
+  "remaining": [],
   "next_steps": [
-    "후속 PR(10-9) 독립 검증(high: scripts/cloud 가드) → 소유자 병합 → PC 재설치·클라우드 Setup script(클라우드 전환 스레드)",
-    "Setup script 갱신 뒤 새 컨테이너에서 harness.mjs --installed·mju-run doctor·mju-run audit로 실제 확인 창 원인 집계",
-    "남은 확인 창 1건(프로세스 치환 diff <(…)) 셸 해석 확장 검토"
+    "설치 뒤 harness.mjs --installed·mju-run doctor·audit 실측 결과는 이번 정리에서 미확인",
+    "남은 확인 창 1건(프로세스 치환 diff <(…)) 셸 해석 확장 검토(선택)"
   ],
   "decisions": [
     {
@@ -156,5 +148,5 @@
     "usage": "five_hour allowed(get_session)",
     "approval_rate": "approval-rate.mjs 86건, #96 전(97ccfd3) 대비: auto 안전 5→0, manual 안전 12→1, 불일치 안전 42→1, 위험 회귀 0"
   },
-  "updated_at": "2026-12-16T20:09:00Z"
+  "updated_at": "2026-12-21T23:19:03Z"
 }

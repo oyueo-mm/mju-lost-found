@@ -64,6 +64,13 @@ describe("login page", () => {
     expect(other).toContain(ko["auth.login.domainNotice"]);
   });
 
+  it("links to the terms and the privacy policy before signing in", async () => {
+    const html = await render();
+
+    expect(html).toContain('href="/policy/terms"');
+    expect(html).toContain('href="/policy/privacy"');
+  });
+
   it("links to the operator's mailbox for anyone who can't sign in", async () => {
     const html = await render({ error: "AccessDenied" });
 

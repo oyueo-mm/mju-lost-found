@@ -54,9 +54,12 @@
     { "item": "Production 배포", "state": "pending" }
   ],
   "merge": { "state": "merged", "blocked_by": "#95·#97·#98·#99·#100 모두 병합" },
-  "deploy": { "target": "preview", "state": "pending", "blocked_by": "자동 Preview(M-3은 Preview DB 마이그레이션 포함). Production은 출시 승인 전 금지" },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
   "wait": { "kind": "user_action", "action": "출시 시점에 M-3 Production 마이그레이션과 Production 배포를 승인", "detail":"출시 시점의 M-3 Production 마이그레이션·Production 배포 승인, 담당자 지정(O-3) 뒤 R-4 기본 일수·O-4 라벨 실물 확인" },
-  "checkpoint": "묶음 C 5개 항목 구현·검증·병합 완료(#95·#97·#98·#99·#100). 보관 장소 입력란 개인정보 안내는 #101에 포함돼 병합.",
+  "checkpoint": "묶음 C 5개 항목 구현·검증·병합 완료(#95·#97·#98·#99·#100). Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884)에 코드 포함(Preview DB의 M-3 마이그레이션 적용 여부는 미확인). M-3 Production 마이그레이션은 release-2026-12-23.md 2장의 3건 중 하나로 승인 대기",
   "remaining": ["Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인(출시 시)", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
   "next_steps": ["출시 승인 대기", "담당자 지정(O-3) 뒤 R-4 기본 14일·O-4 라벨 크기 의견 반영"],
   "decisions": [
@@ -69,5 +72,5 @@
     { "what": "O-4 라벨 62×40mm, 글 번호·분류(목록 라벨만)·날짜·캠퍼스·기관·보관 장소·Production QR만, 제목·설명·발견 장소는 조회하지 않음", "why": "학생증 이름 등 자유 입력의 개인정보가 보관함 앞에 노출되지 않게. 라벨 크기는 실물 확인 전 가정" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-16T19:41:00Z"
+  "updated_at": "2026-12-21T23:19:03Z"
 }
