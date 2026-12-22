@@ -49,5 +49,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          # the same merge-policy inputs as the executor (auto-merge.yml): without them ops-brief judges delegated and
+          # high application PRs as owner merges and reports a missing approval request that is not missing
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
           MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
         run: node scripts/operations/ops-watch.mjs --apply

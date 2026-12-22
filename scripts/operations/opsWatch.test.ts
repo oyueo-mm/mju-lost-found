@@ -3,6 +3,21 @@
 import { describe, expect, it } from "vitest";
 import { clean, confirm, decide, decodeState, encodeState, eligible, itemKey, needsRecheck, POLICY, queueAction, renderBody, renderNotice, route, titleFor } from "./ops-watch.mjs";
 import { mask } from "../ci/ci-digest.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** `MJU_*` names a workflow step passes from repository variables. */
+const varsPassed = (text: string) => new Set([...text.matchAll(/^\s+(MJU_[A-Z_]+): \$\{\{ vars\.\1 \}\}/gm)].map((m) => m[1]));
+
+describe("ops-watch.yml", () => {
+  it("passes every merge-policy variable the executor reads (else ops-brief misjudges who merges)", () => {
+    const wf = (n: string) => readFileSync(join(process.cwd(), ".github", "workflows", n), "utf8");
+    const executor = varsPassed(wf("auto-merge.yml").split(/^  probe:/m)[0]);
+    const watch = varsPassed(wf("ops-watch.yml"));
+    expect(executor.size).toBeGreaterThan(0);
+    for (const v of executor) expect(watch, v).toContain(v);
+  });
+});
 
 const H = 3600_000;
 const T0 = Date.parse("2026-12-23T00:00:00Z");
