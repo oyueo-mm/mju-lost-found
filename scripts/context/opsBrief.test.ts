@@ -130,6 +130,19 @@ describe("owner approvals (2026-12-21: send the owner only to an Actions run tha
     expect(withApprovalState([owner], { 9: H }, [run({ status: "completed", conclusion: "success", updated_at: ago(LIMITS.autoReadyMin + 1) })], {}, NOW)[0]).toMatchObject({ kind: "pr-merge-stall", who: "agent" });
   });
 
+  it("says why a request is missing when something besides the owner holds the PR (#157), never asking the owner to create it", () => {
+    const [p] = classifyPrs([{ number: 9, title: "t", risk: "high", codes: [], cause: "owner", blockers: [], waiting: [], guard: { state: "pending", owner: ["escalated:security:privacy"], ops: ["ops:security-missing", "ops:decision-missing"] } }], {}, NOW);
+    expect(p).toMatchObject({ kind: "pr-owner", gap: ["ops:security-missing", "ops:decision-missing"] });
+    const [f] = withApprovalState([p], { 9: H }, [], {}, NOW);
+    expect(f).toMatchObject({ kind: "pr-owner-blocked", who: "agent" });
+    expect(f.url).toBeUndefined();
+    expect(f.action).toContain("ops:security-missing");
+    // nothing else holds it: the request was lost, the agent re-runs the executor
+    expect(withApprovalState([{ ...p, gap: [] }], { 9: H }, [], {}, NOW)[0]).toMatchObject({ kind: "pr-owner-unrequested", who: "agent" });
+    // a request that exists is judged by its run as before, whatever the gap says
+    expect(withApprovalState([p], { 9: H }, [run()], jobs("success", "waiting"), NOW)[0]).toMatchObject({ kind: "pr-owner-approve", who: "owner" });
+  });
+
   it("never offers a request made for an older head", () => {
     expect(withApprovalState([owner], { 9: H }, [run({ display_title: `소유자 승인 merge #9@${OLD}` })], jobs("success", "waiting"), NOW)[0]).toMatchObject({ kind: "pr-owner-unrequested" });
     expect(staleApprovals([run({ display_title: `소유자 승인 merge #9@${OLD}` }), run()], { 9: H })).toEqual([expect.objectContaining({ kind: "approval-stale", who: "none", pr: 9 })]);

@@ -87,6 +87,7 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 
 - 소유자에게 승인을 청하기 전에 실제로 승인할 수 있는 상태인지 확인한다: 현재 head용 `소유자 승인 merge #N@<head>` run이 있고, `review` 잡이 성공했고, `approve` 잡이 `waiting`일 것. 안내는 PR 페이지가 아니라 **그 Actions run 링크**와 "Review deployments → owner-approval → Approve"다. `ops-brief.mjs`의 맨 위 "소유자 승인" 목록이 이것을 모아 준다.
 - 승인 대기와 시스템 오류를 구분한다. 요청 run이 없거나, 사전 검사가 실패했거나, 승인 뒤에도 병합되지 않거나, 상태를 읽지 못한 것은 에이전트 일이다(`pr-owner-unrequested`·`pr-owner-review-failed`·`pr-merge-stall`·`*-unreadable`). 옛 head용 요청은 안내하지 않는다.
+- 승인 요청 생성은 소유자 일이 아니다. 요청이 있어야 하는데 없으면 하트비트의 `ops-brief.mjs`가 찾는다. 소유자 외의 것이 PR을 잡고 있으면(`ops:*`·대기·차단) 그 사유와 함께 `pr-owner-blocked`, 아무것도 없는데 요청이 없으면 `pr-owner-unrequested`(실행기 dispatch)다. 실행기 로그도 `소유자 승인 요청 안 함: <사유>` 줄을 남긴다(2026-12-22 #157: 소유자에게 넘긴 PR에 위임 기록 누락 코드가 남아 요청이 없었다, PR #158).
 - 승인 요청이 여러 개면 한 번에 모아 안내한다. 승인을 기다리는 동안에도 독립 작업은 계속한다.
 - 작업 종료는 CI·독립 검증 통과가 아니다. **병합 → `vercel` CI → Preview 배포 → Preview smoke 통과**까지 확인해야 끝난다(Production 대상은 출시 절차까지). 소유자 승인이 남으면 스레드는 그 run 링크를 남기고 열어 둔다. 하트비트(4-1)가 다음 확인을 맡는다.
 

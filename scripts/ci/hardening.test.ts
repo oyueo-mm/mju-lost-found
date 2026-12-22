@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings,
-  ownerApprovedRun, recheckableFreeze, rulesProblems, withOwnerApproval,
+  ownerApprovedRun, ownerOnlyGap, recheckableFreeze, rulesProblems, withOwnerApproval,
 } from "./hardening.mjs";
 import { freezeDisproved } from "./merge-executor.mjs";
 import { parseInputs, releaseProblems } from "./owner-approval.mjs";
@@ -33,6 +33,13 @@ describe("owner approval record", () => {
     expect(awaitsOwnerOnly(ownerPending, { ...ok, waiting: ["verify-record"] })).toBe(false);
     expect(awaitsOwnerOnly({ ...ownerPending, owner: [] }, ok)).toBe(false);
     expect(awaitsOwnerOnly({ ...ownerPending, state: "failure" }, ok)).toBe(false);
+    // the reason a request is not made, logged by the executor and reported by ops-brief (#157)
+    expect(ownerOnlyGap(ownerPending, ok)).toEqual([]);
+    expect(ownerOnlyGap({ ...ownerPending, owner: [] }, ok)).toEqual([]);
+    expect(ownerOnlyGap({ ...ownerPending, state: "failure", ops: ["ops:security-missing"] }, { blockers: [{ code: "ci-failed" }], waiting: ["verify-record"] }))
+      .toEqual(["state:failure", "ops:security-missing", "blocker:ci-failed", "waiting:verify-record"]);
+    for (const [gd, rd] of [[ownerPending, ok], [{ ...ownerPending, ops: ["x"] }, ok], [ownerPending, { ...ok, waiting: ["w"] }], [{ ...ownerPending, state: "success" }, ok]] as const)
+      expect(awaitsOwnerOnly(gd, rd)).toBe(ownerOnlyGap(gd, rd).length === 0);
     const g = withOwnerApproval(ownerPending, ok, 42);
     expect(g).toMatchObject({ state: "success", owner: [], ownerApproved: 42, approvedOwner: ownerPending.owner, autoEligible: true });
     expect(withOwnerApproval(ownerPending, ok, null)).toBe(ownerPending);
