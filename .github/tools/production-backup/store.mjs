@@ -50,7 +50,7 @@ export function planCloudRetention(tags, today) {
 function fileStore(root) {
   const at = (tag) => { if (!TAG.test(tag)) throw new Error("bad backup name"); return path.join(root, tag); };
   return {
-    async put(tag, files) { fs.mkdirSync(at(tag), { recursive: true }); for (const [n, b] of Object.entries(files)) fs.writeFileSync(path.join(at(tag), n), b); },
+    async put(tag, files) { fs.mkdirSync(at(tag), { recursive: true }); for (const [n, b] of Object.entries(files)) { const f = path.join(at(tag), n); fs.writeFileSync(f, b); if (sha256(fs.readFileSync(f)) !== sha256(b)) throw new Error("the stored backup does not read back identically"); } },
     async get(tag, name) { return fs.readFileSync(path.join(at(tag), name)); },
     async list() { return fs.existsSync(root) ? fs.readdirSync(root).filter((t) => TAG.test(t)) : []; },
     async remove(tag) { fs.rmSync(at(tag), { recursive: true, force: true }); },
@@ -124,40 +124,42 @@ export function releaseStore({ repo, token, fetchFn = fetch }) {
 }
 
 /**
- * An S3-compatible bucket (Cloudflare R2). The manifest is written last: a backup without it is an upload that failed,
- * is never listed, and is removed by the next run.
+ * An S3-compatible bucket (Cloudflare R2). The marker is written last, after both files read back identically: a backup
+ * without it is an upload that failed, is never listed, and is removed by a later run. (With a lock rule on the bucket
+ * the files of a failed upload cannot be deleted at once, so their presence alone proves nothing.)
  * @param {{ s3: { put(key: string, body: Buffer): Promise<void>, get(key: string): Promise<Buffer>, keys(): Promise<string[]>, del(key: string): Promise<void> } }} opts
  */
 export function bucketStore({ s3 }) {
-  const [archive, manifest] = FILES;
+  const MARKER = "complete", NAMES = [...FILES, MARKER];
   const split = async () => {
     const byTag = new Map();
     for (const key of await s3.keys()) {
       const [tag, name, more] = key.split("/");
-      if (more !== undefined || !TAG.test(tag) || !FILES.includes(name)) continue; // not ours: never listed, never deleted
+      if (more !== undefined || !TAG.test(tag) || !NAMES.includes(name)) continue; // not ours: never listed, never deleted
       byTag.set(tag, [...(byTag.get(tag) ?? []), name]);
     }
     return byTag;
   };
-  const at = (tag, name) => { if (!TAG.test(tag) || !FILES.includes(name)) throw new Error("bad backup name"); return `${tag}/${name}`; };
-  const drop = async (tag, names) => { for (const n of [manifest, archive]) if (names.includes(n)) await s3.del(at(tag, n)); };
+  const at = (tag, name) => { if (!TAG.test(tag) || !NAMES.includes(name)) throw new Error("bad backup name"); return `${tag}/${name}`; };
+  const drop = async (tag, names) => { for (const n of [MARKER, ...FILES]) if (names.includes(n)) await s3.del(at(tag, n)); };
   return {
     async put(tag, files) {
       if ((await split()).has(tag)) throw new Error("this backup name already exists");
       try {
-        for (const name of [archive, manifest]) {
+        for (const name of FILES) {
           await s3.put(at(tag, name), files[name]);
           if (sha256(await s3.get(at(tag, name))) !== sha256(files[name])) throw new Error("the uploaded backup does not read back identically");
         }
+        await s3.put(at(tag, MARKER), Buffer.from("read back identically\n"));
       } catch (error) {
-        await drop(tag, FILES).catch(() => {});
+        await drop(tag, NAMES).catch(() => {});
         throw error;
       }
     },
     get: (tag, name) => s3.get(at(tag, name)),
-    async list() { return [...await split()].filter(([, names]) => names.length === FILES.length).map(([tag]) => tag); },
+    async list() { return [...await split()].filter(([, names]) => names.length === NAMES.length).map(([tag]) => tag); },
     // a lock rule of the bucket may refuse this for some days; the next run tries again
-    async dropDrafts() { for (const [tag, names] of await split()) if (names.length < FILES.length) await drop(tag, names).catch(() => {}); },
+    async dropDrafts() { for (const [tag, names] of await split()) if (names.length < NAMES.length) await drop(tag, names).catch(() => {}); },
     async remove(tag) { await drop(tag, (await split()).get(tag) ?? []); },
   };
 }
@@ -202,12 +204,18 @@ export function openStore(env) {
   return bucketStore({ s3: r2Client({ account: r2[1], bucket: r2[2], accessKeyId: key[1], secretAccessKey: key[2] }) });
 }
 
-/** Stores a sealed backup (read back and compared), then prunes by the retention rule. */
+/**
+ * Stores a sealed backup (every store reads it back and compares before it counts), then prunes by the retention rule.
+ * Once the backup is stored, a refused deletion does not undo that: a bucket lock refuses it for the first days (e.g.
+ * today's daily backup when a release backup follows), and the next run tries again. `overdue` = refused ones past the
+ * longest age we promise: those need a person.
+ */
 export async function publishBackup(store, tag, files, today) {
   await store.dropDrafts?.();
   await store.put(tag, files);
-  for (const [name, bytes] of Object.entries(files)) if (sha256(await store.get(tag, name)) !== sha256(bytes)) throw new Error("the stored backup does not read back identically");
   const prune = planCloudRetention(await store.list(), today).filter((t) => t !== tag);
-  for (const t of prune) await store.remove(t);
-  return { pruned: prune.length, kept: (await store.list()).length };
+  const refused = [];
+  for (const t of prune) await store.remove(t).catch(() => refused.push(t));
+  const oldest = new Date(Date.parse(`${today}T00:00:00Z`) - MAX_AGE_DAYS * 86400_000).toISOString().slice(0, 10);
+  return { pruned: prune.length - refused.length, refused: refused.length, overdue: refused.filter((t) => TAG.exec(t)[1] < oldest).length, kept: (await store.list()).length };
 }

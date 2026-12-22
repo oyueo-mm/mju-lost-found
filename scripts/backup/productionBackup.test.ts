@@ -112,7 +112,7 @@ describe("release store", () => {
     const gh = fakeGitHub();
     const store = releaseStore({ repo: "o/store", token: "t", fetchFn: gh.fetchFn });
     const r = await publishBackup(store, "backup-2027-01-02-daily-1", files, "2027-01-02");
-    expect(r).toEqual({ pruned: 0, kept: 1 });
+    expect(r).toEqual({ pruned: 0, refused: 0, overdue: 0, kept: 1 });
     expect(sha256(await store.get("backup-2027-01-02-daily-1", FILES[0]))).toBe(sha256(files[FILES[0]]));
     await expect(store.put("backup-2027-01-02-daily-1", files)).rejects.toThrow(/already exists/);
   });
@@ -134,7 +134,7 @@ describe("release store", () => {
     expect(gh.calls.filter((c) => !c.startsWith("GET"))).toEqual([]);
   });
   it("a bucket: listed only when complete, leftovers and pruned backups are deleted, other objects never touched", async () => {
-    const objects = new Map<string, Buffer>([["backup-2027-01-01-daily-1/backup.tar.age", Buffer.from("half")], ["backup-notes.txt", Buffer.from("x")], ["backup-2026-09-01-daily-1/backup.tar.age", Buffer.from("o")], ["backup-2026-09-01-daily-1/manifest.json", Buffer.from("o")]]);
+    const objects = new Map<string, Buffer>([["backup-2027-01-01-daily-1/backup.tar.age", Buffer.from("half")], ["backup-notes.txt", Buffer.from("x")], ["backup-2026-09-01-daily-1/backup.tar.age", Buffer.from("o")], ["backup-2026-09-01-daily-1/manifest.json", Buffer.from("o")], ["backup-2026-09-01-daily-1/complete", Buffer.from("o")]]);
     let corrupt = false;
     const s3 = { put: async (k: string, b: Buffer) => void objects.set(k, corrupt ? Buffer.from("bad") : b), get: async (k: string) => objects.get(k)!, keys: async () => [...objects.keys()], del: async (k: string) => void objects.delete(k) };
     const store = bucketStore({ s3 });
@@ -148,6 +148,46 @@ describe("release store", () => {
     await expect(publishBackup(store, "backup-2027-01-05-daily-1", files, "2027-01-05")).rejects.toThrow(/read back/);
     expect(await store.list()).toHaveLength(3);
     expect([...objects.keys()].some((k) => k.startsWith("backup-2027-01-05"))).toBe(false);
+  });
+  /** A bucket whose lock rule refuses to delete anything stored on `locked` days. */
+  const lockedBucket = (locked: (key: string) => boolean) => {
+    const objects = new Map<string, Buffer>();
+    const state = { corrupt: false };
+    const s3 = {
+      put: async (k: string, b: Buffer) => void objects.set(k, state.corrupt ? Buffer.from("bad") : b),
+      get: async (k: string) => objects.get(k)!, keys: async () => [...objects.keys()],
+      del: async (k: string) => { if (locked(k)) throw Object.assign(new Error("locked"), { name: "AccessDenied" }); objects.delete(k); },
+    };
+    return { objects, state, store: bucketStore({ s3 }) };
+  };
+  it("a locked bucket: a release backup after today's daily one succeeds, and the daily one goes once unlocked", async () => {
+    let lock = true;
+    const { store } = lockedBucket(() => lock);
+    for (const n of [1, 2, 3]) await publishBackup(store, `backup-2027-01-0${n}-daily-1`, files, `2027-01-0${n}`);
+    expect(await publishBackup(store, "backup-2027-01-03-release-2", files, "2027-01-03")).toEqual({ pruned: 0, refused: 1, overdue: 0, kept: 4 });
+    expect(await store.list()).toContain("backup-2027-01-03-release-2");
+    lock = false;
+    expect(await publishBackup(store, "backup-2027-01-04-daily-1", files, "2027-01-04")).toMatchObject({ pruned: 1, refused: 0 });
+    expect(await store.list()).not.toContain("backup-2027-01-03-daily-1");
+  });
+  it("a locked bucket: an upload that did not read back is never listed, though its files stay for now", async () => {
+    let lock = true;
+    const { objects, state, store } = lockedBucket(() => lock);
+    state.corrupt = true;
+    await expect(publishBackup(store, "backup-2027-01-01-daily-1", files, "2027-01-01")).rejects.toThrow(/read back/);
+    expect(objects.size).toBeGreaterThan(0);
+    // both files present but never confirmed
+    for (const f of FILES) objects.set(`backup-2027-01-01-daily-1/${f}`, Buffer.from("bad"));
+    expect(await store.list()).toEqual([]);
+    state.corrupt = lock = false;
+    await publishBackup(store, "backup-2027-01-02-daily-1", files, "2027-01-02");
+    expect([...objects.keys()].every((k) => k.startsWith("backup-2027-01-02-daily-1/"))).toBe(true);
+  });
+  it("a refused deletion past the promised age is reported", async () => {
+    const { store } = lockedBucket((k) => k.startsWith("backup-2026-09-01"));
+    await publishBackup(store, "backup-2026-09-01-daily-1", files, "2026-09-01");
+    for (const n of [1, 2]) await publishBackup(store, `backup-2027-01-0${n}-daily-1`, files, `2027-01-0${n}`);
+    expect(await publishBackup(store, "backup-2027-01-03-daily-1", files, "2027-01-03")).toMatchObject({ refused: 1, overdue: 1 });
   });
   it("a folder store exists only in the self-test", () => {
     expect(() => openStore({ BACKUP_STORE_DIR: "/tmp/x" })).toThrow();

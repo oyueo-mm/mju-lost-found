@@ -35,7 +35,7 @@
     "rationale": "운영 자격증명·배포·DB의 신뢰 경계 설계라 총괄이 design 역할로 지정(시험 적용)",
     "verified": "confirmed",
     "escalations": [],
-    "outcome": { "result": "success", "source": "실측: PR #156의 CI·자체 시험과 독립 검증 기록", "rework_rounds": 1, "defects_found": 2, "minutes": null, "output_tokens": null }
+    "outcome": { "result": "success", "source": "실측: PR #156의 CI·자체 시험과 독립 검증 기록", "rework_rounds": 2, "defects_found": 3, "minutes": null, "output_tokens": null }
   },
   "tests": [
     { "name": "npx vitest run scripts/backup scripts/deployments scripts/ci", "result": "pass" },
@@ -51,14 +51,14 @@
   "wait": null,
   "checkpoint": "백업·릴리스·롤백·점검·릴리스 PR 워크플로와 스크립트, 단위 시험, 자체 시험 워크플로, 운영 문서 작성",
   "remaining": [
-    "a0a3f2b 이후 변경(보관소 R2, 보관 규칙, 판정 경계 nit)의 증분 재검증",
+    "36be7d9 이후 변경(잠금 버킷에서 정리 거부 처리, 완료 표시)의 증분 재검증",
     "출시 뒤 Draft 해제와 소유자 병합",
     "개인정보처리방침 개정(백업 보관소·주기)과 소유자 활성화",
     "활성화 직후 첫 백업·롤백 dry-run·복원 훈련"
   ],
   "next_steps": ["PR 구독, 실패만 확인"],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-22T12:15:00Z",
+  "updated_at": "2026-12-22T16:10:00Z",
   "decisions": [
     { "what": "운영 워크플로는 공개 저장소의 production 전용 환경에서 돌리고 비공개 저장소는 암호문 보관소로만 쓴다", "why": "GitHub Free의 비공개 저장소에는 환경 보호·Ruleset이 없어 그곳의 시크릿은 Push 권한 세션에 노출된다" },
     { "what": "보관소는 변수 하나로 R2 또는 비공개 저장소 Releases를 고르고, 권장은 R2로 바꿈", "why": "무료 개인 계정에 GitHub DPA가 적용되는지 확인되지 않아 위탁 근거가 약하고, R2는 DPA가 약관에 포함되며 다른 회사라 계정 상실에도 남는다" },

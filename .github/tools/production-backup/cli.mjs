@@ -52,7 +52,9 @@ async function main([cmd, ...a]) {
       const tag = tagFor(at, manifest.kind, id);
       const r = await publishBackup(openStore(env), tag, files, kstDay(at));
       output({ tag, sha256: manifest.ciphertext.sha256 });
-      note(`저장·재조회 대조 통과: ${tag} (보관 ${r.kept}개, 정리 ${r.pruned}개)`);
+      note(`저장·재조회 대조 통과: ${tag} (보관 ${r.kept}개, 정리 ${r.pruned}개${r.refused ? `, 정리 보류 ${r.refused}개: 다음 실행에서 다시 시도` : ""})`);
+      // the daily run reports it (a failed run raises the alert); a release is not held up by an old backup
+      if (r.overdue && manifest.kind === "daily") throw new Error(`새 백업은 저장됐지만 보관 기한이 지난 백업 ${r.overdue}개를 지우지 못함: 보관소의 삭제 권한과 잠금 규칙 확인`);
       return;
     }
     case "list": console.log((await openStore(env).list()).sort().join("\n")); return;
