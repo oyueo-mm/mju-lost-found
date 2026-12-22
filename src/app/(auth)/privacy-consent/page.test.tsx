@@ -17,7 +17,7 @@ vi.mock("./PrivacyConsentButton", () => ({ PrivacyConsentButton: () => null }));
 vi.mock("@/app/(main)/me/withdraw/WithdrawButton", () => ({ WithdrawButton: ({ mode }: { mode: string }) => `[withdraw:${mode}]` }));
 
 const { default: PrivacyConsentPage } = await import("./page");
-const { BACKUP_CHANGE_NOTICE, BACKUP_NOTICE } = await import("./consentText");
+const { BACKUP_NOTICE, BACKUP_SUMMARY, COLLECTED_ITEMS, RECONSENT_NOTICE } = await import("./consentText");
 
 const member = (privacyConsentVersion: string | null) => ({
   id: 1,
@@ -34,22 +34,43 @@ const render = async () => renderToStaticMarkup(await PrivacyConsentPage({ searc
 beforeEach(() => requireUser.mockReset());
 
 describe("동의 화면", () => {
-  it("shows the backup purpose, retention and destruction up front, for a member asked again", async () => {
+  it("shows a member asked again what changed, with the full consent text one tap away", async () => {
     requireUser.mockResolvedValue(member("2026-10-16"));
     const html = await render();
-    for (const text of [BACKUP_NOTICE.title, BACKUP_NOTICE.purpose, BACKUP_NOTICE.retention, BACKUP_NOTICE.destruction]) {
-      expect(html).toContain(text);
+    expect(html).toContain("개인정보 동의를 다시 받아요");
+    expect(html).toContain("달라진 점");
+    for (const row of RECONSENT_NOTICE.rows) {
+      expect(html).toContain(row.label);
+      expect(html).toContain(row.text);
     }
-    expect(html).toContain("이번에 달라진 점");
-    expect(html).toContain(BACKUP_CHANGE_NOTICE.before);
     expect(html).toContain("이 화면에서 선택 동의를 새로 받지 않습니다");
+    // nothing they agree to is left out: the whole notice is in the details
+    const details = html.slice(html.indexOf("전체 동의 내용 보기")).replaceAll("&#x27;", "'");
+    for (const text of [BACKUP_NOTICE.title, BACKUP_NOTICE.purpose, BACKUP_NOTICE.retention, BACKUP_NOTICE.destruction, ...COLLECTED_ITEMS.map((i) => i.detail)]) {
+      expect(details).toContain(text);
+    }
+    expect(details).toContain("/policy/privacy");
+    // the first-time welcome is not repeated
+    expect(html).not.toContain("시작하기 전에 잠깐 확인해주세요");
   });
 
-  it("does not show the 'what changed' box to a first-time member, but still the backup notice", async () => {
+  it("has no separate terms card for a member asked again (the checkboxes: PrivacyConsentButton.test.tsx)", async () => {
+    requireUser.mockResolvedValue(member("2026-10-16"));
+    const html = await render();
+    expect(html).not.toContain("/policy/terms");
+    expect(html).not.toContain("운영정책");
+  });
+
+  it("shows a first-time member the short notice, not the 'what changed' box", async () => {
     requireUser.mockResolvedValue({ ...member(null), termsAcceptedAt: null, termsVersion: null, identityConsentAt: null, identityConsentVersion: null });
     const html = await render();
-    expect(html).not.toContain("이번에 달라진 점");
-    expect(html).toContain(BACKUP_NOTICE.retention);
+    expect(html).toContain("시작하기 전에 잠깐 확인해주세요");
+    expect(html).not.toContain("달라진 점");
+    expect(html).not.toContain(RECONSENT_NOTICE.lead);
+    expect(html).toContain(BACKUP_SUMMARY);
+    for (const text of [BACKUP_NOTICE.purpose, BACKUP_NOTICE.retention, BACKUP_NOTICE.destruction]) {
+      expect(html.slice(html.indexOf("자세한 내용 보기"))).toContain(text);
+    }
   });
 
   it("lets a member who does not agree sign out, deactivate or leave, and says backups keep older copies", async () => {

@@ -50,9 +50,35 @@ export const BACKUP_NOTICE = {
     "새 백업의 복원 검증이 성공하면 오래된 사본의 전자 파일을 삭제합니다. 탈퇴·삭제하기 전에 저장된 정보는 이 백업 사본이 삭제될 때까지 백업에 남을 수 있습니다. 백업으로 서비스를 복구할 때는 다시 열기 전에 보관기간이 지난 정보를 정리 작업으로 다시 삭제합니다. 백업 이후의 탈퇴·삭제는 기존 데이터베이스를 읽을 수 있으면 확인해 다시 반영하고, 확인할 수 없으면 복구 시점을 공지해 다시 요청을 받습니다.",
 } as const;
 
-// Shown only to members asked to agree again: what differs from before.
-export const BACKUP_CHANGE_NOTICE = {
-  before: "이전 안내(개인정보처리방침 3항)에는 백업을 주별 최근 4개만 보관한다고 적혀 있었습니다.",
-  after:
-    "실제로는 위와 같이 일·주·월 단위로 최장 약 3개월 보관해 왔으며(2026년 11월 중순부터), 이를 방침과 이 화면에 정확히 적었습니다. 이 화면의 필수 동의 항목과 목적은 달라지지 않았고, 이 화면에서 선택 동의를 새로 받지 않습니다. 같은 날 추가된 선택 기능과 그 동의는 개인정보처리방침의 변경 내역에서 확인할 수 있습니다.",
+// The backup notice in two sentences, shown on the first-time screen above
+// the folded BACKUP_NOTICE (same facts, nothing the full text does not say).
+export const BACKUP_SUMMARY =
+  "복구용 백업은 매일 암호화해 만들고, 자동 백업은 최장 약 3개월, 수동 백업과 예외 사본은 늦어도 6개월 안에 삭제합니다. 탈퇴·삭제 전에 저장된 정보는 그 사본이 삭제될 때까지 백업에 남을 수 있습니다.";
+
+// Shown only to members asked to agree again (2026-12-23): what changed, as
+// short label/text rows -- the same facts as BACKUP_NOTICE and policy 3항.
+// BACKUP_NOTICE and the rest of the consent text stay one tap away on that
+// screen. Careful: the policy's 1항 gained optional items the same day, so
+// this must not say "수집 항목이 그대로" -- only this screen's required items.
+export const RECONSENT_NOTICE = {
+  lead: "복구용 백업의 보관 안내를 실제 운영에 맞게 바로잡아 한 번 더 동의를 받습니다.",
+  rows: [
+    { label: "이전 안내", text: "백업은 주별 최근 4개만 보관(개인정보처리방침 3항)" },
+    {
+      label: "실제 기준",
+      text: "자동 백업은 최근 7일분·주별 4개·월별 3개로 최장 약 3개월. 수동 백업과 예외 사본(복원 검증 실패본·예전 주별 사본)은 늦어도 6개월 안에 삭제",
+    },
+    { label: "바뀐 이유", text: "2026년 11월 중순부터 일·주·월 단위로 보관해 왔으나 안내가 달라 실제대로 고침" },
+    { label: "목적", text: "장애·데이터 손상 때의 복구와 복원 가능 여부 확인에만 쓰고, 그 밖에는 열람·이용하지 않음" },
+    {
+      label: "파기",
+      text: "새 백업의 복원 검증이 성공하면 오래된 사본 삭제. 백업으로 복구할 때는 다시 열기 전에 보관기간이 지난 정보를 다시 삭제",
+    },
+    {
+      label: "탈퇴 정보",
+      text: "탈퇴·삭제 전에 저장된 정보는 그 사본이 삭제될 때까지 백업에 남을 수 있음. 백업 이후의 탈퇴·삭제는 복구 때 다시 반영하고, 확인할 수 없으면 복구 시점을 공지해 다시 요청을 받음",
+    },
+  ],
+  unchanged:
+    "이 화면의 필수 동의 항목과 목적은 그대로이며, 이 화면에서 선택 동의를 새로 받지 않습니다. 같은 날 추가된 선택 기능은 개인정보처리방침의 변경 내역에서 확인할 수 있습니다.",
 } as const;
