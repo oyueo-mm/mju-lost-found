@@ -38,8 +38,7 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
-      actions: read # ci.yml runs, environment settings
-      deployments: read # last successful Preview
+      actions: read # ci.yml and deploy-preview.yml runs, environment settings
     outputs:
       deploy: ${{ steps.plan.outputs.deploy }}
       migrations: ${{ steps.plan.outputs.migrations }}
@@ -215,6 +214,9 @@ jobs:
             if [ -n "$PRODUCTION_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PRODUCTION_SUPABASE_URL"; fi
           } > .env.operations-production
 
+      - name: Still the planned live version (the approval may have waited)
+        run: node scripts/deployments/release-plan.mjs still-live "$ROLLBACK_TO"
+
       # deploy.mjs refuses anything but the clean production tip, checks the schema first and never migrates. It exits 3
       # when the domains did not move (after an earlier rollback): the next step promotes. The recorder only prints
       # here: the app records its own deployment in its own database.
@@ -225,7 +227,8 @@ jobs:
         run: |
           code=0
           node scripts/deployments/deploy.mjs production --csp-mode=report-only --record-dry-run \
-            --approval-reference "$REFERENCE" | tee "$RUNNER_TEMP/deploy.log" || code=$?
+            --previous-live="$ROLLBACK_TO" --approval-reference "$REFERENCE" | tee "$RUNNER_TEMP/deploy.log" || code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = 0 ] || [ "$code" = 3 ] || exit "$code"
 
       - name: Remove the credential file
@@ -236,7 +239,8 @@ jobs:
         if: "!cancelled() && steps.deploy.conclusion != 'skipped'"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node scripts/deployments/release-finish.mjs "$RUNNER_TEMP/deploy.log" --rollback "$ROLLBACK_TO"
+          DEPLOY_EXIT: ${{ steps.deploy.outputs.exit || '1' }}
+        run: node scripts/deployments/release-finish.mjs "$RUNNER_TEMP/deploy.log" --rollback "$ROLLBACK_TO" --deploy-exit "$DEPLOY_EXIT"
 
       # The 2026-11-22 stale-client incident showed up 17 minutes after the
       # deploy, only on logged-in requests: watch the logs for 40 minutes.

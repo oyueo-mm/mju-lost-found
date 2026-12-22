@@ -5,6 +5,7 @@
  *
  *   node scripts/deployments/release-plan.mjs wait-ci     wait (max 40 min) for ci.yml's push run of this commit
  *   node scripts/deployments/release-plan.mjs plan        write the summary the approver reads and the job outputs
+ *   node scripts/deployments/release-plan.mjs still-live <dpl_…>   after the approval: the plan's live version is still live
  *
  * Refuses (exit 1) when: the approval environments are not protected, the release was not what Preview ran, an existing
  * migration changed, a migration is not additive / rollback-safe, or the live version cannot be read.
@@ -14,7 +15,8 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { ghGetAsync, repoFromArgs } from "../ci/github-read.mjs";
-import { gateProblems, migrationSafety, previewProblems, releaseMigrations } from "./releasePolicy.mjs";
+import { gateProblems, lastPreviewSha, migrationSafety, previewProblems, releaseMigrations } from "./releasePolicy.mjs";
+import { waitForLive } from "./vercelApi.mjs";
 
 const LIVE = "https://mju-find.vercel.app/api/version";
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
@@ -39,13 +41,6 @@ async function environment(repo, name) {
   } catch { return { env: null, branches: [] }; }
 }
 
-async function lastPreview(repo) {
-  for (const d of (await ghGetAsync(`repos/${repo}/deployments?environment=preview&per_page=30`)) ?? []) {
-    if ((await ghGetAsync(`repos/${repo}/deployments/${d.id}/statuses?per_page=1`))?.[0]?.state === "success") return d.sha;
-  }
-  return null;
-}
-
 async function plan(repo) {
   const head = git("rev-parse", "HEAD");
   const problems = [], notes = [];
@@ -62,7 +57,7 @@ async function plan(repo) {
 
   const parents = git("rev-list", "--parents", "-n", "1", head).split(" ").slice(1);
   const source = parents.length === 2 ? parents[1] : "";
-  const previewSha = await lastPreview(repo);
+  const previewSha = await lastPreviewSha(repo, ghGetAsync);
   const known = previewSha && gitOk("cat-file", "-e", `${previewSha}^{commit}`);
   if (!alreadyLive) {
     problems.push(...previewProblems({
@@ -107,7 +102,11 @@ try {
   const repo = repoFromArgs(process.argv);
   if (mode === "wait-ci") await waitCi(repo, git("rev-parse", "HEAD"));
   else if (mode === "plan") await plan(repo);
-  else { console.error("usage: release-plan.mjs wait-ci|plan"); process.exitCode = 2; }
+  else if (mode === "still-live") {
+    if (!/^dpl_[A-Za-z0-9]+$/.test(process.argv[3] ?? "")) throw new Error("dpl_ id required");
+    if (!(await waitForLive(process.argv[3], { tries: 3 })).ok) throw new Error("승인을 기다리는 동안 운영 버전이 바뀌었습니다(롤백 등). Deploy Production을 새로 실행하세요");
+    console.log("the live version is still the planned one");
+  } else { console.error("usage: release-plan.mjs wait-ci|plan|still-live <dpl_…>"); process.exitCode = 2; }
 } catch (error) {
   console.error(`::error::${String(error?.message ?? error).split("\n")[0]}`);
   process.exitCode = 1;

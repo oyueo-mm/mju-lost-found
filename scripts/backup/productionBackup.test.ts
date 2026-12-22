@@ -112,6 +112,12 @@ describe("release store", () => {
     expect(sha256(await store.get("backup-2027-01-02-daily-1", FILES[0]))).toBe(sha256(files[FILES[0]]));
     await expect(store.put("backup-2027-01-02-daily-1", files)).rejects.toThrow(/already exists/);
   });
+  it("a draft left by a failed upload is deleted by the next backup", async () => {
+    const gh = fakeGitHub();
+    gh.releases.push({ id: 900, tag_name: "backup-2027-01-01-daily-1", draft: true, assets: [] }, { id: 901, tag_name: "v1.0", draft: true, assets: [] });
+    await publishBackup(releaseStore({ repo: "o/store", token: "t", fetchFn: gh.fetchFn }), "backup-2027-01-02-daily-2", files, "2027-01-02");
+    expect(gh.releases.map((r) => r.tag_name)).toEqual(["v1.0", "backup-2027-01-02-daily-2"]);
+  });
   it("a damaged upload is removed and never published", async () => {
     const gh = fakeGitHub({ corrupt: true });
     const store = releaseStore({ repo: "o/store", token: "t", fetchFn: gh.fetchFn });

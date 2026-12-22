@@ -2,12 +2,12 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import { gateProblems, migrationSafety, pendingMigrations, previewProblems, releaseMigrations, resolvePreviousTarget, watchPlan } from "./releasePolicy.mjs";
+import { gateProblems, lastPreviewSha, mayPromote, migrationSafety, pendingMigrations, PREVIOUS_LIVE_ARG, previewProblems, releaseMigrations, resolvePreviousTarget, watchPlan } from "./releasePolicy.mjs";
 import { checkRollbackTarget } from "./rollbackPolicy.mjs";
 import { alertBody, issueAction } from "./production-watch.mjs";
 import { check, pageResult, versionResult } from "./production-smoke.mjs";
 import { pickBranch, releaseBody } from "./release-pr.mjs";
-import { vercelApi } from "./vercelApi.mjs";
+import { liveDeploymentId, vercelApi } from "./vercelApi.mjs";
 
 // js-yaml comes with eslint; loaded untyped as in scripts/ci/workflowPolicy.test.ts
 const yaml = createRequire(import.meta.url)("js-yaml") as { load: (text: string) => unknown };
@@ -35,6 +35,26 @@ describe("migrations of a release", () => {
     ["DO $$ BEGIN EXECUTE format('REVOKE ALL ON x FROM %I; DROP TABLE y', r); EXECUTE evil; END $$;"],
     ["CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;"],
   ])("goes to the manual procedure: %s", (sql) => {
+    expect(migrationSafety("m", sql).problems.length).toBeGreaterThan(0);
+  });
+  const block = (line: string, loop = "FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP", extra = "") =>
+    `DO $$\nDECLARE r text;\nBEGIN\n  ${loop}\n    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN\n      ${line}\n    END IF;\n  END LOOP;${extra}\nEND $$;`;
+  const revoke = `EXECUTE format('REVOKE ALL ON TABLE public."Item" FROM %I', r);`;
+  it("reads only the repository's own REVOKE block", () => {
+    expect(migrationSafety("m", block(revoke)).problems).toEqual([]);
+    expect(migrationSafety("m", block(`${revoke}\n      ${revoke.replace("TABLE", "SEQUENCE")}`)).problems).toEqual([]);
+  });
+  it.each([
+    ["a looped value that carries SQL", `DO $$ DECLARE r text; BEGIN FOR r IN SELECT 'ALL ON "Item" FROM anon; DR' || 'OP TABLE "Item"' LOOP EXECUTE format('REVOKE %s', r); END LOOP; END $$;`],
+    ["a SELECT with a side effect", block(`${revoke} SELECT setval('public."Item_id_seq"', 1) INTO x;`)],
+    ["a statement after the loop", block(revoke, undefined, ` SELECT setval('s', 1) INTO r;`)],
+    ["%s for the role", block(revoke.replace("%I", "%s"))],
+    ["another loop source", block(revoke, "FOR r IN SELECT rolname FROM pg_roles LOOP")],
+    ["another role list", block(revoke, "FOREACH r IN ARRAY ARRAY['anon','postgres'] LOOP")],
+    ["a second statement inside the string", block(revoke.replace("FROM %I", "FROM %I; DROP TABLE x"))],
+    ["a name that is not plain", block(revoke.replace('"Item"', '"I" FROM x; DROP TABLE "I"'))],
+    ["another dollar tag around it", `DO $x$ BEGIN EXECUTE 'x'; ${block(revoke)} END $x$;`],
+  ])("refuses a block with %s", (_, sql) => {
     expect(migrationSafety("m", sql).problems.length).toBeGreaterThan(0);
   });
   it("NOT NULL with a default is fine; a new constraint is only noted", () => {
@@ -67,6 +87,17 @@ describe("what was on Preview is what goes live", () => {
   });
 });
 
+describe("the Preview evidence", () => {
+  const run = (id: number, sha: string, o = {}) => ({ id, head_sha: sha, head_branch: "vercel", path: ".github/workflows/deploy-preview.yml", ...o });
+  const world = (runs: unknown[], deployed: number[]) => async (path: string) =>
+    path.includes("/workflows/deploy-preview.yml/runs?branch=vercel&status=success") ? { workflow_runs: runs } : { jobs: [{ name: "gate", conclusion: "success" }, { name: "deploy", conclusion: deployed.includes(Number(/runs\/(\d+)\/jobs/.exec(path)?.[1])) ? "success" : "skipped" }] };
+  it("is a run of the Preview workflow on vercel whose deploy job succeeded, not a GitHub deployment record", async () => {
+    expect(await lastPreviewSha("o/r", world([run(3, S("c")), run(2, S("b")), run(1, S("a"))], [2, 1]))).toBe(S("b"));
+    expect(await lastPreviewSha("o/r", world([run(3, S("c"), { head_branch: "claude/x" }), run(2, S("b"), { path: ".github/workflows/other.yml" })], [3, 2]))).toBeNull();
+    expect(await lastPreviewSha("o/r", world([], []))).toBeNull();
+  });
+});
+
 describe("the approval gate itself is checked", () => {
   const env = { can_admins_bypass: false, deployment_branch_policy: { custom_branch_policies: true }, protection_rules: [{ type: "required_reviewers", reviewers: [{ reviewer: { login: "oyueo-mm" } }] }] };
   const branches = [{ name: "production", type: "branch" }];
@@ -74,6 +105,12 @@ describe("the approval gate itself is checked", () => {
   it("complete protection passes", () => {
     expect(gateProblems("production", env, branches, opts)).toEqual([]);
     expect(gateProblems("production-backup", { ...env, protection_rules: [] }, branches, { ...opts, needsReview: false })).toEqual([]);
+  });
+  it("only the listed approvers may be there", () => {
+    const withReviewers = (...reviewers: unknown[]) => ({ ...env, protection_rules: [{ type: "required_reviewers", reviewers: [{ reviewer: { login: "oyueo-mm" } }, ...reviewers] }] });
+    expect(gateProblems("production", withReviewers({ reviewer: { login: "someone" } }), branches, opts)).toHaveLength(1);
+    expect(gateProblems("production", withReviewers({ type: "Team", reviewer: { slug: "t" } }), branches, opts)).toHaveLength(1);
+    expect(gateProblems("production", withReviewers({ reviewer: { login: "someone" } }), branches, { ...opts, allowed: ["oyueo-mm", "someone"] } as never)).toEqual([]);
   });
   it("a missing reviewer, an admin bypass, another branch or no environment stops it", () => {
     expect(gateProblems("production", null, [], opts)).not.toEqual([]);
@@ -87,12 +124,44 @@ describe("the approval gate itself is checked", () => {
 });
 
 describe("rollback target", () => {
-  const d = (id: string, createdAt: number, state = "READY", target = "production") => ({ id, createdAt, state, target });
-  it("is the newest allowed deployment older than the live one", () => {
-    const list = [d("dpl_new", 9), d("dpl_live", 8), d("dpl_err", 7, "ERROR"), d("dpl_HbJbyTZFYnLLmBzLt7Bb1QCboNue", 6), d("dpl_ok", 5), d("dpl_old", 1)];
-    expect(resolvePreviousTarget(list, "dpl_live", checkRollbackTarget)?.id).toBe("dpl_ok");
-    expect(resolvePreviousTarget(list, "dpl_unknown", checkRollbackTarget)).toBeNull();
-    expect(resolvePreviousTarget(list, undefined as never, checkRollbackTarget)).toBeNull();
+  const d = (id: string, previousLive: string | null = null, state = "READY") => ({ id, previousLive, state, target: "production" });
+  const reader = (...all: ReturnType<typeof d>[]) => async (id: string) => { const x = all.find((y) => y.id === id); if (!x) throw new Error("HTTP 404"); return x; };
+  it("A, B taken back to A, then C: the previous one of C is A", async () => {
+    const a = d("dpl_A"), b = d("dpl_B", "dpl_A"), c = d("dpl_C", "dpl_A");
+    expect(await resolvePreviousTarget(c, reader(a, b, c), checkRollbackTarget)).toEqual({ id: "dpl_A", reason: null });
+    // and after the owner took C back to B by hand, B's own previous one
+    expect((await resolvePreviousTarget(b, reader(a, b, c), checkRollbackTarget)).id).toBe("dpl_A");
+  });
+  it("without a usable record nothing is guessed", async () => {
+    const bad = "dpl_HbJbyTZFYnLLmBzLt7Bb1QCboNue";
+    expect(await resolvePreviousTarget(d("dpl_C"), reader(), checkRollbackTarget)).toMatchObject({ id: null, reason: expect.stringMatching(/기록이 없음/) });
+    expect(await resolvePreviousTarget(d("dpl_C", "dpl_gone"), reader(), checkRollbackTarget)).toMatchObject({ id: null, reason: expect.stringMatching(/읽지 못함/) });
+    expect((await resolvePreviousTarget(d("dpl_C", bad), reader(d(bad)), checkRollbackTarget)).id).toBeNull();
+    expect((await resolvePreviousTarget(d("dpl_C", "dpl_E"), reader(d("dpl_E", null, "ERROR")), checkRollbackTarget)).id).toBeNull();
+  });
+  it("the live deployment is found through Vercel when the site does not answer", async () => {
+    const alias = async () => "dpl_C";
+    const answers = (r: () => Response) => ({ fetchFn: (async () => r()) as unknown as typeof fetch });
+    expect(await liveDeploymentId({ liveAlias: alias }, answers(() => new Response(JSON.stringify({ deploymentId: "dpl_X" }))))).toBe("dpl_X");
+    expect(await liveDeploymentId({ liveAlias: alias }, answers(() => new Response("<html>", { status: 500 })))).toBe("dpl_C");
+    expect(await liveDeploymentId({ liveAlias: alias }, answers(() => { throw new Error("timeout"); }))).toBe("dpl_C");
+    const api = (projectId: string) => vercelApi({ token: "t", orgId: "team_A", projectId: "prj_A", fetchFn: (async () => new Response(JSON.stringify({ projectId, deploymentId: "dpl_C" }))) as unknown as typeof fetch });
+    expect(await api("prj_A").liveAlias()).toBe("dpl_C");
+    await expect(api("prj_B").liveAlias()).rejects.toThrow(/another project/);
+  });
+  it("only a deploy that passed everything is promoted", () => {
+    expect([0, 1, 2, 3, "3", "", "1"].map(mayPromote)).toEqual([false, false, false, true, true, false, false]);
+  });
+  it("deploy.mjs records the live deployment, and the workflow hands it the planned one", () => {
+    const deploy = readFileSync("scripts/deployments/deploy.mjs", "utf8");
+    expect(PREVIOUS_LIVE_ARG.exec("--previous-live=dpl_Ab1")?.[1]).toBe("dpl_Ab1");
+    for (const bad of ["--previous-live=", "--previous-live", "--previous-live=dpl_a;x", "--previous-live=dpl_a b", "x--previous-live=dpl_a"]) expect(PREVIOUS_LIVE_ARG.test(bad)).toBe(false);
+    expect(deploy.match(/!PREVIOUS_LIVE_ARG\.test\(a\)/g)).toHaveLength(2); // known option; not forwarded to the recorder
+    expect(deploy).toContain('["--meta", `${PREVIOUS_LIVE_META}=${previousLive}`]');
+    const wf = readFileSync(".github/workflows/deploy-production.yml", "utf8");
+    expect(wf).toContain('--previous-live="$ROLLBACK_TO"');
+    expect(wf.indexOf('release-plan.mjs still-live "$ROLLBACK_TO"')).toBeLessThan(wf.indexOf("deploy.mjs production --csp-mode"));
+    expect(wf).toContain('--deploy-exit "$DEPLOY_EXIT"');
   });
   it("the API client talks to one project only", async () => {
     const seen: string[] = [];

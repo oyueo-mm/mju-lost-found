@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "운영 환경의 완전한 클라우드 전환",
   "branch": "claude/project-thread-23sb4p",
-  "prs": [],
+  "prs": [156],
   "head": null,
   "scope": {
     "files": [
@@ -37,7 +37,8 @@
     "escalations": []
   },
   "tests": [
-    { "name": "npx vitest run scripts/backup scripts/deployments scripts/ci", "result": "pass" }
+    { "name": "npx vitest run scripts/backup scripts/deployments scripts/ci", "result": "pass" },
+    { "name": "production-backup-selftest.yml (8ec11fa)", "result": "pass" }
   ],
   "verification": { "scope": "신뢰 경계(환경·브랜치·단계별 시크릿), 릴리스 판정(releasePolicy), 백업 도구, 롤백·자동 복귀, 공개 로그 노출. 다른 세션의 high 심층 검증과 보안 검토", "status": "pending" },
   "approvals": [
@@ -49,19 +50,20 @@
   "wait": null,
   "checkpoint": "백업·릴리스·롤백·점검·릴리스 PR 워크플로와 스크립트, 단위 시험, 자체 시험 워크플로, 운영 문서 작성",
   "remaining": [
-    "Draft PR CI와 production-backup-selftest 통과",
-    "독립 심층 검증과 보안 검토(다른 세션)",
+    "독립 검증 1차 fail(차단 2건: DO 블록 판정, 직전 배포 선택)을 고친 HEAD의 증분 재검증",
     "출시 뒤 Draft 해제와 소유자 병합",
     "개인정보처리방침 개정(백업 보관소·주기)과 소유자 활성화",
     "활성화 직후 첫 백업·롤백 dry-run·복원 훈련"
   ],
   "next_steps": ["PR 구독, 실패만 확인"],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-21T23:30:00Z",
+  "updated_at": "2026-12-22T00:00:00Z",
   "decisions": [
     { "what": "운영 워크플로는 공개 저장소의 production 전용 환경에서 돌리고 비공개 저장소는 암호문 보관소로만 쓴다", "why": "GitHub Free의 비공개 저장소에는 환경 보호·Ruleset이 없어 그곳의 시크릿은 Push 권한 세션에 노출된다" },
     { "what": "보관소 기본값은 비공개 저장소 Releases, R2·B2는 소유자 선택", "why": "결제 수단과 새 계약 없이 시작할 수 있고 내용은 소유자 공개키로 암호화된다" },
     { "what": "토큰이 있는 환경의 롤백·승격은 Vercel REST API를 쓴다", "why": "프로젝트 한정 토큰은 CLI의 계정 조회(/v2/user)에서 거부된다" },
-    { "what": "추가형이고 이전 버전 앱과 호환되는 마이그레이션만 자동 경로를 통과한다", "why": "배포 뒤 점검 실패 때 앱만 되돌려도 안전해야 한다" }
+    { "what": "추가형이고 이전 버전 앱과 호환되는 마이그레이션만 자동 경로를 통과한다", "why": "배포 뒤 점검 실패 때 앱만 되돌려도 안전해야 한다" },
+    { "what": "직전 배포는 배포 때 새 배포의 Vercel 메타데이터에 기록하고, 기록이 없으면 추측하지 않고 후보만 보여 준다", "why": "생성 시각 순서로 고르면 이미 되돌린 배포가 뽑힌다(독립 검증 B2). 롤백 작업에 GitHub 권한을 더 주지 않아도 된다" },
+    { "what": "Preview 증거는 GitHub 배포 기록이 아니라 deploy-preview.yml 실행에서 읽는다", "why": "배포 기록과 상태는 Push 권한만 있으면 만들 수 있다(독립 검증 N2)" }
   ]
 }

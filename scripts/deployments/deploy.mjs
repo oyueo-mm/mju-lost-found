@@ -18,6 +18,9 @@
 //       needs --allow-csp-off. After the deploy the deployment's own headers
 //       are read back (vercel curl) and a mismatch fails the command.
 //       Preview: optional, default off.
+//   --previous-live=<dpl_…>  production: the deployment that is live now (deploy-production.yml passes the planned
+//       one); without it the fixed address is asked. Kept as metadata of the new deployment for
+//       `rollback.mjs --previous`.
 //   recording: the Preview database by default; after the release (its
 //   DeploymentRecord migration on Production) add
 //   --db both --confirm-production so both environments' 개발 통계 see
@@ -35,6 +38,7 @@ import { PREVIEW_ALIAS } from "../../src/lib/devstats/vercelDeployment.mjs";
 import { cspModeFromHeaders, parseHeaderBlock, resolveCspMode } from "./cspMode.mjs";
 import { vercelScopeArgs } from "./vercelScope.mjs";
 import { productionReleaseCheck } from "./releaseCheck.mjs";
+import { PREVIOUS_LIVE_ARG, PREVIOUS_LIVE_META } from "./releasePolicy.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The CLI's remembered default scope can differ from the linked project.
@@ -58,7 +62,7 @@ const KNOWN = new Set(["--alias", "--dry-run", "--record-dry-run", "--confirm-pr
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a === "--db" || a === "--approval-reference") { i++; continue; }
-  if (!KNOWN.has(a) && !a.startsWith("--realtime-canary-room=") && !a.startsWith("--csp-mode=")) {
+  if (!KNOWN.has(a) && !a.startsWith("--realtime-canary-room=") && !a.startsWith("--csp-mode=") && !PREVIOUS_LIVE_ARG.test(a)) {
     console.error(`unknown option: ${a}`);
     process.exit(2);
   }
@@ -83,7 +87,7 @@ if (canaryFlags.length > 1 || (canaryRoom !== undefined && (!/^[1-9]\d{0,9}$/.te
 }
 const recordArgs = rest
   .filter((a, i) => a !== "--approval-reference" && rest[i - 1] !== "--approval-reference")
-  .filter((a) => a !== "--alias" && a !== "--dry-run" && a !== "--confirm-csp-enforce" && a !== "--allow-csp-off" && !a.startsWith("--realtime-canary-room=") && !a.startsWith("--csp-mode="))
+  .filter((a) => a !== "--alias" && a !== "--dry-run" && a !== "--confirm-csp-enforce" && a !== "--allow-csp-off" && !a.startsWith("--realtime-canary-room=") && !a.startsWith("--csp-mode=") && !PREVIOUS_LIVE_ARG.test(a))
   .map((a) => (a === "--record-dry-run" ? "--dry-run" : a));
 
 if (dryRun) {
@@ -141,9 +145,19 @@ if (checkDb.status !== 0) {
   process.exit(1);
 }
 
+let previousLive = null;
+if (target === "production") {
+  previousLive = rest.map((a) => PREVIOUS_LIVE_ARG.exec(a)?.[1]).find(Boolean)
+    ?? await fetch(`https://mju-find.vercel.app/api/version?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(20000) }).then((r) => r.json()).then((v) => v?.deploymentId).catch(() => null);
+  if (!/^dpl_[A-Za-z0-9]+$/.test(previousLive ?? "")) {
+    previousLive = null;
+    console.warn("주의: 현재 운영 배포를 읽지 못해 직전 배포 기록 없이 배포합니다(rollback.mjs --previous를 쓸 수 없음).");
+  }
+}
 const deploy = run([
   "vercel", "deploy", "--yes",
   ...(target === "production" ? ["--prod"] : []),
+  ...(previousLive ? ["--meta", `${PREVIOUS_LIVE_META}=${previousLive}`] : []),
   ...(canaryRoom ? ["--env", `MJU_REALTIME_CANARY_ROOM_ID=${canaryRoom}`] : []),
   ...(cspMode !== "off" ? ["--build-env", `MJU_CSP_MODE=${cspMode}`] : []),
 ], true);

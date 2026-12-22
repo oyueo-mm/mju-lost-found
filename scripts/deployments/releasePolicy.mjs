@@ -21,16 +21,17 @@ export function releaseMigrations(nameStatus) {
   return { added: [...added].sort(), problems };
 }
 
-/** A DO block that only REVOKEs from the client roles (this repository's usual tail of a new-table migration). */
-const REVOKE_ONLY_DO = /DO\s+\$\$([\s\S]*?)\$\$\s*;/gi;
-function dropRevokeOnlyBlocks(sql) {
-  return sql.replace(REVOKE_ONLY_DO, (all, body) => {
-    const code = body.replace(/--.*$/gm, "");
-    const executes = [...code.matchAll(/\bEXECUTE\b([^;]*)/gi)].map((m) => m[1]);
-    const onlyRevoke = executes.length > 0 && executes.every((e) => /^\s*format\('REVOKE [^']*',\s*r\)\s*$/i.test(e));
-    return onlyRevoke && !/\b(UPDATE|DELETE|INSERT|DROP|ALTER|CREATE|GRANT|TRUNCATE|PERFORM|CALL|COPY|SET)\b/i.test(code) ? "" : all;
-  });
-}
+/**
+ * The one DO block that is read: this repository's usual tail of a new-table migration, matched as a WHOLE. Both the
+ * looped values and every statement are fixed, the only free part is a plain table or sequence name, and the role goes
+ * through %I. Anything else inside $$ stays unreadable and goes to the manual procedure.
+ */
+const REVOKE_LINE = String.raw`EXECUTE format\('REVOKE ALL ON (?:TABLE|SEQUENCE) public\."[A-Za-z0-9_]+" FROM %I', r\);\s*`;
+const REVOKE_ONLY_DO = new RegExp(
+  String.raw`DO \$\$\s*DECLARE r text;\s*BEGIN\s+FOREACH r IN ARRAY ARRAY\['anon', ?'authenticated'\] LOOP\s+` +
+  String.raw`(?:IF EXISTS \(SELECT 1 FROM pg_roles WHERE rolname = r\) THEN\s+(?:${REVOKE_LINE})+END IF;|(?:${REVOKE_LINE})+)` +
+  String.raw`\s*END LOOP;\s*END \$\$;`, "g");
+const dropRevokeOnlyBlocks = (sql) => sql.replace(REVOKE_ONLY_DO, "");
 /** Tightening access of client roles does not affect the previous app version (it connects as the table owner). */
 const TIGHTEN = [/^ALTER TABLE (ONLY )?\S+ ENABLE ROW LEVEL SECURITY$/, /^REVOKE ALL (PRIVILEGES )?ON (TABLE |SEQUENCE )?\S+ FROM (PUBLIC|ANON|AUTHENTICATED)(, (PUBLIC|ANON|AUTHENTICATED))*$/];
 
@@ -75,16 +76,20 @@ export function previewProblems({ source, sourceInVercel, treeEqual, previewSha,
   return out;
 }
 
+/** Who may be listed as a reviewer of the write environments. A second approver is added here (owner merge). */
+export const APPROVERS = ["oyueo-mm"];
+
 /**
  * The approval gate itself: an environment that hands out write credentials must require the owner's review, allow only
  * `production`, and let no admin skip it. `env` = GET /repos/{r}/environments/{name}, `branches` = its branch policies.
  */
-export function gateProblems(name, env, branches, { reviewer, needsReview }) {
+export function gateProblems(name, env, branches, { reviewer, needsReview, allowed = APPROVERS }) {
   if (!env) return [`환경 ${name}이 없음`];
   const out = [];
   const required = (env.protection_rules ?? []).find((r) => r.type === "required_reviewers");
   const logins = (required?.reviewers ?? []).map((r) => r.reviewer?.login);
   if (needsReview && !logins.includes(reviewer)) out.push(`환경 ${name}에 필수 승인자(${reviewer})가 없음`);
+  if (needsReview && logins.some((l) => !allowed.includes(l))) out.push(`환경 ${name}에 허용 목록 밖의 승인자가 있음`);
   if (needsReview && env.can_admins_bypass !== false) out.push(`환경 ${name}: 관리자 우회가 꺼져 있지 않음`);
   if (!env.deployment_branch_policy?.custom_branch_policies) out.push(`환경 ${name}: 배포 브랜치 제한이 없음`);
   else if (!Array.isArray(branches) || branches.length !== 1 || branches[0]?.name !== "production" || (branches[0]?.type ?? "branch") !== "branch") out.push(`환경 ${name}: 배포 브랜치가 production 하나가 아님`);
@@ -111,16 +116,41 @@ export function pendingMigrations(local, rows, expected) {
   return pending;
 }
 
-/** The deployment to roll back to: the newest READY production deployment older than the live one that policy allows. */
-export function resolvePreviousTarget(deployments, liveId, check) {
-  const list = [...(deployments ?? [])].sort((a, b) => Number(b.createdAt ?? b.created) - Number(a.createdAt ?? a.created));
-  const live = list.find((d) => (d.uid ?? d.id) === liveId);
-  if (!live) return null;
-  const liveAt = Number(live.createdAt ?? live.created);
-  return list.find((d) => {
-    const id = d.uid ?? d.id;
-    return id !== liveId && Number(d.createdAt ?? d.created) < liveAt && check({ id, target: d.target ?? null, state: d.readyState ?? d.state ?? null, hasTlsCode: null }).ok;
-  }) ?? null;
+/** Vercel deployment metadata written by deploy.mjs: the deployment that was live right before this one. */
+export const PREVIOUS_LIVE_META = "mjuPreviousLive";
+/** deploy.mjs --previous-live=<dpl_…>: read by deploy.mjs itself, never forwarded to the recorder. */
+export const PREVIOUS_LIVE_ARG = /^--previous-live=(dpl_[A-Za-z0-9]+)$/;
+
+/**
+ * What "back to the previous one" means: the deployment people really had before the live one, as recorded when the live
+ * one was deployed. NOT the newest older deployment: that can be a release that was already taken back.
+ * @param {{ previousLive: string | null } | null} live
+ * @param {(id: string) => Promise<{ id: string, target: string | null, state: string | null }>} read
+ */
+export async function resolvePreviousTarget(live, read, check) {
+  if (!live?.previousLive) return { id: null, reason: "현재 배포에 직전 운영 배포 기록이 없음" };
+  const d = await read(live.previousLive).catch(() => null);
+  if (!d) return { id: null, reason: `직전 운영 배포 ${live.previousLive}를 읽지 못함(삭제됐을 수 있음)` };
+  const verdict = check({ ...d, hasTlsCode: null });
+  return verdict.ok ? { id: d.id, reason: null } : { id: null, reason: `직전 운영 배포를 쓸 수 없음: ${verdict.reason}` };
+}
+
+/** deploy.mjs ended with this code: only 3 ("everything passed, the domains did not move") may be promoted. */
+export const mayPromote = (/** @type {string | number} */ deployExit) => String(deployExit) === "3";
+
+/**
+ * The commit of the newest successful Preview deployment, from the runs of deploy-preview.yml itself: a GitHub
+ * "deployment" and its status can be written by anyone with push rights, a run of that workflow on `vercel` cannot.
+ * A run also succeeds when it decided not to deploy, so its `deploy` job has to have succeeded.
+ */
+export async function lastPreviewSha(repo, get) {
+  const runs = (await get(`repos/${repo}/actions/workflows/deploy-preview.yml/runs?branch=vercel&status=success&per_page=30`))?.workflow_runs ?? [];
+  for (const run of runs) {
+    if (run.path !== ".github/workflows/deploy-preview.yml" || run.head_branch !== "vercel") continue;
+    const jobs = (await get(`repos/${repo}/actions/runs/${Number(run.id)}/jobs?per_page=20`))?.jobs ?? [];
+    if (jobs.some((j) => j.name === "deploy" && j.conclusion === "success")) return run.head_sha;
+  }
+  return null;
 }
 
 /** Hours since an ISO time; null when unknown. */

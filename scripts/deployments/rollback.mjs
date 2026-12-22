@@ -4,8 +4,8 @@
 //   node scripts/deployments/rollback.mjs <dpl_… | deployment URL> --confirm-production [--dry-run]
 //   node scripts/deployments/rollback.mjs --previous --confirm-production [--dry-run]     (GitHub Actions only)
 //
-// 1. resolves the target: id, target, state, URL (--previous: the newest allowed READY production deployment
-//    older than the live one);
+// 1. resolves the target: id, target, state, URL (--previous: the deployment that was live
+//    right before the live one, as deploy.mjs recorded it; without a record it refuses and lists candidates);
 // 2. reads its commit and checks it contains the database TLS code;
 // 3. refuses forbidden targets (and, once SSL is enforced, pre-TLS ones);
 // 4. rolls back, then confirms mju-find.vercel.app serves the target.
@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkRollbackTarget, FIRST_TLS_COMMIT } from "./rollbackPolicy.mjs";
 import { resolvePreviousTarget } from "./releasePolicy.mjs";
-import { vercelApi, waitForLive } from "./vercelApi.mjs";
+import { liveDeploymentId, vercelApi, waitForLive } from "./vercelApi.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const link = JSON.parse(readFileSync(join(ROOT, ".vercel/project.json"), "utf8"));
@@ -39,9 +39,14 @@ let d;
 if (api) {
   let ref = arg;
   if (previous) {
-    const live = await fetch(`https://mju-find.vercel.app/api/version?t=${Date.now()}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
-    ref = resolvePreviousTarget(await api.productionDeployments(), live?.deploymentId, checkRollbackTarget)?.id;
-    if (!ref) { console.error("직전 운영 배포를 찾지 못했습니다. 대상 dpl_ ID를 직접 지정하세요."); process.exit(1); }
+    const live = await api.deployment(await liveDeploymentId(api));
+    const found = await resolvePreviousTarget(live, api.deployment, checkRollbackTarget);
+    if (!found.id) {
+      console.log(`현재 운영: ${live.id}. ${found.reason}. 아래에서 정상이던 배포를 골라 target에 넣고 다시 실행하세요.`);
+      for (const c of (await api.productionDeployments()).filter((x) => x.id !== live.id && checkRollbackTarget({ ...x, hasTlsCode: null }).ok).slice(0, 5)) console.log(`- ${c.id} (${c.gitSha?.slice(0, 7) ?? "?"}, ${new Date(Number(c.createdAt)).toISOString().slice(0, 16)}Z)`);
+      process.exit(1);
+    }
+    ref = found.id;
   }
   d = await api.deployment(ref);
 } else {

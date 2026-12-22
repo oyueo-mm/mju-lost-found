@@ -115,6 +115,8 @@ export function releaseStore({ repo, token, fetchFn = fetch }) {
       return asset(r, name);
     },
     async list() { return (await releases()).filter((r) => !r.draft).map((r) => r.tag_name); },
+    /** Drafts are uploads that failed (runs never overlap: one concurrency group). They are not listed, so they go here. */
+    async dropDrafts() { for (const r of (await releases()).filter((x) => x.draft)) await drop(r); },
     async remove(tag) { const r = (await releases()).find((x) => x.tag_name === tag); if (r) await drop(r); },
   };
 }
@@ -131,6 +133,7 @@ export function openStore(env) {
 
 /** Stores a sealed backup (read back and compared), then prunes by the retention rule. */
 export async function publishBackup(store, tag, files, today) {
+  await store.dropDrafts?.();
   await store.put(tag, files);
   for (const [name, bytes] of Object.entries(files)) if (sha256(await store.get(tag, name)) !== sha256(bytes)) throw new Error("the stored backup does not read back identically");
   const prune = planCloudRetention(await store.list(), today).filter((t) => t !== tag);
