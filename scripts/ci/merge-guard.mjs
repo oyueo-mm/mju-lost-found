@@ -33,7 +33,8 @@ import { delegationOn, describeDelegation, evaluateDelegation, loadDelegationInp
  */
 export const ENABLE_WAITS = new Set(["mergeable-unknown"]);
 // delegation codes that only say a record for a delegated merge is missing; moot once the PR goes to the owner
-const MOOT_WHEN_ESCALATED = /^ops:(security-missing|decision-missing|decision-model|decision-before-review|attest-missing:)/;
+// (security-missing only with a current-head independent security review: guardDecision)
+const MOOT_WHEN_ESCALATED = /^ops:(decision-missing|decision-model|decision-before-review|attest-missing:)/;
 /** PR authors whose PRs may merge without the owner. Agent sessions push and open PRs as the owner account. */
 export const AUTO_AUTHORS = new Set(["oyueo-mm"]);
 /** Policy text that changes what agents may do or how delivery is gated: always the owner's merge, whatever its risk. */
@@ -344,8 +345,11 @@ export function guardDecision(readiness, { author, files, approvals = null, isol
     // owner=none security review, the operations decision, attestations) are moot: the owner decides instead. Left in
     // `ops`, they kept the PR out of awaitsOwnerOnly, so the executor never requested the owner's approval
     // (2026-12-22, #157: security owner=privacy, no decision → ops:security-missing,ops:decision-missing, no request).
-    // Holds, disputes and self-verification still hold an escalated PR.
-    const pending = judged.escalated.length ? judged.pending.filter((p) => !MOOT_WHEN_ESCALATED.test(p)) : judged.pending;
+    // Holds, disputes and self-verification still hold an escalated PR, and so does a missing security review: only an
+    // independent review of the CURRENT head (any owner class) makes ops:security-missing moot, so an escalation by an
+    // implementer's decision or a review of an older head never skips it (PR 158 verification blocker 1).
+    const moot = (p) => MOOT_WHEN_ESCALATED.test(p) || (p === "ops:security-missing" && judged.securityReviewed === true);
+    const pending = judged.escalated.length ? judged.pending.filter((p) => !moot(p)) : judged.pending;
     ops = [...judged.hold, ...pending];
     if (delegable && !judged.escalated.length && !ops.length) delegated = { reasons: split.delegable, ...judged.basis };
   }

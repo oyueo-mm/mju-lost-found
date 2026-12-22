@@ -423,7 +423,10 @@ export function evaluateDelegation({ records, shas, implementers, delegable, att
       security: security[0] ? { session: security[0].session, url: security[0].url } : null,
       implementers: [...impl] };
     const blocking = [...pending, ...disputes, ...hold];
-    return { ok: !blocking.length && !escalated.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis };
+    // an independent security review of the current head, whatever owner class it names (merge-guard: once escalated,
+    // only such a review makes ops:security-missing moot; PR 158 verification blocker 1)
+    const securityReviewed = live.some((r) => r.kind === "security" && clean(r) && independent(r.session) && r.session !== D);
+    return { ok: !blocking.length && !escalated.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis, securityReviewed };
   }
   return { ok: !disputes.length && !hold.length && !escalated.length && !pending.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis: null };
 }

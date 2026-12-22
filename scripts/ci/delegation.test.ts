@@ -208,8 +208,23 @@ describe("privacy documents and personal-data fields (owner guideline 10장: rou
     const g = judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]);
     expect(g).toMatchObject({ state: "pending", owner: ["escalated:security:privacy"], ops: [], delegated: null, autoEligible: false });
     expect(awaitsOwnerOnly(g, { blockers: [], waiting: [] })).toBe(true);
-    // an operations decision naming the owner also counts, and its model is no longer required for a delegated merge
-    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy", model: "claude-sonnet-5-6" })]).ops).toEqual([]);
+    // escalated by a decision: the decision's model and the attestation no longer matter, the security review still does
+    expect(judge(page, [verify(VER), security(SEC), decision(OPS, { decision: "owner", owner: "privacy", model: "claude-sonnet-5-6" })]).ops).toEqual([]);
+  });
+  it("regression PR 158 verification: an escalation never skips the independent security review of the current head", () => {
+    // A: the implementer escalates with a decision and no security review exists anywhere
+    const a = judge(page, [verify(VER), decision(IMPL, { decision: "owner", owner: "privacy" })]);
+    expect(a.owner).toEqual(["escalated:decision:privacy"]);
+    expect(a.ops).toEqual(["ops:security-missing"]);
+    expect(awaitsOwnerOnly(a, { blockers: [], waiting: [] })).toBe(false);
+    // B: only an older head was reviewed (the escalation stands across pushes, the review does not)
+    const old = c(formatSecurity({ sha: OLD, result: "pass", blockers: 0, owner: "privacy", session: SEC, scope: "x" }));
+    const b = judge(page, [old, verify(VER)]);
+    expect(b.owner).toEqual(["escalated:security:privacy"]);
+    expect(b.ops).toEqual(["ops:security-missing"]);
+    // a failing or implementer's own security review does not count either
+    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy" }), security(IMPL)]).ops).toEqual(expect.arrayContaining(["ops:security-missing"]));
+    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy" }), security(SEC, { result: "fail", blockers: 1 })]).ops).toEqual(expect.arrayContaining(["ops:security-missing"]));
   });
   it("regression #157: holds, disputes and self-verification still keep an escalated PR from the owner", () => {
     const esc = [verify(VER), security(SEC, { owner: "privacy" })];
