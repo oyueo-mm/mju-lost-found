@@ -12,9 +12,9 @@
 
 <br>
 
-<img src="docs/assets/walkthrough.gif" alt="홈에서 습득물 게시판, 게시글, 1:1 채팅으로 이어지는 화면 흐름" width="300">
+<img src="docs/assets/walkthrough.webp" alt="홈에서 습득물 게시판, 게시글, 1:1 채팅으로 이어지는 화면 흐름" width="330">
 
-<sub>화면의 게시글·닉네임·대화는 모두 예시 데이터이고, 사진은 합성 이미지입니다.</sub>
+<sub>모든 화면은 실제 서비스 코드에 예시 데이터를 넣어 촬영했습니다. 게시글·닉네임·대화·통계 수치는 예시이고 사진은 합성 이미지입니다.</sub>
 
 </div>
 
@@ -32,20 +32,68 @@ flowchart LR
 
 ## 둘러보기
 
+<sub>이미지를 누르면 원본 해상도로 볼 수 있습니다.</sub>
+
+### 찾고 등록하기
+
 <table>
 <tr>
-<td align="center" width="25%"><img src="docs/assets/board.png" alt="습득물 게시판" width="200"></td>
-<td align="center" width="25%"><img src="docs/assets/post.png" alt="게시글 상세" width="200"></td>
-<td align="center" width="25%"><img src="docs/assets/chat.png" alt="1:1 채팅" width="200"></td>
-<td align="center" width="25%"><img src="docs/assets/dark.png" alt="다크 모드 홈" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/home.webp" alt="홈" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/lost.webp" alt="분실물 게시판" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/search.webp" alt="통합 검색" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/write.webp" alt="습득물 등록" width="200"></td>
 </tr>
 <tr>
+<td align="center"><b>홈</b><br><sub>검색과 빠른 이동</sub></td>
 <td align="center"><b>게시판</b><br><sub>사진으로 훑어보기</sub></td>
-<td align="center"><b>게시글</b><br><sub>장소·시점·댓글</sub></td>
-<td align="center"><b>1:1 채팅</b><br><sub>작성자와 바로 연락</sub></td>
-<td align="center"><b>다크 모드</b><br><sub>모바일·PC 지원</sub></td>
+<td align="center"><b>통합 검색</b><br><sub>필터와 관련도순</sub></td>
+<td align="center"><b>등록</b><br><sub>분류·장소 입력</sub></td>
 </tr>
 </table>
+
+### 연락하고 돌려주기
+
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/assets/post.webp" alt="게시글 상세" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/chats.webp" alt="채팅 목록" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/notifications.webp" alt="알림" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/keywords.webp" alt="키워드 알림 설정" width="200"></td>
+</tr>
+<tr>
+<td align="center"><b>게시글</b><br><sub>장소·시점·채팅 시작</sub></td>
+<td align="center"><b>채팅</b><br><sub>게시글별 1:1 대화</sub></td>
+<td align="center"><b>알림</b><br><sub>메시지·답글·키워드</sub></td>
+<td align="center"><b>키워드 알림</b><br><sub>새 글이 올라오면 알림</sub></td>
+</tr>
+</table>
+
+### 누구에게나 편하게
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/assets/me.webp" alt="내 정보" width="200"></td>
+<td align="center" width="33%"><img src="docs/assets/english.webp" alt="영어 홈 화면" width="200"></td>
+<td align="center" width="33%"><img src="docs/assets/dark.webp" alt="다크 모드 게시판" width="200"></td>
+</tr>
+<tr>
+<td align="center"><b>내 정보</b><br><sub>닉네임 공개, 실명 비공개</sub></td>
+<td align="center"><b>다국어</b><br><sub>7개 언어</sub></td>
+<td align="center"><b>다크 모드</b><br><sub>시스템 설정 연동</sub></td>
+</tr>
+</table>
+
+### PC 화면
+
+<img src="docs/assets/pc-home.webp" alt="PC 홈" width="100%">
+
+<img src="docs/assets/pc-lost.webp" alt="PC 분실물 게시판" width="100%">
+
+### 관리자 운영 통계
+
+방문, 검색, 게시글 등록 전환, 반환 현황을 개인을 식별하지 않는 집계로 확인합니다.
+
+<img src="docs/assets/pc-admin.webp" alt="관리자 운영 통계 대시보드 (예시 수치)" width="100%">
 
 ## 주요 기능
 
