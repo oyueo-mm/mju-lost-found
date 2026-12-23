@@ -14,6 +14,7 @@ import { chatPresenceAction } from "@/app/(main)/me/push/actions";
 import { dispatchChatUnreadCount } from "@/components/layout/chatUnreadEvent";
 import { CameraIcon, UserIcon } from "@/components/icons";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
+import { chatText } from "@/lib/i18n/chatPlaceholder";
 import { isSameCalendarDay, isSameMessageGroup } from "./messageGrouping";
 import { formatKstDate } from "@/lib/i18n/formatDate";
 
@@ -718,7 +719,7 @@ function ChatThreadView({
                     >
                       <span className="font-medium">{m.replyTo.senderNickname ?? t("common.unknown")}</span>
                       {": "}
-                      {m.replyTo.content || (m.replyTo.hasImage ? t("chatThread.photo") : "")}
+                      {chatText(t, m.replyTo.content) || (m.replyTo.hasImage ? t("chatThread.photo") : "")}
                     </div>
                   )}
                   {m.imageUrl && (
@@ -749,7 +750,7 @@ function ChatThreadView({
                         m.isMine ? "rounded-br-sm bg-primary-muted" : "rounded-bl-sm bg-muted"
                       } ${m.isDeleted ? "italic opacity-70" : ""}`}
                     >
-                      {m.content}
+                      {chatText(t, m.content)}
                     </div>
                   )}
                 </MessageActionMenu>
@@ -834,7 +835,7 @@ function ChatThreadView({
               <span className="font-medium text-foreground">{replyingTo.senderNickname ?? t("common.unknown")}</span>
               <span className="text-muted-foreground">
                 {": "}
-                {replyingTo.content || (replyingTo.hasImage ? t("chatThread.photo") : "")}
+                {chatText(t, replyingTo.content) || (replyingTo.hasImage ? t("chatThread.photo") : "")}
               </span>
             </div>
             <button
