@@ -81,7 +81,7 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 
 먼저 결정할 것: ① 운영 자격증명을 GitHub 환경에 등록(보안 경계 변경, PREVIEW-ISOLATION 5장의 "소유자 PC에만 둔다"를 대체) ② 백업 보관소(권장 A, 3장) ③ 개인정보처리방침 개정안과 알리는 방법(8장, 권장 고지). **③의 개정본이 Production에 게시되고 고지 기간이 끝나기 전에는 백업을 켜지 않는다.** 앱 배포·롤백만 먼저 켤 수는 없다(배포 전 백업이 필수라서).
 
-**결정 대기(2026-12-23 검증 B1): 덤프와 평문 복원 검증이 GitHub 호스팅 러너에서 돌아, GitHub이 운영 개인정보를 평문으로 처리한다. 처리방침 개정안에 없고 소유자가 아직 정하지 않았다. 정하기 전에는 운영 자격증명을 등록하지 않고 `MJU_PRODUCTION_OPS=on`도 하지 않는다.**
+**검증 B1(2026-12-23): 덤프와 평문 복원 검증이 GitHub 호스팅 러너에서 돌면 GitHub이 운영 개인정보를 평문으로 처리한다. 소유자는 이를 Vercel Sandbox로 옮기는 시험(9장)을 골랐다. 옮기기 전에는 운영 자격증명을 등록하지 않고 `MJU_PRODUCTION_OPS=on`도 하지 않는다.**
 
 1. 이 구현 PR과 처리방침 개정 PR의 병합을 승인하고, 둘을 포함한 릴리스를 PC 절차로 한 번 배포한다(DB 변경 없음). `production` 브랜치에 이 파일들이 있어야 다음이 동작한다.
 2. [Environments](https://github.com/oyueo-mm/mju-lost-found/settings/environments)에서 환경 3개를 만든다(`production`은 이미 있으면 수정). 공통: Deployment branches = Selected branches, `production` 하나. `production-db`와 `production`은 Required reviewers = 본인, "Allow administrators to bypass" 해제, "Prevent self-review" 해제.
@@ -137,3 +137,11 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 - 근거는 [개인정보보호위원회 국외 이전 안내](https://pipc.go.kr/np/default/page.do?mCode=D060040010)와 [제28조의8 조문](https://casenote.kr/법령/개인정보_보호법/제28조의8)의 검색 결과로 확인했다. 이 세션은 해당 사이트에 직접 접속할 수 없어 **조문 원문 대조는 게시 전 확인 항목**이다. 시행령은 2026년 11월, 법은 2027년 3월 시행 개정이 있어 게시 시점의 조문을 다시 본다.
 - 남은 판단: 복구용 백업이 "계약 이행에 필요한 보관"에 해당한다는 것은 합리적인 해석이지만 공식 확답은 아니다. 불확실성을 줄이려면 같은 항 나목(전자우편 등으로 알림)도 함께 쓸 수 있다.
 - 고지: 개정본을 게시하고 서비스 안 변경 안내를 띄운 뒤 **7일 지나서 백업을 켠다**(법정 기간이 아니라 운영 판단). 그동안 변경 전 전문을 보존한다(`service-copy` 규칙과 동일).
+
+## 9. 백업을 Vercel에서 돌리는 시험
+
+소유자 결정(2026-12-23): 덤프와 평문 복원 검증을 GitHub 러너 대신 Vercel Sandbox에서 할 수 있는지 시험한다. 결과가 나오기 전까지 운영 백업·배포는 지금의 PC 절차를 쓰고, 운영 자격증명은 어디에도 등록하지 않는다.
+
+- 시험 도구: `.github/tools/production-backup/sandbox-probe.sh`. Sandbox 안에서 저장소를 받아 실행한다. 지어낸 행만 쓰는 기존 자체 점검(`selftest.sh`)을 그대로 돌리고, 데이터베이스 포트로 나가는 연결을 자격증명 없이 확인한다.
+- 만들 때 지역은 서울(`icn1`)을 지정한다. SDK 소스에는 `icn1`이 있고 기본값은 `iad1`이다. Hobby에서 지정이 되는지는 시험으로 확인한다.
+- 통과 기준: `PROBE PASSED`와 실행 지역이 `icn1`.
