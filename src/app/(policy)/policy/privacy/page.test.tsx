@@ -108,7 +108,7 @@ describe("개인정보처리방침: 이용 통계", () => {
   it("discloses the cloud backup copy and its overseas transfer: who, what, where, how long, on what basis, how to refuse", () => {
     expect(section(3)).toContain("암호화한 백업 사본은 4항의 클라우드 저장소에도 보관");
     expect(section(3)).toContain("사본을 여는 키는 운영자만 가집니다");
-    for (const item of ["Cloudflare, Inc.", "이전 국가는 미국", "암호화된 통신으로 전송", "보유기간도 3항과 같습니다", "개인정보 보호법 제28조의8제1항제3호", "회원탈퇴로 처리합니다"]) {
+    for (const item of ["Cloudflare, Inc.", "101 Townsend St., San Francisco, CA 94107, USA", "이전 국가는 미국", "암호화된 통신으로 전송", "보유기간도 3항과 같습니다", "개인정보 보호법 제28조의8제1항제3호", "회원탈퇴로 처리합니다"]) {
       expect(section(4)).toContain(item);
     }
     expect(html).toContain('href="https://www.cloudflare.com/privacypolicy/"');

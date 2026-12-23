@@ -181,9 +181,9 @@ const SECTIONS: Section[] = [
             삭제 기한과 같지는 않습니다.
           </li>
           <li>
-            Cloudflare, Inc. (개인정보 문의처는{" "}
-            <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:opacity-80">Cloudflare 개인정보 처리방침</a>에
-            안내되어 있습니다): 복구용 백업을 보관합니다. 이전 항목은 3항 백업에 포함된 회원·작성·이용 기록과 이미지이고, 이전 국가는
+            Cloudflare, Inc. (개인정보 보호책임자: 101 Townsend St., San Francisco, CA 94107, USA,{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:opacity-80">Cloudflare 개인정보 처리방침</a>):
+            복구용 백업을 보관합니다. 이전 항목은 3항 백업에 포함된 회원·작성·이용 기록과 이미지이고, 이전 국가는
             미국(Cloudflare R2의 미국 지정 저장소)입니다. 운영자가 암호화한 파일을 매일, 그리고 서비스 변경 전에 암호화된 통신으로 전송합니다.
             이용 목적은 3항의 복구·복원 확인이며 보유기간도 3항과 같습니다. 국외 이전의 근거는 개인정보 보호법 제28조의8제1항제3호(서비스
             제공에 필요한 처리 위탁·보관)입니다. 이전을 원하지 않으면 7항의 이메일로 요청할 수 있으며, 백업 사본만 따로 제외할 수는 없어
