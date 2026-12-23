@@ -22,7 +22,7 @@
   },
   "thread": "서버 메시지와 알림 다국어 처리",
   "branch": "claude/project-thread-ty8yv3",
-  "prs": [],
+  "prs": [173],
   "head": null,
   "scope": {
     "files": [
