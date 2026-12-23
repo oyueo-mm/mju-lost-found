@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { assertDatabaseAccess } from "../../src/lib/db/accessPolicy.mjs";
-import { pgConfig, libpqTlsEnv } from "../db/pgConfig.mjs";
+import { pgConfig, libpqConnection } from "../db/pgConfig.mjs";
 
 const require = createRequire(path.join(process.cwd(), "package.json"));
 const { Client } = require("pg");
@@ -37,8 +37,10 @@ const bin = (name) => path.join(process.env.PG_BIN ?? "", process.platform === "
 
 fs.mkdirSync(path.join(outDir, "db"), { recursive: true });
 fs.mkdirSync(path.join(outDir, "storage"), { recursive: true });
+// The password goes through the environment, never through the arguments (any process on this PC can list those).
+const { dsn, env: libpqEnv } = libpqConnection(url);
 const run = (name, args, signal) => new Promise((resolve, reject) => {
-  execFile(bin(name), args, { maxBuffer: 1 << 30, signal, timeout: 240000, windowsHide: true, env: { ...process.env, ...libpqTlsEnv(url) } }, (error, stdout) => {
+  execFile(bin(name), args, { maxBuffer: 1 << 30, signal, timeout: 240000, windowsHide: true, env: { ...process.env, ...libpqEnv } }, (error, stdout) => {
     if (error) reject(new Error(`${name} failed (${error.code ?? error.name}); sensitive diagnostics suppressed`));
     else resolve(stdout);
   });
@@ -60,9 +62,9 @@ try {
     objectRows = (await db.query("SELECT id, bucket_id, name, metadata, updated_at, version FROM storage.objects ORDER BY bucket_id, name")).rows;
     realtimeAuthorization=await captureRealtimeAuthorization(db);
     if(realtimeAuthorization)assertRealtimeAuthorization(realtimeAuthorization);
-    await run("pg_dump", [url, "--snapshot", snapshot, "-Fc", "-f", path.join(outDir, "db/full.dump")], signal);
-    await run("pg_dump", [url, "--snapshot", snapshot, "-Fc", "-n", "public", "-f", path.join(outDir, "db/public.dump")], signal);
-    await run("pg_dump", [url, "--snapshot", snapshot, "-s", "-n", "public", "-f", path.join(outDir, "db/public-schema.sql")], signal);
+    await run("pg_dump", [dsn, "--snapshot", snapshot, "-Fc", "-f", path.join(outDir, "db/full.dump")], signal);
+    await run("pg_dump", [dsn, "--snapshot", snapshot, "-Fc", "-n", "public", "-f", path.join(outDir, "db/public.dump")], signal);
+    await run("pg_dump", [dsn, "--snapshot", snapshot, "-s", "-n", "public", "-f", path.join(outDir, "db/public-schema.sql")], signal);
   });
 } finally {
   await db.end();
