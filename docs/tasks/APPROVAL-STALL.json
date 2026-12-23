@@ -1,0 +1,97 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "APPROVAL-STALL",
+  "goal": "소유자 부재 중 확인 창 하나로 스레드가 멈추지 않게 한다. 보안 경계와 확인 대상은 그대로 둔다.",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "승인 대기로 작업 방치되는 문제 개선",
+  "branch": "claude/project-thread-dude9x",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/cloud/managed/permission-guard.mjs",
+      "scripts/cloud/managed/mju-run.mjs",
+      "scripts/cloud/managed/mju-broker.mjs",
+      "scripts/cloud/mjuBroker.test.ts",
+      "scripts/cloud/managed/managed-settings.json",
+      "scripts/cloud/env-setup.sh",
+      "scripts/cloud/permissions/sdk-probe.mjs",
+      "scripts/cloud/permissionGuard.test.ts",
+      "scripts/cloud/managedSettings.test.ts",
+      "docs/operations/PERMISSIONS.md",
+      "docs/operations/CLOUD-ONLY.md",
+      "CLAUDE.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-opus-5-6",
+    "effort": "medium",
+    "rationale": "하네스 설계 판단이 필요하지만 기존 구조를 조금 고치는 일(총괄 지정, 시험 적용)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": {
+    "scope": "L4 심층 독립 검증(다른 세션)",
+    "status": "pending"
+  },
+  "approvals": [
+    {
+      "item": "PR 병합(관리 설정·CLAUDE.md는 소유자 병합)",
+      "state": "pending"
+    },
+    {
+      "item": "병합 뒤 클라우드 Setup script 갱신(환경 변경 승인 1회)",
+      "state": "pending"
+    }
+  ],
+  "merge": {
+    "state": "waiting",
+    "blocked_by": "CI, 심층 독립 검증, 소유자 승인"
+  },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
+  "wait": {
+    "kind": "ci",
+    "detail": "PR CI와 독립 검증",
+    "since": "2026-12-21T23:20:00Z"
+  },
+  "checkpoint": "원인 실측(가드 ask, 셸 쓰기 .github), 셸 쓰기 거부+안내, 10분 자동 보류, 감사 기록 읽기 수정",
+  "remaining": [
+    "독립 검증",
+    "소유자 병합",
+    "Setup script 갱신",
+    "새 세션에서 자동 보류 실측"
+  ],
+  "next_steps": [
+    "병합 뒤 bootstrap.mjs loader 출력으로 Setup script 갱신 제안",
+    "새 세션에서 확인 창 자동 보류와 mju-run audit 확인"
+  ],
+  "decisions": [
+    {
+      "what": "답이 없는 확인 창을 10분 뒤 거부로 끝낸다(허용 없음)",
+      "why": "멈춘 스레드는 다른 세션이 풀 수 없다. denyInsteadOfPrompting은 소유자가 자리에 있을 때의 승인까지 없애 채택하지 않은 기존 결정을 유지한다"
+    },
+    {
+      "what": "훅 명령 문자열은 바꾸지 않고 설치 위치로 자동 보류를 켠다",
+      "why": "mju-shell.sh는 글자가 같은 고정 훅만 격리 밖에서 실행한다. 격리 경계를 고치지 않기 위해서다"
+    },
+    {
+      "what": "워크플로·.claude·마이그레이션 등 소유자 확인 경로는 ask 유지",
+      "why": "파일 도구에서도 확인 대상이다"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "측정 전"
+  },
+  "updated_at": "2026-12-21T23:20:00Z"
+}
