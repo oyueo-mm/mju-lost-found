@@ -398,11 +398,18 @@ async function gitPull(argv) {
   return spawnSync(git, local, { stdio: "inherit" }).status ?? 1;
 }
 
+// 출력이 다 나간 뒤에 끝낸다. 부모가 파이프로 읽으면(execFile) 쓰기가 비동기라, 바로 process.exit하면 큰 응답의 끝이 잘리고도 종료 코드
+// 0이 된다(2026-12-21 실측: 약 1.3MB 응답이 잘려 ops-brief.mjs가 JSON 오류로 5번 중 2번 실패).
+export async function exitAfterFlush(code) {
+  await Promise.all([process.stdout, process.stderr].map((s) => new Promise((r) => s.write("", () => r(undefined)))));
+  process.exit(code);
+}
+
 async function main() {
   const [cmd, op, ...argv] = process.argv.slice(2);
   if (cmd === "serve") return serve();
   if (cmd === "ensure") { process.exit(ensure() ? 0 : 1); }
-  if (cmd === "client") process.exit(op === "git-pull" ? await gitPull(argv) : await client(op, argv));
+  if (cmd === "client") return exitAfterFlush(op === "git-pull" ? await gitPull(argv) : await client(op, argv));
   if (cmd === "exec") {
     if (process.env.MJU_SANDBOXED) { process.stderr.write("MJU-BROKER: exec는 격리 밖의 신뢰된 호출자만\n"); process.exit(126); }
     const p = plan(op, argv, process.cwd());
