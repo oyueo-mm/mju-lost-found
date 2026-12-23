@@ -10,6 +10,17 @@ import { useI18n } from "@/lib/i18n/client";
 // actually does: auth/user.ts::withdrawUser (deactivation) and
 // auth/withdrawal.ts::withdrawAccount (회원탈퇴). The wording lives in the
 // dictionaries (exit.*): change every language together.
+// 사전 문장의 **...** 부분만 굵게 보여준다(언어마다 강조할 말의 위치가 다르다).
+function emphasized(text: string) {
+  return text.split("**").map((part, i) =>
+    i % 2 === 1 ? (
+      <span key={i} className="font-medium text-foreground">{part}</span>
+    ) : (
+      part
+    ),
+  );
+}
+
 export function AccountExitOptions() {
   const { t } = useI18n();
   return (
@@ -33,14 +44,14 @@ export function AccountExitOptions() {
           {t("exit.delete.title")}
         </div>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-muted-foreground">
-          <li className="font-medium text-foreground">{t("exit.delete.identity")}</li>
+          <li>{emphasized(t("exit.delete.identity"))}</li>
           <li>{t("exit.delete.newAccount")}</li>
           <li>{t("exit.delete.posts")}</li>
           <li>{t("exit.delete.comments")}</li>
-          <li>{t("exit.delete.chats")}</li>
+          <li>{emphasized(t("exit.delete.chats"))}</li>
           <li>{t("exit.delete.thanks")}</li>
           <li>{t("exit.delete.immediate")}</li>
-          <li>{t("exit.delete.reports")}</li>
+          <li>{emphasized(t("exit.delete.reports"))}</li>
           <li>{t("exit.delete.backups")}</li>
           <li>{t("exit.delete.sanctioned")}</li>
         </ul>

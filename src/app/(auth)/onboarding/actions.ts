@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { redirect } from "next/navigation";
 
 import { hasRequiredConsents, requireUser } from "@/lib/auth/session";
@@ -49,7 +50,7 @@ export async function setNicknameAction(
 
   const validation = validateNickname(String(formData.get("nickname") ?? ""));
   if (!validation.ok) {
-    return { error: validation.error };
+    return actionError(validation.error);
   }
 
   const { count } = await prisma.user.updateMany({

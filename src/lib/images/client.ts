@@ -17,9 +17,17 @@ export function validateImageFile(file: File): ImageValidationError | null {
     return { code: "type", message: "JPEG, PNG, WebP 형식만 업로드할 수 있습니다." };
   }
   if (file.size > MAX_IMAGE_SIZE_BYTES) {
-    return { code: "size", message: "파일 크기는 10MB를 넘을 수 없습니다." };
+    return { code: "size", message: TOO_LARGE_MESSAGE };
   }
   return null;
+}
+
+const TOO_LARGE_MESSAGE = "파일 크기는 10MB를 넘을 수 없습니다.";
+
+// 화면에는 message 대신 이 사전 키를 번역해 보여준다.
+export function imageErrorKey(error: ImageValidationError | string): "image.typeNotAllowed" | "image.tooLarge" {
+  const tooLarge = typeof error === "string" ? error === TOO_LARGE_MESSAGE : error.code === "size";
+  return tooLarge ? "image.tooLarge" : "image.typeNotAllowed";
 }
 
 // 이미지 업로드 최적화 Phase: 게시글 이미지는 여전히 브라우저에서 Supabase

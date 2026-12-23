@@ -1,0 +1,52 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "I18N-SERVER-MESSAGES",
+  "goal": "외국어 화면에서 서버 오류 메시지와 알림 제목·내용이 화면 언어로 나오고, 탈퇴 안내 강조·프랑스어 문장(PR #172 검증 비차단 2건)을 고친다. DB 변경·새 개인정보 처리 없음.",
+  "status": "review",
+  "priority": "P2",
+  "risk": "medium",
+  "model_assignment": {
+    "role": "implementation",
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "rationale": "여러 파일에 걸친 일반 구현, sonnet-5-6 medium 시험 적용 대상",
+    "verified": "confirmed",
+    "outcome": {
+      "result": "success",
+      "rework_rounds": null,
+      "defects_found": null,
+      "minutes": 15,
+      "output_tokens": null,
+      "source": "get_session 모델 확인, 시간은 스레드 시작~PR 시각. 결함 수는 독립 검증 뒤 기입"
+    }
+  },
+  "thread": "서버 메시지와 알림 다국어 처리",
+  "branch": "claude/project-thread-ty8yv3",
+  "prs": [173],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/i18n/serverText.ts",
+      "src/lib/i18n/serverText.table.ts",
+      "src/lib/posts/response.ts",
+      "src/app/(main)/notifications/page.tsx",
+      "src/components/account/AccountExitOptions.tsx"
+    ]
+  },
+  "depends_on": [],
+  "tests": [{ "name": "bash scripts/ci/verify.sh --skip-install (빌드는 샌드박스에서 생략, CI가 실행)", "result": "pass" }],
+  "verification": { "scope": "PR diff", "status": "pending" },
+  "approvals": [],
+  "merge": { "state": "waiting", "blocked_by": "CI와 독립 검증" },
+  "deploy": { "target": "preview", "state": "pending" },
+  "wait": null,
+  "checkpoint": "구현·전체 검사 통과, PR 생성",
+  "remaining": ["CI", "독립 검증", "병합", "Preview에서 외국어 알림 화면 확인"],
+  "next_steps": ["검증 기록 뒤 병합"],
+  "decisions": [
+    { "what": "저장값·서비스 계층은 한국어 그대로 두고 내보내기 직전에 문장 표로 번역", "why": "DB·API 계약 변경 없이 적용, 표는 서버 전용이라 클라이언트 번들에 영향 없음" },
+    { "what": "공지 알림 본문과 이용자가 쓴 값(닉네임·글 제목·사유)은 번역하지 않음", "why": "사람이 쓴 내용" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-23T04:19:00Z"
+}

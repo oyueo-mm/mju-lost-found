@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { requireUser } from "@/lib/auth/session";
 import { NICKNAME_CHANGE_COOLDOWN_DAYS, validateNickname } from "@/lib/auth/nickname";
 import { prisma } from "@/lib/db/prisma";
@@ -43,7 +44,7 @@ export async function updateNicknameAction(
 
   const validation = validateNickname(String(formData.get("nickname") ?? ""));
   if (!validation.ok) {
-    return { error: validation.error };
+    return actionError(validation.error);
   }
 
   const nextAvailableAt = new Date(Date.now() + NICKNAME_CHANGE_COOLDOWN_DAYS * 24 * 60 * 60 * 1000);

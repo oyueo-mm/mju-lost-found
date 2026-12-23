@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { revalidatePath } from "next/cache";
 
 import { requireActiveUser } from "@/lib/auth/session";
@@ -37,12 +38,12 @@ export async function updateOrganizationProfileAction(
   const user = await requireActiveUser();
 
   const parsed = organizationProfileUpdateSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "입력값을 확인해주세요." };
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요.");
 
   const result = await updateOrganizationProfile(user.id, organizationId, parsed.data);
-  if (result.kind === "forbidden") return { error: "단체 정보를 수정할 권한이 없습니다." };
-  if (result.kind === "not_found") return { error: "단체를 찾을 수 없습니다." };
-  if (result.kind !== "ok") return { error: "단체 정보를 수정하지 못했습니다." };
+  if (result.kind === "forbidden") return actionError("단체 정보를 수정할 권한이 없습니다.");
+  if (result.kind === "not_found") return actionError("단체를 찾을 수 없습니다.");
+  if (result.kind !== "ok") return actionError("단체 정보를 수정하지 못했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -54,10 +55,10 @@ export async function appointAdminAction(organizationId: number, targetUserId: n
   const user = await requireActiveUser();
 
   const result = await appointAdmin(user.id, organizationId, targetUserId);
-  if (result.kind === "forbidden") return { error: "ADMIN 임명 권한이 없습니다." };
-  if (result.kind === "target_not_active_member") return { error: "대상이 이 단체의 구성원이 아닙니다." };
-  if (result.kind === "invalid_state") return { error: "MEMBER만 ADMIN으로 임명할 수 있습니다." };
-  if (result.kind !== "ok") return { error: "ADMIN 임명에 실패했습니다." };
+  if (result.kind === "forbidden") return actionError("ADMIN 임명 권한이 없습니다.");
+  if (result.kind === "target_not_active_member") return actionError("대상이 이 단체의 구성원이 아닙니다.");
+  if (result.kind === "invalid_state") return actionError("MEMBER만 ADMIN으로 임명할 수 있습니다.");
+  if (result.kind !== "ok") return actionError("ADMIN 임명에 실패했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -67,10 +68,10 @@ export async function removeAdminAction(organizationId: number, targetUserId: nu
   const user = await requireActiveUser();
 
   const result = await removeAdmin(user.id, organizationId, targetUserId);
-  if (result.kind === "forbidden") return { error: "ADMIN 해임 권한이 없습니다." };
-  if (result.kind === "target_not_active_member") return { error: "대상이 이 단체의 구성원이 아닙니다." };
-  if (result.kind === "invalid_state") return { error: "ADMIN만 해임할 수 있습니다." };
-  if (result.kind !== "ok") return { error: "ADMIN 해임에 실패했습니다." };
+  if (result.kind === "forbidden") return actionError("ADMIN 해임 권한이 없습니다.");
+  if (result.kind === "target_not_active_member") return actionError("대상이 이 단체의 구성원이 아닙니다.");
+  if (result.kind === "invalid_state") return actionError("ADMIN만 해임할 수 있습니다.");
+  if (result.kind !== "ok") return actionError("ADMIN 해임에 실패했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -80,9 +81,9 @@ export async function removeMemberAction(organizationId: number, targetUserId: n
   const user = await requireActiveUser();
 
   const result = await removeMember(user.id, organizationId, targetUserId);
-  if (result.kind === "forbidden") return { error: "이 구성원을 제거할 권한이 없습니다." };
-  if (result.kind === "not_found") return { error: "대상이 이 단체의 구성원이 아닙니다." };
-  if (result.kind !== "ok") return { error: "구성원 제거에 실패했습니다." };
+  if (result.kind === "forbidden") return actionError("이 구성원을 제거할 권한이 없습니다.");
+  if (result.kind === "not_found") return actionError("대상이 이 단체의 구성원이 아닙니다.");
+  if (result.kind !== "ok") return actionError("구성원 제거에 실패했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -100,10 +101,10 @@ export async function transferLeadershipAction(
   const user = await requireActiveUser();
 
   const result = await transferLeadership(organizationId, user.id, targetUserId);
-  if (result.kind === "forbidden") return { error: "대표 관리자만 권한을 위임할 수 있습니다." };
-  if (result.kind === "target_not_active_member") return { error: "대상이 이 단체의 구성원이 아닙니다." };
-  if (result.kind === "invalid_state") return { error: "본인에게 위임할 수 없습니다." };
-  if (result.kind !== "ok") return { error: "대표 관리자 권한 위임에 실패했습니다." };
+  if (result.kind === "forbidden") return actionError("대표 관리자만 권한을 위임할 수 있습니다.");
+  if (result.kind === "target_not_active_member") return actionError("대상이 이 단체의 구성원이 아닙니다.");
+  if (result.kind === "invalid_state") return actionError("본인에게 위임할 수 없습니다.");
+  if (result.kind !== "ok") return actionError("대표 관리자 권한 위임에 실패했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -118,10 +119,10 @@ export async function approveOrganizationJoinRequestAction(
   const user = await requireActiveUser();
 
   const result = await approveJoinRequest(user.id, requestId);
-  if (result.kind === "not_found") return { error: "신청을 찾을 수 없습니다." };
-  if (result.kind === "forbidden") return { error: "가입 신청을 승인할 권한이 없습니다." };
-  if (result.kind === "invalid_state") return { error: "이미 처리된 신청입니다." };
-  if (result.kind !== "ok") return { error: "가입 신청을 승인하지 못했습니다." };
+  if (result.kind === "not_found") return actionError("신청을 찾을 수 없습니다.");
+  if (result.kind === "forbidden") return actionError("가입 신청을 승인할 권한이 없습니다.");
+  if (result.kind === "invalid_state") return actionError("이미 처리된 신청입니다.");
+  if (result.kind !== "ok") return actionError("가입 신청을 승인하지 못했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -135,13 +136,13 @@ export async function rejectOrganizationJoinRequestAction(
   const user = await requireActiveUser();
 
   const parsed = reviewOrganizationJoinRequestSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "입력값을 확인해주세요." };
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요.");
 
   const result = await rejectJoinRequest(user.id, requestId, parsed.data);
-  if (result.kind === "not_found") return { error: "신청을 찾을 수 없습니다." };
-  if (result.kind === "forbidden") return { error: "가입 신청을 거절할 권한이 없습니다." };
-  if (result.kind === "invalid_state") return { error: "이미 처리된 신청입니다." };
-  if (result.kind !== "ok") return { error: "가입 신청을 거절하지 못했습니다." };
+  if (result.kind === "not_found") return actionError("신청을 찾을 수 없습니다.");
+  if (result.kind === "forbidden") return actionError("가입 신청을 거절할 권한이 없습니다.");
+  if (result.kind === "invalid_state") return actionError("이미 처리된 신청입니다.");
+  if (result.kind !== "ok") return actionError("가입 신청을 거절하지 못했습니다.");
 
   revalidateOrganization(organizationId);
   return { ok: true };
@@ -156,10 +157,10 @@ export async function deactivateOrganizationAction(organizationId: number): Prom
   const user = await requireActiveUser();
 
   const result = await deactivateOrganization(user.id, organizationId, can(user, "institutions.manage"));
-  if (result.kind === "forbidden") return { error: "단체를 비활성화할 권한이 없습니다." };
-  if (result.kind === "not_found") return { error: "단체를 찾을 수 없습니다." };
-  if (result.kind === "invalid_state") return { error: "이미 비활성화된 단체입니다." };
-  if (result.kind !== "ok") return { error: "단체를 비활성화하지 못했습니다." };
+  if (result.kind === "forbidden") return actionError("단체를 비활성화할 권한이 없습니다.");
+  if (result.kind === "not_found") return actionError("단체를 찾을 수 없습니다.");
+  if (result.kind === "invalid_state") return actionError("이미 비활성화된 단체입니다.");
+  if (result.kind !== "ok") return actionError("단체를 비활성화하지 못했습니다.");
 
   revalidateOrganization(organizationId);
   revalidatePath("/organizations");
