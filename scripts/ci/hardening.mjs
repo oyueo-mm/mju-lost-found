@@ -38,6 +38,24 @@ export function awaitsOwnerOnly(guard, readiness) {
   return guard?.state === "pending" && (guard.owner?.length ?? 0) > 0 && !(guard.ops?.length) && !(readiness?.blockers?.length) && !(readiness?.waiting?.length);
 }
 
+/**
+ * Pure. Why a PR that has owner reasons gets no approval request (awaitsOwnerOnly is false): its state, operations codes,
+ * readiness blockers and waits, in that order. [] when the PR has no owner reasons or awaits only the owner. The executor
+ * logs it and ops-brief reports it, so a missing request is never silent (2026-12-22: #157 had none and the log showed
+ * only the owner reasons).
+ * @param {any} guard @param {any} readiness @returns {string[]}
+ */
+export function ownerOnlyGap(guard, readiness) {
+  if (!(guard?.owner?.length)) return [];
+  const code = (x) => String(x?.code ?? x);
+  return [
+    ...(guard.state === "pending" ? [] : [`state:${guard.state}`]),
+    ...(guard.ops ?? []).map(String),
+    ...(readiness?.blockers ?? []).map((b) => `blocker:${code(b)}`),
+    ...(readiness?.waiting ?? []).map((w) => `waiting:${code(w)}`),
+  ];
+}
+
 /** Pure. With the owner's approval for this exact head, the owner reasons are satisfied (the decision is re-made each run). */
 export function withOwnerApproval(guard, readiness, run) {
   if (!run || !awaitsOwnerOnly(guard, readiness)) return guard;
