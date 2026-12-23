@@ -1,0 +1,64 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PERMISSIONS-RELEASE-FP",
+  "goal": "12-23 Production 출시 중 불필요한 승인 요청(오탐)을 줄인다(소유자 지시 2026-12-23): 실행 파일 경로·서명·프로세스·파일 목록 조회와 검증된 읽기 전용 status는 자동 허용, 검색 문자열의 단어만으로 승인 요청하지 않음, 명령의 실제 동작·인자 기준 판정, Bash와 PowerShell 같은 정책, 운영 DB 변경·배포·자격 증명·삭제 보호 유지, 오탐 회귀 시험. 출시와 분리한 후속 작업",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "불필요한 PowerShell 승인 요청 줄이기",
+  "branch": "claude/project-thread-mrztqx",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/cloud/managed/permission-guard.mjs",
+      "scripts/cloud/managed/mju-run.mjs",
+      "scripts/cloud/env-setup.sh",
+      "scripts/cloud/releaseFalsePositives.test.ts",
+      "scripts/ci/delegation.mjs",
+      "scripts/ci/boundary.test.ts",
+      "docs/operations/PERMISSIONS.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "security",
+    "model": "claude-opus-5-5 (get_session session_context.model·last_served_model, 2026-12-23)",
+    "effort": "high",
+    "rationale": "권한 가드·보안 경계(L4) 변경, 총괄 지정",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "vitest scripts/cloud scripts/ci 기존 시험 1317건(통과 1303, 건너뜀 14)", "result": "pass" },
+    { "name": "신규 회귀 시험 112건(releaseFalsePositives.test.ts 111, 건너뜀 1 = 실제 사례 자리; boundary.test.ts PROD_STATUS 예약 1)", "result": "pass" },
+    { "name": "tsc --noEmit, eslint(변경 파일)", "result": "pass" }
+  ],
+  "verification": { "scope": "가드 판정 변경 전체(PowerShell 읽기 전용 조회 계층, 위험 신호 분리, DB 클라이언트 버전, 홈 폴더 펼침, prod-status 무결성 확인)", "status": "pending" },
+  "approvals": [
+    { "item": "소유자 병합(예약 경로: scripts/cloud/managed·scripts/ci·env-setup.sh), 출시 뒤", "state": "pending" },
+    { "item": "병합 뒤 Setup script 갱신·PC 관리 설치본 갱신(#153·#159와 함께)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "출시 완료, 심층 독립 검증·보안 검토, #153·#159 선행 병합 뒤 재생성" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": { "kind": "dependency", "detail": "12-23 출시 종료와 출시 스레드의 실제 승인 요청 목록(총괄 전달)", "on": ["release-2026-12-23"] },
+  "checkpoint": "구현·시험·문서 완료, Draft PR 준비",
+  "remaining": [
+    "출시 기록의 실제 승인 요청 사례를 REAL_ALLOW·NEVER_ALLOW에 추가(출처 real)",
+    "심층 독립 검증(verify-deep)·보안 검토",
+    "#153 → #159 → 이 PR 순서로 병합(뒤에 병합되는 쪽이 build-env-setup.mjs로 env-setup.sh 재생성)"
+  ],
+  "next_steps": [
+    "출시 뒤 Draft 해제와 검증 배정",
+    "Bash 관리 설정 ask 규칙(Bash(pg_dump *) 등) 정리 여부는 소유자 결정으로 분리"
+  ],
+  "decisions": [
+    { "what": "status는 실행기 직접 호출을 확인 대신 거부+mju-run prod-status 안내, prod-status는 PROD_STATUS의 스크립트·인자 하나만 원격 production/vercel과 같은 파일일 때 실행", "why": "운영 자격 증명 접근 보호 유지(코드가 검토된 커밋과 같을 때만), 확인 창 없이 읽기 전용 조회" },
+    { "what": "Get-Content 와일드카드는 자동 허용하지 않음(Select-String·Get-ChildItem 와일드카드는 허용)", "why": "기존 시험의 보호 기대값 유지, 출시 사례에 필요 없음" },
+    { "what": "관리 설정·.claude/settings.json의 Bash ask 규칙은 바꾸지 않음", "why": "경계 파일이라 소유자 결정, PERMISSIONS 13장 한계에 기록" },
+    { "what": "release-probes.mjs는 자동 실행 목록에 넣지 않음", "why": "POST 요청과 .vercel 파일 쓰기가 있어 읽기 전용이 아님" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-23T02:22:00Z"
+}

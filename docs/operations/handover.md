@@ -128,6 +128,7 @@
 - 비밀값의 원본은 Vercel Environment Variables(Sensitive)다. 로컬 사본은 개인 기기에만 두고, 클라우드 세션 환경변수에는 넣지 않는다([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md)).
 - [권한 지침](../ADMIN_PERMISSIONS.md)에 따라 필요한 기능만 부여한다. QR 생성은 `promotion.manage`, 운영 통계는 `stats.operations`로 구분된다.
 - 개인별 계정을 쓰고 공용 계정이나 실제 계정의 세션 쿠키를 공유하지 않는다.
+- 권한 가드(2026-12-23, 병합 전): 출시 중 오탐 정리와 검증된 읽기 전용 status(`mju-run prod-status release-stage5`)는 [PERMISSIONS.md](PERMISSIONS.md) 13장. 병합·설치는 출시 뒤 소유자.
 
 ## 8. QR와 현장 (기존 인계 항목)
 
