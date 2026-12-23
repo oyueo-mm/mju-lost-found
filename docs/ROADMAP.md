@@ -2,6 +2,8 @@
 
 2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
 
+**2026-12-23 출시 완료**: `vercel` `f0719fc`(Production 계보 `68f9c61`, PR #162)가 Production에 반영됐다(`dpl_5ws8Wi3E…`, 마이그레이션 3건 적용). 단계 3·4·5·UI 묶음 중 `f0719fc`까지 병합된 항목은 이제 Production이다. 아래 표의 "Production 미반영/금지" 표기는 이 시점 이전 기준이다. 기록 [handover](operations/handover.md) 0장.
+
 ## 단계 0 — 개발 환경 이전 (2026-12-10 인프라 구축 종료, 0-7만 다음 승인된 릴리스에서)
 
 | # | 항목 | 상태 | 비고 |
@@ -75,6 +77,8 @@
 | UI-BUNDLE | 서비스 화면 UI/UX 개선 묶음(2026-12-21) | 모바일 줄바꿈(한국어 어절 단위, 전역), 홈 등록 건수 영역 삭제, 작성일·조회수를 제목 아래로, 공유 버튼 강조(채움 버튼), 에브리타임용 공유 제거(원본 글 링크는 유지), 추천 영역 간소화(설명·안내 제거, 3건), 채팅방 바깥 여백 제거(좁은 화면), Footer는 홈에서만, 관리자 센터 묶음 개편(지금 처리할 일 우선), 학기 점검표에 방학 기간·통계 링크 추가. **감사 후기·만족도 미표시 원인**: 글 화면에서 완료로 바꾸면 반환 기록(PostReturn)이 없어 채팅방에 반환 완료 카드가 안 나옴 → 작성자가 이미 완료된 글의 채팅방에서 '찾음 완료'로 반환 기록만 남길 수 있게 함(상태 불변, 마이그레이션 없음) |
 
 ## 백로그 (작은 개선·기술 부채)
+
+- Windows 체크아웃 줄바꿈과 마이그레이션 체크섬(2026-12-23 출시에서 발견): `core.autocrlf=true` PC에서는 `migration.sql`이 CRLF로 풀려 `release-*.mjs`의 체크섬 대조가 멈춘다. Production 기록은 LF 84·CRLF 3(과거 PC 적용분). 대책 후보: `.gitattributes`에 `prisma/migrations/** -text`(또는 `eol=lf`)와 대조 시 두 형태 허용. 운영 정책·게이트 성격이라 독립 검증 뒤 병합. 임시 진단 `scripts/operations/migration-checksum-diag.mjs`.
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
 - Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7)는 병합 없이 닫혔다(2026-12-16 확인). 워크플로의 액션은 커밋 SHA로 고정돼 있으며, 버전을 올리려면 워크플로 변경(high, 독립 검증 후 소유자 병합)으로 따로 진행한다.
