@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { getAnnouncement } from "@/lib/announcement/service";
 import { BellIcon } from "@/components/icons";
-import { getLocale } from "@/lib/i18n/server";
+import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 
 function formatDate(date: Date, locale: Locale): string {
@@ -21,7 +21,7 @@ export default async function AnnouncementDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const locale = await getLocale();
+  const [locale, t] = await Promise.all([getLocale(), getTranslator()]);
   const { id: idParam } = await params;
   const id = Number(idParam);
   if (!Number.isInteger(id)) notFound();
@@ -39,12 +39,12 @@ export default async function AnnouncementDetailPage({
           consistent with where the reader clicked in from. */}
       <div className="flex items-center gap-2 text-xs font-medium text-primary">
         <BellIcon className="size-4" />
-        공지사항
+        {t("announcement.label")}
       </div>
       <h1 className="text-xl font-semibold text-foreground md:text-2xl">{announcement.title}</h1>
       <p className="text-xs text-muted-foreground">
         {formatDate(announcement.createdAt, locale)}
-        {wasEdited && ` · 수정됨: ${formatDate(announcement.updatedAt, locale)}`}
+        {wasEdited && ` · ${t("announcement.edited", { date: formatDate(announcement.updatedAt, locale) })}`}
       </p>
       <div className="whitespace-pre-wrap rounded-card border border-border bg-card p-5 text-sm leading-relaxed text-foreground">
         {announcement.content}

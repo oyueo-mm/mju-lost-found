@@ -25,6 +25,7 @@
 | 0-16 | PC 없이 도는 클라우드 단독 개발·운영(PC 의존 목록·대체 경로, 정체 감지 `ops-brief.mjs`, Setup script 갱신을 승인 창 1회로, 하트비트 예약 작업, Preview 화면 확인의 Actions 이전) | 진행 중(2026-12-16) | [CLOUD-ONLY.md](operations/CLOUD-ONLY.md), 작업 기록 [CLOUD-ONLY](tasks/CLOUD-ONLY.json). 개발→검증→병합→Preview는 클라우드 실측 완료(#101~#104). 남은 PC 의존: Production 배포(정책), 노트북 백업(클라우드 백업 결정 전) |
 | 0-17 | 기술 의사결정 위임(통합 운영 모델이 기술 판단·병합 결정, 운영 결정·독립 검증·보안 검토 기록, 이견 보류·tie-break, 예약 등급만 소유자, 보안 경계 회귀 시험, 위임 병합 실행 기록·결정 원장) | 구현·PR(2026-12-17, #113·#115·#116 포함, 소유자 병합 1회). 첫 실전: #111·#119. 결정 D 근본 보강 통합(세션 오프라인 격리·중개자, App 출처 merge-guard·우회 제거, 환경 승인 병합, 무결성 감시) → 소유자 1회 설정 `hardening-setup.mjs apply` | [DECISION-AUTHORITY.md](operations/DECISION-AUTHORITY.md), [HARDENING.md](operations/HARDENING.md), 작업 기록 [DECISION-AUTHORITY](tasks/DECISION-AUTHORITY.json) |
 | 0-18 | 모델 독립 운용(역할별 요구 역량, 단일 모델 레지스트리, 선택·대체·시험 적용 규칙, 모델별 결과 측정) | 구현·PR(2026-12-21, 소유자 병합). 새 모델 2종은 시험 적용 중 | [AI-RESOURCE-POLICY.md](operations/AI-RESOURCE-POLICY.md) 1·7~9장, 작업 기록 [MODEL-POLICY](tasks/MODEL-POLICY.json) |
+| 0-19 | 출시 중 불필요한 승인 요청 정리(PowerShell 읽기 전용 조회·검색 문자열·DB 클라이언트 버전·dry-run·홈 폴더 경로를 동작·인자 기준 판정, Bash와 같은 정책, 검증된 읽기 전용 status `mju-run prod-status`) | 구현·Draft PR(2026-12-23, L4 소유자 병합, 출시 뒤). 남은 것: 실제 출시 사례 추가, 심층 독립 검증, #153·#159 뒤 병합, Setup script·PC 설치 갱신 | [PERMISSIONS.md](operations/PERMISSIONS.md) 13장, 작업 기록 `PERMISSIONS-RELEASE-FP` |
 | 0-11 | Preview·Production 분리(Preview 전용 Vercel 프로젝트·토큰, `production` 운영 계보, Preview 자율 병합·마이그레이션·고정 주소, 로컬 임시 DB) | **적용 완료(2026-12-13)**: PR #37~#41 병합, 격리 켜짐, 새 토큰·옛 토큰 폐기, 고정 주소 이전. 남은 것 PR #43(소유자 병합)·선택 후속([handover](operations/handover.md) 6장) | [PREVIEW-ISOLATION.md](operations/PREVIEW-ISOLATION.md) |
 
 ## 단계 1 — 운영 안정성 (환경 이전과 병행 가능, 각 승인 필요)
@@ -48,7 +49,7 @@
 | ID | 항목 | 순서 | 상태 | 기존 구현(중복 금지) |
 | --- | --- | --- | --- | --- |
 | S3-UI | UI/UX·강조색 개선 | 1차 | 병합(PR #31, 강조색 AA·고대비 7:1 보정. 레이아웃은 기존 디자인 유지) | `globals.css` `--primary`, `src/lib/theme`, `docs/design/ui-pilot` |
-| S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 병합(PR #30, 등록 화면 기본값·기기 로컬 선택. 검색 기본 캠퍼스는 결과를 숨길 수 있어 제외) | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의) |
+| S3-CAMPUS | 학과별 기본 캠퍼스 추천 | 1차 | 병합(PR #30, 등록 화면 기본값·기기 로컬 선택. 검색 기본 캠퍼스는 결과를 숨길 수 있어 제외) | 게시글 `campus`(2개), 연속 등록 기본값 `nextPostDefaults.ts`. 학과는 `UserIdentityInfo`(신고 목적 동의). 2026-12-23 소유자 지시로 학과 선택란을 없애고 본인의 마지막 글 캠퍼스를 기본값으로 함([작업 기록](tasks/CAMPUS-AUTO-DEFAULT.json)). 소속 기준 자동 설정은 처리방침·동의 변경이 필요한 소유자 선택지 |
 | S3-SHARE | 에브리타임 연계·게시글 공유 | 1차 | 병합(PR #26, Preview 대기) | 상세 상단 공유 아이콘 하나 → 팝오버(PC)·하단 시트(모바일)에서 기기 공유·링크 복사·에브리타임용 공유 선택, 복사 결과는 토스트(`components/post/ShareMenu.tsx`, `lib/share/postShare.ts`; 후속 E-1 본문 템플릿 복사는 이 메뉴에 항목 추가), 게시글 OG(공개 글의 제목·종류·캠퍼스만). 후속: OG 조회를 본문 조회와 cache로 합치고 A-5 요청 제한 뒤로(단계 3 통합 점검 PR) |
 | S3-DATA | 검색어 수집·미충족 수요, 행동 경로 데이터 | 1차 | 화면 이동 집계·단계 간 이탈 조회 함수 병합(PR #29, `pathAnalysis.ts`). 검색어는 허용 어휘 낱말만 집계(`searchDemandReport.ts`, PR #34 병합, 처리방침 시행일은 Production 반영일로) | 유입·첫 화면·세션 이탈 분포(`inflow`·`landing`·`flow`), 등록 퍼널. 검색어·화면 전이 집계 없음 |
 | S3-CPU | Vercel CPU 사용량 최적화 | 1차 | 병합(PR #23·#27 prefetch 끔, 게시글 OG·본문 조회 1회로). 남은 것: 모델 콜드 스타트 실측(Production 지표) | 홈 카테고리 prefetch 끔(PR #23). 단계 1-1과 같은 항목 |
@@ -79,6 +80,10 @@
 ## 백로그 (작은 개선·기술 부채)
 
 - Windows 체크아웃 줄바꿈과 마이그레이션 체크섬(2026-12-23 출시에서 발견): `core.autocrlf=true` PC에서는 `migration.sql`이 CRLF로 풀려 `release-*.mjs`의 체크섬 대조가 멈춘다. Production 기록은 LF 84·CRLF 3(과거 PC 적용분). 대책 후보: `.gitattributes`에 `prisma/migrations/** -text`(또는 `eol=lf`)와 대조 시 두 형태 허용. 운영 정책·게이트 성격이라 독립 검증 뒤 병합. 임시 진단 `scripts/operations/migration-checksum-diag.mjs`.
+
+- 다국어 남은 한국어(2026-12-23): 화면 문구, 서버 오류 메시지, 알림 화면의 제목·내용은 번역 완료(`src/lib/i18n/serverText*.ts`, 새 서버 오류 문장은 표에 6개 언어 추가 — `serverText.test.ts`가 확인). 남은 것: 푸시 문구(받는 사람 언어 저장 = DB 변경 필요), 채팅의 삭제·숨김 메시지 대체 문구, 담당자 물품 처리 오류. 법적 문서·동의 화면·운영자 화면은 의도적으로 한국어.
+
+- 운영 이상 감지 전환(2026-12-23, [OPS-WATCH.md](operations/OPS-WATCH.md)): PR #161 병합, `MJU_OPS_WATCH=on`, 첫 예약 실행 확인(이슈 #181). 후속: #156 병합 뒤 production-watch에 같은 재확인·쿨다운 적용, 소유자 결정(6장).
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
 - Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7)는 병합 없이 닫혔다(2026-12-16 확인). 워크플로의 액션은 커밋 SHA로 고정돼 있으며, 버전을 올리려면 워크플로 변경(high, 독립 검증 후 소유자 병합)으로 따로 진행한다.

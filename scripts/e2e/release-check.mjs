@@ -254,31 +254,19 @@ try {
     return `post ${id}: photo + text restored after reload and after sign-in, no request before submit, exactly 1 create, deleted (DELETE 200, then 404). Photo upload itself not exercised (no Storage locally)`;
   });
 
-  await check("campus-recommend", "학과별 캠퍼스 추천과 수동 변경, 학과 미전송", async () => {
+  await check("campus-default", "캠퍼스 기본값과 수동 변경, 학과 선택란 없음", async () => {
     const ctx = await context("desktop-1440");
     const page = await ctx.newPage();
-    const leaks = [];
-    page.on("request", (r) => { const s = r.url() + (r.postData() ?? ""); if (s.includes("컴퓨터공학과") || s.includes(encodeURIComponent("컴퓨터공학과"))) leaks.push(r.url()); });
     await page.goto(`${BASE}/found/new`);
     await page.waitForFunction(() => !document.querySelector('input[name="title"]').disabled);
-    const pressed = () => page.$$eval('[aria-label="캠퍼스 선택"] [aria-pressed="true"]', (els) => els.map((e) => e.textContent.trim()));
-    await page.getByLabel("학과로 캠퍼스 추천").selectOption("컴퓨터공학과");
-    expect((await pressed()).join() === "자연캠퍼스", `recommendation not applied: ${await pressed()}`);
-    await page.getByRole("button", { name: "인문캠퍼스", exact: true }).click();
-    expect((await pressed()).join() === "인문캠퍼스", "manual choice not applied");
+    const pressed = () => page.$eval('[aria-label="캠퍼스 선택"] [aria-pressed="true"]', (els) => els.map((e) => e.textContent.trim()));
+    expect((await pressed()).join() === "인문캠퍼스", `anonymous default: ${await pressed()}`);
+    expect((await page.getByLabel("학과로 캠퍼스 추천").count()) === 0, "department select is still shown");
+    await page.getByRole("button", { name: "자연캠퍼스", exact: true }).click();
     await page.fill('input[name="title"]', `${marker} 캠퍼스 확인`);
-    expect((await pressed()).join() === "인문캠퍼스", "manual choice lost while editing");
-    // Picking a department again is an explicit choice: it applies that department's campus.
-    await page.getByLabel("학과로 캠퍼스 추천").selectOption("경영학과");
-    expect((await pressed()).join() === "인문캠퍼스", "경영학과 should recommend 인문캠퍼스");
-    await page.getByLabel("학과로 캠퍼스 추천").selectOption("컴퓨터공학과");
-    const stored = await page.evaluate(() => localStorage.getItem("mju.departmentPref"));
-    await page.goto(`${BASE}/lost/new`);
-    await page.waitForFunction(() => !document.querySelector('input[name="title"]').disabled);
-    expect((await pressed()).join() === "자연캠퍼스", "stored department not used on a new form");
-    expect(leaks.length === 0, `department sent to the server: ${leaks[0]}`);
+    expect((await pressed()).join() === "자연캠퍼스", "manual choice lost while editing");
     await ctx.close();
-    return `recommend → 자연캠퍼스, manual 인문캠퍼스 kept while editing, re-picking a department applies its campus, stored on device only (${stored}), next form recommends again, no request carried the department`;
+    return "anonymous form starts on 인문캠퍼스 with no department select; a manual choice is kept while editing";
   });
 
   await check("search-text-private", "검색 원문 비노출: 이름·학번은 저장되지 않고 허용 낱말만 집계", async () => {

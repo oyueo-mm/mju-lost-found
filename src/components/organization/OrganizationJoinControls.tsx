@@ -76,9 +76,9 @@ export function OrganizationJoinControls({
   if (!isLoggedIn) {
     return (
       <div className="flex flex-col gap-2 rounded-card border border-border bg-card p-4">
-        <p className="text-sm text-muted-foreground">로그인 후 가입 신청할 수 있습니다.</p>
+        <p className="text-sm text-muted-foreground">{t("organization.loginToJoin")}</p>
         <LinkButton href="/login" size="sm" className="self-start">
-          로그인
+          {t("organization.login")}
         </LinkButton>
       </div>
     );
@@ -111,7 +111,7 @@ export function OrganizationJoinControls({
   if (organizationStatus === "inactive") {
     return (
       <div className="rounded-card border border-border bg-card p-4">
-        <p className="text-sm text-muted-foreground">비활성화된 단체에는 가입 신청할 수 없습니다.</p>
+        <p className="text-sm text-muted-foreground">{t("organization.inactiveNoJoin")}</p>
       </div>
     );
   }
@@ -124,7 +124,7 @@ export function OrganizationJoinControls({
         onChange={(e) => setMessage(e.target.value)}
         maxLength={1000}
         rows={3}
-        placeholder="가입 신청 메시지 (선택)"
+        placeholder={t("organization.joinMessage")}
         disabled={pending}
         className="rounded-lg border border-border bg-transparent px-3.5 py-2.5 text-sm text-foreground disabled:opacity-60"
       />

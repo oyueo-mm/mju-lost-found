@@ -300,7 +300,7 @@ export function CommentSection({
               {pendingId === comment.id ? t("common.saving") : t("common.save")}
             </Button>
             <Button type="button" variant="secondary" size="sm" onClick={() => setEditingId(null)}>
-              취소
+              {t("common.cancel")}
             </Button>
           </div>
         </div>
@@ -414,7 +414,7 @@ export function CommentSection({
             {replySubmitting ? t("comment.submitting") : t("comment.replySubmit")}
           </Button>
           <Button type="button" variant="secondary" size="sm" onClick={() => setReplyingToId(null)}>
-            취소
+            {t("common.cancel")}
           </Button>
         </div>
       </form>

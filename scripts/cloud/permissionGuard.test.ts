@@ -1,10 +1,10 @@
 // 권한 가드(scripts/cloud/managed/permission-guard.mjs)의 판정표. 문자열이 아니라 실행될 동작으로 판정하는지 본다.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, isNewMigrationDir, sessionBrief, _setRootsForTest, _setTempRootsForTest } from "./managed/permission-guard.mjs";
+import { decide, parseShell, decideFileTool, driftDecision, auditRecord, auditRedact, writeAudit, listAuditFiles, verifyAuditLines, auditDir, holdSeconds, holdResponse, HOLD_SECONDS, isNewMigrationDir, sessionBrief, _setRootsForTest, _setTempRootsForTest } from "./managed/permission-guard.mjs";
 
 // 작업 폴더 판정 기준: 세션에서는 CLAUDE_PROJECT_DIR(저장소)이다. CI 체크아웃은 /home/user 밖이므로 같게 맞춘다.
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
@@ -26,7 +26,6 @@ describe("permission guard: deny (owner-only actions)", () => {
     `gh api -X POST ${R}/rulesets --input rules.json`,
     `gh api -X PUT ${R}/branches/vercel/protection --input p.json`,
     `gh api -X PUT ${R}/actions/secrets/VERCEL_TOKEN -f encrypted_value=x`,
-    `gh api -X PATCH ${R}/actions/variables/MJU_MERGE_GUARD -f value=off`,
     `gh api -X PUT ${R}/collaborators/someone`,
     `gh api -X PUT ${R}/actions/permissions -F enabled=false`,
     `gh api -X DELETE ${R}`,
@@ -131,8 +130,50 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
   it.each([
     `gh api -X POST ${R}/actions/workflows/deploy-production.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/rollback-production.yml/dispatches -f ref=vercel`,
-    `gh api -X PATCH ${R}/actions/variables/MJU_AUTOMERGE -f value=on`,
   ])("still deny: %s", (cmd) => expect(d(cmd)).toBe("deny"));
+});
+
+// 2026-12-23 소유자 지시: 저장소 변수 변경은 무조건 거부에서 "확인 창에서 허용하면 실행"으로. 자동 허용은 없고 시크릿은 거부 그대로.
+describe("permission guard: repository variables (owner confirms, never auto-allowed)", () => {
+  const repo = "--repo oyueo-mm/mju-lost-found";
+  it.each([
+    `gh variable set MJU_OPS_WATCH --body on ${repo}`,
+    "gh variable set MJU_OPS_WATCH -b on -R oyueo-mm/mju-lost-found",
+    `gh variable delete MJU_OPS_WATCH ${repo}`,
+    `gh api -X POST ${R}/actions/variables -f name=MJU_OPS_WATCH -f value=on`,
+    `gh api ${R}/actions/variables -f name=MJU_OPS_WATCH -f value=on`,
+    `gh api -X PATCH ${R}/actions/variables/MJU_MERGE_GUARD -f value=off`,
+    `gh api -X DELETE ${R}/actions/variables/MJU_OPS_WATCH`,
+    `echo ok && gh variable set MJU_OPS_WATCH --body on ${repo}`,
+  ])("ask: %s", (cmd) => expect(d(cmd)).toBe("ask"));
+  it.each([
+    "gh variable set MJU_OPS_WATCH --body on",
+    "gh variable set MJU_OPS_WATCH --body on --repo someone/else",
+    `gh variable set MJU_OPS_WATCH ${repo}`,
+    `gh variable set --env-file vars.txt ${repo}`,
+    `gh variable set MJU_OPS_WATCH --body on --env production ${repo}`,
+    "gh variable set MJU_OPS_WATCH --body on --org oyueo-mm",
+    `gh variable set A B --body on ${repo}`,
+    `gh variable list ${repo}`,
+    `gh api -X POST ${R}/actions/variables --input v.json`,
+    `gh api -X POST ${R}/actions/variables -f name=A -F value=@v.txt`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value=1 -f value=2`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value=1 --hostname ghe.example.com`,
+    `gh api -X PATCH ${R}/actions/variables/A -f name=B -f value=1`,
+    `gh api -X PUT ${R}/actions/variables/A -f value=1`,
+    "gh api -X POST repos/someone/else/actions/variables -f name=A -f value=1",
+    "gh api -X POST orgs/oyueo-mm/actions/variables -f name=A -f value=1",
+    `gh api -X POST ${R}/environments/preview/variables -f name=A -f value=1`,
+    `gh api -X POST ${R}/actions/secrets -f name=A -f value=1`,
+    "echo ok && gh secret set FOO --body bar",
+    // 값이 셸 확장이면 확인 창에 실제 값이 보이지 않는다
+    `gh variable set A --body "$DATABASE_URL" ${repo}`,
+    `gh variable set A --body $TOKEN ${repo}`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value="$(printenv X)"`,
+  ])("deny: %s", (cmd) => expect(d(cmd)).toBe("deny"));
+  it("the confirm card names the variable and the value", () => {
+    expect(decide(`gh variable set MJU_OPS_WATCH --body on ${repo}`, ctx).reason).toContain("MJU_OPS_WATCH=on");
+  });
 });
 
 describe("permission guard: allow (safe, decided by behaviour)", () => {
@@ -312,6 +353,21 @@ describe("permission guard: replaceable commands are denied with an alternative,
   });
   it("keeps real approvals as ask", () => {
     for (const cmd of ["git push -u -f origin claude/x", "git push origin --delete claude/x", "echo x > .github/workflows/x.yml", "gh workflow run ci.yml"]) expect(d(cmd), cmd).toBe("ask");
+  });
+  // 2026-12-21 실측: `cd .github/tools/… && cat > x.mjs <<'E'`가 가드 ask로 스레드를 멈췄다. Write 도구로는 확인 창이 없다.
+  it.each([
+    "cd .github/tools\ncat > new.mjs <<'E'\nexport {};\nE",
+    "cat > .github/tools/x/new.mjs <<'E'\nexport {};\nE",
+    "mkdir -p .github/tools/new-dir",
+    "cp package.json .github/tools/x.json",
+    "echo x >> AGENTS.md",
+  ])("denies shell writes the Write tool can do without a prompt: %s", (cmd) => {
+    const r = decide(cmd, ctx);
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toMatch(/대체: .*Write 도구/);
+  });
+  it("does not widen it: owner-confirmed and other protected paths stay ask, never allow", () => {
+    for (const cmd of ["cat > .github/workflows/x.yml <<'E'\non: push\nE", "cd .github && echo x > workflows/x.yml", "echo x > .GITHUB/Workflows/x.yml", "echo x > .claude/settings.json", "echo x > .npmrc", "echo x > .github/tools/.npmrc", "echo x > .husky/pre-commit", "chmod +x .github/tools/x.sh", "echo x > /etc/x", "echo x > /tmp/AGENTS.md", "echo x > /tmp/.github/x.json"]) expect(d(cmd), cmd).toBe("ask");
   });
   it("keeps the normal alternatives allowed", () => {
     for (const cmd of ["sed -n 16p src/a.ts", "sed 's/a/b/' src/a.ts", "cat > src/new.ts <<'EOF'\nexport {};\nEOF"]) expect(d(cmd), cmd).toBe("allow");
@@ -573,6 +629,41 @@ describe("audit log", () => {
     expect(silent).toBe("");
     const recs = readFileSync(join(a, listAuditFiles(a)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     expect(recs.map((r) => `${r.ev}:${r.decision ?? ""}`)).toEqual(["PreToolUse:deny", "PermissionRequest:"]);
+  });
+});
+
+// PERMISSIONS.md 12장: 답이 없는 확인 창은 거부로 끝나고 스레드가 이어진다. 허용은 절대 내지 않는다.
+describe("unanswered prompts are held (denied), never allowed", () => {
+  const req = (tool: string, ev = "PermissionRequest") => ({ hook_event_name: ev, tool_name: tool, tool_input: { command: "git push -f origin claude/x" }, cwd: process.cwd() });
+  it("waits only in the cloud install; the PC copy and the working copy do not", () => {
+    expect(holdSeconds(["node", "g"], "/opt/mju")).toBe(HOLD_SECONDS);
+    for (const dir of ["C:/Program Files/ClaudeCode/mju", process.cwd(), ""]) expect(holdSeconds(["node", "g"], dir), dir).toBe(0);
+    expect(holdSeconds(["node", "g", "--hold-seconds", "2"], "")).toBe(2);
+    expect(holdSeconds(["node", "g", "--hold-seconds", "999"], "")).toBe(HOLD_SECONDS);
+  });
+  it("only answers permission prompts, and only with deny", () => {
+    for (const t of ["Bash", "Edit", "mcp__x__y"]) {
+      const r = holdResponse(req(t), 600);
+      expect(r?.hookSpecificOutput.decision.behavior, t).toBe("deny");
+      expect(r?.hookSpecificOutput.decision.message).toMatch(/10분.*우회하지 않는다.*user_action/);
+    }
+    for (const t of ["AskUserQuestion", "ExitPlanMode"]) expect(holdResponse(req(t), 600), t).toBeNull();
+    for (const ev of ["PreToolUse", "PostToolUse", "PermissionDenied", "SessionStart"]) expect(holdResponse(req("Bash", ev), 600), ev).toBeNull();
+    expect(holdResponse(req("Bash"), 0)).toBeNull();
+  });
+  it("the hook records the prompt at once and the hold after the wait", () => {
+    const a = mkdtempSync(join(tmpdir(), "mju-hold-"));
+    const out = execFileSync("node", ["scripts/cloud/managed/permission-guard.mjs", "--hold-seconds", "1"], { input: JSON.stringify(req("Bash")), encoding: "utf8", env: { ...process.env, MJU_GUARD_AUDIT_DIR: a } });
+    expect(JSON.parse(out).hookSpecificOutput.decision.behavior).toBe("deny");
+    expect(readFileSync(join(a, listAuditFiles(a)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).ev)).toEqual(["PermissionRequest", "PermissionHold"]);
+  });
+  it("mju-run audit reads the system log even where it is not writable (session sandbox)", () => {
+    const sys = mkdtempSync(join(tmpdir(), "mju-sys-"));
+    vi.stubEnv("MJU_GUARD_AUDIT_DIR", "");
+    try {
+      if (process.platform !== "win32") expect(auditDir({ read: true, system: sys })).toBe(sys);
+      expect(auditDir({ read: true, system: join(sys, "none") })).toBe(auditDir());
+    } finally { vi.unstubAllEnvs(); }
   });
 });
 

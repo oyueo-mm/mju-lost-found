@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { requireUser } from "@/lib/auth/session";
 import { submitSuspensionAppeal } from "@/lib/moderation/appeals";
 
@@ -23,12 +24,12 @@ export async function submitAppealAction(
     case "ok":
       return { ok: true };
     case "not_suspended":
-      return { error: "현재 정지 상태가 아니어서 이의신청을 제출할 수 없습니다." };
+      return actionError("현재 정지 상태가 아니어서 이의신청을 제출할 수 없습니다.");
     case "already_pending":
-      return { error: "이미 제출한 이의신청이 검토 대기 중입니다." };
+      return actionError("이미 제출한 이의신청이 검토 대기 중입니다.");
     case "blank_content":
-      return { error: "이의신청 내용을 입력해주세요." };
+      return actionError("이의신청 내용을 입력해주세요.");
     default:
-      return { error: "이의신청을 제출하지 못했습니다." };
+      return actionError("이의신청을 제출하지 못했습니다.");
   }
 }

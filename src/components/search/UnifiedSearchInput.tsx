@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { CameraIcon, SearchIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/client";
 import { ALLOWED_IMAGE_CONTENT_TYPES } from "@/lib/images/config";
-import { validateImageFile } from "@/lib/images/client";
+import { imageErrorKey, validateImageFile } from "@/lib/images/client";
 import { MAX_SEARCH_QUERY_LENGTH } from "@/lib/posts/schema";
 
 export function UnifiedSearchInput({ file, onFileChange, onImageError, query, defaultQuery, onQueryChange, placeholder, disabled = false, allowImage = true }: {
@@ -74,7 +74,7 @@ export function UnifiedSearchInput({ file, onFileChange, onImageError, query, de
         <input ref={picker} type="file" accept={ALLOWED_IMAGE_CONTENT_TYPES.join(",")} aria-label={t("aiSearch.attachPhoto")} disabled={disabled} className="sr-only" onChange={(event) => {
           const image = event.target.files?.[0] ?? null;
           const error = image ? validateImageFile(image) : null;
-          if (error) { onImageError(error.message); event.target.value = ""; return; }
+          if (error) { onImageError(t(imageErrorKey(error))); event.target.value = ""; return; }
           onFileChange(image);
         }} />
       </>}

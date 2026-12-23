@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { revalidatePath } from "next/cache";
 
 import { requireActiveUser } from "@/lib/auth/session";
@@ -19,14 +20,14 @@ export async function createOrganizationJoinRequestAction(
   const user = await requireActiveUser();
 
   const parsed = organizationJoinRequestSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "입력값을 확인해주세요." };
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요.");
 
   const result = await createJoinRequest(user.id, organizationId, parsed.data);
-  if (result.kind === "not_found") return { error: "단체를 찾을 수 없습니다." };
-  if (result.kind === "inactive_organization") return { error: "비활성화된 단체에는 가입 신청할 수 없습니다." };
-  if (result.kind === "already_member") return { error: "이미 가입된 단체입니다." };
-  if (result.kind === "duplicate_pending_request") return { error: "이미 처리 대기 중인 가입 신청이 있습니다." };
-  if (result.kind !== "ok") return { error: "가입 신청을 접수하지 못했습니다." };
+  if (result.kind === "not_found") return actionError("단체를 찾을 수 없습니다.");
+  if (result.kind === "inactive_organization") return actionError("비활성화된 단체에는 가입 신청할 수 없습니다.");
+  if (result.kind === "already_member") return actionError("이미 가입된 단체입니다.");
+  if (result.kind === "duplicate_pending_request") return actionError("이미 처리 대기 중인 가입 신청이 있습니다.");
+  if (result.kind !== "ok") return actionError("가입 신청을 접수하지 못했습니다.");
 
   revalidatePath(`/organizations/${organizationId}`);
   return { ok: true };
@@ -41,10 +42,10 @@ export async function cancelOrganizationJoinRequestAction(
   const user = await requireActiveUser();
 
   const result = await cancelJoinRequest(user.id, requestId);
-  if (result.kind === "not_found") return { error: "신청을 찾을 수 없습니다." };
-  if (result.kind === "forbidden") return { error: "본인의 신청만 취소할 수 있습니다." };
-  if (result.kind === "invalid_state") return { error: "이미 처리된 신청은 취소할 수 없습니다." };
-  if (result.kind !== "ok") return { error: "신청을 취소하지 못했습니다." };
+  if (result.kind === "not_found") return actionError("신청을 찾을 수 없습니다.");
+  if (result.kind === "forbidden") return actionError("본인의 신청만 취소할 수 있습니다.");
+  if (result.kind === "invalid_state") return actionError("이미 처리된 신청은 취소할 수 없습니다.");
+  if (result.kind !== "ok") return actionError("신청을 취소하지 못했습니다.");
 
   revalidatePath(`/organizations/${organizationId}`);
   return { ok: true };
@@ -58,11 +59,11 @@ export async function leaveOrganizationAction(organizationId: number): Promise<L
   const user = await requireActiveUser();
 
   const result = await leaveOrganization(user.id, organizationId);
-  if (result.kind === "not_a_member") return { error: "이 단체의 구성원이 아닙니다." };
+  if (result.kind === "not_a_member") return actionError("이 단체의 구성원이 아닙니다.");
   if (result.kind === "last_leader_cannot_leave") {
-    return { error: "마지막 대표 관리자는 탈퇴할 수 없습니다. 먼저 다른 구성원에게 대표 관리자 권한을 위임해주세요." };
+    return actionError("마지막 대표 관리자는 탈퇴할 수 없습니다. 먼저 다른 구성원에게 대표 관리자 권한을 위임해주세요.");
   }
-  if (result.kind !== "ok") return { error: "탈퇴하지 못했습니다." };
+  if (result.kind !== "ok") return actionError("탈퇴하지 못했습니다.");
 
   revalidatePath(`/organizations/${organizationId}`);
   revalidatePath("/me");

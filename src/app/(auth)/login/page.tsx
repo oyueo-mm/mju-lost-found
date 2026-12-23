@@ -127,7 +127,7 @@ export default async function LoginPage({
             reading the same setting. */}
         {googleTestModeEnabled && (
           <p className="w-full whitespace-pre-line rounded-card border border-primary/30 bg-primary-muted px-4 py-2.5 text-sm text-primary">
-            {"🧪 현재 테스트 기간입니다\n\n테스트를 위해 명지대학교 계정이 아닌 일반 Google 계정도\n로그인할 수 있습니다."}
+            {t("login.testMode")}
           </p>
         )}
 

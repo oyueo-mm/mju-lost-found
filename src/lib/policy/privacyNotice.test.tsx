@@ -5,6 +5,7 @@ const cookieSet = vi.fn();
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSet }) }));
 
 import { PRIVACY_POLICY_EFFECTIVE_DATE } from "@/lib/auth/terms";
+import { ko } from "@/lib/i18n/messages/ko";
 import { PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
 import { PrivacyPolicyNotice } from "@/components/layout/PrivacyPolicyNotice";
 import { dismissPrivacyNoticeAction } from "@/app/privacyNoticeActions";
@@ -56,6 +57,11 @@ describe("개인정보처리방침 변경 안내", () => {
     expect(html).toContain('aria-label="변경 안내 닫기"');
     expect(html).toContain("data-privacy-notice-bar");
     expect(html).not.toMatch(/role="(dialog|alertdialog)"|aria-modal/);
+  });
+
+  it("has the newest revision's summary translated under its 시행일 key", () => {
+    const key = `policyBar.summary.${PRIVACY_POLICY_EFFECTIVE_DATE}`;
+    expect((ko as Record<string, string>)[key]).toBe(PRIVACY_POLICY_REVISIONS[0].summary);
   });
 
   it("hides a bar closed for this 시행일 before first paint -- by localStorage or cookie -- and brings the two in step", () => {

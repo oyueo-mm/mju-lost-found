@@ -88,6 +88,7 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
   PG_BIN=<pg_dump 폴더> npm run operations:production -- --confirm-production --approval-reference <승인 참조> -- scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
   ```
   (자동 백업 실행기의 실제 명령은 아래 "매일 백업" 항목. 위는 수동 1회 실행 형식이며 승인 참조가 필요하다.)
+  `pg_dump`에는 비밀번호를 뺀 주소만 인자로 주고 비밀번호는 `PGPASSWORD`로 넘긴다(명령줄은 같은 PC의 다른 프로세스가 볼 수 있다).
   결과: DB 전체/앱 스키마 덤프, 테이블별 행 수와 적용된 migration 목록, Storage 전체 파일과 SHA-256, `SHA256SUMS`.
 - 복원 검증 (빈 로컬 DB에만 동작한다. migration 리허설도 함께 할 수 있다):
   ```

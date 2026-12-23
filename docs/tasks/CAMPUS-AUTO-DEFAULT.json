@@ -1,0 +1,58 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "CAMPUS-AUTO-DEFAULT",
+  "goal": "글쓰기 화면의 '특징 빠르게 고르기'와 학과 선택란을 없애고, 캠퍼스 기본값을 자동으로 정한다.",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "글쓰기 화면 단순화와 캠퍼스 자동 설정",
+  "branch": "claude/project-thread-umxggp",
+  "prs": [165],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/components/post/PostForm.tsx",
+      "src/lib/posts/defaultCampus.ts",
+      "src/app/(main)/lost/new/page.tsx",
+      "src/app/(main)/found/new/page.tsx"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "implementation",
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "rationale": "화면 요소 제거와 기본값 변경(모델 정책 시험 적용 2/3)",
+    "verified": "unverifiable",
+    "escalations": [],
+    "outcome": {
+      "result": "success",
+      "rework_rounds": 0,
+      "defects_found": null,
+      "minutes": null,
+      "output_tokens": null,
+      "source": "verify.sh --skip-install --skip-build 통과, 독립 검증 전"
+    }
+  },
+  "checkpoint": "구현과 로컬 게이트 완료, PR과 독립 검증 대기",
+  "updated_at": "2026-12-23T02:27:00Z",
+  "remaining": ["독립 검증", "병합"],
+  "decisions": [
+    {
+      "what": "캠퍼스 기본값은 본인이 가장 최근에 쓴 글의 캠퍼스를 쓰고 소속(학과)은 읽지 않는다. 소속 기준은 처리방침·동의 문구 변경(재동의 가능)이 필요한 소유자 선택지로만 남긴다",
+      "why": "1ebb16b의 소속 사용은 고지 목적 밖이라 독립 검증 fail(PR 165 댓글 7976482144·7976482885). 게시글 정보를 게시에 쓰는 것은 방침 변경이 필요 없다. 기기 저장은 새로 만들어야 해서 넣지 않는다"
+    },
+    {
+      "what": "우선순위는 연속 등록의 이전 캠퍼스, 마지막 글의 캠퍼스, 인문캠퍼스 순서",
+      "why": "추가 기능 없이 요청 범위만 구현"
+    }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "tests": [{ "name": "verify.sh --skip-install --skip-build (vitest 통과, build는 CI)", "result": "pass" }],
+  "verification": { "scope": "PR diff", "status": "pending" },
+  "approvals": [],
+  "merge": { "state": "waiting", "blocked_by": "독립 검증" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "next_steps": ["검증 기록 확인 후 병합", "Production 반영은 다음 릴리스에서 소유자 승인"]
+}

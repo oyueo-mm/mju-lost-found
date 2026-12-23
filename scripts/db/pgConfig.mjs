@@ -7,7 +7,8 @@
 //
 //   import { pgConfig, libpqTlsEnv } from "../db/pgConfig.mjs";
 //   new Client(pgConfig(process.env.DIRECT_URL, { connectionTimeoutMillis: 15000 }))
-//   spawn("pg_dump", [url, ...], { env: { ...process.env, ...libpqTlsEnv(url) } })
+//   const { dsn, env } = libpqConnection(url);
+//   spawn("pg_dump", [dsn, ...], { env: { ...process.env, ...env } })   // never the URL itself: see libpqConnection
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 
@@ -25,4 +26,18 @@ export function libpqTlsEnv(connectionString) {
   let host;
   try { host = new URL(connectionString).hostname; } catch { return {}; }
   return isSupabaseHost(host) ? { PGSSLMODE: "verify-full", PGSSLROOTCERT: SUPABASE_CA_FILE } : {};
+}
+
+/**
+ * Connection for libpq tools without the password on the command line, which other processes of the machine can list:
+ * `dsn` is the URL minus its password (safe as an argument), `env` is the TLS rule plus the password as PGPASSWORD.
+ * Everything else of the URL is passed on unchanged. Errors never contain the URL.
+ */
+export function libpqConnection(connectionString) {
+  let url, password;
+  try { url = new URL(connectionString); password = decodeURIComponent(url.password); } catch { throw new Error("the database URL is not valid"); }
+  // libpq also accepts secrets as URL parameters. We never write them that way: refuse instead of leaking them.
+  for (const key of url.searchParams.keys()) if (/password/i.test(key)) throw new Error("the database URL has a password parameter; put the password before the host");
+  url.password = "";
+  return { dsn: url.href, env: { ...libpqTlsEnv(connectionString), ...(password ? { PGPASSWORD: password } : {}) } };
 }

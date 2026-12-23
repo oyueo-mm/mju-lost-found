@@ -1,7 +1,8 @@
 // Session network broker (docs/operations/HARDENING.md 2장): pure checks and request plans. No socket, no network.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BINARIES, bin, checkGitArgs, checkNpmArgs, ghBodyIssues, gitConfigIssues, plan as planRaw, SAFE_PATH, safeEnv, safeFile } from "./managed/mju-broker.mjs";
 
@@ -197,5 +198,24 @@ describe("record through the broker", () => {
     expect(planRaw("gh", "api x" as unknown as string[], W).ok).toBe(false);
     expect(plan("gh", ["api", "x\0y"], W).ok).toBe(false);
     expect(plan("gh", ["api", "repos/oyueo-mm/mju-lost-found"], "/etc").ok).toBe(false);
+  });
+});
+
+// 2026-12-21: 격리 안 gh 대행이 큰 응답의 끝을 자르고 종료 코드 0을 냈다(부모가 늦게 읽는 파이프).
+describe("client output is complete before the process ends", () => {
+  const SIZE = 4 << 20;
+  const run = (last: string) => new Promise<{ code: number | null; bytes: number }>((done) => {
+    const file = join(tmp(), "child.mjs");
+    writeFileSync(file, `import { exitAfterFlush } from ${JSON.stringify(pathToFileURL(resolve("scripts/cloud/managed/mju-broker.mjs")).href)};\nprocess.stdout.write(Buffer.alloc(${SIZE}, 97));\n${last}\n`);
+    const c = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "inherit"] });
+    let bytes = 0;
+    setTimeout(() => c.stdout.on("data", (d: Buffer) => (bytes += d.length)), 700);
+    c.on("close", (code) => done({ code, bytes }));
+  });
+  it("flushes, and keeps the exit code", async () => {
+    expect(await run("await exitAfterFlush(3);")).toEqual({ code: 3, bytes: SIZE });
+  });
+  it.skipIf(process.platform === "win32")("a bare process.exit loses the tail (the defect)", async () => {
+    expect((await run("process.exit(3);")).bytes).toBeLessThan(SIZE);
   });
 });
