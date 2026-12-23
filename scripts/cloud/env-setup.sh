@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=03dfb3073ace session-init sha256(12)=80be8509830c permission-guard sha256(12)=e10484bf3cae mju-run sha256(12)=173d6195f227 mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=77c8aa180006 session-init sha256(12)=80be8509830c permission-guard sha256(12)=b88d4b370633 mju-run sha256(12)=173d6195f227 mju-broker sha256(12)=388a33af902d mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -87,6 +87,13 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(vercel env add*)", "Bash(vercel env rm*)", "Bash(npx vercel env add*)", "Bash(npx vercel env rm*)",
       "Bash(npx prisma migrate deploy*)", "Bash(npx prisma migrate resolve*)", "Bash(npx prisma migrate reset*)",
       "Bash(npx prisma migrate dev*)", "Bash(npx prisma db push*)", "Bash(npx prisma db execute*)",
+      "Bash(node scripts/deployments/rollback.mjs*)",
+      "PowerShell(*npm run operations:production*)", "PowerShell(*node scripts/db/approved-operation.mjs*)",
+      "PowerShell(*node scripts/deployments/deploy.mjs production*)", "PowerShell(*node scripts/deployments/rollback.mjs*)",
+      "PowerShell(*node scripts/deployments/record.mjs*)", "PowerShell(*npm run deployments:record*)",
+      "PowerShell(*vercel --prod*)", "PowerShell(*vercel deploy --prod*)", "PowerShell(*vercel promote*)", "PowerShell(*vercel rollback*)",
+      "PowerShell(*npx prisma migrate deploy*)", "PowerShell(*npx prisma migrate resolve*)", "PowerShell(*npx prisma migrate reset*)",
+      "PowerShell(*npx prisma db push*)", "PowerShell(*npx prisma db execute*)",
       "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)",
       "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)", "Edit(**/.env*)"
     ]
@@ -810,7 +817,9 @@ export function prodStatusOf(a) {
 // 정책 파일에 쓰는 명령은 가드가 ask·deny로 되돌린다. 셸 쓰기는 Edit 규칙을 거치지 않기 때문이다.
 const POLICY_PATHS = [/^\/etc\/claude-code(\/|$)/, /^\/opt\/mju(\/|$)/, /(^|\/)mju-guard(\/|$)/i, /^\/etc\/mju(\/|$)/, /^\/run\/mju(\/|$)/];
 const AUDIT_PATH_RE = /(^|[\\/])mju-guard([\\/]|$)/i;
-const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run"]);
+const AUDIT_READERS = new Set(["cat", "head", "tail", "wc", "ls", "grep", "rg", "jq", "less", "stat", "du", "find", "sort", "uniq", "cut", "diff", "sha256sum", "mju-run",
+  // PowerShell 읽기 cmdlet(해석하지 못한 명령의 위험 신호 검사에서 감사 폴더 목록 조회를 "변경"으로 오인하던 실제 사례, 2026-12-23)
+  "get-childitem", "gci", "dir", "get-item", "gi", "get-content", "gc", "type", "select-string", "sls", "test-path", "get-filehash", "sort-object", "select-object", "measure-object", "format-table", "format-list"]);
 const PROTECTED_PATHS = [
   [/(^|\/)\.github\/workflows(\/|$)/, "워크플로"],
   [/(^|\/)\.claude(\/|$)/, "Claude 설정"],
@@ -2791,7 +2800,7 @@ const psParams = (toks, spec) => {
   }
   return { sw, val, pos };
 };
-const PS_ALIAS = { gc: "get-content", cat: "get-content", type: "get-content", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", sls: "select-string", pwd: "get-location", gl: "get-location", echo: "write-output", write: "write-output", cd: "set-location", sl: "set-location", chdir: "set-location", gcm: "get-command", select: "select-object", sort: "sort-object", measure: "measure-object", gi: "get-item", rvpa: "resolve-path" };
+const PS_ALIAS = { gc: "get-content", cat: "get-content", type: "get-content", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", sls: "select-string", pwd: "get-location", gl: "get-location", echo: "write-output", write: "write-output", cd: "set-location", sl: "set-location", chdir: "set-location", gcm: "get-command", select: "select-object", sort: "sort-object", measure: "measure-object", gi: "get-item", rvpa: "resolve-path", mi: "move-item", move: "move-item", mv: "move-item", cpi: "copy-item", copy: "copy-item", cp: "copy-item" };
 // cmdlet 경로 인자: 와일드카드(cmdlet이 직접 펼침)와 PowerShell 드라이브·공급자 경로(env: HKLM: cert: variable: 등, a::b)는 받지 않는다.
 // 한 글자 드라이브(C:\…)만 파일 시스템 경로로 본다.
 const PATHY = (p) => !/[*?[\]]/.test(p) && !/^[A-Za-z][A-Za-z0-9_.-]+:/.test(p) && !p.includes("::");
@@ -2860,6 +2869,15 @@ function psCommandToBash(tokens, filter) {
       { const p = o.val.path ?? o.val.literalpath ?? o.pos[0]; if (!p || o.pos.length > 1 || !PATHY(p)) return null; return `cd ${bq(p)}`; }
     case "get-command": return !filter && args.length === 1 && !args[0].v.startsWith("-") ? `which ${bq(args[0].v)}` : null;
     case "resolve-path": return !filter && args.length === 1 && PATHY(args[0].v) ? `realpath ${bq(args[0].v)}` : null;
+    // 파일 이동·복사(2026-12-23 실제 사례: 점검 스크립트를 저장소 밖으로 옮김): mv·cp로 옮겨 Bash와 같은 쓰기 규칙(보호 경로·작업 루트)으로 판정.
+    // -Force(덮어쓰기·숨김 파일)·-Recurse·와일드카드는 받지 않는다. Move-Item은 대상이 있으면 실패하므로 mv -n(덮어쓰지 않음)으로 옮긴다.
+    case "move-item": case "copy-item":
+      if (filter) return null;
+      o = psParams(args, { values: ["path", "literalpath", "destination"] });
+      if (!o) return null;
+      { const src = o.val.path ?? o.val.literalpath ?? o.pos[0], dst = o.val.destination ?? (o.val.path || o.val.literalpath ? o.pos[0] : o.pos[1]);
+        if (!src || !dst || o.pos.length > (o.val.path || o.val.literalpath ? 0 : 1) + (o.val.destination ? 0 : 1) || !PATHY(src) || !PATHY(dst) || /^-/.test(src) || /^-/.test(dst)) return null;
+        return `${cmdlet === "move-item" ? "mv" : "cp"} -n ${bq(src)} ${bq(dst)}`; }
     case "get-filehash":
       if (filter) return null;
       o = psParams(args, { values: ["path", "literalpath", "algorithm"] });
@@ -2924,10 +2942,10 @@ const PS_LABEL = /^[A-Za-z0-9_.*? -]{1,128}$/;
 const PS_PROP = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PS_BAD_PROP = /env|startinfo/i;
 const PS_EA = /^(silentlycontinue|stop|continue|ignore|0)$/i;
-const PS_FOREACH_PROPS = new Set(["name", "fullname", "basename", "extension", "directoryname", "length", "mode", "lastwritetime", "creationtime", "source", "path", "definition", "version", "fileversion", "productversion", "versioninfo", "id", "processname", "starttime", "status", "statusmessage", "signercertificate", "subject", "issuer", "thumbprint", "notafter", "hash", "algorithm", "displayname", "state", "taskname", "taskpath", "lastruntime", "lastruntaskresult", "nextruntime"]);
+const PS_FOREACH_PROPS = new Set(["name", "fullname", "basename", "extension", "directoryname", "length", "mode", "lastwritetime", "creationtime", "source", "path", "definition", "version", "fileversion", "productversion", "versioninfo", "id", "processname", "starttime", "status", "statusmessage", "signercertificate", "subject", "issuer", "thumbprint", "notafter", "hash", "algorithm", "displayname", "state", "taskname", "taskpath", "lastruntime", "lastruntaskresult", "nextruntime", "processid", "parentprocessid", "commandline", "executablepath", "creationdate"]);
 const PS_WHERE_OPS = new Set(["-eq", "-ne", "-like", "-notlike", "-match", "-notmatch", "-gt", "-ge", "-lt", "-le", "-contains", "-notcontains", "-in", "-notin", "-ieq", "-ilike", "-imatch", "-ceq", "-clike", "-cmatch"]);
-const PS_RO_ALIAS = { gcm: "get-command", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", gi: "get-item", gc: "get-content", cat: "get-content", type: "get-content", sls: "select-string", select: "select-object", ft: "format-table", fl: "format-list", fw: "format-wide", sort: "sort-object", where: "where-object", "?": "where-object", foreach: "foreach-object", "%": "foreach-object", measure: "measure-object", group: "group-object", gps: "get-process", ps: "get-process", gsv: "get-service" };
-const PS_SOURCES = new Set(["get-command", "where.exe", "get-childitem", "get-item", "test-path", "get-filehash", "get-authenticodesignature", "get-process", "get-service", "get-scheduledtask", "get-scheduledtaskinfo", "get-date", "get-content", "select-string"]);
+const PS_RO_ALIAS = { gcm: "get-command", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", gi: "get-item", gc: "get-content", cat: "get-content", type: "get-content", sls: "select-string", select: "select-object", ft: "format-table", fl: "format-list", fw: "format-wide", sort: "sort-object", where: "where-object", "?": "where-object", foreach: "foreach-object", "%": "foreach-object", measure: "measure-object", group: "group-object", gps: "get-process", ps: "get-process", gsv: "get-service", gcim: "get-ciminstance", gwmi: "get-wmiobject" };
+const PS_SOURCES = new Set(["get-command", "where.exe", "get-childitem", "get-item", "test-path", "get-filehash", "get-authenticodesignature", "get-process", "get-service", "get-scheduledtask", "get-scheduledtaskinfo", "get-date", "get-content", "select-string", "get-ciminstance", "get-wmiobject"]);
 const psCmdName = (t) => { const n = t.v.toLowerCase(); return PS_RO_ALIAS[n] ?? n; };
 // 매개변수: 토큰 → { sw:Set, val:{이름:[토큰…]}, pos:[[토큰…]…] } 또는 null. 값·위치 인자는 쉼표 목록일 수 있다. -ErrorAction은 공통.
 function psArgs(tokens, spec) {
@@ -3115,6 +3133,15 @@ function psSource(ctx, name, toks, readsDown) {
       if (!o || o.pos.length > 1) return null;
       return [...(o.val.name ?? []), ...(o.val.displayname ?? []), ...(o.pos[0] ?? [])].every((t) => PS_LABEL.test(t.v)) ? "ok" : null;
     }
+    // 프로세스·서비스 목록(WMI): ps aux와 같은 정보. 원격 컴퓨터·세션·임의 질의(-Query)·다른 네임스페이스는 받지 않는다(2026-12-23 실제 사례)
+    case "get-ciminstance": case "get-wmiobject": {
+      o = psArgs(toks, { val: ["classname", "class", "filter", "property"] });
+      if (!o || o.pos.length > 1) return null;
+      const cls = o.val.classname ?? o.val.class ?? o.pos[0];
+      if (!cls || cls.length !== 1 || (o.pos.length && (o.val.classname || o.val.class)) || !/^win32_(process|service)$/i.test(cls[0].v)) return null;
+      if (o.val.filter && !(o.val.filter.length === 1 && /^[A-Za-z0-9_ ='%.*<>!-]{1,200}$/.test(o.val.filter[0].v))) return null;
+      return (o.val.property ?? []).every((t) => PS_PROP.test(t.v) && !PS_BAD_PROP.test(t.v)) ? "ok" : null;
+    }
     case "get-scheduledtask": case "get-scheduledtaskinfo": {
       o = psArgs(toks, { val: ["taskname", "taskpath"] });
       if (!o || o.pos.length > 1) return null;
@@ -3225,9 +3252,40 @@ function psStmtInspect(ctx, s) {
   return r === "ok" ? D("allow", `PowerShell 읽기 전용 조회: ${name0}${down.length ? ` | ${down.join(" | ")}` : ""}`) : null;
 }
 // 셸 명령으로 옮길 수 없는 PowerShell 조회의 판정(위 설명). 반환 { decision, reason } 또는 null.
+// 맨 위 문장 경계(; 줄바꿈, 따옴표·괄호·중괄호 밖)로 나눈다. 따옴표가 닫히지 않거나 괄호가 맞지 않으면 null.
+export function psSplitTop(src) {
+  const out = [];
+  let depth = 0, cur = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "'") { const k = src.indexOf("'", i + 1); if (k < 0) return null; cur += src.slice(i, k + 1); i = k; continue; }
+    if (c === '"') { const k = src.indexOf('"', i + 1); if (k < 0) return null; cur += src.slice(i, k + 1); i = k; continue; }
+    if (c === "(" || c === "{") depth++;
+    if (c === ")" || c === "}") { depth--; if (depth < 0) return null; }
+    if (depth === 0 && (c === ";" || c === "\n" || c === "\r")) { if (cur.trim()) out.push(cur.trim()); cur = ""; continue; }
+    cur += c;
+  }
+  if (depth !== 0) return null;
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+// 문장마다 따로 판정한다(앞의 git fetch·Get-ChildItem과 뒤의 (Get-Command x).Source가 섞인 실제 사례, 2026-12-23).
+// 하나라도 deny·ask면 그것(deny 우선), 모두 allow면 allow, 그 밖은 null.
 export function psInspect(command, ctx = {}) {
-  let src = String(command).trim().replace(/;\s*$/, "");
-  if (!src || src.length > 4000 || PS_BAD_ANY.test(src) || src.includes("--%")) return null;
+  const src = String(command).trim();
+  if (!src || src.length > 4000 || PS_BAD_ANY.test(src) || src.includes("--%") || /@['"]/.test(src)) return null;
+  const pieces = psSplitTop(src);
+  if (!pieces || !pieces.length || pieces.length > 20) return null;
+  if (pieces.length === 1) return psInspectOne(pieces[0], ctx);
+  const rs = pieces.map((p) => psInspectOne(p, ctx));
+  const worst = rs.find((r) => r?.decision === "deny") ?? rs.find((r) => r?.decision === "ask");
+  if (worst) return worst;
+  if (rs.some((r) => !r)) return null;
+  return D("allow", `PowerShell 문장별 판정: ${rs.map((r) => r.reason.replace(/ \[PowerShell →.*$/, "")).join(" / ")}`);
+}
+function psInspectOne(piece, ctx) {
+  let src = piece.trim().replace(/;\s*$/, "");
+  if (!src) return null;
   if (/^\$PSVersionTable(\.PSVersion)?$/i.test(src)) return D("allow", "PowerShell 버전 조회");
   // 호출 연산자 + 인용한 실행 파일 경로 + 버전 옵션 하나: & 'C:\Program Files\PostgreSQL\17\bin\pg_dump.exe' --version
   const call = /^&\s*('(?:[^']|'')+'|"[^"$`]+")\s+(--version|-V)$/.exec(src);

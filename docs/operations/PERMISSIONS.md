@@ -407,7 +407,12 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 그대로 둔 보호: 운영 DB 쓰기·마이그레이션, DB 접속(버전 외 인자), dry-run 없는 배포·롤백, 자격 증명·비밀 파일·환경 변수 읽기, 파일 삭제·쓰기, 프로세스 종료, 임의 실행(`iex`·`& $x`·스크립트 블록 안 호출), 내용을 한꺼번에 출력하는 `Get-Content` 와일드카드.
 
+**실제 사례(소유자 노트북 감사 기록, 전부 PowerShell).** ask 5건 중 3건이 오탐이었다: ① `git fetch`·`git rev-parse`·백업 폴더 `Get-ChildItem`·`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'backup|pg_dump|…' }` 묶음, ② `(Get-Command pg_dump).Source`·`Get-ChildItem "C:\Program Files\PostgreSQL"`·`Get-AuthenticodeSignature`·`Select-String backup.log -Pattern 'PG_BIN|pg_dump'` 묶음, ③ `Move-Item`(점검 스크립트를 저장소 밖으로)·`git status`·`deploy.mjs production … --dry-run` 묶음. deny 1건(감사 폴더의 `Get-ChildItem` 목록)도 오탐이었다. 고친 것: 문장마다 따로 판정(앞뒤 문장이 섞인 묶음), `Get-CimInstance|Get-WmiObject Win32_Process|Win32_Service`(원격·`-Query`·다른 네임스페이스 제외), `Move-Item`·`Copy-Item` → `mv -n`·`cp -n`(Bash와 같은 쓰기 규칙, `-Force`·와일드카드 제외), 위험 신호 검사의 감사 폴더 읽기 cmdlet. 정상 판정이던 실제 배포(ask)·실행기 직접 status(이제 prod-status 안내로 거부)·자격 증명 파일이 섞인 조회(deny)는 그대로다.
+
+**운영 DB 변경이 확인 없이 실행된 사고(12-23).** 첫 status 확인에서 Allow 뒤 마이그레이션(`release-stage5.mjs migrate --apply`)이 확인 창 없이 실행됐다고 보고됐다. 가드는 이 명령을 모든 형태(단독, `Set-Location` 묶음, 줄바꿈 묶음, 변수 사용)에서 ask로 판정한다(시험으로 고정). PC에는 PowerShell용 settings ask 규칙이 하나도 없어(Bash 규칙만 있음), 확인 창에서 저장된 허용 규칙(예: "다시 묻지 않기")이 있거나 훅이 시간 초과(PC 10초)·실패로 판정을 내지 못하면 Claude Code의 일반 권한 흐름이 그대로 실행을 허락할 수 있었다(가드는 오류 때 판정 없이 끝난다). 문서상 ask 규칙은 허용 규칙과 훅 allow보다 앞서므로, `.claude/settings.json`(관리 설정도 같게)에 Production DB·배포·롤백·배포 기록·prisma 원격 변경의 PowerShell ask 규칙과 Bash 롤백 규칙을 더했다. 정확한 원인(감사 기록의 그 명령 판정, 저장된 허용 규칙 위치)은 노트북에서 확인이 남아 있다. 규칙은 문자열 패턴이라 Production 대상 `deploy.mjs … --dry-run`·`rollback.mjs … --dry-run`도 확인한다(의도, Preview dry-run은 확인 없음).
+
 남은 한계:
 - Bash에는 관리 설정·`.claude/settings.json`의 ask 규칙(`Bash(pg_dump *)`, `Bash(npm run operations:production*)`, `Bash(node scripts/deployments/deploy.mjs production*)` 등)이 남아 있어, 가드가 허용해도 Claude Code가 그 규칙으로 다시 확인할 수 있다. 규칙 정리는 경계 파일이라 별도 소유자 결정이다. PowerShell에는 그런 규칙이 없어 가드 판정이 그대로 쓰인다.
+- PowerShell ask 규칙은 묶음(`Set-Location …; npm run …`)도 잡도록 앞에 `*`를 둔다. 그래서 같은 문자열을 검색어로 쓰는 명령(`Select-String -Pattern 'npm run operations:production'`)은 확인 창이 된다. 검색에는 Grep 도구나 짧은 검색어를 쓴다.
 - `prod-status`는 `node_modules`(pg·dotenv·jiti)와 Node 자체를 확인하지 않는다. 확인과 실행 사이 짧은 시간차가 있다.
 - 출시 기록의 실제 명령은 받는 대로 시험의 실제 사례 목록에 더한다.

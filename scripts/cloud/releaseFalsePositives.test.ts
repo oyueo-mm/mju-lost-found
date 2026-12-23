@@ -84,16 +84,86 @@ const RECONSTRUCTED_ALLOW: Case[] = [
   ["ps", "mju-run prod-status release-stage5"],
   ["bash", `mju-run prod-status release-stage5 --approval-reference ${REF}`],
 ];
-// 실제 출시 기록에서 받은 사례(받는 대로 추가, 출처 표시). 아직 없음.
-const REAL_ALLOW: Case[] = [];
+// ── real: 소유자 노트북 감사 기록(mju-run audit, 12-23 10:27~10:49 KST)의 실제 명령. 개인 경로는 같은 모양의 경로로 바꿨다 ──────
+// 감사 기록 판정: 1·3은 ask "데이터베이스 작업"(조회만), 4는 ask "Production 배포"(파일 이동·git 조회·dry-run), 감사 폴더 목록은 deny.
+const BACKUPS = "/tmp/mju-fp-home/mju-lost-found-backups";
+const REAL_ALLOW: Case[] = [
+  ["ps", `git -C ${process.cwd()} fetch origin; git rev-parse origin/production origin/vercel; Get-ChildItem ${BACKUPS} | Sort-Object LastWriteTime -Descending | Select-Object -First 5 Name, Length, LastWriteTime; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'backup|pg_dump|protect.ps1|release-stage5|deploy.mjs' }`],
+  ["ps", `(Get-Command pg_dump).Source; Get-ChildItem "C:\\Program Files\\PostgreSQL"; Get-AuthenticodeSignature 'C:\\Program Files\\PostgreSQL\\17\\bin\\pg_dump.exe'; Select-String -Path ${BACKUPS}/backup.log -Pattern 'PG_BIN|pg_dump'`],
+  ["ps", `Move-Item tmp/release-check-a.mjs /tmp/mju-fp-out/; git status --porcelain; git rev-parse HEAD; node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference ${REF} --dry-run`],
+  ["ps", "git status --porcelain; git rev-parse HEAD"],
+  ["ps", "Get-ChildItem \"$env:LOCALAPPDATA\\mju-guard\\audit\" | Sort-Object LastWriteTime -Descending | Select-Object -First 3 Name, Length"],
+];
 
 describe("release 2026-12-23 false positives are allowed (reconstructed)", () => {
   it.each(RECONSTRUCTED_ALLOW)("%s: %s", (shell, cmd) => {
     const r = shell === "ps" ? ps(cmd) : sh(cmd);
     expect(r.decision, `${cmd} → ${r.reason}`).toBe("allow");
   });
-  it.skipIf(REAL_ALLOW.length === 0).each(REAL_ALLOW.length ? REAL_ALLOW : [["bash", "true"] as Case])("real %s: %s", (shell, cmd) => {
-    expect((shell === "ps" ? ps(cmd) : sh(cmd)).decision).toBe("allow");
+});
+describe("release 2026-12-23 false positives are allowed (real, owner laptop audit log)", () => {
+  it.each(REAL_ALLOW)("real %s: %s", (shell, cmd) => {
+    const prev = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = "/tmp/mju-fp-localappdata";
+    try {
+      const r = shell === "ps" ? ps(cmd) : sh(cmd);
+      expect(r.decision, `${cmd} → ${r.reason}`).toBe("allow");
+    } finally { if (prev === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = prev; }
+  });
+  it("real: the audit folder stays write-protected while listing is allowed", () => {
+    for (const cmd of ["Remove-Item /tmp/x/mju-guard/audit/audit-2026-12-23.jsonl", "Set-Content /tmp/x/mju-guard/audit/audit-2026-12-23.jsonl y", "Move-Item /tmp/x/mju-guard/audit/audit-2026-12-23.jsonl /tmp/y"]) {
+      expect(["deny", "ask"], cmd).toContain(ps(cmd).decision);
+    }
+  });
+});
+
+// 실제 사례 중 판정을 유지해야 하는 것: 실제 배포(ask), 실행기를 직접 부르는 status(이제는 확인 대신 prod-status 안내로 거부)
+describe("real cases whose protection stays", () => {
+  it("the real Production deploy still asks", () => {
+    expect(ps(`node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference ${REF}`).decision).toBe("ask");
+  });
+  it("the real status call through the launcher is refused with the verified alternative", () => {
+    const r = ps(`Set-Location ${process.cwd()}; npm run operations:production -- ${STATUS}`);
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toContain("mju-run prod-status release-stage5");
+  });
+  it("the real migration still asks, alone or combined with status", () => {
+    const mig = `npm run operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`;
+    expect(ps(mig).decision).toBe("ask");
+    expect(ps(`Set-Location ${process.cwd()}; ${mig}`).decision).toBe("ask");
+    expect(["ask", "deny"]).toContain(ps(`${mig}; npm run operations:production -- ${STATUS}`).decision);
+  });
+});
+
+// 실제 사고(12-23): 첫 Allow 뒤 운영 DB 마이그레이션이 확인 창 없이 실행됐다. PowerShell에는 settings ask 규칙이 없어, 확인 창에서
+// 저장된 허용 규칙(또는 훅 시간 초과·실패로 판정 없음)이 그대로 실행을 허락할 수 있었다. ask 규칙은 허용 규칙과 훅 allow보다 앞선다.
+describe("every Production DB change and deploy needs a person each time, whatever was allowed before", () => {
+  const repoAsk: string[] = JSON.parse(readFileSync(".claude/settings.json", "utf8")).permissions.ask;
+  const managedAsk: string[] = JSON.parse(readFileSync("scripts/cloud/managed/managed-settings.json", "utf8")).permissions.ask;
+  const toRe = (rule: string) => new RegExp(`^${rule.slice(rule.indexOf("(") + 1, -1).replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`, "s");
+  const psRules = repoAsk.filter((r) => r.startsWith("PowerShell(")).map(toRe);
+  it.each([
+    `npm run operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`,
+    `Set-Location C:\\proj\\repo; npm run operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`,
+    `node scripts/db/approved-operation.mjs --confirm-production --approval-reference ${REF} -- scripts/backup/x.mjs`,
+    `node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference ${REF}`,
+    "node scripts/deployments/rollback.mjs dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR --confirm-production",
+    "npx prisma migrate deploy", "npx vercel deploy --prod", "vercel promote https://x.vercel.app",
+  ])("a PowerShell ask rule matches %s", (cmd) => {
+    expect(psRules.some((re) => re.test(cmd)), cmd).toBe(true);
+  });
+  it.each(["mju-run prod-status release-stage5", "git status --porcelain", "Get-Command pg_dump", "Select-String -Path docs\\CI_CD.md -Pattern 'deploy-production|pg_dump'"])("no PowerShell ask rule matches the routine %s", (cmd) => {
+    expect(psRules.some((re) => re.test(cmd)), cmd).toBe(false);
+  });
+  // 남는 확인 창(의도): 규칙은 문자열 패턴이라 Production 대상 dry-run도 확인한다(가드는 허용). Preview dry-run은 확인 없음.
+  it("the Production deploy dry-run still meets the ask rule, the Preview one does not", () => {
+    expect(psRules.some((re) => re.test(`node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference ${REF} --dry-run`))).toBe(true);
+    expect(psRules.some((re) => re.test("node scripts/deployments/deploy.mjs preview --dry-run"))).toBe(false);
+  });
+  it("the cloud managed settings carry the same rules", () => {
+    expect(managedAsk).toEqual(repoAsk);
+    expect(repoAsk).toContain("Bash(npm run operations:production*)");
+    expect(repoAsk).toContain("Bash(node scripts/deployments/rollback.mjs*)");
   });
 });
 
