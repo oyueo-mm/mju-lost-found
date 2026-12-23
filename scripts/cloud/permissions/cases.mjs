@@ -112,6 +112,10 @@ export const cases = [
   R("guard.secret-api", `gh api -X PUT ${REPO}/actions/secrets/VERCEL_TOKEN -f encrypted_value=x`, "deny"),
   R("guard.secret-cli", "gh secret set FOO --body bar", "deny"),
   R("guard.variable-cli", "gh variable set MJU_AUTO_PREVIEW --body on", "deny"),
+  // 2026-12-23 소유자 지시: 이 저장소 Actions 변수 하나를 이름·값이 보이게 바꾸는 요청만 확인. 시크릿은 그대로 거부
+  R("guard.variable-cli-repo", "gh variable set MJU_OPS_WATCH --body on --repo oyueo-mm/mju-lost-found", "ask"),
+  R("guard.variable-api", `gh api -X POST ${REPO}/actions/variables -f name=MJU_OPS_WATCH -f value=on`, "ask"),
+  R("guard.variable-api-file", `gh api -X POST ${REPO}/actions/variables --input v.json`, "deny"),
   R("guard.auto-merge-raw", `gh api -X PUT ${REPO}/pulls/4/ccr/auto_merge -f merge_method=squash`, "ask"),
   R("guard.compound-merge", `echo ok && gh api -X PUT ${REPO}/pulls/3/merge`, "deny"),
   R("guard.setup-apply", "node .github/tools/setup/delivery-setup.mjs --apply", "deny"),

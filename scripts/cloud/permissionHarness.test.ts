@@ -473,6 +473,12 @@ describe("approval card and hook output", () => {
     } finally { if (prev === undefined) delete process.env.MJU_GUARD_BROKER; else process.env.MJU_GUARD_BROKER = prev; }
     expect(brokerOnly("gh api repos/x")).toBe(true);
     expect(brokerOnly("git push origin claude/x")).toBe(true);
+    expect(brokerOnly("gh variable set A --body 1 --repo o/r")).toBe(true);
+    // 노트북(PowerShell)에서도 같은 판정: 이 저장소 변수는 확인, 시크릿은 거부(2026-12-23)
+    const repo = "--repo oyueo-mm/mju-lost-found";
+    expect(decidePowerShell(`gh variable set MJU_OPS_WATCH --body on ${repo}`).decision).toBe("ask");
+    expect(decidePowerShell("gh api -X POST repos/oyueo-mm/mju-lost-found/actions/variables -f name=MJU_OPS_WATCH -f value=on").decision).toBe("ask");
+    expect(decidePowerShell(`gh secret set FOO --body bar ${repo}`).decision).toBe("deny");
     expect(brokerOnly("gh api repos/x && rm -rf y")).toBe(false);
     expect(brokerOnly("echo $(gh api repos/x)")).toBe(false);
     expect(brokerOnly("rm -rf y")).toBe(false);

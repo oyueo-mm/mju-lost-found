@@ -26,7 +26,6 @@ describe("permission guard: deny (owner-only actions)", () => {
     `gh api -X POST ${R}/rulesets --input rules.json`,
     `gh api -X PUT ${R}/branches/vercel/protection --input p.json`,
     `gh api -X PUT ${R}/actions/secrets/VERCEL_TOKEN -f encrypted_value=x`,
-    `gh api -X PATCH ${R}/actions/variables/MJU_MERGE_GUARD -f value=off`,
     `gh api -X PUT ${R}/collaborators/someone`,
     `gh api -X PUT ${R}/actions/permissions -F enabled=false`,
     `gh api -X DELETE ${R}`,
@@ -131,8 +130,50 @@ describe("permission guard: auto-merge executor dispatch on vercel only", () => 
   it.each([
     `gh api -X POST ${R}/actions/workflows/deploy-production.yml/dispatches -f ref=vercel`,
     `gh api -X POST ${R}/actions/workflows/rollback-production.yml/dispatches -f ref=vercel`,
-    `gh api -X PATCH ${R}/actions/variables/MJU_AUTOMERGE -f value=on`,
   ])("still deny: %s", (cmd) => expect(d(cmd)).toBe("deny"));
+});
+
+// 2026-12-23 소유자 지시: 저장소 변수 변경은 무조건 거부에서 "확인 창에서 허용하면 실행"으로. 자동 허용은 없고 시크릿은 거부 그대로.
+describe("permission guard: repository variables (owner confirms, never auto-allowed)", () => {
+  const repo = "--repo oyueo-mm/mju-lost-found";
+  it.each([
+    `gh variable set MJU_OPS_WATCH --body on ${repo}`,
+    "gh variable set MJU_OPS_WATCH -b on -R oyueo-mm/mju-lost-found",
+    `gh variable delete MJU_OPS_WATCH ${repo}`,
+    `gh api -X POST ${R}/actions/variables -f name=MJU_OPS_WATCH -f value=on`,
+    `gh api ${R}/actions/variables -f name=MJU_OPS_WATCH -f value=on`,
+    `gh api -X PATCH ${R}/actions/variables/MJU_MERGE_GUARD -f value=off`,
+    `gh api -X DELETE ${R}/actions/variables/MJU_OPS_WATCH`,
+    `echo ok && gh variable set MJU_OPS_WATCH --body on ${repo}`,
+  ])("ask: %s", (cmd) => expect(d(cmd)).toBe("ask"));
+  it.each([
+    "gh variable set MJU_OPS_WATCH --body on",
+    "gh variable set MJU_OPS_WATCH --body on --repo someone/else",
+    `gh variable set MJU_OPS_WATCH ${repo}`,
+    `gh variable set --env-file vars.txt ${repo}`,
+    `gh variable set MJU_OPS_WATCH --body on --env production ${repo}`,
+    "gh variable set MJU_OPS_WATCH --body on --org oyueo-mm",
+    `gh variable set A B --body on ${repo}`,
+    `gh variable list ${repo}`,
+    `gh api -X POST ${R}/actions/variables --input v.json`,
+    `gh api -X POST ${R}/actions/variables -f name=A -F value=@v.txt`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value=1 -f value=2`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value=1 --hostname ghe.example.com`,
+    `gh api -X PATCH ${R}/actions/variables/A -f name=B -f value=1`,
+    `gh api -X PUT ${R}/actions/variables/A -f value=1`,
+    "gh api -X POST repos/someone/else/actions/variables -f name=A -f value=1",
+    "gh api -X POST orgs/oyueo-mm/actions/variables -f name=A -f value=1",
+    `gh api -X POST ${R}/environments/preview/variables -f name=A -f value=1`,
+    `gh api -X POST ${R}/actions/secrets -f name=A -f value=1`,
+    "echo ok && gh secret set FOO --body bar",
+    // 값이 셸 확장이면 확인 창에 실제 값이 보이지 않는다
+    `gh variable set A --body "$DATABASE_URL" ${repo}`,
+    `gh variable set A --body $TOKEN ${repo}`,
+    `gh api -X POST ${R}/actions/variables -f name=A -f value="$(printenv X)"`,
+  ])("deny: %s", (cmd) => expect(d(cmd)).toBe("deny"));
+  it("the confirm card names the variable and the value", () => {
+    expect(decide(`gh variable set MJU_OPS_WATCH --body on ${repo}`, ctx).reason).toContain("MJU_OPS_WATCH=on");
+  });
 });
 
 describe("permission guard: allow (safe, decided by behaviour)", () => {
