@@ -30,6 +30,13 @@ describe("scripts/backup/backup.mjs stays read-only", () => {
     for (const call of bucketCalls) expect(["listBuckets"]).toContain(call);
   });
 
+  it("gives pg_dump the connection without the password (arguments are visible to other processes)", () => {
+    const first = [...code.matchAll(/run\("pg_dump", \[(\w+),/g)].map((m) => m[1]);
+    expect(first).toEqual(["dsn", "dsn", "dsn"]);
+    expect(code).toContain("const { dsn, env: libpqEnv } = libpqConnection(url);");
+    expect(code).toContain("env: { ...process.env, ...libpqEnv }");
+  });
+
   it("dumps with pg_dump/pg_restore --list only (no restore into the source) and keeps the connection guard", () => {
     const tools = [...code.matchAll(/run\("(\w+)"/g)].map((m) => m[1]);
     expect(new Set(tools)).toEqual(new Set(["pg_dump", "pg_restore"]));
