@@ -1,7 +1,7 @@
 // Ops watch (scripts/operations/ops-watch.mjs): the rules that keep a normal day free of AI calls and notices.
 // Scenarios: normal, transient error, lasting error, duplicate/flapping error, approvals, the AI queue label, text hygiene.
 import { describe, expect, it } from "vitest";
-import { clean, confirm, decide, decodeState, encodeState, eligible, itemKey, needsRecheck, POLICY, queueAction, renderBody, renderNotice, route, titleFor } from "./ops-watch.mjs";
+import { clean, confirm, decide, decodeState, encodeState, eligible, itemKey, needsRecheck, POLICY, queueAction, renderBody, renderNotice, route, titleFor, underFreeze } from "./ops-watch.mjs";
 import { mask } from "../ci/ci-digest.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -99,6 +99,29 @@ describe("ops-watch", () => {
     const r = run(null, [approve(30), approve(30)], [approve(34)], T0);
     expect(r.active).toEqual(["pr-owner-approve:9"]);
     expect(r.announce.owner).toEqual([]);
+  });
+
+  it("a failed owner-approval run is log only, and its key does not carry the run's subject (2026-12-23 release #162)", () => {
+    const rel = { kind: "run-failed", who: "agent", workflow: "소유자 승인 release #162@f0719fc3bf3eeb8973b795e76238e087705c885c", runs: [51202384962], action: "x" };
+    expect(route(rel)).toBe("log");
+    expect(run(null, [rel], [rel], T0).active).toEqual([]);
+    expect(itemKey(rel)).toBe("run-failed:소유자 승인 release");
+    expect(route(fail)).toBe("queue");
+  });
+
+  it("an integrity clear request (integrity-watch announces it itself) is reminded only after the grace, counted from first seen", () => {
+    const clear = { kind: "integrity-clear-approve", who: "owner", issue: 147, url: "https://github.com/oyueo-mm/mju-lost-found/actions/runs/1", action: "해제 승인" };
+    const a = run(null, [clear], [clear], T0);
+    expect(a.active).toEqual(["integrity-clear-approve:147"]);
+    expect(a.announce.owner).toEqual([]);
+    expect(run({ entries: a.entries }, [clear], undefined, T0 + POLICY.approvalGraceMs).announce.owner).toEqual(["integrity-clear-approve:147"]);
+  });
+
+  it("during an integrity freeze the executor's own stalls are log only; without a freeze they stay agent work", () => {
+    const unreq = { kind: "pr-owner-unrequested", who: "agent", pr: 165, action: "요청 없음" };
+    const frozen = underFreeze([{ kind: "integrity-clear-approve", who: "owner", issue: 147, action: "해제" }, unreq, stall, fail]);
+    expect(frozen.map(route)).toEqual(["owner", "log", "log", "queue"]);
+    expect(underFreeze([unreq, stall]).map(route)).toEqual(["queue", "queue"]);
   });
 
   it("owner-action task records are announced once and never reminded (they stay listed)", () => {

@@ -40,20 +40,35 @@ const STATE = /<!-- mju-ops-watch state=([A-Za-z0-9+/=]*) -->/;
 
 /** Pure. One stable key per finding: what it is about, never how long it waited. */
 export function itemKey(i) {
-  return `${i.kind}:${i.pr ?? i.task ?? i.workflow ?? i.issue ?? ""}`;
+  // a run name may carry its subject (owner-approval: "소유자 승인 release #162@<sha>"): the key is the workflow kind
+  const workflow = i.workflow == null ? null : String(i.workflow).replace(/\s#\d+@\S*$/, "");
+  return `${i.kind}:${i.pr ?? i.task ?? workflow ?? i.issue ?? ""}`;
 }
+
+/** Owner-approval runs: their outcome (approved, rejected, expired, superseded, apply failed) is judged per head by ops-brief's approval kinds. */
+const APPROVAL_RUN = /^소유자 승인 /;
 
 /** Pure. owner = the owner acts; queue = AI judgment (agent); log = nobody acts (waiting, informational). */
 export function route(i) {
+  // a failed approval run is not a CI failure: rejected or expired requests, and a request whose PR was merged another
+  // way (2026-12-23: release #162, owner-merged after the App merge failed), would sit in the queue for 24 hours
+  if (i.kind === "run-failed" && APPROVAL_RUN.test(String(i.workflow ?? ""))) return "log";
   if (i.who === "owner") return "owner";
   if (i.who === "agent") return "queue";
   return "log";
 }
 
-/** Pure. A finding worth a notice now (not merely listed): approvals only after GitHub's own notice had time to work. */
-export function eligible(i, policy = POLICY) {
+/** Kinds whose owner notice GitHub or another watch already sent: the watch only reminds after the grace period. */
+const NOTIFIED_ELSEWHERE = new Set(["pr-owner-approve", "integrity-clear-approve"]);
+
+/**
+ * Pure. A finding worth a notice now (not merely listed). An approval GitHub has notified the reviewer about (and an
+ * integrity clear request, which integrity-watch also announces on its own issue) only after the grace period, counted
+ * from its waited minutes when ops-brief gives them, else from when this watch first saw it.
+ */
+export function eligible(i, policy = POLICY, seenMs = 0) {
   if (route(i) === "log") return false;
-  if (i.kind === "pr-owner-approve") return (i.minutes ?? 0) * 60_000 >= policy.approvalGraceMs;
+  if (NOTIFIED_ELSEWHERE.has(i.kind)) return (i.minutes != null ? i.minutes * 60_000 : seenMs) >= policy.approvalGraceMs;
   return true;
 }
 
@@ -88,6 +103,18 @@ export function confirm(first, second, known = new Set()) {
   return [...out.values()];
 }
 
+/** Kinds the merge executor would resolve by itself, which it cannot while an integrity freeze stops it. */
+const FREEZE_CONSEQUENCE = new Set(["pr-owner-unrequested", "pr-merge-stall"]);
+
+/**
+ * Pure. While the executor is frozen (merge-executor.mjs: no merge, no approval request) the freeze is the one finding;
+ * its consequences become log only so they do not queue AI work that waits for the owner's clear approval.
+ */
+export function underFreeze(items) {
+  if (!items.some((i) => String(i.kind ?? "").startsWith("integrity-"))) return items;
+  return items.map((i) => (FREEZE_CONSEQUENCE.has(i.kind) ? { ...i, who: "none", action: `무결성 동결 중이라 실행기가 멈춤(해제 뒤 자동 재개): ${i.action ?? ""}` } : i));
+}
+
 /** Pure. Does a first read hold anything that the stored state does not already cover (so a recheck is needed)? */
 export function needsRecheck(items, known = new Set()) {
   return items.some((i) => route(i) !== "log" && !known.has(itemKey(i)));
@@ -110,7 +137,7 @@ export function decide(prev, confirmed, now, policy = POLICY) {
     const k = itemKey(i), e = before[k];
     const r = route(i);
     const next = { kind: i.kind, route: r, first: e && !e.resolvedAt ? e.first : now, notified: e?.notified ?? null, resolvedAt: null };
-    if (eligible(i, policy)) {
+    if (eligible(i, policy, now - next.first)) {
       const due = !e?.notified ? true
         : e.resolvedAt ? now - e.notified >= policy.cooldownMs
           : now - e.notified >= remindAfter(e, policy);
@@ -198,7 +225,7 @@ async function readBrief() {
   }
 }
 
-const itemsOf = (brief) => (brief.error ? [{ kind: "watch-error", who: "agent", action: `ops-brief 읽기 실패: ${brief.error}` }] : brief.summary?.items ?? []);
+const itemsOf = (brief) => (brief.error ? [{ kind: "watch-error", who: "agent", action: `ops-brief 읽기 실패: ${brief.error}` }] : underFreeze(brief.summary?.items ?? []));
 let repoArgs = [];
 
 async function main(args) {
