@@ -19,14 +19,13 @@ import {
 import type { PostType } from "@/lib/posts/schema";
 import { getLocalizedLocationSuggestions, getLocationSuggestions } from "@/lib/posts/campusLocations";
 import { suggestBuildings, withBuilding } from "@/lib/posts/buildings";
-import { ImageProcessingError, prepareImageForUpload, UploadRateLimitedError, uploadPostImage } from "@/lib/images/client";
+import { imageErrorKey, ImageProcessingError, prepareImageForUpload,UploadRateLimitedError, uploadPostImage } from "@/lib/images/client";
 import { browserStorage, clearDraft, draftKey, readDraft, writeDraft, type PostDraft } from "@/lib/posts/postDraft";
 import { belongsToPrevious, receiptRedirect } from "@/lib/posts/nextPostDraft";
 import { isValidCategorySelection } from "@/lib/posts/categoryTaxonomy";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 import { MAX_IMAGES_PER_POST } from "@/lib/images/config";
 import {
-  formatPartialUploadFailureMessage,
   resolveFinalImageIds,
   selectNewImages,
   type GalleryItem,
@@ -560,7 +559,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     if (rejectedForCount > 0) {
       setError(t("form.imageLimit", { max: MAX_IMAGES_PER_POST, rejected: rejectedForCount }));
     } else if (validationError) {
-      setError(validationError);
+      setError(t(imageErrorKey(validationError)));
     }
   }
 
@@ -720,7 +719,10 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       setReordered(false);
     }
 
-    const partialFailure = formatPartialUploadFailureMessage(newItems.length, uploadFailedCount);
+    const partialFailure =
+      uploadFailedCount > 0
+        ? t("image.partialUpload", { total: newItems.length, succeeded: newItems.length - uploadFailedCount, failed: uploadFailedCount })
+        : null;
     // Upload limit hit: say exactly when to retry. The photos that didn't
     // go up stay in the gallery for "사진 다시 시도".
     if (partialFailure && rateLimitedSeconds > 0) return `${partialFailure} ${rateLimitMessage(rateLimitedSeconds)}`;

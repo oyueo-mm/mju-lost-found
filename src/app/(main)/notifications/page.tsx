@@ -14,6 +14,7 @@ import { Pagination } from "@/components/search/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { DEFAULT_LIMIT, DEFAULT_PAGE } from "@/lib/notification/schema";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
+import { translateNotification, translateNotificationText } from "@/lib/i18n/serverText";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그.
@@ -69,13 +70,13 @@ export default async function NotificationsPage({
   const items = await Promise.all(
     result.items.map(async (n) => ({
       ...n,
-      // a policy-revision notice reads in the member's language (its stored
-      // text is Korean, like every stored notification)
+      // stored notifications are Korean; show them in the member's language
+      ...translateNotification(locale, n),
       ...(n.relatedType === POLICY_REVISION_NOTICE.relatedType && {
         title: t("policyNotice.title"),
         content: t("policyNotice.body", { date: POLICY_REVISION_NOTICE.effectiveDate }),
       }),
-      typeLabel: NOTIFICATION_TYPE_LABELS[n.type] ?? n.type,
+      typeLabel: translateNotificationText(locale, NOTIFICATION_TYPE_LABELS[n.type] ?? n.type),
       createdAtLabel: formatDate(n.createdAt, locale),
       href: await resolveHref(user.id, n.type, n.relatedType, n.relatedId),
     })),

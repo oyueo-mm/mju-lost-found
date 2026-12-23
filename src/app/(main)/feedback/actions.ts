@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { revalidatePath } from "next/cache";
 
 import { requireActiveUser } from "@/lib/auth/session";
@@ -24,11 +25,11 @@ export async function createFeedbackAction(input: {
   const user = await requireActiveUser();
 
   const parsed = createFeedbackSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "입력값을 확인해주세요." };
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요.");
 
   const result = await createFeedback(user, parsed.data);
-  if (result.kind === "rate_limited" || result.kind === "rate_limit_unavailable") return { error: rateLimitMessage(result) };
-  if (result.kind !== "ok") return { error: "의견을 등록하지 못했습니다." };
+  if (result.kind === "rate_limited" || result.kind === "rate_limit_unavailable") return actionError(rateLimitMessage(result));
+  if (result.kind !== "ok") return actionError("의견을 등록하지 못했습니다.");
 
   revalidatePath("/feedback");
   return { ok: true };

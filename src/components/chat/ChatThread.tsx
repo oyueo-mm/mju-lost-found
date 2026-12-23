@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 
-import { ImageProcessingError, uploadChatImage, validateImageFile } from "@/lib/images/client";
+import { imageErrorKey, ImageProcessingError, uploadChatImage, validateImageFile } from "@/lib/images/client";
 import { formatAbsoluteTime, formatRelativeTime } from "@/lib/time/relativeTime";
 import { useI18n } from "@/lib/i18n/client";
 import { MessageActionMenu } from "@/components/chat/MessageActionMenu";
@@ -411,7 +411,7 @@ function ChatThreadView({
 
     const validationError = validateImageFile(file);
     if (validationError) {
-      setImageError(validationError.message);
+      setImageError(t(imageErrorKey(validationError)));
       event.target.value = "";
       return;
     }
