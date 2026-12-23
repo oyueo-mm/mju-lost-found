@@ -6,6 +6,7 @@ vi.mock("@/lib/organization/service", () => ({ getMyOrganizationMemberships: m.o
 vi.mock("@/lib/posts/nextPostDefaults", () => ({ loadNextPostDefaults: m.defaults }));
 vi.mock("@/lib/posts/custodyInstitutions", () => ({ listCustodyInstitutions: async () => [] }));
 vi.mock("@/components/post/PostForm", () => ({ PostForm: () => null }));
+vi.mock("@/lib/i18n/server", () => ({ getTranslator: async () => (key: string) => key }));
 import Lost from "./(main)/lost/new/page";
 import Found from "./(main)/found/new/page";
 import { preparePostSubmission } from "./postSubmissionActions";

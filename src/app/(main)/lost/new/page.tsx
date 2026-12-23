@@ -4,6 +4,7 @@ import { loadNextPostDefaults } from "@/lib/posts/nextPostDefaults";
 import { PostForm } from "@/components/post/PostForm";
 import { loadLastPostCampus } from "@/lib/posts/defaultCampus";
 import { postLandingPath } from "@/lib/metrics/landing";
+import { getTranslator } from "@/lib/i18n/server";
 
 export default async function NewLostPostPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Redirects to /login, /onboarding or (no 실명·학과 yet) /me/identity as needed.
@@ -20,10 +21,11 @@ export default async function NewLostPostPage({ searchParams }: { searchParams: 
   // posts/nextPostDefaults.ts.
   const defaults = user ? await loadNextPostDefaults("lost", typeof params.after === "string" ? params.after : undefined, user.id, myOrganizations) : null;
   const lastPostCampus = await loadLastPostCampus(user?.id ?? null);
+  const t = await getTranslator();
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-xl font-bold text-foreground md:text-2xl">분실물 등록</h1>
+      <h1 className="text-xl font-bold text-foreground md:text-2xl">{t("post.page.newLost")}</h1>
       <PostForm type="lost" lastPostCampus={lastPostCampus} myOrganizations={myOrganizations} defaults={defaults} draftOwnerId={user?.id ?? null} />
     </div>
   );

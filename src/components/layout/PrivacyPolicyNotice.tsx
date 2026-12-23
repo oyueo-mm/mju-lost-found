@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 
 import { dismissPrivacyNoticeAction } from "@/app/privacyNoticeActions";
 import { InfoIcon, XIcon } from "@/components/icons";
+import { useI18n } from "@/lib/i18n/client";
 import { isPrivacyNoticeClosed, recordPrivacyNoticeClosed, subscribePrivacyNotice, type PrivacyNotice } from "@/lib/policy/privacyNotice";
 
 // 개인정보처리방침 변경 안내 bar (lib/policy/privacyNotice.ts): never blocks
@@ -20,21 +21,22 @@ export function PrivacyPolicyNotice({ notice }: { notice: NonNullable<PrivacyNot
     recordPrivacyNoticeClosed(notice.id);
     dismissPrivacyNoticeAction(notice.id).catch(() => {}); // the browser record above already holds it
   };
+  const { t, locale } = useI18n();
   if (closed) return null;
   return (
     <div data-privacy-notice-bar role="note" className="border-b border-border bg-primary-muted/60">
       <div className="mx-auto flex w-full max-w-4xl items-start gap-2 px-4 py-2 text-xs leading-relaxed text-foreground wide-board:max-w-6xl md:px-6">
         <InfoIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 flex-1 break-keep">
-          <span className="font-semibold">{notice.text}</span> <span className="text-foreground/75">{notice.summary}</span>{" "}
+          <span className="font-semibold">{locale === "ko" ? notice.text : t("policyBar.text")}</span> <span className="text-foreground/75">{notice.summary}</span>{" "}
           <Link href={notice.href} prefetch={false} className="font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline">
-            변경 내용 보기
+            {t("policyBar.view")}
           </Link>
         </p>
         <button
           type="button"
           onClick={close}
-          aria-label="변경 안내 닫기"
+          aria-label={t("policyBar.close")}
           className="-m-1 shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <XIcon className="size-4" />

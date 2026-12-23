@@ -14,9 +14,11 @@ vi.mock("@/lib/organization/service", () => ({
   getMyOrganizationJoinRequests,
   getMyPendingOrganizationCreationRequest,
 }));
-vi.mock("@/lib/i18n/server", () => ({
-  getTranslator: vi.fn(async () => (key: string) => (key === "common.networkError" ? "네트워크 오류" : key)),
-}));
+vi.mock("@/lib/i18n/server", async () => {
+  const { createTranslator } = await import("@/lib/i18n/translate");
+  const { getDictionary } = await import("@/lib/i18n/messages");
+  return { getTranslator: vi.fn(async () => createTranslator("ko", getDictionary("ko"))) };
+});
 vi.mock("@/components/organization/OrganizationHelpTooltip", () => ({ OrganizationHelpTooltip: () => null }));
 
 const OrganizationsHubPage = (await import("./page")).default;

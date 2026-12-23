@@ -12,7 +12,11 @@ vi.mock("@/lib/auth/session", async () => {
   return { ...actual, requireUser };
 });
 vi.mock("@/lib/auth/auth", () => ({ signOut: vi.fn(), auth: vi.fn() }));
-vi.mock("@/lib/i18n/client", () => ({ useI18n: () => ({ t: (s: string) => s }) }));
+vi.mock("@/lib/i18n/client", async () => {
+  const { createTranslator } = await import("@/lib/i18n/translate");
+  const { getDictionary } = await import("@/lib/i18n/messages");
+  return { useI18n: () => ({ locale: "ko", t: createTranslator("ko", getDictionary("ko")) }) };
+});
 vi.mock("./PrivacyConsentButton", () => ({ PrivacyConsentButton: () => null }));
 vi.mock("@/app/(main)/me/withdraw/WithdrawButton", () => ({ WithdrawButton: ({ mode }: { mode: string }) => `[withdraw:${mode}]` }));
 

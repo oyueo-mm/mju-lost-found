@@ -7,7 +7,7 @@ import { postEventDateTime } from "@/lib/posts/eventDate";
 import { getMyOrganizationMemberships } from "@/lib/organization/service";
 import { PostForm } from "@/components/post/PostForm";
 import { listCustodyInstitutions } from "@/lib/posts/custodyInstitutions";
-
+import { getTranslator } from "@/lib/i18n/server";
 
 export default async function EditPostPage({
   params,
@@ -34,10 +34,11 @@ export default async function EditPostPage({
   // "this isn't yours" behind a generic 404 -- a plain, honest message is
   // more useful here. The API route (PATCH /api/posts/[id]) re-checks
   // ownership itself regardless of what this page shows.
+  const t = await getTranslator();
   if (post.author.id !== user.id) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
-        본인이 작성한 게시글만 수정할 수 있습니다.
+        {t("post.page.editForbidden")}
       </div>
     );
   }
@@ -56,7 +57,7 @@ export default async function EditPostPage({
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-bold text-foreground md:text-2xl">
-        {type === "lost" ? "분실물 수정" : "습득물 수정"}
+        {t(type === "lost" ? "post.page.editLost" : "post.page.editFound")}
       </h1>
       <PostForm
         type={type}

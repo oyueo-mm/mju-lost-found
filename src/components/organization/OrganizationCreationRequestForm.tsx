@@ -50,9 +50,7 @@ export function OrganizationCreationRequestForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
       <h2 className="text-sm font-semibold text-foreground">{t("organization.createRequest")}</h2>
-      <p className="text-xs text-muted-foreground">
-        학과 학생회, 동아리, 총학생회 등 단체 계정을 신청하면 운영자 검토 후 승인됩니다.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("organization.form.intro")}</p>
 
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="font-medium text-foreground">{t("organization.name")}</span>
@@ -73,7 +71,7 @@ export function OrganizationCreationRequestForm() {
           type="text"
           value={organizationType}
           onChange={(e) => setOrganizationType(e.target.value)}
-          placeholder="예: 학생회, 동아리, 총학생회"
+          placeholder={t("organization.form.typeExample")}
           maxLength={100}
           required
           disabled={pending}
@@ -87,7 +85,7 @@ export function OrganizationCreationRequestForm() {
           type="text"
           value={scope}
           onChange={(e) => setScope(e.target.value)}
-          placeholder="예: 컴퓨터공학과, 전체"
+          placeholder={t("organization.form.scopeExample")}
           maxLength={200}
           disabled={pending}
           className={FIELD_CLASS}

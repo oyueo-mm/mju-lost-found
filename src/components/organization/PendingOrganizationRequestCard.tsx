@@ -67,9 +67,7 @@ export function PendingOrganizationRequestCard({ request }: PendingOrganizationR
         <span className="text-xs text-muted-foreground">{t("organization.requestDate", { date: formatDate(request.createdAt, locale) })}</span>
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        운영자가 검토 중입니다. 처리 결과는 알림으로 안내됩니다. 검토가 끝나기 전까지는 새 신청을 만들 수 없어요.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("organization.pendingHint")}</p>
 
       {error && (
         <p className="rounded-card border border-destructive/30 bg-destructive-muted px-3.5 py-2 text-sm text-destructive">
