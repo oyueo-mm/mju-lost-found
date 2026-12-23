@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { createFeedbackAction } from "@/app/(main)/feedback/actions";
-import { FEEDBACK_CATEGORIES, FEEDBACK_CATEGORY_LABELS, type FeedbackCategoryValue } from "@/lib/feedback/schema";
+import { FEEDBACK_CATEGORIES, type FeedbackCategoryValue } from "@/lib/feedback/schema";
 import { Button } from "@/components/ui/Button";
+import { useI18n } from "@/lib/i18n/client";
 
 const FIELD_CLASS =
   "rounded-lg border border-border bg-transparent px-3.5 py-2.5 text-sm text-foreground disabled:opacity-60";
@@ -16,6 +17,7 @@ const FIELD_CLASS =
 // own comment.
 export function FeedbackForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const [category, setCategory] = useState<FeedbackCategoryValue>(FEEDBACK_CATEGORIES[0]);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -43,14 +45,12 @@ export function FeedbackForm() {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
-      <h2 className="text-sm font-semibold text-foreground">서비스 개선 제안</h2>
-      <p className="text-xs text-muted-foreground">
-        불편한 점, 있었으면 하는 기능, 버그, 기타 의견을 자유롭게 남겨주세요.
-      </p>
+      <h2 className="text-sm font-semibold text-foreground">{t("feedback.title")}</h2>
+      <p className="text-xs text-muted-foreground">{t("feedback.intro")}</p>
 
       <label className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium text-foreground">유형</span>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="의견 유형 선택">
+        <span className="font-medium text-foreground">{t("feedback.type")}</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("feedback.typeAria")}>
           {FEEDBACK_CATEGORIES.map((c) => (
             <Button
               key={c}
@@ -62,14 +62,14 @@ export function FeedbackForm() {
               onClick={() => setCategory(c)}
               className="h-8 px-3 text-xs"
             >
-              {FEEDBACK_CATEGORY_LABELS[c]}
+              {t(`feedback.category.${c}`)}
             </Button>
           ))}
         </div>
       </label>
 
       <label className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium text-foreground">제목</span>
+        <span className="font-medium text-foreground">{t("feedback.subject")}</span>
         <input
           type="text"
           value={title}
@@ -82,7 +82,7 @@ export function FeedbackForm() {
       </label>
 
       <label className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium text-foreground">내용</span>
+        <span className="font-medium text-foreground">{t("feedback.content")}</span>
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
@@ -101,7 +101,7 @@ export function FeedbackForm() {
       )}
 
       <Button type="submit" size="sm" disabled={pending || !title.trim() || !content.trim()} className="self-start">
-        {pending ? "제출 중..." : "의견 보내기"}
+        {pending ? t("organization.submitting") : t("feedback.submit")}
       </Button>
     </form>
   );

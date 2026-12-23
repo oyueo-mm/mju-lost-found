@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 
 import { submitRejoinAction } from "@/app/(auth)/rejoin/actions";
 import { Button } from "@/components/ui/Button";
+import { useI18n } from "@/lib/i18n/client";
 
 const MAX_LENGTH = 1000;
 
 export function RejoinForm() {
+  const { t } = useI18n();
   const router = useRouter();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function RejoinForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-2">
       <label className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium text-foreground">재가입 요청 사유</span>
+        <span className="font-medium text-foreground">{t("rejoin.reason")}</span>
         <textarea
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -38,13 +40,13 @@ export function RejoinForm() {
           maxLength={MAX_LENGTH}
           required
           disabled={pending}
-          placeholder="다시 이용하려는 이유를 적어주세요. (10자 이상)"
+          placeholder={t("rejoin.reasonPlaceholder")}
           className="rounded-lg border border-border bg-transparent px-3 py-2.5 text-sm text-foreground disabled:opacity-60"
         />
       </label>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button type="submit" size="sm" disabled={pending || reason.trim().length === 0} className="self-start">
-        {pending ? "제출 중..." : "재가입 요청 보내기"}
+        {pending ? t("organization.submitting") : t("rejoin.submit")}
       </Button>
     </form>
   );

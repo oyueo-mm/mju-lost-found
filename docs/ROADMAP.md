@@ -76,6 +76,8 @@
 
 ## 백로그 (작은 개선·기술 부채)
 
+- 다국어 남은 한국어(2026-12-23, 화면 문구는 번역 완료): 서버가 돌려주는 오류 메시지(`lib/*/schema`·`actions.ts`·API)와 저장된 알림 제목·내용, 푸시 문구는 아직 한국어다. 법적 문서·동의 화면·운영자 화면은 의도적으로 한국어.
+
 - 운영 이상 감지 전환(2026-12-23, [OPS-WATCH.md](operations/OPS-WATCH.md)): AI 3시간 점검 중단, `ops-watch.yml`(휴면, `MJU_OPS_WATCH=on`) 소유자 병합 대기. 후속: #156 병합 뒤 production-watch에 같은 재확인·쿨다운 적용, 소유자 결정 4건(6장).
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).

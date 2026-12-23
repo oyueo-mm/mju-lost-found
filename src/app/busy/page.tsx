@@ -1,17 +1,23 @@
 import Link from "next/link";
 
+import { getTranslator } from "@/lib/i18n/server";
+
 // Security audit A-5: where an over-limit public page request lands
 // (lib/security/readGuardPage.ts). No session, no database: it must stay
-// cheap exactly when the service is under load.
-export const metadata = { title: "잠시 후 다시 시도해주세요", robots: { index: false } };
+// cheap exactly when the service is under load (the translator only reads
+// the request's cookie and Accept-Language header).
+export async function generateMetadata() {
+  return { title: (await getTranslator())("busy.title"), robots: { index: false } };
+}
 
-export default function BusyPage() {
+export default async function BusyPage() {
+  const t = await getTranslator();
   return (
     <main className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-lg font-semibold text-foreground">요청이 많아 잠시 제한하고 있어요</h1>
-      <p className="text-sm text-muted-foreground">짧은 시간에 너무 많은 요청이 들어왔어요. 1분쯤 뒤에 다시 시도해주세요.</p>
+      <h1 className="text-lg font-semibold text-foreground">{t("busy.heading")}</h1>
+      <p className="text-sm text-muted-foreground">{t("busy.body")}</p>
       <Link href="/" className="text-sm text-primary underline">
-        처음으로
+        {t("notFound.home")}
       </Link>
     </main>
   );

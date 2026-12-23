@@ -9,7 +9,7 @@ import {
 } from "@/app/(main)/organizations/[id]/settings/actions";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ORGANIZATION_REQUEST_STATUS_LABELS, type OrganizationRequestStatusValue } from "@/lib/organization/schema";
+import { type OrganizationRequestStatusValue } from "@/lib/organization/schema";
 import { type Locale } from "@/lib/i18n/config";
 import { useI18n } from "@/lib/i18n/client";
 import { formatKstDate } from "@/lib/i18n/formatDate";
@@ -77,9 +77,9 @@ export function OrganizationJoinRequestQueue({ organizationId, requests }: { org
         {requests.map((request) => (
           <li key={request.id} className="flex flex-col gap-2 rounded-lg border border-border p-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-foreground">{request.requester.nickname ?? "닉네임 미설정"}</span>
+              <span className="text-sm font-medium text-foreground">{request.requester.nickname ?? t("organization.profile.noNickname")}</span>
               <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                {ORGANIZATION_REQUEST_STATUS_LABELS[request.status]}
+                {t(`organization.requestStatus.${request.status}`)}
               </span>
             </div>
             {request.message && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{request.message}</p>}
@@ -119,7 +119,7 @@ export function OrganizationJoinRequestQueue({ organizationId, requests }: { org
                           setRejectionReason("");
                         }}
                       >
-                        취소
+                        {t("common.cancel")}
                       </Button>
                     </div>
                   </div>

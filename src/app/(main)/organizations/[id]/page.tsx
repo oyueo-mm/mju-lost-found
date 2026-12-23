@@ -9,10 +9,8 @@ import { OrganizationJoinControls } from "@/components/organization/Organization
 import { SEARCH_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
 import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { getLocale } from "@/lib/i18n/server";
+import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
-
-const ROLE_LABELS = { leader: "대표 관리자", admin: "관리자", member: "구성원" } as const;
 
 function formatDate(date: Date, locale: Locale): string {
   return new Intl.DateTimeFormat(LOCALE_INTL_TAG[locale], { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(date);
@@ -25,7 +23,7 @@ function formatDate(date: Date, locale: Locale): string {
 // 등 인증 정보는 절대 포함하지 않는다(getOrganizationMembers 자체가 이미
 // 그렇게 select한다).
 export default async function OrganizationProfilePage({ params }: { params: Promise<{ id: string }> }) {
-  const locale = await getLocale();
+  const [locale, t] = await Promise.all([getLocale(), getTranslator()]);
   const { id: idParam } = await params;
   const id = Number(idParam);
   if (!Number.isInteger(id)) notFound();
@@ -59,7 +57,7 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
             <h1 className="text-lg font-semibold text-foreground">{organization.name}</h1>
             {organization.status === "inactive" && (
               <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                폐쇄됨
+                {t("organization.closed")}
               </span>
             )}
           </div>
@@ -77,13 +75,13 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
       )}
 
       <div className="flex flex-col gap-1 rounded-card border border-border bg-card p-4 text-sm text-muted-foreground">
-        {organization.contactEmail && <span>연락 이메일: {organization.contactEmail}</span>}
-        <span>구성원 수: {members.length}명</span>
+        {organization.contactEmail && <span>{t("organization.profile.email", { email: organization.contactEmail })}</span>}
+        <span>{t("organization.profile.memberCount", { count: members.length })}</span>
       </div>
 
       {myMembership && (myMembership.role === "leader" || myMembership.role === "admin") && (
         <LinkButton href={`/organizations/${id}/settings`} variant="secondary" size="sm" className="self-start">
-          단체 설정 관리
+          {t("organization.profile.manage")}
         </LinkButton>
       )}
 
@@ -96,11 +94,11 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
       />
 
       <section className="flex flex-col gap-4">
-        <h2 className="text-sm font-semibold text-foreground">구성원</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("organization.members")}</h2>
         {(["leader", "admin", "member"] as const).map((role) =>
           grouped[role].length === 0 ? null : (
             <div key={role} className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-muted-foreground">{ROLE_LABELS[role]}</p>
+              <p className="text-xs font-medium text-muted-foreground">{t(`organization.${role}`)}</p>
               <ul className="flex flex-col gap-2">
                 {grouped[role].map((m) => (
                   <li
@@ -111,8 +109,8 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
                       <UserIcon className="size-4.5" />
                     </span>
                     <div className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-medium text-foreground">{m.user.nickname ?? "닉네임 미설정"}</span>
-                      <span className="text-xs text-muted-foreground">가입일: {formatDate(m.joinedAt, locale)}</span>
+                      <span className="truncate text-sm font-medium text-foreground">{m.user.nickname ?? t("organization.profile.noNickname")}</span>
+                      <span className="text-xs text-muted-foreground">{t("organization.joinedDate", { date: formatDate(m.joinedAt, locale) })}</span>
                     </div>
                   </li>
                 ))}
@@ -127,9 +125,9 @@ export default async function OrganizationProfilePage({ params }: { params: Prom
           phase). Reuses listRecentPostsByOrganization (posts/service.ts)
           and the existing PostCard component unchanged. */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-foreground">최근 게시글</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("organization.recentPosts")}</h2>
         {recentPosts.length === 0 ? (
-          <EmptyState title="아직 이 단체 명의로 작성된 게시글이 없습니다" />
+          <EmptyState title={t("organization.profile.noPosts")} />
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>
             {recentPosts.map((post) => (

@@ -2,21 +2,25 @@ import type { Metadata } from "next";
 
 import { StatusScreen } from "@/components/layout/StatusScreen";
 import { LinkButton } from "@/components/ui/Button";
+import { getTranslator } from "@/lib/i18n/server";
 
-export const metadata: Metadata = { title: "페이지를 찾을 수 없어요" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslator())("notFound.title") };
+}
 
 // Any URL the app doesn't have, and every notFound() without a closer
 // not-found.tsx.
-export default function NotFound() {
+export default async function NotFound() {
+  const t = await getTranslator();
   return (
     <StatusScreen
-      title="페이지를 찾을 수 없어요"
-      description="주소가 바뀌었거나 삭제된 페이지일 수 있어요. 주소를 다시 확인해주세요."
+      title={t("notFound.title")}
+      description={t("notFound.body")}
       actions={
         <>
-          <LinkButton href="/">홈으로</LinkButton>
+          <LinkButton href="/">{t("notFound.home")}</LinkButton>
           <LinkButton href="/search" variant="secondary">
-            분실물 검색
+            {t("notFound.searchItems")}
           </LinkButton>
         </>
       }
