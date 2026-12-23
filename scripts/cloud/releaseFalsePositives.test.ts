@@ -46,7 +46,10 @@ const RECONSTRUCTED_ALLOW: Case[] = [
   ["ps", "Get-Process node"],
   ["ps", "Get-Process -Name node -ErrorAction SilentlyContinue"],
   ["ps", "Get-Process | Where-Object { $_.ProcessName -like '*node*' }"],
-  ["ps", "Get-Process | Select-Object Id, ProcessName, CommandLine"],
+  ["ps", "Get-Process | Select-Object Id, ProcessName, StartTime"],
+  // 명령줄로 고르기만 하고 출력은 기본 보기·정한 속성(백업이 도는지 보는 조회)
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Select-Object ProcessId, Name, CreationDate"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Format-Table"],
   ["ps", "Get-Service postgresql*"],
   ["ps", "Get-ScheduledTask -TaskName 'MJU*'"],
   ["bash", "ps aux | grep node"],
@@ -280,6 +283,25 @@ const NEVER_ALLOW: Case[] = [
   ["ps", "Get-Content src/*.ts"],
   ["bash", "HOME=/tmp ls ~"],
   ["bash", "export HOME=/tmp; ls ~"],
+  // 프로세스 명령줄 출력: 예약 백업의 pg_dump는 접속 문자열(비밀번호)을 인자로 받는다(PR #164 심층 검증 차단 1)
+  ["ps", "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Select-Object CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Format-List CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Format-List"],
+  ["ps", "Get-CimInstance Win32_Process -Filter \"Name='pg_dump.exe'\" | Select-Object -ExpandProperty CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | ForEach-Object CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | ForEach-Object { $_.CommandLine }"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Group-Object CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pg_dump' } | Sort-Object CommandLine"],
+  ["ps", "Get-CimInstance Win32_Process -Property ProcessId,CommandLine"],
+  ["ps", "Get-Process | Select-Object Name,CommandLine"],
+  ["ps", "Get-Process | Select-Object Id, ProcessName, CommandLine"],
+  ["ps", "Get-WmiObject Win32_Process | Select CommandLine"],
+  ["ps", "gwmi Win32_Process | select commandline"],
+  ["ps", "(Get-Process node).CommandLine"],
+  ["ps", "(Get-CimInstance Win32_Process -Filter \"Name='pg_dump.exe'\").CommandLine"],
+  ["ps", "Get-CimInstance Win32_Service | Select-Object Name, PathName"],
+  ["ps", "Get-Process | Format-List"],
 ];
 
 describe("protections stay: never allow in either shell", () => {

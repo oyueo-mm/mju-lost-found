@@ -2688,11 +2688,15 @@ const PS_NAME = /^[A-Za-z0-9_.*?-]{1,128}$/;
 const PS_LABEL = /^[A-Za-z0-9_.*? -]{1,128}$/;
 const PS_PROP = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PS_BAD_PROP = /env|startinfo/i;
+// 출력 쪽(Select·Format·Sort·Group·Measure·ForEach·-ExpandProperty·-Property)에서는 명령줄도 받지 않는다: 예약 백업의 pg_dump처럼
+// 접속 문자열(비밀번호)을 인자로 받는 프로세스가 있다(2026-12-23 PR #164 심층 검증 차단 1). Where-Object 조건 안에서는 고르기만 하므로 받는다.
+const PS_OUT_BAD_PROP = /env|startinfo|commandline|pathname/i;
 const PS_EA = /^(silentlycontinue|stop|continue|ignore|0)$/i;
-const PS_FOREACH_PROPS = new Set(["name", "fullname", "basename", "extension", "directoryname", "length", "mode", "lastwritetime", "creationtime", "source", "path", "definition", "version", "fileversion", "productversion", "versioninfo", "id", "processname", "starttime", "status", "statusmessage", "signercertificate", "subject", "issuer", "thumbprint", "notafter", "hash", "algorithm", "displayname", "state", "taskname", "taskpath", "lastruntime", "lastruntaskresult", "nextruntime", "processid", "parentprocessid", "commandline", "executablepath", "creationdate"]);
+const PS_FOREACH_PROPS = new Set(["name", "fullname", "basename", "extension", "directoryname", "length", "mode", "lastwritetime", "creationtime", "source", "path", "definition", "version", "fileversion", "productversion", "versioninfo", "id", "processname", "starttime", "status", "statusmessage", "signercertificate", "subject", "issuer", "thumbprint", "notafter", "hash", "algorithm", "displayname", "state", "taskname", "taskpath", "lastruntime", "lastruntaskresult", "nextruntime", "processid", "parentprocessid", "executablepath", "creationdate"]);
 const PS_WHERE_OPS = new Set(["-eq", "-ne", "-like", "-notlike", "-match", "-notmatch", "-gt", "-ge", "-lt", "-le", "-contains", "-notcontains", "-in", "-notin", "-ieq", "-ilike", "-imatch", "-ceq", "-clike", "-cmatch"]);
 const PS_RO_ALIAS = { gcm: "get-command", gci: "get-childitem", ls: "get-childitem", dir: "get-childitem", gi: "get-item", gc: "get-content", cat: "get-content", type: "get-content", sls: "select-string", select: "select-object", ft: "format-table", fl: "format-list", fw: "format-wide", sort: "sort-object", where: "where-object", "?": "where-object", foreach: "foreach-object", "%": "foreach-object", measure: "measure-object", group: "group-object", gps: "get-process", ps: "get-process", gsv: "get-service", gcim: "get-ciminstance", gwmi: "get-wmiobject" };
 const PS_SOURCES = new Set(["get-command", "where.exe", "get-childitem", "get-item", "test-path", "get-filehash", "get-authenticodesignature", "get-process", "get-service", "get-scheduledtask", "get-scheduledtaskinfo", "get-date", "get-content", "select-string", "get-ciminstance", "get-wmiobject"]);
+const PS_PROC_SOURCES = new Set(["get-process", "get-ciminstance", "get-wmiobject", "get-service"]);
 const psCmdName = (t) => { const n = t.v.toLowerCase(); return PS_RO_ALIAS[n] ?? n; };
 // 매개변수: 토큰 → { sw:Set, val:{이름:[토큰…]}, pos:[[토큰…]…] } 또는 null. 값·위치 인자는 쉼표 목록일 수 있다. -ErrorAction은 공통.
 function psArgs(tokens, spec) {
@@ -2797,7 +2801,7 @@ function psExeOk(ctx, v) {
   const abs = psAbs(ctx, v), real = realish(abs);
   return !inRoots(abs) && !inRoots(real) && !isNetworkPath(real);
 }
-const psProps = (groups) => groups.every((g) => g.every((t) => !t.wild && PS_PROP.test(t.v) && !PS_BAD_PROP.test(t.v)));
+const psProps = (groups) => groups.every((g) => g.every((t) => !t.wild && PS_PROP.test(t.v) && !PS_OUT_BAD_PROP.test(t.v)));
 const psNum = (g) => !g || (g.length === 1 && /^\d{1,6}$/.test(g[0].v));
 // 조회 cmdlet: "ok" | "deny" | null. readsDown: 뒤에 Select-String이 있어 앞 명령이 내놓은 파일 객체의 내용을 읽는다.
 function psSource(ctx, name, toks, readsDown) {
@@ -2887,7 +2891,7 @@ function psSource(ctx, name, toks, readsDown) {
       const cls = o.val.classname ?? o.val.class ?? o.pos[0];
       if (!cls || cls.length !== 1 || (o.pos.length && (o.val.classname || o.val.class)) || !/^win32_(process|service)$/i.test(cls[0].v)) return null;
       if (o.val.filter && !(o.val.filter.length === 1 && /^[A-Za-z0-9_ ='%.*<>!-]{1,200}$/.test(o.val.filter[0].v))) return null;
-      return (o.val.property ?? []).every((t) => PS_PROP.test(t.v) && !PS_BAD_PROP.test(t.v)) ? "ok" : null;
+      return (o.val.property ?? []).every((t) => PS_PROP.test(t.v) && !PS_OUT_BAD_PROP.test(t.v)) ? "ok" : null;
     }
     case "get-scheduledtask": case "get-scheduledtaskinfo": {
       o = psArgs(toks, { val: ["taskname", "taskpath"] });
@@ -2994,6 +2998,8 @@ function psStmtInspect(ctx, s) {
   }
   const down = s.pipe.slice(1).map((c) => psCmdName(c.tokens[0]));
   if (s.pipe.slice(1).some((c, k) => c.tokens[0].q || !psFilterOk(down[k], c.tokens.slice(1)))) return null;
+  // 프로세스·서비스 목록을 속성 지정 없는 Format-List·Format-Wide로 보면 기본 보기 밖 속성(명령줄)까지 나올 수 있다: 속성을 적어야 한다
+  if (PS_PROC_SOURCES.has(name0) && s.pipe.slice(1).some((c, k) => (down[k] === "format-list" || down[k] === "format-wide") && c.tokens.length === 1)) return null;
   const r = psSource(ctx, name0, first.tokens.slice(1), down.includes("select-string"));
   if (r === "deny") return D("deny", "검색·읽기 범위 안에 비밀 파일(.env 등)이 있다. 대체: 범위를 좁히거나(-Filter, 폴더 지정) Grep 도구를 쓴다");
   return r === "ok" ? D("allow", `PowerShell 읽기 전용 조회: ${name0}${down.length ? ` | ${down.join(" | ")}` : ""}`) : null;

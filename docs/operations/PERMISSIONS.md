@@ -461,4 +461,5 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 - Bash에는 관리 설정·`.claude/settings.json`의 ask 규칙(`Bash(pg_dump *)`, `Bash(npm run operations:production*)`, `Bash(node scripts/deployments/deploy.mjs production*)` 등)이 남아 있어, 가드가 허용해도 Claude Code가 그 규칙으로 다시 확인할 수 있다. 규칙 정리는 경계 파일이라 별도 소유자 결정이다. PowerShell에는 그런 규칙이 없어 가드 판정이 그대로 쓰인다.
 - PowerShell ask 규칙은 묶음(`Set-Location …; npm run …`)도 잡도록 앞에 `*`를 둔다. 그래서 같은 문자열을 검색어로 쓰는 명령(`Select-String -Pattern 'npm run operations:production'`)은 확인 창이 된다. 검색에는 Grep 도구나 짧은 검색어를 쓴다.
 - `prod-status`는 `node_modules`(pg·dotenv·jiti)와 Node 자체를 확인하지 않는다. 확인과 실행 사이 짧은 시간차가 있다.
+- 프로세스 명령줄(`CommandLine`)과 서비스 실행 경로(`PathName`)는 PowerShell에서 `Where-Object` 조건으로 고르는 데만 허용한다. 출력 쪽(`Select-Object`·`Format-*`·`Sort-Object`·`Group-Object`·`Measure-Object`·`ForEach-Object`·`-ExpandProperty`·`-Property`·`(…).CommandLine`)과 속성 지정 없는 `Format-List`·`Format-Wide`는 판정하지 않는다. 예약 백업의 `pg_dump`가 접속 문자열을 인자로 받기 때문이다(PR #164 심층 검증 차단 1). Bash의 `ps aux`·`ps -ef`는 이 PR 전부터 허용이다. 소유자 PC의 Git Bash `ps`는 인자를 보여 주지 않고, 클라우드에는 운영 비밀값이 없다. 근본 해결은 백업이 비밀번호를 `PGPASSWORD` 환경 변수로 넘기는 것이며, 이는 별도 후속 작업이다(소유자 병합 경로).
 - 출시 기록의 실제 명령은 받는 대로 시험의 실제 사례 목록에 더한다.
