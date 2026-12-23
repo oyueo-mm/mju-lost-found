@@ -97,6 +97,8 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 
 감지 도구만으로는 아무도 실행하지 않으면 소용이 없다. 이 저장소의 GitHub `schedule`은 실행이 크게 늦거나 빠진다(AUTO-MERGE 실측) — 예약 Actions는 믿을 수 없다. 대안은 Claude 예약 작업(claude.ai 프로젝트의 scheduled task)이 총괄 세션을 몇 시간마다 깨워 `ops-brief.mjs`를 돌리고, 에이전트 조치가 있을 때만 움직이며 없으면 말없이 끝내는 것이다. 2026-12-21 확인 시 이 예약 작업은 만들어지지 않은 상태였다(프로젝트 예약 작업은 일회성 재개 하나뿐). 4-2장 개선이 병합되면 총괄이 만든다: 소유자 승인 목록이 전과 같으면 다시 알리지 않고, 새로 승인 가능해진 건과 에이전트 조치만 움직인다. 비용은 한 번에 짧은 조회와 판단이므로, 간격은 3~4시간에서 시작해 변화가 없으면 늘린다(7장).
 
+2026-12-23 변경: 이 AI 하트비트(3시간 예약 작업)는 껐다. 대신 GitHub Actions `ops-watch.yml`이 AI 없이 ops-brief를 돌리고, 재확인·쿨다운 뒤 새 이상만 이슈로 알리며, AI 판단이 필요한 것만 대기열 라벨로 넘긴다. 예약이 빠지는 문제는 실패한 vercel 실행의 workflow_run 이벤트와 시간 기준 판정으로 보완한다. 상세: [OPS-WATCH.md](OPS-WATCH.md).
+
 ## 5. Preview 실제 화면 확인을 PC 밖으로 (소유자 병합 PR)
 
 현재 실제 Preview 화면 확인은 소유자 Chrome(인증된 Claude in Chrome 또는 Remote Control)에 의존한다. Preview 배포는 Vercel 배포 보호가 걸려 있고, 클라우드 세션은 비밀값 없는 원칙에 따라 `*.vercel.app`과 우회 키를 갖지 않는다.
