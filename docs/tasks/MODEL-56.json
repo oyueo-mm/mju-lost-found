@@ -1,0 +1,49 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "MODEL-56",
+  "goal": "소유자 결정에 따라 5.6 세대 모델을 일반 개발·설계 기본으로 올리고, 보호 역할은 같은 커밋 블라인드 비교에서 놓친 결함이 없을 때만 허용 목록에 더한다.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "개발 모델을 5.6으로 전환",
+  "branch": "claude/project-thread-868okg",
+  "prs": [],
+  "head": null,
+  "scope": {
+    "files": [
+      "docs/operations/model-registry.json",
+      "docs/operations/AI-RESOURCE-POLICY.md",
+      "docs/operations/handover.md",
+      "scripts/ci/guarded-models.mjs",
+      "scripts/context/modelPolicy.test.ts"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "rationale": "총괄은 claude-opus-5-6 medium으로 배정했으나 시작 직후 세션 모델이 claude-sonnet-5-6으로 전환됨(get_session configured_model과 다름)",
+    "verified": "mismatch",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": { "scope": "L4 심층 독립 검증·보안 검토(지금 허용된 보호 모델로)", "status": "pending" },
+  "approvals": [
+    { "item": "5.6 전환", "state": "approved", "basis": "소유자, 프로젝트 스레드 '개발 모델을 5.6으로 전환' 첫 메시지(2026-12-23 06:18Z)" },
+    { "item": "PR 병합(scripts/ci를 바꾸면 소유자 병합)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "블라인드 비교 결과" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": { "kind": "dependency", "detail": "비교용 블라인드 검증 스레드 2개의 결과", "on": ["MODEL-COMPARE"] },
+  "checkpoint": "레지스트리·정책 문서 변경 작성. 비교 검증 대기",
+  "remaining": ["비교 결과 반영(guarded-models.mjs)", "PR·독립 검증·소유자 병합"],
+  "next_steps": ["result-A.md·result-B.md를 기준 기록(#149 3df69a76, #125 266301d1의 VERIFY)과 대조"],
+  "decisions": [
+    { "what": "시험 3건을 채우지 않고 비보호 역할 승격", "why": "소유자 결정. 하지 않은 시험은 기록하지 않는다" },
+    { "what": "일반 검증(standard)의 새 모델도 별도 비교(B)를 권장", "why": "Opus 비교 결과는 Sonnet에 대한 근거가 아니다. 기준 기록이 있는 medium 커밋 1건이면 비용이 작다" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "측정 전" },
+  "updated_at": "2026-12-23T06:25:00Z"
+}

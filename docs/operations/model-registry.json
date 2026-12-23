@@ -1,8 +1,17 @@
 {
   "schema": "mju-find-models-v1",
-  "updated_at": "2026-12-21T21:30:00Z",
+  "updated_at": "2026-12-23T06:25:00Z",
   "classes": ["light", "standard", "frontier"],
   "models": [
+    {
+      "id": "claude-sonnet-5-6",
+      "class": "standard",
+      "status": "active",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "context_tokens": 1000000,
+      "availability": { "state": "confirmed", "at": "2026-12-23", "evidence": "get_session last_served_model(작업 MODEL-56)" },
+      "note": "2026-12-23 소유자 결정으로 시험 3건을 채우기 전에 비보호 역할 기본으로 승격. 되돌릴 대상은 claude-sonnet-5-5. 공식 기본 effort가 medium(5.5는 high)이라 같은 effort 이름의 깊이가 다를 수 있다."
+    },
     {
       "id": "claude-sonnet-5-5",
       "class": "standard",
@@ -12,14 +21,13 @@
       "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Sonnet 5.5)와 작업 기록" }
     },
     {
-      "id": "claude-sonnet-5-6",
-      "class": "standard",
-      "status": "canary",
+      "id": "claude-opus-5-6",
+      "class": "frontier",
+      "status": "active",
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": 1000000,
-      "availability": { "state": "declared", "at": "2026-12-21", "evidence": "소유자 안내와 공식 문서. 이 프로젝트에서 실제 응답한 기록은 아직 없음" },
-      "canary": { "target": 3, "baseline": "claude-sonnet-5-5", "roles": ["implementation", "edit"] },
-      "note": "공식 기본 effort가 medium(5.5는 high)이라 같은 effort 이름의 깊이가 다를 수 있다. 시험 적용에서 확인한다."
+      "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "get_session last_served_model(작업 MODEL-POLICY)" },
+      "note": "2026-12-23 소유자 결정으로 시험 3건을 채우기 전에 비보호 역할 기본으로 승격. 되돌릴 대상은 claude-opus-5-5."
     },
     {
       "id": "claude-opus-5-5",
@@ -28,15 +36,6 @@
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "context_tokens": null,
       "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "vercel 커밋 트레일러(Claude Opus 5.5)와 작업 기록 verified=confirmed" }
-    },
-    {
-      "id": "claude-opus-5-6",
-      "class": "frontier",
-      "status": "canary",
-      "efforts": ["low", "medium", "high", "xhigh", "max"],
-      "context_tokens": 1000000,
-      "availability": { "state": "confirmed", "at": "2026-12-21", "evidence": "get_session last_served_model(작업 MODEL-POLICY)" },
-      "canary": { "target": 3, "baseline": "claude-opus-5-5", "roles": ["design"] }
     },
     {
       "id": "claude-haiku-5-5",
