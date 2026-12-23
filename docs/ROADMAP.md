@@ -2,6 +2,8 @@
 
 2026-12-07 작성. 순서는 우선순위다. 각 항목을 시작할 때 이 문서와 [운영 인수인계](operations/handover.md)의 상태를 갱신한다. Production·운영 DB·시크릿·유료 전환이 걸린 항목은 착수 전 사용자 승인이 필요하다(AGENTS.md).
 
+**2026-12-23 출시 완료**: `vercel` `f0719fc`(Production 계보 `68f9c61`, PR #162)가 Production에 반영됐다(`dpl_5ws8Wi3E…`, 마이그레이션 3건 적용). 단계 3·4·5·UI 묶음 중 `f0719fc`까지 병합된 항목은 이제 Production이다. 아래 표의 "Production 미반영/금지" 표기는 이 시점 이전 기준이다. 기록 [handover](operations/handover.md) 0장.
+
 ## 단계 0 — 개발 환경 이전 (2026-12-10 인프라 구축 종료, 0-7만 다음 승인된 릴리스에서)
 
 | # | 항목 | 상태 | 비고 |
@@ -77,9 +79,11 @@
 
 ## 백로그 (작은 개선·기술 부채)
 
+- Windows 체크아웃 줄바꿈과 마이그레이션 체크섬(2026-12-23 출시에서 발견): `core.autocrlf=true` PC에서는 `migration.sql`이 CRLF로 풀려 `release-*.mjs`의 체크섬 대조가 멈춘다. Production 기록은 LF 84·CRLF 3(과거 PC 적용분). 대책 후보: `.gitattributes`에 `prisma/migrations/** -text`(또는 `eol=lf`)와 대조 시 두 형태 허용. 운영 정책·게이트 성격이라 독립 검증 뒤 병합. 임시 진단 `scripts/operations/migration-checksum-diag.mjs`.
+
 - 다국어 남은 한국어(2026-12-23): 화면 문구, 서버 오류 메시지, 알림 화면의 제목·내용은 번역 완료(`src/lib/i18n/serverText*.ts`, 새 서버 오류 문장은 표에 6개 언어 추가 — `serverText.test.ts`가 확인). 남은 것: 푸시 문구(받는 사람 언어 저장 = DB 변경 필요), 채팅의 삭제·숨김 메시지 대체 문구, 담당자 물품 처리 오류. 법적 문서·동의 화면·운영자 화면은 의도적으로 한국어.
 
-- 운영 이상 감지 전환(2026-12-23, [OPS-WATCH.md](operations/OPS-WATCH.md)): AI 3시간 점검 중단, `ops-watch.yml`(휴면, `MJU_OPS_WATCH=on`) 소유자 병합 대기. 후속: #156 병합 뒤 production-watch에 같은 재확인·쿨다운 적용, 소유자 결정 4건(6장).
+- 운영 이상 감지 전환(2026-12-23, [OPS-WATCH.md](operations/OPS-WATCH.md)): PR #161 병합, `MJU_OPS_WATCH=on`, 첫 예약 실행 확인(이슈 #181). 후속: #156 병합 뒤 production-watch에 같은 재확인·쿨다운 적용, 소유자 결정(6장).
 
 - 스크립트의 Windows 전용 경로: `scripts/optimizeStorageImages.mjs`의 절대 경로, DPAPI 기반 키 등록 도구(`register-preview-realtime-key.mjs`, `realtime-manual-key.ps1` 등), `scripts/backup/*.ps1`. 클라우드 백업 활성화 후 노트북 백업 도구는 보조로 유지([CLOUD_DEVELOPMENT.md](CLOUD_DEVELOPMENT.md) 5장).
 - Dependabot PR #2~#4(checkout 7, cache 6, setup-node 7)는 병합 없이 닫혔다(2026-12-16 확인). 워크플로의 액션은 커밋 SHA로 고정돼 있으며, 버전을 올리려면 워크플로 변경(high, 독립 검증 후 소유자 병합)으로 따로 진행한다.

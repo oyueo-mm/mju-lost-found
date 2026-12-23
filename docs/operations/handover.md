@@ -1,15 +1,43 @@
 # 운영 인수인계 (현재 상태)
 
-**기준 시각: 2026-12-13 (Preview·Production 분리 적용 완료: `MJU_PREVIEW_ISOLATION=on`, Preview 전용 프로젝트 `mju-find-preview`와 그 프로젝트 한정 토큰, 옛 Preview 토큰 폐기, 고정 Preview 주소 이전. PR #35·#36 병합 `862edb0` 자동 Preview 성공. Production은 변경 없음).** 이전 기준(2026-12-10): 자동 병합·자동 Preview 무개입 검증 완료 `61c69db`, 인프라 구축 종료. 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
+**기준 시각: 2026-12-23 10:50 KST — 12월 23일 출시 Production 반영 완료**(아래 0장). 이전 기준 2026-12-13 (Preview·Production 분리 적용 완료: `MJU_PREVIEW_ISOLATION=on`, Preview 전용 프로젝트 `mju-find-preview`와 그 프로젝트 한정 토큰, 옛 Preview 토큰 폐기, 고정 Preview 주소 이전. PR #35·#36 병합 `862edb0` 자동 Preview 성공. Production은 변경 없음).** 이전 기준(2026-12-10): 자동 병합·자동 Preview 무개입 검증 완료 `61c69db`, 인프라 구축 종료. 다음 담당 세션(Claude Code Web, Codex, 사람)은 작업 전에 아래 "현재 상태"를 실제 값과 다시 대조하고, 바뀐 내용을 이 문서에 갱신한다. 프로젝트 전체 맥락은 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md), 다음 작업은 [ROADMAP.md](../ROADMAP.md).
 
 이 문서는 계정 생성·권한 부여·설치가 완료됐다는 뜻이 아니다. 비밀값·쿠키·실사용자 정보는 적지 않는다(공개 저장소).
 
-## 1. 현재 배포 상태 (2026-12-07 확인)
+## 0. 2026-12-23 출시 (단계 2~5 + M-3, 실행 기록)
+
+소유자 PC(노트북)에서 소유자 실행 순서(owner-runbook-2026-12-23, 프로젝트 파일) 단계 3~7을 실행했다. 장기 트랜잭션 조회는 대시보드 SQL 대신 같은 조건의 읽기 전용 스크립트 `scripts/operations/db-activity-check.mjs`로 했다. 승인 참조 `RELEASE-2026-12-23`, 소유자 승인(프로젝트 스레드, 2026-12-23 10:26 KST).
+
+| 단계 | 결과 |
+| --- | --- |
+| 3. PC 준비 | `production` = `68f9c61`(PR #162 병합, 첫 부모 `109545e`, 둘째 부모 `f0719fc`, 트리 동일), `npm ci` |
+| 사전 점검 | 최근 30분 요청 3건·5xx 0, DB 연결 9/60(직전 18/60), 10초 넘는 트랜잭션 0행(적용 직전 재조회 0행) |
+| 4. 백업 | `release-2026-12-23-pre.tar.enc` 40.0MB, 체크섬 163/163, WSL 복원 `RESTORE VERIFIED`(표 58, 행 수 불일치 0, 이미지 154/154), `.verified.json` 생성. 복원본 마이그레이션 리허설 3건 통과. 같은 날 04:00 자동 백업도 검증 완료 |
+| 5. 마이그레이션 | 3건 적용 `unfinished: 0`, `after.ok: true`. 재확인: `schema.ok: true`, `missingColumns: []`, `OwnershipCheck`·`RecommendationFeedback` RLS 켜짐·클라이언트 권한 없음. `_prisma_migrations` 87행 |
+| 6. 배포 | dry-run → 배포 `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV`(`68f9c61`, 2026-12-23 01:49Z), CSP report-only 확인, 도메인 확인. 기록은 Preview DB(기본값) |
+| 7. 점검 | `release-probes` 16/16, `security-headers-hosted` 12/12, `/api/version` = `68f9c61`. `post-deploy-watch --watch 8 5`(01:46~02:28Z): 8회 모두 5xx 0·오류 0, 로그인 요청 `/api/me` 2xx, 관리자 화면 2xx(한 구간은 CLI 50행 한도로 잘림, 02:00~02:30Z 재조회도 5xx 0·오류 0) |
+| 8. 사람 확인 | 소유자 본인 계정 재동의 화면 표시 → 동의 후 정상 진행(2026-12-23 11:19 KST 보고). 재로그인 시 화면 미반복 여부, iOS Safari 실기기, 링크 미리보기는 소유자 확인 대기 |
+| 데이터 | 마이그레이션은 추가형(열 8·표 2 추가)뿐이고 기존 행은 바꾸지 않음. 적용 전 백업 행 수 표 58개 검증 완료 |
+
+발견·해결: 첫 `status`가 `Checksum differs for 20260916000000_add_user_public_id_drop_nickname_unique`로 멈췄다. 원인은 Windows `core.autocrlf=true` 체크아웃의 CRLF 작업 파일. 읽기 전용 대조(`scripts/operations/migration-checksum-diag.mjs`)로 적용 84행이 모두 커밋된 blob의 LF(81) 또는 CRLF(3: `20261112000000_thank_note`, `20261125000000_user_sessions_valid_after`, `20261125010000_upload_intents`) 형태와 같음(불일치 0)을 확인하고, 작업 파일 줄바꿈만 기록된 형태에 맞췄다(SQL 내용·커밋 변경 없음). 새 3건은 커밋과 바이트 동일한 LF로 적용·기록됐다. **다음 Windows 운영 실행 전**: 같은 상황이면 diag로 먼저 대조한다. 근본 대책(체크섬 비교의 줄바꿈 정규화 또는 `prisma/migrations/** -text`)은 `scripts/operations` 정책 변경이라 별도 PR로 다룬다.
+
+롤백(앱만, DB는 되돌리지 않음): `node scripts/deployments/rollback.mjs dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR --confirm-production [--dry-run]`.
+
+**후속 출시(같은 날, 글쓰기 화면 단순화 #165)**: 릴리스 PR #171(`vercel` 92200d7, 소유자 병합 `52a441b`), 승인 참조 `RELEASE-2026-12-23-2`, DB 변경 없음. 배포 `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2`(2026-12-23 13:01 KST), 프로브 16/16, 헤더 12/12. 감시 기록 구간(12:57~13:08, 13:19~13:25, 14:30~15:11 KST) 5xx 0·오류 0. 13:08~14:11 일부는 노트북 꺼짐으로 미감시(Hobby 로그 보관 1시간이라 재조회 불가). 롤백 대상: `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV`.
+
+**후속 출시 2(같은 날, 다국어 수정 #172·#173·#175)**: 릴리스 PR #179(`vercel` 75d90b2, 소유자 병합 `dbe3f84`), 승인 참조 `RELEASE-2026-12-23-3`, DB 변경 없음. 배포 `dpl_4DgZrFiHMLcooJRDCkXNQmuHorXh`(2026-12-23 18:19 KST, 실제 배포 명령 1회), 프로브 16/16, 헤더 12/12, 감시 8회(18:25~19:07 KST, 요청 46건) 5xx 0·오류 0. 롤백 대상: `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2`.
+
+**다음 배포 절차서에 넣을 마지막 단계**: 점검이 끝나면 작업 폴더를 `vercel`로 되돌린다(`git fetch origin vercel` → `git switch vercel` → `git merge --ff-only origin/vercel`). `production` 체크아웃의 `.claude/settings.json`은 설치된 가드와 달라 사소한 편집까지 확인 창이 뜬다(2026-12-23 실측). 배포 중 추적 안 된 `hardening-undo.json`은 저장소 밖에 잠시 옮겼다가 되돌린다(배포 도구의 깨끗한 트리 검사).
+
+## 1. 현재 배포 상태 (2026-12-23 갱신)
 
 | 구분 | 배포 ID | 커밋 | 확인 방법 |
 | --- | --- | --- | --- |
-| Production (`mju-find.vercel.app`) | `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR` (2026-11-22 18:15) | `109545e` 보안 하드닝(P-5, A-3, A-4, A-5) | 공개 `/api/version`, `vercel inspect` |
-| Production 롤백 대상 | `dpl_ZNj7p6cLTuiKJESDE8ZYWiWf6znD` | `dede9ce` (DB TLS) | `rollback.mjs --dry-run`: READY, TLS 코드 포함, 허용 |
+| Production (`mju-find.vercel.app`) | `dpl_4DgZrFiHMLcooJRDCkXNQmuHorXh` (2026-12-23 18:19 KST) | `dbe3f84` (= `75d90b2` 트리, 후속 출시 2 다국어) | 공개 `/api/version` |
+| Production 롤백 대상 | `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2` | `52a441b` (후속 출시, 글쓰기 단순화) | DB 변경 없음 |
+| 그 전 롤백 대상 | `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV` | `68f9c61` (12월 23일 출시) | DB 변경 없음 |
+| 그 전 롤백 대상 | `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR` | `109545e` 보안 하드닝 | 마이그레이션은 추가형이라 이전 코드와 호환 |
+| 이전 롤백 대상 | `dpl_ZNj7p6cLTuiKJESDE8ZYWiWf6znD` | `dede9ce` (DB TLS) | `rollback.mjs --dry-run`: READY, TLS 코드 포함, 허용 |
 | 롤백 금지 | `dpl_HbJbyTZF…`, `dpl_JBZN…` | | `scripts/deployments/rollbackPolicy.mjs` |
 | Preview 고정 별칭 (`mju-lost-found-preview.vercel.app`) | `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM` (2026-11-24) | `484db6b` 지연 인증 + 공지 종료 | `vercel curl /api/version` |
 | 첫 CI Preview (GitHub Actions, 프로젝트 한정 토큰) | `dpl_2gNmdfT61DveCxaYBm8PWbwEYKtH` (2026-12-10 16:32Z, `mju-lost-found-vercel-6uz0wgdub-oyueo.vercel.app`) | `32c4d2c` (PR #19 병합) | run 48556456427: READY, 커밋 확인 일치, CSP report-only 확인. 고정 별칭은 옮기지 않음 |
@@ -23,7 +51,8 @@
 
 ## 2. DB·마이그레이션 상태
 
-- 저장소 마이그레이션 83개, 마지막 `20261125010000_upload_intents`.
+- **2026-12-23**: Production에 `20261216000000_keyword_alert_active_until`, `20261217000000_stage5_ownership_feedback`, `20261217100000_stage5_rating_consent` 적용 완료(0장). 저장소 마이그레이션 86개 = Production 적용 86.
+- (이전) 저장소 마이그레이션 83개, 마지막 `20261125010000_upload_intents`.
 - **Production**: 2026-11-22 하드닝 릴리스 때 마지막 두 마이그레이션(`…_user_sessions_valid_after`, `…_upload_intents`)까지 적용됨(릴리스 기록 [security-hardening-2026-11-22.md](security-hardening-2026-11-22.md)). 2026-11-24 승인 실행기 읽기 전용 검사에서 Preview 코드(484db6b)와 테이블 57·컬럼 520·enum 19 호환 확인. 이번 세션은 Production DB에 접속하지 않았다.
 - **Preview**: 2026-12-07 사용자 Restore 후 확인. `prisma migrate status` → 83개 모두 적용("up to date"). 읽기 전용 조회(`BEGIN READ ONLY`): `_prisma_migrations` 85행 = 적용 84 + 롤백 기록 1(`20261123000000_chat_realtime_grants`의 실패 시도, 이후 재적용).
   - 적용 84 중 1개는 이 계보에 없는 `20261102000000_identity_access_purpose`(보류 브랜치 `hold/admin-identity-views`, 과거 Preview에만 적용, [THANK_NOTES.md](../THANK_NOTES.md)에 기록). `IdentityAccessLog.purpose`(기본값 `'report'`)와 `report_id` NULL 허용이 남아 있으나 현재 코드의 INSERT와 호환된다. Production에는 없다.
@@ -118,7 +147,7 @@
 | 단계 5 기능(S5-FEATURES) | 작업자 + 소유자 병합·승인 | 2026-12-19: 구현 PR 전부 병합. #123(N-2)·#125(N-3) 병합, #126(N-1, 추가형 마이그레이션 `20261217000000_stage5_ownership_feedback`: OwnershipCheck·RecommendationFeedback 표, PostReturn 확인·만족도 열, ThankNote 모음 동의 열, RLS·REVOKE) 소유자 승인 병합, #127(M-5·R-5·N-7·U-5 + 처리방침 1·2·3항 개정, 시행일 2026-12-17 잠정; N-7은 소유자 결정으로 별도 동의·반환 기록 연동 가명 집계, 추가형 마이그레이션 `20261217100000_stage5_rating_consent`) 76f2049 심층 검증 pass·소유자 승인 병합, #128 N-5 관리자 센터 학기 시기 점검표 병합. Production 마이그레이션 2개·배포는 출시 때 승인. 출시 때 처리방침 시행일 정정, 12-15판이 먼저 반영되면 그 보존본 추가(보존본 이메일 예외 경로 추가는 소유자 판단)([작업 기록](../tasks/S5-FEATURES.json)). **2026-12-23 N-1(주인 확인 질문) 제거**(소유자 지시, Production 반영 전): 화면·서버 경로·처리방침 설명을 빼고 습득물 작성 설명란 아래 안내 한 줄로 대체. 표·마이그레이션은 그대로(빈 표), 탈퇴 정리 코드 유지 |
 | 모델 독립 운용(MODEL-POLICY) | 작업자 + 소유자 병합 1회 | 2026-12-21: 지침은 역할만, 모델은 [model-registry.json](model-registry.json)에. 새 스레드의 모델은 `node scripts/context/model-policy.mjs show`. 새 모델은 실제 작업 3건 시험 적용 뒤 승격 판단([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md) 8장). 위험도 검증·승인·권한 경계는 그대로. **2026-12-23 소유자 결정**: 시험을 앞당겨 끝내고 5.6 세대를 일반 개발·설계 기본으로(이전 세대는 대체 순서에 남김, 되돌리기는 레지스트리 순서·상태 수정). 보호 역할도 소유자 결정으로 자체 비교 없이 공개 평가를 근거로 [guarded-models.mjs](../../scripts/ci/guarded-models.mjs)에 추가. 그 PR의 소유자 병합 전까지는 기존 모델만([작업 기록](../tasks/MODEL-56.json)) |
 | 12월 출시 준비(RELEASE-2026-12-23) | 소유자 승인(DB 마이그레이션·배포) | 2026-12-21: 출시 계획 [release-2026-12-23.md](release-2026-12-23.md). Production 대기 마이그레이션 3건(전부 추가형, 빈 DB 86개 적용 통과), 도구 `scripts/operations/release-stage5.mjs`(정책 시험만 실행, Production 미실행), 법적 문서 시행일 3·1·1건·`THANK_COLLECTION_SINCE`를 출시일로 정정 필요, 초안 #48은 옛 범위라 절단 때 대체 |
-| 운영 이상 감지 전환(OPS-WATCH) | 소유자 병합(워크플로 신설) + 변수 `MJU_OPS_WATCH=on` | 2026-12-23: AI 3시간 점검 중단(예약 작업 꺼짐), 규칙 기반 `ops-watch.yml`(휴면) PR. 출시 뒤 병합. 소유자 결정 4건은 [OPS-WATCH.md](OPS-WATCH.md) 6장 |
+| 운영 이상 감지 전환(OPS-WATCH) | 완료(PR #161 병합, `MJU_OPS_WATCH=on`) | 2026-12-23: AI 3시간 점검 중단, 규칙 기반 `ops-watch.yml` 가동(첫 예약 실행 11:43Z, 상태 이슈 #181). 소유자 결정은 [OPS-WATCH.md](OPS-WATCH.md) 6장 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |
