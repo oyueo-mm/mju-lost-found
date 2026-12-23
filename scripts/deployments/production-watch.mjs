@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 
 import { ghGetAsync, repoFromArgs } from "../ci/github-read.mjs";
 import { check } from "./production-smoke.mjs";
-import { watchPlan } from "./releasePolicy.mjs";
+import { lastStoredBackup, watchPlan } from "./releasePolicy.mjs";
 
 const LABEL = "mju-ops-alert";
 const BOT = "github-actions[bot]";
@@ -48,7 +48,7 @@ async function main() {
   const live = health.find((h) => h.name === "version");
   const runs = (await ghGetAsync(`repos/${repo}/actions/workflows/production-backup.yml/runs?branch=production&per_page=30`)).workflow_runs ?? [];
   // a run skipped by the switch is `skipped`, not a success
-  const done = runs.filter((r) => r.status === "completed" && r.conclusion === "success");
+  const stored = await lastStoredBackup(runs.filter((r) => r.status === "completed"), async (id) => (await ghGetAsync(`repos/${repo}/actions/runs/${Number(id)}/jobs?per_page=20`)).jobs ?? []);
   const productionSha = (await ghGetAsync(`repos/${repo}/git/ref/heads/production`)).object.sha;
   let productionMergedAt = null, liveContainsProduction = false;
   if (live?.gitSha && live.gitSha !== productionSha) {
@@ -58,7 +58,7 @@ async function main() {
   }
   const plan = watchPlan({
     now: Date.now(), health,
-    lastBackupAt: done[0]?.run_started_at ?? null,
+    lastBackupAt: stored.at, backupUndeleted: stored.undeleted,
     lastBackupAttemptAt: runs[0]?.run_started_at ?? null,
     backupRunning: runs.some((r) => r.status !== "completed"),
     liveSha: live?.gitSha ?? null, productionSha, productionMergedAt, liveContainsProduction,

@@ -1,6 +1,6 @@
 # Production release without the owner's PC (docs/operations/PRODUCTION-OPS.md 2장).
 #
-#   merge into `production` (owner approval, App merge)
+#   merge into `production` (owner approval, then the owner merges)
 #     -> plan     no secrets: CI and quality gate of this commit, same tree as Preview, migrations additive and
 #                 rollback-safe, approval environments really protected; writes what the owner is about to approve
 #     -> backup   environment production-backup (read-only credentials): fresh backup, restore check, migration rehearsal

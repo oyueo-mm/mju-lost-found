@@ -33,7 +33,9 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false # a job that receives secrets restores nothing another run could have written
+      # production-watch.mjs reads the result of this step by its name: success = a new backup is stored
       - name: Encrypted, restore-verified backup
+        id: backup
         uses: ./.github/actions/production-backup
         with:
           kind: daily
@@ -43,3 +45,8 @@ jobs:
           recipients: ${{ vars.AGE_RECIPIENTS }}
           store: ${{ vars.BACKUP_STORE }}
           store-token: ${{ secrets.BACKUP_STORE_TOKEN }}
+      - name: Nothing older than the promised age is left
+        env:
+          OVERDUE: ${{ steps.backup.outputs.overdue }}
+        run: |
+          [ "$OVERDUE" = "0" ] || { echo "::error::새 백업은 저장됐지만 보관 기한이 지난 백업을 지우지 못함(${OVERDUE:-알 수 없음}개): 보관소의 삭제 권한과 잠금 규칙 확인"; exit 1; }

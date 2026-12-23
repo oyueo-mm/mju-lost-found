@@ -161,16 +161,38 @@ export const BACKUP_ALERT_HOURS = 30;
 /** A release merged this long ago and still not live is reported (it waits for an approval, or failed). */
 export const RELEASE_DRIFT_HOURS = 6;
 
+/** The step of production-backup.yml whose success means "a new backup is stored and read back". */
+export const BACKUP_STEP = "Encrypted, restore-verified backup";
+
 /**
- * What the watch does now. `backup`: newest success and whether a run is in progress. Never starts a second run, and
+ * The newest run that really stored a backup, from completed runs (newest first). A run may store its backup and still
+ * fail, because a backup past the promised age could not be deleted (`undeleted`): that is not a missing backup, and
+ * taking another one would only add copies. Reads the jobs of at most 5 failed runs.
+ * @param {{ id: number, conclusion: string | null, run_started_at: string }[]} runs
+ * @param {(id: number) => Promise<{ steps?: { name: string, conclusion: string | null }[] }[]>} jobsOf
+ */
+export async function lastStoredBackup(runs, jobsOf) {
+  let read = 0;
+  for (const r of runs) {
+    if (r.conclusion === "success") return { at: r.run_started_at, undeleted: false };
+    if (r.conclusion !== "failure" || read++ >= 5) continue;
+    const jobs = await jobsOf(r.id);
+    if (jobs.some((j) => (j.steps ?? []).some((s) => s.name === BACKUP_STEP && s.conclusion === "success"))) return { at: r.run_started_at, undeleted: true };
+  }
+  return { at: null, undeleted: false };
+}
+
+/**
+ * What the watch does now. `lastBackupAt`: newest stored backup (lastStoredBackup). Never starts a second run, and
  * after a failed attempt waits 2 hours before the next one.
  */
-export function watchPlan({ now, health, lastBackupAt, lastBackupAttemptAt, backupRunning, liveSha, productionSha, productionMergedAt, liveContainsProduction }) {
+export function watchPlan({ now, health, lastBackupAt, lastBackupAttemptAt, backupRunning, backupUndeleted = false, liveSha, productionSha, productionMergedAt, liveContainsProduction }) {
   const alerts = [];
   for (const h of health ?? []) if (!h.ok) alerts.push({ key: `health:${h.name}`, text: `공개 화면 확인 실패: ${h.name} (${h.detail})` });
   const age = hoursSince(lastBackupAt, now), attempt = hoursSince(lastBackupAttemptAt, now);
   const startBackup = !backupRunning && (age === null || age >= BACKUP_START_HOURS) && (attempt === null || attempt >= 2);
   if (age === null || age >= BACKUP_ALERT_HOURS) alerts.push({ key: "backup:stale", text: age === null ? "성공한 클라우드 백업이 없습니다" : `마지막 클라우드 백업 성공이 ${Math.floor(age)}시간 전입니다` });
+  if (backupUndeleted) alerts.push({ key: "backup:undeleted", text: "백업은 정상 저장됐지만 보관 기한이 지난 백업을 지우지 못했습니다(보관소의 삭제 권한과 잠금 규칙 확인)" });
   const merged = hoursSince(productionMergedAt, now);
   if (liveSha && productionSha && liveSha !== productionSha && !liveContainsProduction && merged !== null && merged >= RELEASE_DRIFT_HOURS) {
     alerts.push({ key: "release:not-live", text: `병합된 릴리스 ${productionSha.slice(0, 7)}가 ${Math.floor(merged)}시간째 운영에 없습니다(승인 대기 또는 실패)` });

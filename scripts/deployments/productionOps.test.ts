@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import { gateProblems, lastPreviewSha, mayPromote, migrationSafety, pendingMigrations, PREVIOUS_LIVE_ARG, previewProblems, releaseMigrations, resolvePreviousTarget, watchPlan } from "./releasePolicy.mjs";
+import { BACKUP_STEP, gateProblems, lastPreviewSha, lastStoredBackup, mayPromote, migrationSafety, pendingMigrations, PREVIOUS_LIVE_ARG, previewProblems, releaseMigrations, resolvePreviousTarget, watchPlan } from "./releasePolicy.mjs";
 import { checkRollbackTarget } from "./rollbackPolicy.mjs";
 import { alertBody, issueAction } from "./production-watch.mjs";
 import { check, pageResult, versionResult } from "./production-smoke.mjs";
@@ -218,6 +218,16 @@ describe("watch", () => {
     expect(p.alerts.map((a) => a.key)).toEqual(["health:/", "backup:stale", "release:not-live"]);
     expect(watchPlan({ ...base, productionSha: S("b"), productionMergedAt: ago(7), liveContainsProduction: true }).alerts).toEqual([]);
   });
+  it("a stored backup counts even when old ones could not be deleted: no repeated backups, its own alert", async () => {
+    const run = (id: number, conclusion: string, h: number) => ({ id, conclusion, run_started_at: ago(h) });
+    const jobs = (stored: number[]) => async (id: number) => [{ steps: [{ name: BACKUP_STEP, conclusion: stored.includes(id) ? "success" : "failure" }] }];
+    const r = await lastStoredBackup([run(3, "failure", 3), run(2, "failure", 24), run(1, "success", 48)], jobs([3, 2]));
+    expect(r).toEqual({ at: ago(3), undeleted: true });
+    expect(watchPlan({ ...base, lastBackupAt: r.at, lastBackupAttemptAt: ago(3), backupUndeleted: r.undeleted })).toMatchObject({ startBackup: false, alerts: [{ key: "backup:undeleted" }] });
+    // a run that failed before storing does not count, nor does a skipped one
+    expect(await lastStoredBackup([run(4, "skipped", 1), run(3, "failure", 3), run(1, "success", 48)], jobs([]))).toEqual({ at: ago(48), undeleted: false });
+    expect(await lastStoredBackup([], jobs([]))).toEqual({ at: null, undeleted: false });
+  });
   it("one issue: opened once, commented on only when something changed, closed when well", () => {
     const alerts = [{ key: "b", text: "t" }, { key: "a", text: "t" }];
     expect(issueAction(null, alerts)).toBe("open");
@@ -284,6 +294,12 @@ describe("workflow wiring", () => {
       expect(writes).toEqual(f === "production-watch.yml" ? ["actions", "issues"] : []);
     }
     expect(secretsOf(load("production-backup-selftest.yml").y.jobs.selftest)).toEqual(new Set());
+  });
+  it("the daily backup judges undeleted old backups after the step the watch reads", () => {
+    const steps = load("production-backup.yml").y.jobs.backup.steps as { name?: string; env?: Record<string, string> }[];
+    const at = steps.findIndex((s) => s.name === BACKUP_STEP);
+    expect(at).toBeGreaterThan(-1);
+    expect(steps.slice(at + 1).map((s) => s.env?.OVERDUE)).toEqual(["${{ steps.backup.outputs.overdue }}"]);
   });
   it("the shared backup action hands each credential to one step only", () => {
     const a = yaml.load(readFileSync(".github/actions/production-backup/action.yml", "utf8")) as { runs: { steps: { name: string; run?: string; env?: Record<string, string> }[] } };

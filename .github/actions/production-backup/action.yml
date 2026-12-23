@@ -36,6 +36,9 @@ outputs:
   tag:
     description: Name of the stored backup
     value: ${{ steps.store.outputs.tag }}
+  overdue:
+    description: Number of backups past the promised age whose deletion was refused
+    value: ${{ steps.store.outputs.overdue }}
 runs:
   using: composite
   steps:
