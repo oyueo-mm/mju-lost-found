@@ -2,7 +2,7 @@
   "schema": "mju-find-task-v1",
   "id": "S5-FEATURES",
   "goal": "단계 5 승인 항목(2026-12-17 소유자 지침 11장)을 구현한다: N-2 분실물 상세 질문, N-3 건물 기준 장소·건물 통계, N-1 소유 확인 질문, M-5 추천 피드백, R-5 양측 반환 확인, N-7 반환 만족도, U-5 감사 후기 모음(명시적 동의만), 처리방침 통합 개정, N-5 일부(학교 협의 불필요한 관리자 알림·점검표), N-6 무료 공유만. N-4는 출시 뒤. Production 배포 금지.",
-  "status": "blocked",
+  "status": "done",
   "priority": "P1",
   "risk": "high",
   "thread": "단계 5 기능 개발",
@@ -97,22 +97,16 @@
     "blocked_by": null
   },
   "deploy": {
-    "target": "preview",
+    "target": "production",
     "state": "deployed"
   },
-  "wait": {
-    "kind": "user_action",
-    "action": "출시 때 Production 마이그레이션 3건(M-3 포함, release-2026-12-23.md 2장)·배포 승인",
-    "detail": "배포·마이그레이션은 2026-12-23 00:00 KST 이후. 처리방침 시행일은 #152에서 2026-12-23으로 정정"
-  },
-  "checkpoint": "단계 5 구현 PR(#123·#125·#126·#127·#128)과 후속 #129·#138 모두 병합. Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884). N-6 코드 변경 없음, N-4 출시 뒤. approvals의 pending 값은 이번 정리에서 바꾸지 않았다(#126·#127은 병합됨)",
-  "remaining": [
-    "Production 마이그레이션·배포(소유자 승인)",
-    "N-4 출시 뒤 실제 수치를 보고 결정",
-    "만족도 집계에 담당자·일반 회원 구분은 없음(후속 후보)"
-  ],
+  "wait": null,
+  "checkpoint": "2026-12-23 Production 출시: 릴리스 PR #162 소유자 병합, production 68f9c61, 배포 후 점검 정상(총괄 확인). 상세 반영 기록은 PR #166(미병합). 출시 때 마이그레이션 3건·배포 완료. approvals의 pending 값은 이 정리에서 바꾸지 않았다",
+  "remaining": [],
   "next_steps": [
-    "N-6 카카오 링크 공유는 소유자가 Kakao Developers 앱 등록·JavaScript 키 발급(자격 증명) 뒤에만"
+    "N-4는 출시 뒤 실제 수치를 보고 결정",
+    "후속 후보: 만족도 집계의 담당자·일반 회원 구분",
+    "N-6 카카오 링크 공유는 소유자가 Kakao Developers 앱 등록·JavaScript 키 발급 뒤에만"
   ],
   "decisions": [
     {
@@ -169,5 +163,5 @@
     "manual_interventions": 0,
     "usage": "미측정"
   },
-  "updated_at": "2026-12-21T23:19:03Z"
+  "updated_at": "2026-12-23T13:33:37Z"
 }

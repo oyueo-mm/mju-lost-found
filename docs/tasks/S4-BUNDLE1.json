@@ -7,7 +7,22 @@
   "risk": "high",
   "thread": "단계 4 1차 개선 묶음 구현",
   "branch": "claude/project-thread-uz3u8v-*",
-  "prs": [61, 64, 67, 68, 69, 70, 71, 72, 75, 76, 77, 78, 79, 80],
+  "prs": [
+    61,
+    64,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80
+  ],
   "head": null,
   "scope": {
     "files": [
@@ -33,7 +48,9 @@
       "docs/operations/admin-dashboard.md"
     ]
   },
-  "depends_on": ["S4-ADMIN-DASH"],
+  "depends_on": [
+    "S4-ADMIN-DASH"
+  ],
   "model_assignment": {
     "tier": "opus-high",
     "model": "claude-opus-5-5",
@@ -43,8 +60,14 @@
     "escalations": []
   },
   "tests": [
-    { "name": "bash scripts/ci/verify.sh --skip-install (PR·갱신 head마다, build 포함)", "result": "pass" },
-    { "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,return-route,guide,share-metadata,photo-mask,quick-register,deferred-auth-draft", "result": "pass" }
+    {
+      "name": "bash scripts/ci/verify.sh --skip-install (PR·갱신 head마다, build 포함)",
+      "result": "pass"
+    },
+    {
+      "name": "node scripts/e2e/release-check.mjs --only zero-result,status-check,return-route,guide,share-metadata,photo-mask,quick-register,deferred-auth-draft",
+      "result": "pass"
+    }
   ],
   "verification": {
     "scope": "PR별 대상 SHA 독립 검증(MJU-FIND-VERIFY 댓글)과 vercel 병합 head 승계 검증: #61·#64·#67·#68·#69·#70·#71·#72·#76·#77 pass. #75는 모자이크 복원 가능(fail) → 불투명 검정 채우기로 수정 후 pass, 병합 head bd73758 승계 pass. #78 심층 pass, 병합 head cf8a683 승계 pass. #80(merge-guard 정체 재판정) 2b272b7 pass",
@@ -57,11 +80,15 @@
     "blocked_by": null
   },
   "deploy": {
-    "target": "preview",
+    "target": "production",
     "state": "deployed"
   },
-  "wait": { "kind": "user_action", "detail": "Preview 실사용 검증(인증 계정·실기기)", "action": "Preview 실사용 검증 18항목(관리자 지표 5, 학생 화면 7, 담당자 화면 4, 검색 엔진 2) — 목록은 소유자에게 전달함" },
-  "checkpoint": "측정 → 전환 → 공급·노출 모두 vercel 병합(2026-12-16). Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884)에 포함. Production 미반영. 남은 것은 Preview 실사용 확인과 출시 뒤 기록",
+  "wait": {
+    "kind": "user_action",
+    "detail": "Preview 실사용 검증(인증 계정·실기기)",
+    "action": "Preview 실사용 검증 18항목(관리자 지표 5, 학생 화면 7, 담당자 화면 4, 검색 엔진 2) — 목록은 소유자에게 전달함"
+  },
+  "checkpoint": "2026-12-23 Production 출시: 릴리스 PR #162 소유자 병합, production 68f9c61, 배포 후 점검 정상(총괄 확인). 상세 반영 기록은 PR #166(미병합). Preview 실사용 검증 18항목은 완료 근거를 찾지 못해 열어 둔다(2026-12-23). C-1 7일 기록은 2026-12-24부터",
   "remaining": [
     "Preview에서 측정 지표(검색 성공 KPI, 반환 코호트, 반환 경로, 상태 확인 알림, 0건 화면 행동) 확인: 인증된 Claude in Chrome",
     "C-1 기록: 단계 3 Production 출시 다음 날부터 7일(소유자 대시보드, docs/operations/cpu-baseline.md)",
@@ -69,8 +96,8 @@
     "O-1 이미지 기반 카테고리 추천: 소유자 결정으로 보류. 실제 담당자 이용 데이터와 의견을 확보한 뒤 검토"
   ],
   "next_steps": [
-    "Preview 실사용 검증(소유자)",
-    "Production 출시 뒤 C-1 7일 기록",
+    "실사용 검증(소유자, Production 반영됨)",
+    "C-1 7일 기록(2026-12-24~30)",
     "단계 4 다음 묶음은 소유자 선택(SERVICE_IMPROVEMENT_CANDIDATES.md 8장)"
   ],
   "decisions": [
@@ -115,6 +142,9 @@
       "why": "같은 줄 충돌 반복(소유자 지시, 2026-12-15). high는 소유자 병합 규칙이라 대기열이 막히지 않게"
     }
   ],
-  "metrics": { "owner_questions": 1, "manual_interventions": 0 },
-  "updated_at": "2026-12-21T23:19:03Z"
+  "metrics": {
+    "owner_questions": 1,
+    "manual_interventions": 0
+  },
+  "updated_at": "2026-12-23T13:33:37Z"
 }
