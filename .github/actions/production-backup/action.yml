@@ -27,7 +27,7 @@ inputs:
     description: AGE_RECIPIENTS (public keys)
     required: true
   store:
-    description: "BACKUP_STORE, where the encrypted files are kept (r2:<account id>/<bucket> or github:<owner>/<name>)"
+    description: "BACKUP_STORE, where the encrypted files are kept (r2:<account id>.us/<bucket> or github:<owner>/<name>)"
     required: true
   store-token:
     description: Credential for that bucket or repository only (store.mjs)
