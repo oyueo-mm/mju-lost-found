@@ -1,6 +1,7 @@
 // Where the encrypted cloud backups are kept (the owner's choice, PRODUCTION-OPS.md 3장): BACKUP_STORE is
-//   r2:<account id>/<bucket>   Cloudflare R2, one folder per backup; BACKUP_STORE_TOKEN = <access key id>:<secret>
-//                              of a token for that one bucket (Object Read & Write)
+//   r2:<account id>.us/<bucket>  Cloudflare R2 bucket in the US jurisdiction, one folder per backup;
+//                              BACKUP_STORE_TOKEN = <access key id>:<secret> of a token for that one bucket
+//                              (Object Read & Write)
 //   github:<owner>/<name>      Releases of a PRIVATE repository, one release per backup; BACKUP_STORE_TOKEN = a
 //                              fine-grained token for that one repository (Contents: read and write)
 // each holding backup.tar.age and manifest.json. A folder store (BACKUP_STORE_DIR) is for the self-test only.
@@ -197,8 +198,9 @@ export function openStore(env) {
   }
   const where = env.BACKUP_STORE ?? "", token = env.BACKUP_STORE_TOKEN ?? "";
   if (where.startsWith("github:")) return releaseStore({ repo: where.slice("github:".length), token });
-  const r2 = /^r2:([0-9a-f]{32})\/([a-z0-9][a-z0-9-]{1,61}[a-z0-9])$/.exec(where);
-  if (!r2) throw new Error("BACKUP_STORE must be r2:<account id>/<bucket> or github:<owner>/<name>");
+  // `.us` is required: the privacy policy names the United States, and only a bucket of that jurisdiction guarantees it
+  const r2 = /^r2:([0-9a-f]{32}\.us)\/([a-z0-9][a-z0-9-]{1,61}[a-z0-9])$/.exec(where);
+  if (!r2) throw new Error("BACKUP_STORE must be r2:<account id>.us/<bucket> (a bucket in the US jurisdiction) or github:<owner>/<name>");
   const key = /^([^\s:]+):([^\s:]+)$/.exec(token);
   if (!key) throw new Error("the backup store token must be <access key id>:<secret access key>");
   return bucketStore({ s3: r2Client({ account: r2[1], bucket: r2[2], accessKeyId: key[1], secretAccessKey: key[2] }) });

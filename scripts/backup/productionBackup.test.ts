@@ -192,9 +192,10 @@ describe("release store", () => {
   it("a folder store exists only in the self-test", () => {
     expect(() => openStore({ BACKUP_STORE_DIR: "/tmp/x" })).toThrow();
     expect(() => openStore({ BACKUP_STORE: "github:o/store" })).toThrow(/token/);
-    const bucket = `r2:${"0a".repeat(16)}/mju-find-backup`;
+    const bucket = `r2:${"0a".repeat(16)}.us/mju-find-backup`;
     expect(() => openStore({ BACKUP_STORE: bucket, BACKUP_STORE_TOKEN: "only-one-part" })).toThrow(/access key id/);
     expect(openStore({ BACKUP_STORE: bucket, BACKUP_STORE_TOKEN: "id:part" })).toHaveProperty("dropDrafts");
-    for (const bad of ["", "o/store", "r2:x/y", "https://example.com", `r2:${"0a".repeat(16)}/a/b`]) expect(() => openStore({ BACKUP_STORE: bad, BACKUP_STORE_TOKEN: "id:part" })).toThrow(/BACKUP_STORE must/);
+    // a bucket outside the US jurisdiction is refused: the privacy policy names the country
+    for (const bad of ["", "o/store", "r2:x/y", "https://example.com", `r2:${"0a".repeat(16)}/mju-find-backup`, `r2:${"0a".repeat(16)}.us/a/b`]) expect(() => openStore({ BACKUP_STORE: bad, BACKUP_STORE_TOKEN: "id:part" })).toThrow(/BACKUP_STORE must/);
   });
 });

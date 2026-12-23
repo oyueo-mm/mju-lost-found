@@ -49,8 +49,10 @@
 
 | 안 | 비용 | 장점 | 한계 |
 | --- | --- | --- | --- |
-| **A. Cloudflare R2(권장)** `r2:<계정 ID>/<버킷>` | 매달 10GB까지 무료(백업 1개 약 25MB × 최대 20개 안팎). 결제 수단 등록이 필요할 수 있음 | GitHub과 다른 회사라 한쪽 계정을 잃어도 남음. 처리 위탁 계약(DPA)이 셀프서비스 약관에 포함됨. 버킷 잠금으로 며칠간 삭제를 막을 수 있음 | 새 계정·결제 수단, 무료 범위 초과 시 과금 |
+| **A. Cloudflare R2(선택, 2026-12-23)** `r2:<계정 ID>.us/<버킷>` | 매달 10GB까지 무료(백업 1개 약 25MB × 최대 20개 안팎). 결제 수단 등록이 필요할 수 있음 | GitHub과 다른 회사라 한쪽 계정을 잃어도 남음. 처리 위탁 계약(DPA)이 셀프서비스 약관에 포함됨. 버킷 잠금으로 며칠간 삭제를 막을 수 있음 | 새 계정·결제 수단, 무료 범위 초과 시 과금 |
 | B. 비공개 저장소 Releases `github:oyueo-mm/mju-find-backup` | 무료, 결제 수단 없음 | 새 계약 없음 | GitHub 계정을 잃으면 함께 잃음, 삭제 잠금 없음. **무료 개인 계정에 GitHub의 DPA가 적용되는지 확인되지 않아** 개인정보 처리 위탁의 근거가 약함 |
+
+소유자는 2026-12-23에 A와 "재동의 없이 고지"를 골랐다. 버킷은 **US 관할(jurisdiction)**로 만든다: 위치 힌트(아시아·태평양)는 저장 국가를 보장하지 않아 처리방침에 국가를 적을 수 없고, US 관할만 저장 국가를 보장한다([Cloudflare 변경 기록](https://developers.cloudflare.com/changelog/post/2026-08-17-r2-us-jurisdiction/), 만든 뒤에는 바꿀 수 없음). US 관할 버킷의 무료 범위 적용 여부는 확인하지 못했다(유료여도 저장량이 1GB 미만이라 월 1센트 미만으로 추정).
 
 2026-12-22에 권장안을 B에서 A로 바꿨다. 암호화돼 있어도 회원 정보의 사본이므로 위탁 계약의 근거가 분명한 쪽을 택한다. 노트북 백업은 켤 수 있을 때 두 번째 사본으로 유지한다.
 
@@ -82,7 +84,7 @@ target을 비우면 **현재 배포 직전에 실제로 운영되던 배포**로
 1. 이 구현 PR과 처리방침 개정 PR의 병합을 승인하고, 둘을 포함한 릴리스를 PC 절차로 한 번 배포한다(DB 변경 없음). `production` 브랜치에 이 파일들이 있어야 다음이 동작한다.
 2. [Environments](https://github.com/oyueo-mm/mju-lost-found/settings/environments)에서 환경 3개를 만든다(`production`은 이미 있으면 수정). 공통: Deployment branches = Selected branches, `production` 하나. `production-db`와 `production`은 Required reviewers = 본인, "Allow administrators to bypass" 해제, "Prevent self-review" 해제.
 3. 값 준비:
-   - 보관소 A: [Cloudflare R2](https://dash.cloudflare.com/?to=/:account/r2)에서 버킷 하나(공개 접근 끔, 위치 힌트 아시아·태평양), 잠금 규칙 7일(보관 규칙보다 짧아야 정리가 된다), 그 버킷만의 Object Read & Write API 토큰.
+   - 보관소 A: [Cloudflare R2](https://dash.cloudflare.com/?to=/:account/r2)에서 버킷 하나(공개 접근 끔, **관할 United States (US)**), 잠금 규칙 7일(보관 규칙보다 짧아야 정리가 된다), 그 버킷만의 Object Read & Write API 토큰.
    - 보관소 B를 고른 경우: [세분화 토큰](https://github.com/settings/personal-access-tokens/new), 저장소 `mju-find-backup`만, Contents 읽기·쓰기만, 만료 1년.
    - [Vercel 토큰](https://vercel.com/account/settings/tokens): Production 프로젝트 한정, 만료 지정.
    - Supabase [Production 프로젝트](https://supabase.com/dashboard/project/tmifqtyxojtuoejxjrng): Storage S3 액세스 키, 세션 풀러(5432) 주소. **DB 비밀번호를 재설정하지 않는다**(운영 앱이 끊긴다). 기존 값을 쓴다.
