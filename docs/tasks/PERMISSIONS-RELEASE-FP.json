@@ -34,7 +34,7 @@
   },
   "tests": [
     { "name": "vitest scripts/cloud scripts/ci 기존 시험 1317건(통과 1303, 건너뜀 14)", "result": "pass" },
-    { "name": "신규 회귀 시험 134건(releaseFalsePositives.test.ts 133: 재구성 55·실제 5·보호 유지·ask 규칙; boundary.test.ts PROD_STATUS 예약 1)", "result": "pass" },
+    { "name": "신규 회귀 시험 166건(releaseFalsePositives.test.ts 165: 재구성 55·실제 5·사고 원문 재현·npm 옵션 변형·fail-closed·ask 규칙; boundary.test.ts PROD_STATUS 예약 1)", "result": "pass" },
     { "name": "tsc --noEmit, eslint(변경 파일)", "result": "pass" }
   ],
   "verification": { "scope": "가드 판정 변경 전체(PowerShell 읽기 전용 조회 계층, 위험 신호 분리, DB 클라이언트 버전, 홈 폴더 펼침, prod-status 무결성 확인)", "status": "pending" },
@@ -47,7 +47,7 @@
   "wait": { "kind": "external_reply", "detail": "심층 독립 검증과 노트북의 사고 원인 확인(감사 기록 판정·저장된 허용 규칙)" },
   "checkpoint": "구현·시험·문서 완료, Draft PR 준비",
   "remaining": [
-    "노트북에서 확인 없이 실행된 마이그레이션의 원인 확정(감사 기록의 판정, 저장된 허용 규칙 위치·훅 시간 초과 여부)",
+    "실제 CLI에서 PowerShell ask 규칙이 묶음 명령에 걸리는지 PC에서 확인(설치 뒤 harness --profile windows)",
     "심층 독립 검증(verify-deep)·보안 검토",
     "#153 → #159 → 이 PR 순서로 병합(뒤에 병합되는 쪽이 build-env-setup.mjs로 env-setup.sh 재생성)"
   ],
@@ -59,9 +59,10 @@
     { "what": "status는 실행기 직접 호출을 확인 대신 거부+mju-run prod-status 안내, prod-status는 PROD_STATUS의 스크립트·인자 하나만 원격 production/vercel과 같은 파일일 때 실행", "why": "운영 자격 증명 접근 보호 유지(코드가 검토된 커밋과 같을 때만), 확인 창 없이 읽기 전용 조회" },
     { "what": "Get-Content 와일드카드는 자동 허용하지 않음(Select-String·Get-ChildItem 와일드카드는 허용)", "why": "기존 시험의 보호 기대값 유지, 출시 사례에 필요 없음" },
     { "what": "관리 설정·.claude/settings.json의 Bash ask 규칙은 바꾸지 않음", "why": "경계 파일이라 소유자 결정, PERMISSIONS 13장 한계에 기록" },
+    { "what": "사고 원인 확정·수정: npm 옵션(--silent 등)이 스크립트 이름 앞에 오면 운영 실행기 판정을 빠져나가 none → auto 분류기 통과. 패키지 관리자 인자 어디든 운영 스크립트로 판정, none·오류에 운영 흔적이 있으면 ask(fail-closed), 옵션 위치 무관 Bash·PowerShell ask 규칙", "why": "노트북 감사 기록 원문(판정 none, 설치 가드 1f6f58a72b31)과 재현 일치. 운영 DB 변경은 매번 승인(소유자 요구)" },
     { "what": "PowerShell용 Production DB·배포·롤백 ask 규칙을 .claude/settings.json과 관리 설정에 추가(앞 * 패턴), Bash 롤백 규칙 추가", "why": "12-23 첫 Allow 뒤 마이그레이션이 확인 없이 실행된 사고: PC에 PowerShell ask 규칙이 없어 저장된 허용 규칙·훅 시간 초과가 실행을 허락할 수 있음. ask 규칙은 허용 규칙·훅 allow보다 앞선다. 대가: Production 대상 dry-run과 같은 문자열 검색은 확인 창" },
     { "what": "release-probes.mjs는 자동 실행 목록에 넣지 않음", "why": "POST 요청과 .vercel 파일 쓰기가 있어 읽기 전용이 아님" }
   ],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },
-  "updated_at": "2026-12-23T02:41:00Z"
+  "updated_at": "2026-12-23T02:48:00Z"
 }

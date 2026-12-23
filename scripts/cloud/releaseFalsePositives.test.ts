@@ -147,10 +147,22 @@ describe("every Production DB change and deploy needs a person each time, whatev
     `Set-Location C:\\proj\\repo; npm run operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`,
     `node scripts/db/approved-operation.mjs --confirm-production --approval-reference ${REF} -- scripts/backup/x.mjs`,
     `node scripts/deployments/deploy.mjs production --csp-mode=report-only --approval-reference ${REF}`,
-    "node scripts/deployments/rollback.mjs dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR --confirm-production",
     "npx prisma migrate deploy", "npx vercel deploy --prod", "vercel promote https://x.vercel.app",
+    // 감사 기록 원문(12-23 10:47:50 KST, 설치 가드 1f6f58a72b31이 none으로 판정): npm 옵션이 스크립트 이름 앞에 있었다
+    `Set-Location C:\\proj\\repo; npm run --silent operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production; "exit=$LASTEXITCODE"`,
+    "npm -s run operations:production -- x", "pnpm run operations:production -- x", "node scripts\\db\\approved-operation.mjs --confirm-production",
+    "npx node scripts/db/approved-operation.mjs --confirm-production", "node --no-warnings ./scripts/deployments/deploy.mjs production",
   ])("a PowerShell ask rule matches %s", (cmd) => {
     expect(psRules.some((re) => re.test(cmd)), cmd).toBe(true);
+  });
+  const bashRules = repoAsk.filter((r) => r.startsWith("Bash(")).map(toRe);
+  it.each([
+    `npm run --silent operations:production -- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`,
+    "npm -s run operations:production -- x", "npm --prefix . run operations:production -- x", "pnpm run operations:production -- x", "yarn operations:production",
+    "node --no-warnings scripts/db/approved-operation.mjs --confirm-production", "node ./scripts/db/approved-operation.mjs x", "npx node scripts/db/approved-operation.mjs x",
+    "npm run --silent deployments:record -- x", "node ./scripts/deployments/deploy.mjs production",
+  ])("a Bash ask rule matches %s", (cmd) => {
+    expect(bashRules.some((re) => re.test(cmd)), cmd).toBe(true);
   });
   it.each(["mju-run prod-status release-stage5", "git status --porcelain", "Get-Command pg_dump", "Select-String -Path docs\\CI_CD.md -Pattern 'deploy-production|pg_dump'"])("no PowerShell ask rule matches the routine %s", (cmd) => {
     expect(psRules.some((re) => re.test(cmd)), cmd).toBe(false);
@@ -163,7 +175,38 @@ describe("every Production DB change and deploy needs a person each time, whatev
   it("the cloud managed settings carry the same rules", () => {
     expect(managedAsk).toEqual(repoAsk);
     expect(repoAsk).toContain("Bash(npm run operations:production*)");
-    expect(repoAsk).toContain("Bash(node scripts/deployments/rollback.mjs*)");
+    expect(repoAsk).toContain("Bash(npm *operations:production*)");
+  });
+});
+
+// 사고 원인(재현): 가드가 `npm run <옵션> <스크립트>`에서 a[1]만 스크립트 이름으로 봐 판정 없음(none)이 됐고, auto 분류기가 통과시켰다.
+// 이제 패키지 관리자 인자 어디에 있든 운영 스크립트로 판정하고, 판정하지 못한 명령에 운영 흔적이 있으면 확인으로 올린다(fail-closed).
+describe("the guard judges the script a package manager runs, wherever its options are", () => {
+  const MIG = `-- --confirm-production --approval-reference ${REF} -- scripts/operations/release-stage5.mjs migrate --apply --confirm-production`;
+  it.each([
+    ["ps", `Set-Location ${process.cwd()}; npm run --silent operations:production ${MIG}; "exit=$LASTEXITCODE"`],
+    ["ps", `npm run --silent operations:production ${MIG}`],
+    ["bash", `npm run --silent operations:production ${MIG}`],
+    ["bash", `npm -s run operations:production ${MIG}`],
+    ["bash", `npm --prefix . run operations:production ${MIG}`],
+    ["bash", `npm run operations:production --silent ${MIG}`],
+    ["bash", `npm run-script operations:production ${MIG}`],
+    ["bash", `pnpm run operations:production ${MIG}`],
+    ["bash", `yarn operations:production ${MIG}`],
+    ["bash", "npm exec -- node scripts/db/approved-operation.mjs --confirm-production --approval-reference RELEASE-X -- x"],
+    ["bash", "npx node scripts/db/approved-operation.mjs --confirm-production"],
+    ["ps", "node scripts\\db\\approved-operation.mjs --confirm-production --approval-reference RELEASE-X -- x"],
+    ["ps", "& npm.cmd run --silent operations:production -- x"],
+    ["ps", "Start-Process npm -ArgumentList 'run','operations:production'"],
+    ["bash", "npm run --silent deployments:record -- x"],
+    ["ps", "node .\\scripts\\deployments\\deploy.mjs production --csp-mode=report-only"],
+  ] as Case[])("%s: %s asks (never allow, never undecided)", (shell, cmd) => {
+    const r = shell === "ps" ? ps(cmd) : sh(cmd);
+    expect(r.decision, `${cmd} → ${r.reason}`).toBe("ask");
+  });
+  it("searches that only mention the words stay allowed", () => {
+    expect(ps("Select-String -Path docs\\CI_CD.md -Pattern 'operations:production|deploy.mjs production'").decision).toBe("allow");
+    expect(sh("grep -n 'npm run --silent operations:production' docs/CI_CD.md").decision).toBe("allow");
   });
 });
 

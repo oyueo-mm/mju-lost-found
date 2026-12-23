@@ -453,8 +453,15 @@ export function classifyPrisma(args) {
 }
 
 // node <스크립트> 와 npm run <스크립트>
+// 판정 대상 운영 스크립트(경로 표기와 무관하게: 역슬래시, ./, 절대 경로 접미사). 아니면 null.
+const KNOWN_SCRIPTS = ["scripts/deployments/deploy.mjs", "scripts/deployments/rollback.mjs", "scripts/db/approved-operation.mjs", "scripts/deployments/record.mjs"];
+export const PKG_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx"]);
+export function knownScript(p) {
+  const s = posix.normalize(String(p).replace(/\\/g, "/")).replace(/^\.\//, "");
+  return KNOWN_SCRIPTS.find((k) => s === k || s.endsWith(`/${k}`)) ?? null;
+}
 export function classifyScript(script, args) {
-  const s = script.replace(/^\.\//, "");
+  const s = knownScript(script) ?? script.replace(/^\.\//, "");
   const has = (f) => args.includes(f);
   // production 인자 위치·--prod·--target production 어느 형태든 Production으로 본다(위임 체계 독립 검증 B2)
   // --dry-run: 계획만 출력하고 Vercel·DB를 부르기 전에 끝난다(deploy.mjs 89행, 2026-12-23 출시 오탐). 알 수 없는 옵션이 있으면 스크립트가 거부한다.
@@ -838,7 +845,17 @@ function classifyCommand(rawWords, ctx = {}) {
     if (i >= 0) return classifyScript(a[i], a.slice(i + 1));
     return NONE;
   }
-  if (base === "npm" && (a[0] === "run" || a[0] === "run-script") && NPM_SCRIPTS[a[1]]) return classifyScript(NPM_SCRIPTS[a[1]], a.slice(2));
+  // 패키지 관리자(npm·pnpm·yarn·bun, 옵션 위치 무관): 인자 어디든 MJU 운영 스크립트 이름이 있으면 그 스크립트로 판정한다.
+  // 2026-12-23 사고: `npm run --silent operations:production … migrate --apply`가 a[1]만 보던 판정을 빠져나가 판정 없음이 됐다.
+  // npx·npm exec·pnpm exec·dlx 뒤의 node <스크립트>도 같은 판정으로 간다(아래 실행 스크립트 찾기).
+  if (PKG_MANAGERS.has(base.replace(/\.(cmd|exe|ps1)$/i, ""))) {
+    const k = a.findIndex((x) => Object.hasOwn(NPM_SCRIPTS, x));
+    if (k >= 0) return classifyScript(NPM_SCRIPTS[a[k]], a.slice(k + 1));
+    const n = a.findIndex((x) => /^(node|bun)(\.exe)?$/i.test(x));
+    if (n >= 0) { const r = classifyCommand(a.slice(n), ctx); if (r.decision) return r; }
+    const j = a.findIndex((x) => knownScript(x));
+    if (j >= 0) return classifyScript(knownScript(a[j]), a.slice(j + 1));
+  }
   if ((base === "bash" || base === "sh" || base === "zsh") && a[0] === "-c" && a[1] !== undefined) return { ...decide(a[1], ctx), nested: true };
   if (base === "eval") return { ...decide(a.join(" "), ctx), nested: true };
   // 인라인 인터프리터 스크립트(python -c·heredoc·표준 입력, perl -e·-i)는 내용을 판정할 수 없어 분류기·확인 창으로 가고,
@@ -2338,8 +2355,18 @@ export function rewriteShell(command, ctx = {}) {
   return { command: cmd, notes };
 }
 
+// 판정 실패 안전망(fail-closed, 2026-12-23 사고): 판정을 내지 못한 명령(none)에 운영 DB·배포·롤백·배포 기록 실행 흔적이 있으면
+// 확인으로 올린다. 허용(검색어에 같은 글자가 든 Select-String·rg 등)과 거부·확인은 그대로 둔다.
+export const HIGH_RISK_RE = /operations:production|approved-operation\.mjs|deployments:record|deployments[\\/](rollback|record)\.mjs|deployments[\\/]deploy\.mjs\b[^\n;|&]*\bproduction\b|release-stage5\.mjs[^\n;|&]*\bmigrate\b|prisma[^\n;|&]*\b(migrate\s+(deploy|reset|resolve)|db\s+(push|execute))\b|\bvercel\b[^\n;|&]*(--prod\b|\bpromote\b|\brollback\b)/i;
+export function failClosed(r, command) {
+  if (r && r.decision) return r;
+  return HIGH_RISK_RE.test(String(command)) ? D("ask", "운영 DB·배포·롤백 명령으로 보이지만 형태를 판정하지 못했다(판정하지 못하면 확인)") : r;
+}
 // 위험 탐지 + 다시 쓰기 + 엄격 허용 목록. 반환 { decision, reason, rewritten? }
 export function decideFull(command, ctx = {}) {
+  return failClosed(decideFullInner(command, ctx), command);
+}
+function decideFullInner(command, ctx = {}) {
   const d = decide(command, ctx);
   if (d.decision === "deny" || d.decision === "ask" || d.decision === "allow") return d;
   let rw = null;
@@ -3060,6 +3087,9 @@ export function psDanger(src, ctx = {}) {
   return worstR.decision === "deny" || worstR.decision === "ask" ? D(worstR.decision, worstR.reason) : NONE;
 }
 export function decidePowerShell(command, ctx = {}) {
+  return failClosed(decidePowerShellInner(command, ctx), command);
+}
+function decidePowerShellInner(command, ctx = {}) {
   let bash = null;
   try { bash = psToBash(command); } catch { bash = null; }
   if (bash !== null) {
@@ -3536,7 +3566,9 @@ function judge(req) {
   const command = req.tool_input?.command;
   if (typeof command !== "string" || !command.trim()) return null;
   const ctx = { cwd: req.cwd };
-  const r = req.tool_name === "PowerShell" ? decidePowerShell(command, ctx) : decideFull(command, ctx);
+  let r;
+  // 판정 중 오류: 운영 DB·배포 실행 흔적이 있으면 확인(fail-closed), 아니면 종전처럼 판정 없음
+  try { r = req.tool_name === "PowerShell" ? decidePowerShell(command, ctx) : decideFull(command, ctx); } catch { r = failClosed(NONE, command); }
   if (!r.decision || r.decision === "filter") return null;
   const out = { hookEventName: "PreToolUse", permissionDecision: r.decision };
   if (r.decision === "ask") out.permissionDecisionReason = `MJU-GUARD ask: ${askCard(r.reason, command)}`;
