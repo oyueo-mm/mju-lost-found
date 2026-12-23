@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/client";
@@ -12,8 +13,8 @@ type PrivacyConsentButtonProps = {
   callbackUrl: string | null;
   // 이용약관 동의 Phase: whether each consent is still outstanding for
   // this user, computed server-side (page.tsx). A consent that's already
-  // on file is rendered as a done state, not a checkbox this user has to
-  // tick again -- see the two branches inside each label below.
+  // on file is not shown at all, never a checkbox this user has to tick
+  // again.
   needsPrivacy: boolean;
   needsTerms: boolean;
 };
@@ -41,9 +42,9 @@ export function PrivacyConsentButton({ callbackUrl, needsPrivacy, needsTerms }: 
   const router = useRouter();
   const privacyCheckboxId = useId();
   const termsCheckboxId = useId();
-  // Already-satisfied consents start "checked" (nothing left for this
-  // user to tick) -- see the disabled/checked branch below for how that's
-  // actually rendered.
+  // Already-satisfied consents count as "checked" (nothing left for this
+  // user to tick, and no row is rendered for them); a needed one always
+  // starts unchecked.
   const [privacyChecked, setPrivacyChecked] = useState(!needsPrivacy);
   const [termsChecked, setTermsChecked] = useState(!needsTerms);
   const [submitting, setSubmitting] = useState(false);
@@ -100,46 +101,36 @@ export function PrivacyConsentButton({ callbackUrl, needsPrivacy, needsTerms }: 
           />
           <span>[필수] 개인정보 수집·이용 동의</span>
         </label>
-      ) : (
-        // Already consented (e.g. an existing user revisiting this screen
-        // only for the terms consent below) -- shown as a done state,
-        // never a checkbox this user has to tick again.
-        <div className="flex items-start gap-2.5 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            checked
-            disabled
-            aria-hidden
-            className="mt-0.5 size-5 shrink-0 rounded border-border text-primary accent-primary opacity-60"
-          />
-          <span>[필수] 개인정보 수집·이용 동의 — 이미 동의하셨어요.</span>
-        </div>
-      )}
+      ) : null}
 
+      {/* A consent already on file is not shown again (no done-state row):
+          the member is asked only for what is still needed. */}
       {needsTerms ? (
-        <label htmlFor={termsCheckboxId} className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
-          <input
-            id={termsCheckboxId}
-            type="checkbox"
-            checked={termsChecked}
-            onChange={(e) => setTermsChecked(e.target.checked)}
-            disabled={submitting}
-            className="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-border text-primary accent-primary disabled:cursor-not-allowed disabled:opacity-60"
-          />
-          <span>[필수] 이용약관 동의</span>
-        </label>
-      ) : (
-        <div className="flex items-start gap-2.5 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            checked
-            disabled
-            aria-hidden
-            className="mt-0.5 size-5 shrink-0 rounded border-border text-primary accent-primary opacity-60"
-          />
-          <span>[필수] 이용약관 동의 — 이미 동의하셨어요.</span>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={termsCheckboxId} className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+            <input
+              id={termsCheckboxId}
+              type="checkbox"
+              checked={termsChecked}
+              onChange={(e) => setTermsChecked(e.target.checked)}
+              disabled={submitting}
+              className="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-border text-primary accent-primary disabled:cursor-not-allowed disabled:opacity-60"
+            />
+            <span>[필수] 이용약관 동의</span>
+          </label>
+          {/* The terms are only linked, never reproduced here. */}
+          <p className="pl-7.5 text-xs text-muted-foreground">
+            이용 조건·이용자 의무·이용 제한과 이의신청 절차를 담고 있어요.{" "}
+            <Link href="/policy/terms" target="_blank" className="font-medium text-primary hover:opacity-80">
+              이용약관
+            </Link>
+            {" · "}
+            <Link href="/policy/community" target="_blank" className="font-medium text-primary hover:opacity-80">
+              운영정책
+            </Link>
+          </p>
         </div>
-      )}
+      ) : null}
 
       {/* 이용약관 동의 Phase: "동의하고 계속하기" -- unambiguous about
           what clicking it does now that it covers two independent
