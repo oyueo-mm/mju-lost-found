@@ -39,9 +39,18 @@
     "escalations": []
   },
   "tests": [
-    { "name": "npx vitest run scripts/context (ops-brief 분류 순수 함수 + task-state)", "result": "pass" },
-    { "name": "node scripts/context/ops-brief.mjs 실제 GitHub 조회(작업 기록 정체 5건·소유자 병합 PR 3건·정책 설치본 뒤처짐 감지)", "result": "pass" },
-    { "name": "node scripts/context/task-state.mjs check", "result": "pass" }
+    {
+      "name": "npx vitest run scripts/context (ops-brief 분류 순수 함수 + task-state)",
+      "result": "pass"
+    },
+    {
+      "name": "node scripts/context/ops-brief.mjs 실제 GitHub 조회(작업 기록 정체 5건·소유자 병합 PR 3건·정책 설치본 뒤처짐 감지)",
+      "result": "pass"
+    },
+    {
+      "name": "node scripts/context/task-state.mjs check",
+      "result": "pass"
+    }
   ],
   "verification": {
     "scope": "#113 최종 HEAD 독립 검증 pass. #115(Preview 화면 확인 워크플로) 759f871 pass",
@@ -49,32 +58,53 @@
     "sha": "f7af2da427dffdaf1e1da39aafa1dbb80dc3eda2"
   },
   "approvals": [
-    { "item": "클라우드 환경 Setup script를 vercel 81eee58 로더로 교체(update_environment 승인 창)", "state": "pending" }
+    {
+      "item": "클라우드 환경 Setup script를 vercel 81eee58 로더로 교체(update_environment 승인 창)",
+      "state": "pending"
+    }
   ],
   "merge": {
     "state": "merged",
     "blocked_by": null
   },
-  "deploy": { "target": "none", "state": "not_applicable" },
+  "deploy": {
+    "target": "none",
+    "state": "not_applicable"
+  },
   "wait": {
     "kind": "user_action",
     "action": "클라우드 백업 활성화(비용·시크릿) 여부 결정",
     "detail": "활성화 전에는 PC가 꺼져 있으면 일일 Production 백업이 멈춘다(CLOUD-ONLY.md 6·8장)"
   },
-  "checkpoint": "#113·#115 병합(2026-12-17). 2026-12-21 세션 MJU-INIT policy=latest·sandbox=on으로 Setup script 갱신 확인. approvals의 pending 값은 이번 정리에서 바꾸지 않았다",
+  "checkpoint": "#113·#115 병합. 백업 결정은 아직 열려 있다(#156). AI 하트비트 예약 작업은 2026-12-23 소유자 지시로 중단하고 ops-watch(PR #161)로 대체. approvals의 pending 값은 바꾸지 않았다",
   "remaining": [
-    "클라우드 백업 활성화 여부 소유자 결정(CLOUD-ONLY.md 6·8장)",
-    "총괄 하트비트 예약 작업(CLOUD-ONLY.md 4-1) 생성 여부는 미확인"
+    "클라우드 백업 활성화 여부 소유자 결정(CLOUD-ONLY.md 6·8장, 처리 위치는 PR #156)"
   ],
   "next_steps": [
-    "총괄이 예약 작업 목록으로 하트비트 생성 여부 확인"
+    "백업 결정 뒤 PR #156 진행"
   ],
   "decisions": [
-    { "what": "Setup script는 고정 커밋·SHA256을 유지하고, 갱신은 에이전트의 update_environment 제안 + 소유자 승인 1회로 바꾼다", "why": "vercel 끝 자동 추종은 병합 경로 하나가 컨테이너 root 실행이 되는 승인 경계 변경이다. 붙여 넣기 수작업만 없앤다" },
-    { "what": "정체 감지는 새 시스템이 아니라 기존 판독기를 묶은 읽기 전용 도구(scripts/context/ops-brief.mjs)로 만들고, 실행 주기는 Claude 예약 작업으로 둔다", "why": "이 저장소의 GitHub schedule은 늦거나 빠진다(AUTO-MERGE 실측). 병합은 이미 Actions 실행기라 YachtLab식 병합 재무장 예약 쌍은 필요 없다" },
-    { "what": "Preview 하루 상한은 Actions 변수를 읽지 않고 배포 기록 수로 판단(MJU_PREVIEW_CAP으로 알려 줄 수 있음)", "why": "저장소 Actions 변수 읽기는 auto 분류기가 거부한다(실측). 실행 수가 아니라 GitHub preview deployments 수가 auto-preview 판정과 같은 기준" },
-    { "what": "끝난 작업 기록은 상태·wait·remaining만 정정하고 approvals는 건드리지 않는다", "why": "승인 기록 변경은 소유자 병합 사유(merge-guard). 사실 정정과 승인 판단을 분리" }
+    {
+      "what": "Setup script는 고정 커밋·SHA256을 유지하고, 갱신은 에이전트의 update_environment 제안 + 소유자 승인 1회로 바꾼다",
+      "why": "vercel 끝 자동 추종은 병합 경로 하나가 컨테이너 root 실행이 되는 승인 경계 변경이다. 붙여 넣기 수작업만 없앤다"
+    },
+    {
+      "what": "정체 감지는 새 시스템이 아니라 기존 판독기를 묶은 읽기 전용 도구(scripts/context/ops-brief.mjs)로 만들고, 실행 주기는 Claude 예약 작업으로 둔다",
+      "why": "이 저장소의 GitHub schedule은 늦거나 빠진다(AUTO-MERGE 실측). 병합은 이미 Actions 실행기라 YachtLab식 병합 재무장 예약 쌍은 필요 없다"
+    },
+    {
+      "what": "Preview 하루 상한은 Actions 변수를 읽지 않고 배포 기록 수로 판단(MJU_PREVIEW_CAP으로 알려 줄 수 있음)",
+      "why": "저장소 Actions 변수 읽기는 auto 분류기가 거부한다(실측). 실행 수가 아니라 GitHub preview deployments 수가 auto-preview 판정과 같은 기준"
+    },
+    {
+      "what": "끝난 작업 기록은 상태·wait·remaining만 정정하고 approvals는 건드리지 않는다",
+      "why": "승인 기록 변경은 소유자 병합 사유(merge-guard). 사실 정정과 승인 판단을 분리"
+    }
   ],
-  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
-  "updated_at": "2026-12-21T23:19:03Z"
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "미측정"
+  },
+  "updated_at": "2026-12-23T13:33:37Z"
 }
