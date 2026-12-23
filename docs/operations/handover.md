@@ -118,6 +118,7 @@
 | 단계 5 기능(S5-FEATURES) | 작업자 + 소유자 병합·승인 | 2026-12-19: 구현 PR 전부 병합. #123(N-2)·#125(N-3) 병합, #126(N-1, 추가형 마이그레이션 `20261217000000_stage5_ownership_feedback`: OwnershipCheck·RecommendationFeedback 표, PostReturn 확인·만족도 열, ThankNote 모음 동의 열, RLS·REVOKE) 소유자 승인 병합, #127(M-5·R-5·N-7·U-5 + 처리방침 1·2·3항 개정, 시행일 2026-12-17 잠정; N-7은 소유자 결정으로 별도 동의·반환 기록 연동 가명 집계, 추가형 마이그레이션 `20261217100000_stage5_rating_consent`) 76f2049 심층 검증 pass·소유자 승인 병합, #128 N-5 관리자 센터 학기 시기 점검표 병합. Production 마이그레이션 2개·배포는 출시 때 승인. 출시 때 처리방침 시행일 정정, 12-15판이 먼저 반영되면 그 보존본 추가(보존본 이메일 예외 경로 추가는 소유자 판단)([작업 기록](../tasks/S5-FEATURES.json)). **2026-12-23 N-1(주인 확인 질문) 제거**(소유자 지시, Production 반영 전): 화면·서버 경로·처리방침 설명을 빼고 습득물 작성 설명란 아래 안내 한 줄로 대체. 표·마이그레이션은 그대로(빈 표), 탈퇴 정리 코드 유지 |
 | 모델 독립 운용(MODEL-POLICY) | 작업자 + 소유자 병합 1회 | 2026-12-21: 지침은 역할만, 모델은 [model-registry.json](model-registry.json)에. 새 스레드의 모델은 `node scripts/context/model-policy.mjs show`. 새 모델은 실제 작업 3건 시험 적용 뒤 승격 판단([AI-RESOURCE-POLICY.md](AI-RESOURCE-POLICY.md) 8장). 위험도 검증·승인·권한 경계는 그대로 |
 | 12월 출시 준비(RELEASE-2026-12-23) | 소유자 승인(DB 마이그레이션·배포) | 2026-12-21: 출시 계획 [release-2026-12-23.md](release-2026-12-23.md). Production 대기 마이그레이션 3건(전부 추가형, 빈 DB 86개 적용 통과), 도구 `scripts/operations/release-stage5.mjs`(정책 시험만 실행, Production 미실행), 법적 문서 시행일 3·1·1건·`THANK_COLLECTION_SINCE`를 출시일로 정정 필요, 초안 #48은 옛 범위라 절단 때 대체 |
+| 운영 이상 감지 전환(OPS-WATCH) | 소유자 병합(워크플로 신설) + 변수 `MJU_OPS_WATCH=on` | 2026-12-23: AI 3시간 점검 중단(예약 작업 꺼짐), 규칙 기반 `ops-watch.yml`(휴면) PR. 출시 뒤 병합. 소유자 결정 4건은 [OPS-WATCH.md](OPS-WATCH.md) 6장 |
 | 지연 인증 Production 배포 | Production 배포 | 보류(별도 승인) |
 | 클라우드 백업 활성화 | 운영 변경 | 보류(별도 승인) |
 | Supabase Auth 가입 차단(A-2), MFA 점검, Enforce SSL, CSP Enforce, A-3 삭제 모드 | 보안 설정 | 보류(별도 승인) |
@@ -128,6 +129,7 @@
 - 비밀값의 원본은 Vercel Environment Variables(Sensitive)다. 로컬 사본은 개인 기기에만 두고, 클라우드 세션 환경변수에는 넣지 않는다([CLOUD_DEVELOPMENT.md](../CLOUD_DEVELOPMENT.md)).
 - [권한 지침](../ADMIN_PERMISSIONS.md)에 따라 필요한 기능만 부여한다. QR 생성은 `promotion.manage`, 운영 통계는 `stats.operations`로 구분된다.
 - 개인별 계정을 쓰고 공용 계정이나 실제 계정의 세션 쿠키를 공유하지 않는다.
+- 권한 가드(2026-12-23, 병합 전): 출시 중 오탐 정리와 검증된 읽기 전용 status(`mju-run prod-status release-stage5`)는 [PERMISSIONS.md](PERMISSIONS.md) 13장. 병합·설치는 출시 뒤 소유자.
 
 ## 8. QR와 현장 (기존 인계 항목)
 

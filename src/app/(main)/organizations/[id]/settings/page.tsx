@@ -54,13 +54,13 @@ export default async function OrganizationSettingsPage({ params }: { params: Pro
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold text-foreground">{organization.name} · 단체 설정</h1>
+        <h1 className="text-lg font-semibold text-foreground">{t("organization.settingsTitle", { name: organization.name })}</h1>
         {/* Phase 12-9 §8: 폐쇄(INACTIVE) 여부를 설정 페이지 자체에서도 항상
             보여준다 -- 폐쇄 버튼은 ACTIVE일 때만 보이므로, 폐쇄 후에는 이
             배지가 유일하게 현재 상태를 알려주는 표시가 된다. */}
         {organization.status === "inactive" && (
           <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-            폐쇄됨 (INACTIVE)
+            {t("organization.closed")}
           </span>
         )}
       </div>

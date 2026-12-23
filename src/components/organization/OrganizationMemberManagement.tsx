@@ -83,7 +83,7 @@ export function OrganizationMemberManagement({
             >
               <div className="flex flex-col">
                 <span className="text-sm font-medium text-foreground">
-                  {member.user.nickname ?? "닉네임 미설정"} {isSelf && <span className="text-muted-foreground">(나)</span>}
+                  {member.user.nickname ?? t("organization.profile.noNickname")} {isSelf && <span className="text-muted-foreground">{t("organization.me")}</span>}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {t(`organization.${member.role}`)} · {t("organization.joinedDate", { date: formatDate(member.joinedAt, locale) })}

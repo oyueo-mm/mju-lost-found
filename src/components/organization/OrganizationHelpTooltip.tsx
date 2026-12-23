@@ -21,14 +21,7 @@ export function OrganizationHelpTooltip() {
       <div className="absolute left-0 top-full z-10 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-border bg-card p-4 text-sm text-foreground shadow-lg">
         <p className="font-semibold">{t("organization.title")}</p>
         <p className="mt-2 whitespace-pre-line text-muted-foreground">
-          {`명지대학교 학생들이 활동하는 동아리,
-학생회, 학과, 위원회 등의 단체를 의미합니다.
-
-단체에 가입하면 단체의 이름으로
-분실물·습득물 게시글과 댓글을 작성할 수 있습니다.
-
-단체로 작성한 게시글과 댓글도 실제 작성자는
-본인 계정으로 기록됩니다.`}
+          {t("organization.tooltip")}
         </p>
       </div>
     </details>

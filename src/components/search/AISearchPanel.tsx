@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { validateImageFile } from "@/lib/images/client";
+import { imageErrorKey, validateImageFile } from "@/lib/images/client";
 import { reviveDates } from "@/lib/posts/reviveDates";
 import type { PostDTO } from "@/lib/posts/service";
 import type { PostListType } from "@/lib/posts/schema";
@@ -198,7 +198,7 @@ export function AISearchPanel({
 
     const validationError = validateImageFile(selected);
     if (validationError) {
-      setError(validationError.message);
+      setError(t(imageErrorKey(validationError)));
       event.target.value = "";
       setFile(null);
       return;

@@ -1,5 +1,6 @@
 "use server";
 
+import { actionError } from "@/lib/i18n/actionError";
 import { revalidatePath } from "next/cache";
 
 import { requireActiveUser } from "@/lib/auth/session";
@@ -22,13 +23,13 @@ export async function createOrganizationCreationRequestAction(input: {
   const user = await requireActiveUser();
 
   const parsed = organizationCreationRequestSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "입력값을 확인해주세요." };
+  if (!parsed.success) return actionError(parsed.error.issues[0]?.message ?? "입력값을 확인해주세요.");
 
   const result = await createOrganizationCreationRequest(user, parsed.data);
   if (result.kind === "duplicate_pending_request") {
-    return { error: "이미 검토 대기 중인 단체 생성 신청이 있습니다. 처리 결과를 기다려주세요." };
+    return actionError("이미 검토 대기 중인 단체 생성 신청이 있습니다. 처리 결과를 기다려주세요.");
   }
-  if (result.kind !== "ok") return { error: "단체 생성 신청을 접수하지 못했습니다." };
+  if (result.kind !== "ok") return actionError("단체 생성 신청을 접수하지 못했습니다.");
 
   revalidatePath("/organizations/create");
   return { ok: true };
@@ -44,10 +45,10 @@ export async function cancelOrganizationCreationRequestAction(requestId: number)
   const user = await requireActiveUser();
 
   const result = await cancelOrganizationCreationRequest(user.id, requestId);
-  if (result.kind === "not_found") return { error: "신청을 찾을 수 없습니다." };
-  if (result.kind === "forbidden") return { error: "본인의 신청만 취소할 수 있습니다." };
-  if (result.kind === "invalid_state") return { error: "이미 처리된 신청은 취소할 수 없습니다." };
-  if (result.kind !== "ok") return { error: "신청을 취소하지 못했습니다." };
+  if (result.kind === "not_found") return actionError("신청을 찾을 수 없습니다.");
+  if (result.kind === "forbidden") return actionError("본인의 신청만 취소할 수 있습니다.");
+  if (result.kind === "invalid_state") return actionError("이미 처리된 신청은 취소할 수 없습니다.");
+  if (result.kind !== "ok") return actionError("신청을 취소하지 못했습니다.");
 
   revalidatePath("/organizations/create");
   return { ok: true };

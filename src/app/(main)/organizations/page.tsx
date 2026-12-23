@@ -7,19 +7,16 @@ import {
   getMyPendingOrganizationCreationRequest,
   listActiveOrganizations,
 } from "@/lib/organization/service";
-import { ORGANIZATION_REQUEST_STATUS_LABELS } from "@/lib/organization/schema";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LinkButton } from "@/components/ui/Button";
 import { ShieldIcon, PlusIcon } from "@/components/icons";
 import { OrganizationHelpTooltip } from "@/components/organization/OrganizationHelpTooltip";
 import { getTranslator } from "@/lib/i18n/server";
 
-const ROLE_LABELS = { leader: "대표 관리자", admin: "관리자", member: "구성원" } as const;
-
 const TABS = [
-  { key: "my", label: "내 단체" },
-  { key: "find", label: "단체 찾기" },
-  { key: "requests", label: "신청 내역" },
+  { key: "my", labelKey: "organization.myOrganizations" },
+  { key: "find", labelKey: "organization.find" },
+  { key: "requests", labelKey: "organization.requestHistory" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -57,33 +54,31 @@ export default async function OrganizationsHubPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-1.5">
-            <h1 className="text-xl font-semibold text-foreground">단체</h1>
+            <h1 className="text-xl font-semibold text-foreground">{t("organization.title")}</h1>
             <OrganizationHelpTooltip />
           </div>
           {/* 계정 정책 Phase §3: "단체" 제목 바로 아래 짧은 설명 -- 기존
               탭/기능은 변경하지 않고 문구 한 줄만 추가한다. */}
-          <p className="text-sm text-muted-foreground">
-            명지대학교 학생들이 활동하는 동아리, 학생회, 학과, 위원회 등의 단체입니다.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("organization.hub.description")}</p>
         </div>
         <LinkButton href="/organizations/create" variant="secondary" size="sm">
           <PlusIcon className="size-4" />
-          단체 만들기
+          {t("organization.create")}
         </LinkButton>
       </div>
 
-      <nav aria-label="단체 허브 탭" className="flex gap-1.5 border-b border-border">
-        {TABS.map((t) => (
+      <nav aria-label={t("organization.hub.tabs")} className="flex gap-1.5 border-b border-border">
+        {TABS.map((item) => (
           <Link
-            key={t.key}
-            href={tabHref(t.key)}
+            key={item.key}
+            href={tabHref(item.key)}
             className={`border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
-              tab === t.key
+              tab === item.key
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            {t.label}
+            {t(item.labelKey)}
           </Link>
         ))}
       </nav>
@@ -98,16 +93,17 @@ export default async function OrganizationsHubPage({
 // Phase 12-4 §4/§24 그대로 -- ACTIVE 단체만, 이름순. 이번 phase에서 조회/
 // 표시 로직은 바꾸지 않고 허브의 한 탭으로 옮기기만 했다.
 async function FindTab({ loadErrorTitle }: { loadErrorTitle: string }) {
+  const t = await getTranslator();
   let organizations: Awaited<ReturnType<typeof listActiveOrganizations>>;
   try {
     organizations = await listActiveOrganizations();
   } catch (error) {
     console.error("Failed to load active organizations", error);
-    return <EmptyState title={loadErrorTitle} description="단체 목록을 불러오지 못했습니다. 잠시 후 다시 시도해주세요." />;
+    return <EmptyState title={loadErrorTitle} description={t("organization.hub.listError")} />;
   }
 
   if (!organizations?.length) {
-    return <EmptyState title="등록된 단체가 없습니다" description="아직 승인된 단체가 없습니다." />;
+    return <EmptyState title={t("organization.noOrganizations")} description={t("organization.hub.noneApproved")} />;
   }
 
   return (
@@ -149,18 +145,19 @@ async function MyTab({
   statusFilter: "active" | "inactive";
   loadErrorTitle: string;
 }) {
+  const t = await getTranslator();
   let memberships: Awaited<ReturnType<typeof getMyOrganizationMemberships>>;
   try {
     memberships = await getMyOrganizationMemberships(userId);
   } catch (error) {
     console.error("Failed to load organization memberships", error);
-    return <EmptyState title={loadErrorTitle} description="내 단체를 불러오지 못했습니다. 잠시 후 다시 시도해주세요." />;
+    return <EmptyState title={loadErrorTitle} description={t("organization.hub.mineError")} />;
   }
   const filtered = (memberships ?? []).filter((m) => m.organizationStatus === statusFilter);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-1.5" role="group" aria-label="단체 상태 필터">
+      <div className="flex gap-1.5" role="group" aria-label={t("organization.hub.statusFilter")}>
         <Link
           href="/organizations?tab=my"
           className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
@@ -169,7 +166,7 @@ async function MyTab({
               : "border-border text-muted-foreground hover:border-foreground/30"
           }`}
         >
-          활성 단체
+          {t("organization.hub.activeTab")}
         </Link>
         <Link
           href="/organizations?tab=my&status=inactive"
@@ -179,14 +176,14 @@ async function MyTab({
               : "border-border text-muted-foreground hover:border-foreground/30"
           }`}
         >
-          폐쇄된 단체
+          {t("organization.hub.closedTab")}
         </Link>
       </div>
 
       {filtered.length === 0 ? (
         <EmptyState
-          title={statusFilter === "active" ? "가입한 활성 단체가 없습니다" : "폐쇄된 단체가 없습니다"}
-          description={statusFilter === "active" ? "단체 찾기 탭에서 가입할 단체를 찾아보세요." : undefined}
+          title={t(statusFilter === "active" ? "organization.hub.noActive" : "organization.hub.noClosed")}
+          description={statusFilter === "active" ? t("organization.hub.findHint") : undefined}
         />
       ) : (
         <ul className="flex flex-col gap-2.5">
@@ -202,7 +199,8 @@ async function MyTab({
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate font-medium text-foreground">{m.organizationName}</span>
                   <span className="text-xs text-muted-foreground">
-                    {ROLE_LABELS[m.role]} · {m.organizationStatus === "active" ? "활성" : "폐쇄됨"}
+                    {t(`organization.${m.role}`)} ·{" "}
+                    {t(m.organizationStatus === "active" ? "organization.hub.active" : "organization.closed")}
                   </span>
                 </div>
               </Link>
@@ -221,6 +219,7 @@ async function MyTab({
 // 단체 프로필 페이지(OrganizationJoinControls)에서, 생성 신청 취소는 기존
 // /organizations/create(PendingOrganizationRequestCard)에서 그대로 처리한다.
 async function RequestsTab({ userId, loadErrorTitle }: { userId: number; loadErrorTitle: string }) {
+  const t = await getTranslator();
   let joinRequests: Awaited<ReturnType<typeof getMyOrganizationJoinRequests>>;
   let creationRequest: Awaited<ReturnType<typeof getMyPendingOrganizationCreationRequest>>;
   try {
@@ -230,15 +229,15 @@ async function RequestsTab({ userId, loadErrorTitle }: { userId: number; loadErr
     ]);
   } catch (error) {
     console.error("Failed to load organization requests", error);
-    return <EmptyState title={loadErrorTitle} description="단체 신청 내역을 불러오지 못했습니다. 잠시 후 다시 시도해주세요." />;
+    return <EmptyState title={loadErrorTitle} description={t("organization.hub.requestsError")} />;
   }
 
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-foreground">가입 신청</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("organization.join")}</h2>
         {!joinRequests?.length ? (
-          <p className="text-sm text-muted-foreground">가입 신청 내역이 없습니다.</p>
+          <p className="text-sm text-muted-foreground">{t("organization.hub.noJoinRequests")}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {joinRequests.map((r) => (
@@ -249,7 +248,7 @@ async function RequestsTab({ userId, loadErrorTitle }: { userId: number; loadErr
                 >
                   <span className="truncate font-medium text-foreground">{r.organizationName}</span>
                   <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                    {ORGANIZATION_REQUEST_STATUS_LABELS[r.status]}
+                    {t(`organization.requestStatus.${r.status}`)}
                   </span>
                 </Link>
               </li>
@@ -259,7 +258,7 @@ async function RequestsTab({ userId, loadErrorTitle }: { userId: number; loadErr
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-foreground">단체 생성 신청</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("organization.createRequest")}</h2>
         {creationRequest ? (
           <Link
             href="/organizations/create"
@@ -267,11 +266,11 @@ async function RequestsTab({ userId, loadErrorTitle }: { userId: number; loadErr
           >
             <span className="truncate font-medium text-foreground">{creationRequest.organizationName}</span>
             <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-              {ORGANIZATION_REQUEST_STATUS_LABELS[creationRequest.status]}
+              {t(`organization.requestStatus.${creationRequest.status}`)}
             </span>
           </Link>
         ) : (
-          <p className="text-sm text-muted-foreground">단체 생성 신청 내역이 없습니다.</p>
+          <p className="text-sm text-muted-foreground">{t("organization.hub.noCreationRequests")}</p>
         )}
       </section>
     </div>

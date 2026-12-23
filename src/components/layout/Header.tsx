@@ -7,7 +7,6 @@ import { hasAnyAdminPermission } from "@/lib/permissions/check";
 import { DesktopNav } from "./DesktopNav";
 import { MobileSearchLink } from "./MobileSearchLink";
 import { NotificationBell } from "./NotificationBell";
-import { HEADER_SITE_NAME } from "@/lib/brand";
 import { LinkButton } from "@/components/ui/Button";
 import { getTranslator } from "@/lib/i18n/server";
 import { signOut } from "@/lib/auth/auth";
@@ -72,7 +71,8 @@ export async function Header() {
           justify-between. */}
       <div className="mx-auto flex w-full max-w-4xl wide-board:max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 md:grid md:grid-cols-[minmax(min-content,1fr)_auto_minmax(min-content,1fr)] md:gap-2 md:px-6">
         {/* 대학 행정 서비스형 개편(Preview 시범): 독자 로고 없이 짧은 서비스명만
-            둔다. 화면에는 "분실물 센터"만 보이지만 접근성 이름은 정식 명칭
+            둔다. 한국어 화면에는 "분실물 센터"(brand.shortName, 다른 언어는
+            MJU Find)만 보이지만 접근성 이름은 정식 명칭
             (보이는 글자를 포함하므로 음성 입력 이름과도 일치). 파비콘·PWA
             아이콘은 별도 파일이라 이 변경과 무관하다. */}
         <Link
@@ -81,7 +81,7 @@ export async function Header() {
           aria-label={t("brand.name")}
           className="flex min-w-0 shrink-0 items-center text-base font-bold tracking-tight whitespace-nowrap text-foreground sm:text-lg md:min-w-0 md:justify-self-start"
         >
-          {HEADER_SITE_NAME}
+          {t("brand.shortName")}
         </Link>
 
         <DesktopNav

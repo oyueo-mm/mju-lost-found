@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { submitAppealAction } from "@/app/(auth)/suspended/actions";
 import { Button } from "@/components/ui/Button";
+import { useI18n } from "@/lib/i18n/client";
 
 const MAX_LENGTH = 2000;
 
@@ -15,6 +16,7 @@ const MAX_LENGTH = 2000;
 // read, not local component state, so this doesn't need to persist
 // anything client-side either.
 export function AppealForm() {
+  const { t } = useI18n();
   const router = useRouter();
   const [content, setContent] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function AppealForm() {
   if (submitted) {
     return (
       <p className="rounded-card border border-primary/30 bg-primary-muted px-4 py-3 text-sm text-primary">
-        이의신청이 제출되었습니다. 운영자 검토를 기다려주세요.
+        {t("appeal.submitted")}
       </p>
     );
   }
@@ -48,7 +50,7 @@ export function AppealForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-2">
       <label className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium text-foreground">이의신청 내용</span>
+        <span className="font-medium text-foreground">{t("appeal.content")}</span>
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
@@ -56,13 +58,13 @@ export function AppealForm() {
           maxLength={MAX_LENGTH}
           required
           disabled={pending}
-          placeholder="정지 사유에 이의가 있으신 경우, 구체적인 내용을 적어주세요."
+          placeholder={t("appeal.placeholder")}
           className="rounded-lg border border-border bg-transparent px-3 py-2.5 text-sm text-foreground disabled:opacity-60"
         />
       </label>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button type="submit" size="sm" disabled={pending || !content.trim()} className="self-start">
-        {pending ? "제출 중..." : "이의신청 제출"}
+        {pending ? t("organization.submitting") : t("appeal.submit")}
       </Button>
     </form>
   );

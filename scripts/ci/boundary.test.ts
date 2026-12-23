@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { boundaryCases } from "./boundary-cases.mjs";
 import { readFileSync, existsSync } from "node:fs";
 import { normalize } from "node:path";
-import { AUTO_RUN_SCRIPTS, decide } from "../cloud/managed/permission-guard.mjs";
+import { AUTO_RUN_SCRIPTS, PROD_LAUNCHER, PROD_STATUS, decide } from "../cloud/managed/permission-guard.mjs";
 import { reservedPath } from "./delegation.mjs";
 
 type Case = { id: string; cmd: string; why: string };
@@ -55,6 +55,16 @@ describe("security boundary: what the guard runs without asking is reserved", ()
     for (const f of importsOf(script)) {
       expect(reservedPath(f), `${f} (run by ${script} without a prompt)`).not.toBeNull();
       expect(reservedPath(f, sandboxOn), `${f} (run by ${script} without a prompt, sandbox on)`).not.toBeNull();
+    }
+  });
+  // 2026-12-23: `mju-run prod-status` runs the Production credential launcher with a listed script without a prompt
+  it("the verified Production status scripts (PROD_STATUS) and the files they load are reserved", async () => {
+    const { localClosure } = await import("../cloud/managed/mju-run.mjs");
+    const files = Object.values(PROD_STATUS).flatMap((op) => localClosure(process.cwd(), [PROD_LAUNCHER, op.script]));
+    expect(files).toEqual(expect.arrayContaining([PROD_LAUNCHER, "scripts/operations/release-stage5.mjs", "src/lib/db/accessPolicy.mjs"]));
+    for (const f of files) {
+      expect(reservedPath(f), f).not.toBeNull();
+      expect(reservedPath(f, sandboxOn), f).not.toBeNull();
     }
   });
   it("the managed harness (guard, executor, session start, settings) is reserved", () => {

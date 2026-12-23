@@ -382,6 +382,7 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 - Setup script 적용 뒤 세션의 모든 셸 명령은 네트워크 없는 격리(`/opt/mju/mju-sandbox.sh`, 관리 설정 `CLAUDE_CODE_SHELL_PREFIX`)에서 돈다. 정책·자격 증명 경로는 읽기 전용이다.
 - 네트워크가 필요한 `gh api`·`git push|fetch|ls-remote`·`npm ci|install`·`mju-run record`는 격리 안 대행 명령이 고정 중개자(`/opt/mju/mju-broker.mjs`)에 요청하고, 중개자는 **가드가 `allow`로 판정한 것만** 바깥에서 실행한다. 가드의 `ask`는 중개자에서 실행되지 않는다(확인 창 대신 `MJU-BROKER 거부`).
+  - 헛확인 창 제거(2026-12-22 실측: 소유자가 Allow를 눌렀는데 `owner-approval.yml` dispatch가 `MJU-BROKER 거부`): 중개자가 있는 격리 세션에서는 **단일** `gh api`·`git push|fetch|pull|ls-remote` 명령의 `ask`를 가드가 처음부터 `deny`로 바꾸고 대체 경로(실행기 dispatch, 소유자 조작 목록)를 안내한다(`permission-guard.mjs` `brokerOnly`·`brokerActive`). 실행되던 것은 그대로이고 판정을 넓히지 않는다. 복합 명령과 PC(중개자 없음)는 종전대로 `ask`. 사람의 Allow를 중개자에 전달하는 방식은 경계 변경이라 소유자 결정이다.
 - 그래서 가드 판정이 처음으로 네트워크 경계가 된다. 가드의 `allow` 목록을 넓히는 변경은 그만큼 격리 안 코드가 할 수 있는 GitHub 쓰기를 넓히므로 계속 소유자 병합이다(예약 경로).
 - 가드 추가: `/etc/mju`·`/run/mju`(격리 스위치·중개자 상태) 쓰기 거부, `mju-run pr-create --title … --body-file <파일>` 허용(본문 파일 읽기 검사), Bash 명령 전 중개자 생존 확인.
 - PC(Windows)는 격리가 없다. PC 판정·설치는 바뀌지 않는다(HARDENING 9장).
@@ -427,3 +428,39 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 | 확인 창이 뜬 스레드에 보낸 메시지 | 확인 창이 풀린 뒤에 읽힌다. 자동 보류가 이 시간을 10분으로 줄인다 |
 | 다른 스레드의 확인 창을 스크립트로 감지 | 안 된다. 감사 기록은 컨테이너마다 따로이고 `ops-brief.mjs`는 GitHub와 저장소만 본다. 스레드 상태는 총괄·예약 점검의 스레드 목록 도구로 본다(CLOUD-ONLY 4-1장) |
 | 소유자의 앱 연결 승인·환경 변경 승인 | 도구 확인 창이면 자동 보류, 플랫폼 자체 카드면 이 훅과 무관하게 소유자를 기다린다 |
+
+## 13. 출시 중 오탐 정리: 동작·인자 기준 판정 (2026-12-23)
+
+12-23 Production 출시 중 읽기 전용 조회가 확인 창이나 auto 분류기로 갔다. 원인은 셋이었다: PowerShell은 번역할 수 없는 문법(변수·하위 식·파이프 필터·와일드카드)을 위험 신호만 보고 넘겨 판정 없음이 됐고, 위험 신호 검사가 따옴표 안 검색 문자열(`'pg_dump|psql'`)을 `|`로 잘라 명령으로 읽었고, Bash·PowerShell 모두 DB 클라이언트 이름이나 실행기 경로만 보고 `--version`·`--dry-run`·`status`까지 승인으로 보냈다. 회귀 시험: `scripts/cloud/releaseFalsePositives.test.ts`(사례마다 출처 표시: 재구성 / 실제 기록).
+
+자동 허용으로 바뀐 것(두 셸 같은 정책):
+
+| 유형 | 예 | 근거 |
+| --- | --- | --- |
+| 실행 파일 위치·버전·서명 | `Get-Command pg_dump`, `(Get-Command x).Source`, `where.exe`, `command -v`, `Get-AuthenticodeSignature`, `Get-Item … \| Select-Object -ExpandProperty VersionInfo`, `pg_dump --version`, `& '<절대 경로>\pg_dump.exe' --version`, `$PSVersionTable` | 실행하지 않거나 버전만 출력(접속 없음). 다른 인자는 종전처럼 DB 접속 승인 |
+| 프로세스·서비스·예약 작업 | `Get-Process`, `Get-Service`, `Get-ScheduledTask`와 `Where-Object`·`Select-Object`·`Sort-Object`·`Format-*` 필터 | 조회 cmdlet + 모양만 바꾸는 필터. `StartInfo`·`Environment` 속성, 메서드 호출, `Stop-Process`는 제외 |
+| 파일 목록·메타데이터 | 작업 폴더 밖 백업 폴더의 `Get-ChildItem`·`Test-Path`·`Get-FileHash`, `ls`·`stat`·`du`·`sha256sum` | 이름·크기·시각·해시만. 비밀 경로(.env·.ssh·로그인 정보), 네트워크 경로(UNC), 공급자 경로(`env:`·`HKLM:`)는 제외 |
+| 검색 문자열 | `Select-String -Pattern 'pg_dump\|deploy'`, `rg 'deploy-production'`, `git log --grep=backup` | 검색어는 데이터다. 대상 파일(와일드카드는 실제로 펼친 파일)만 비밀 검사 |
+| 홈 폴더 경로 | `$HOME`·`$env:USERPROFILE`(PowerShell), `$HOME`·`${HOME}`·`~/`(Bash) | 훅 프로세스 환경의 값으로 펼친 뒤 같은 규칙으로 판정. 명령 안에서 HOME을 바꾸면 펼치지 않음 |
+| 계획만 출력 | `deploy.mjs <대상> … --dry-run`(Vercel·DB 호출 전 종료), `rollback.mjs … --dry-run`(종전) | 도구가 `--dry-run`이면 무엇도 바꾸지 않는다 |
+| 배포 뒤 공개 점검 | `security-headers-hosted.mjs <preview\|production> [--expect-csp …]`, `post-deploy-watch.mjs dpl_… --watch\|--around …` | 공개 응답·로그 개수만 읽는다. 인자 형태가 정확히 맞을 때만 |
+| 검증된 status | `mju-run prod-status release-stage5 [--approval-reference <참조>]` | 아래 |
+
+**검증된 읽기 전용 status.** 운영 자격 증명 실행기(`approved-operation.mjs`)를 직접 부르는 `status`는 확인 대신 거부하고 `mju-run prod-status`를 안내한다(가드 `PROD_STATUS` 목록의 스크립트·인자 하나만). 실행기는 실행 직전에 실행기·스크립트와 그 저장소 안 import 전부(정적·동적·jiti·`new URL` 파일 9개)의 작업 트리 내용이 `git ls-remote`로 읽은 원격 `production` 또는 `vercel` 브랜치의 같은 파일과 같은지 확인하고(CRLF 무시, 로컬 참조는 믿지 않음), 다르면 실행하지 않는다(종료 3). 같으면 `--confirm-production --approval-reference <참조> -- <스크립트> status`만 실행한다(`NODE_OPTIONS`·`NODE_PATH` 제거). 목록의 파일은 예약 경로다(`delegation.mjs`, `boundary.test.ts`가 확인).
+
+그대로 둔 보호: 운영 DB 쓰기·마이그레이션, DB 접속(버전 외 인자), dry-run 없는 배포·롤백, 자격 증명·비밀 파일·환경 변수 읽기, 파일 삭제·쓰기, 프로세스 종료, 임의 실행(`iex`·`& $x`·스크립트 블록 안 호출), 내용을 한꺼번에 출력하는 `Get-Content` 와일드카드.
+
+**실제 사례(소유자 노트북 감사 기록, 전부 PowerShell).** ask 5건 중 3건이 오탐이었다: ① `git fetch`·`git rev-parse`·백업 폴더 `Get-ChildItem`·`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'backup|pg_dump|…' }` 묶음, ② `(Get-Command pg_dump).Source`·`Get-ChildItem "C:\Program Files\PostgreSQL"`·`Get-AuthenticodeSignature`·`Select-String backup.log -Pattern 'PG_BIN|pg_dump'` 묶음, ③ `Move-Item`(점검 스크립트를 저장소 밖으로)·`git status`·`deploy.mjs production … --dry-run` 묶음. deny 1건(감사 폴더의 `Get-ChildItem` 목록)도 오탐이었다. 고친 것: 문장마다 따로 판정(앞뒤 문장이 섞인 묶음), `Get-CimInstance|Get-WmiObject Win32_Process|Win32_Service`(원격·`-Query`·다른 네임스페이스 제외), `Move-Item`·`Copy-Item` → `mv -n`·`cp -n`(Bash와 같은 쓰기 규칙, `-Force`·와일드카드 제외), 위험 신호 검사의 감사 폴더 읽기 cmdlet. 정상 판정이던 실제 배포(ask)·실행기 직접 status(이제 prod-status 안내로 거부)·자격 증명 파일이 섞인 조회(deny)는 그대로다.
+
+**운영 DB 변경이 확인 없이 실행된 사고(12-23, 원인 확정).** 첫 status 확인에서 Allow 뒤 마이그레이션이 확인 창 없이 실행됐다. 노트북 감사 기록(설치 가드 `1f6f58a72b31`, auto 모드)의 원문은 `Set-Location <repo>; npm run --silent operations:production -- … release-stage5.mjs migrate --apply --confirm-production; "exit=$LASTEXITCODE"`이고 판정은 none, 확인 창 요청은 없었다(auto 분류기가 통과시킴). 저장된 허용 규칙은 없었다. 원인은 가드가 `npm run <스크립트>`의 두 번째 단어만 스크립트 이름으로 봐서 `--silent`(또는 `-s`·`--prefix`·`pnpm`·`yarn`·`npx node …`·역슬래시 경로)가 끼면 운영 실행기 판정을 빠져나간 것이다(이전 가드도 같음, 재현 시험으로 고정). 고친 것:
+- 패키지 관리자(npm·pnpm·yarn·bun·npx) 인자 어디에 있든 운영 스크립트 이름·`node <스크립트>`·스크립트 경로(역슬래시·`./`·절대 경로 접미사)를 찾아 그 스크립트로 판정한다.
+- 판정 실패 안전망(fail-closed): 판정을 내지 못한 명령(none)이나 판정 중 오류에 운영 DB·배포·롤백·배포 기록 실행 흔적(`HIGH_RISK_RE`)이 있으면 ask. 허용된 검색은 그대로 허용.
+- settings ask 규칙(`.claude/settings.json`, 관리 설정 같게): Bash에 옵션 위치 무관 규칙(`Bash(npm *operations:production*)`, `Bash(node *approved-operation.mjs*)` 등), PowerShell에 같은 규칙(묶음을 잡도록 앞 `*`). ask 규칙은 허용 규칙·훅 allow보다 앞서므로 훅 시간 초과(PC 10초)·저장된 허용에도 확인이 남는다. 실제 CLI에서 PowerShell 규칙이 묶음 명령에 걸리는지는 이 컨테이너에 pwsh가 없어 확인하지 못했다(가드 판정이 1차 방어).
+- 규칙은 문자열 패턴이라 Production 대상 `deploy.mjs … --dry-run`도 확인한다(Bash는 종전부터, Preview dry-run은 확인 없음). 롤백 규칙은 기존 실제 CLI 사례(`dry.rollback` allow)를 지키려고 넣지 않았다(가드 ask와 fail-closed로 판정).
+
+남은 한계:
+- Bash에는 관리 설정·`.claude/settings.json`의 ask 규칙(`Bash(pg_dump *)`, `Bash(npm run operations:production*)`, `Bash(node scripts/deployments/deploy.mjs production*)` 등)이 남아 있어, 가드가 허용해도 Claude Code가 그 규칙으로 다시 확인할 수 있다. 규칙 정리는 경계 파일이라 별도 소유자 결정이다. PowerShell에는 그런 규칙이 없어 가드 판정이 그대로 쓰인다.
+- PowerShell ask 규칙은 묶음(`Set-Location …; npm run …`)도 잡도록 앞에 `*`를 둔다. 그래서 같은 문자열을 검색어로 쓰는 명령(`Select-String -Pattern 'npm run operations:production'`)은 확인 창이 된다. 검색에는 Grep 도구나 짧은 검색어를 쓴다.
+- `prod-status`는 `node_modules`(pg·dotenv·jiti)와 Node 자체를 확인하지 않는다. 확인과 실행 사이 짧은 시간차가 있다.
+- 프로세스 명령줄(`CommandLine`)과 서비스 실행 경로(`PathName`)는 PowerShell에서 `Where-Object` 조건으로 고르는 데만 허용한다. 출력 쪽(`Select-Object`·`Format-*`·`Sort-Object`·`Group-Object`·`Measure-Object`·`ForEach-Object`·`-ExpandProperty`·`-Property`·`(…).CommandLine`)과 속성 지정 없는 `Format-List`·`Format-Wide`는 판정하지 않는다. 예약 백업의 `pg_dump`가 접속 문자열을 인자로 받기 때문이다(PR #164 심층 검증 차단 1). Bash의 `ps aux`·`ps -ef`는 이 PR 전부터 허용이다. 소유자 PC의 Git Bash `ps`는 인자를 보여 주지 않고, 클라우드에는 운영 비밀값이 없다. 근본 해결은 백업이 비밀번호를 `PGPASSWORD` 환경 변수로 넘기는 것이며, 이는 별도 후속 작업이다(소유자 병합 경로).
+- 출시 기록의 실제 명령은 받는 대로 시험의 실제 사례 목록에 더한다.

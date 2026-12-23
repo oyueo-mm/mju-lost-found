@@ -72,14 +72,31 @@ flowchart LR
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/assets/me.webp" alt="내 정보" width="200"></td>
-<td align="center" width="33%"><img src="docs/assets/english.webp" alt="영어 홈 화면" width="200"></td>
-<td align="center" width="33%"><img src="docs/assets/dark.webp" alt="다크 모드 게시판" width="200"></td>
+<td align="center" width="50%"><img src="docs/assets/me.webp" alt="내 정보" width="200"></td>
+<td align="center" width="50%"><img src="docs/assets/dark.webp" alt="다크 모드 게시판" width="200"></td>
 </tr>
 <tr>
 <td align="center"><b>내 정보</b><br><sub>닉네임 공개, 실명 비공개</sub></td>
-<td align="center"><b>다국어</b><br><sub>7개 언어</sub></td>
 <td align="center"><b>다크 모드</b><br><sub>시스템 설정 연동</sub></td>
+</tr>
+</table>
+
+### 7개 언어
+
+한국어, English, 中文, Tiếng Việt, Монгол, 日本語, Français를 지원합니다. 이용자가 쓴 게시글은 작성한 언어 그대로 보여 줍니다.
+
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/assets/english.webp" alt="영어 습득물 게시판" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/chinese.webp" alt="중국어 홈" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/japanese.webp" alt="일본어 게시글" width="200"></td>
+<td align="center" width="25%"><img src="docs/assets/vietnamese.webp" alt="베트남어 습득물 게시판" width="200"></td>
+</tr>
+<tr>
+<td align="center"><b>English</b></td>
+<td align="center"><b>中文</b></td>
+<td align="center"><b>日本語</b></td>
+<td align="center"><b>Tiếng Việt</b></td>
 </tr>
 </table>
 

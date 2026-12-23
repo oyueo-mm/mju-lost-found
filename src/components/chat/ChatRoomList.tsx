@@ -4,6 +4,7 @@ import { FallbackImage } from "@/components/ui/FallbackImage";
 import { ChatIcon, ShieldIcon } from "@/components/icons";
 import type { ChatRoomListItemDTO } from "@/lib/chat/service";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
+import { chatText } from "@/lib/i18n/chatPlaceholder";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 
 // Phase 3-B: the chat list as plain rows (당근-style) -- the post's small
@@ -86,7 +87,7 @@ export async function ChatRoomList({ rooms, viewerId, activeId }: { rooms: ChatR
                 </span>
                 <span className="flex items-center justify-between gap-2">
                   <span className={`truncate text-sm ${unread > 0 ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                    {room.lastMessage ? room.lastMessage.content : t("chat.noMessages")}
+                    {room.lastMessage ? chatText(t, room.lastMessage.content) : t("chat.noMessages")}
                   </span>
                   {unread > 0 && (
                     <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">

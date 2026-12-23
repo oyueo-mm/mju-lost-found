@@ -5,6 +5,7 @@ import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LinkButton } from "@/components/ui/Button";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { getTranslator } from "@/lib/i18n/server";
 
 // "내 게시글" (Phase 9) -- mirrors legacy pages/3_내_게시물.py's two tabs,
 // as two sections instead (no client-side tab state needed for a page
@@ -15,6 +16,7 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 // user's posts by tweaking the URL.
 export default async function MyPostsPage() {
   const user = await requireReadyUser("mypost", "/posts/mine");
+  const t = await getTranslator();
 
   let lostPosts, foundPosts;
   let loadError = false;
@@ -31,9 +33,9 @@ export default async function MyPostsPage() {
   if (loadError || !lostPosts || !foundPosts) {
     return (
       <div className="flex flex-col gap-6">
-        <h1 className="text-xl font-semibold text-foreground">내 게시글</h1>
+        <h1 className="text-xl font-semibold text-foreground">{t("myPosts.title")}</h1>
         <div className="rounded-card border border-destructive/30 bg-destructive-muted p-10 text-center text-sm text-destructive">
-          게시글을 불러오지 못했어요. 잠시 후 다시 시도해주세요.
+          {t("myPosts.loadError")}
         </div>
       </div>
     );
@@ -41,12 +43,12 @@ export default async function MyPostsPage() {
 
   return (
     <div className="flex flex-col gap-10">
-      <h1 className="text-xl font-semibold text-foreground">내 게시글</h1>
+      <h1 className="text-xl font-semibold text-foreground">{t("myPosts.title")}</h1>
 
       <section className="flex flex-col gap-4">
-        <SectionHeader title="내 분실물 게시글" action={<LinkButton href="/lost/new" size="sm">분실물 등록</LinkButton>} />
+        <SectionHeader title={t("myPosts.lost")} action={<LinkButton href="/lost/new" size="sm">{t("post.page.newLost")}</LinkButton>} />
         {lostPosts.length === 0 ? (
-          <EmptyState title="작성한 분실물 게시글이 없어요." />
+          <EmptyState title={t("myPosts.lostEmpty")} />
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>
             {lostPosts.map((post) => (
@@ -57,9 +59,9 @@ export default async function MyPostsPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <SectionHeader title="내 습득물 게시글" action={<LinkButton href="/found/new" size="sm">습득물 등록</LinkButton>} />
+        <SectionHeader title={t("myPosts.found")} action={<LinkButton href="/found/new" size="sm">{t("post.page.newFound")}</LinkButton>} />
         {foundPosts.length === 0 ? (
-          <EmptyState title="작성한 습득물 게시글이 없어요." />
+          <EmptyState title={t("myPosts.foundEmpty")} />
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>
             {foundPosts.map((post) => (

@@ -42,6 +42,9 @@ echo "node $(node -v), npm $(npm -v), $(uname -sm)"
 major="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$major" != "24" ]; then echo "warning: Vercel runs Node 24.x; this is Node $major" >&2; fi
 
+# onnxruntime-node's install script otherwise downloads GPU (CUDA) libraries from nuget.org, which the app never loads
+# (scripts/pruneOnnxRuntime.mjs); that download timing out failed CI. The CPU runtime is inside the npm package.
+export ONNXRUNTIME_NODE_INSTALL=skip
 if [ "$install" = 1 ]; then run "npm ci" npm ci --no-audit --no-fund; fi
 # src/generated/prisma is gitignored and `next build` does not create it.
 run "prisma generate" npx --no-install prisma generate --config prisma7.config.ts

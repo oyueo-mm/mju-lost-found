@@ -32,6 +32,15 @@
       "Bash(vercel env add*)", "Bash(vercel env rm*)", "Bash(npx vercel env add*)", "Bash(npx vercel env rm*)",
       "Bash(npx prisma migrate deploy*)", "Bash(npx prisma migrate resolve*)", "Bash(npx prisma migrate reset*)",
       "Bash(npx prisma migrate dev*)", "Bash(npx prisma db push*)", "Bash(npx prisma db execute*)",
+      "Bash(npm *operations:production*)", "Bash(pnpm *operations:production*)", "Bash(yarn *operations:production*)",
+      "Bash(npm *deployments:record*)", "Bash(node *approved-operation.mjs*)", "Bash(npx *approved-operation.mjs*)",
+      "Bash(node *deploy.mjs production*)", "Bash(node *deployments/record.mjs*)",
+      "PowerShell(*npm *operations:production*)", "PowerShell(*pnpm *operations:production*)", "PowerShell(*yarn *operations:production*)",
+      "PowerShell(*node *approved-operation.mjs*)", "PowerShell(*node *deploy.mjs production*)",
+      "PowerShell(*node *record.mjs*)", "PowerShell(*npm *deployments:record*)",
+      "PowerShell(*vercel --prod*)", "PowerShell(*vercel deploy --prod*)", "PowerShell(*vercel promote*)", "PowerShell(*vercel rollback*)",
+      "PowerShell(*npx prisma migrate deploy*)", "PowerShell(*npx prisma migrate resolve*)", "PowerShell(*npx prisma migrate reset*)",
+      "PowerShell(*npx prisma db push*)", "PowerShell(*npx prisma db execute*)",
       "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)",
       "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)", "Edit(**/.env*)"
     ]

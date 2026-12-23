@@ -18,6 +18,7 @@
  */
 import { existsSync } from "node:fs";
 import { ACTIVE, TASK_DIR, readDir, waitingView } from "./task-state.mjs";
+import { ownerOnlyGap } from "../ci/hardening.mjs";
 
 export const HOUR = 3600_000;
 /** Thresholds (minutes / hours). A PR the merge executor may merge should not sit ready this long. */
@@ -44,7 +45,8 @@ export function classifyPrs(results, updated = {}, now = Date.now(), lim = LIMIT
     else if (r.cause === "verify" && waited != null && waited >= lim.verifyMin * 60000) out.push({ ...base, kind: "pr-verify", who: "agent", action: "총괄이 독립 검증 배정(MJU-FIND-VERIFY 기록 필요)" });
     // delegated technical decision outstanding (DECISION-AUTHORITY.md): the operations model acts, never the owner
     else if (r.guard?.ops?.length && !r.guard.owner?.length && !(r.codes ?? []).some((x) => /^(ci-|conflict|draft)/.test(x))) out.push({ ...base, kind: "pr-ops", who: "agent", action: `운영 판단(총괄): ${r.guard.ops.join(", ")} — decision.mjs brief --pr ${r.number}로 필요한 기록 확인, 검증·보안 검토 배정 또는 결정 기록(mju-run record)` });
-    else if (r.cause === "owner" && r.guard?.owner?.length) out.push({ ...base, kind: "pr-owner", who: "owner", action: `소유자 병합(${r.guard.owner.join(", ")})` });
+    // `gap`: why the executor requests no approval yet (ownerOnlyGap); withApprovalState reports it when no request exists
+    else if (r.cause === "owner" && r.guard?.owner?.length) out.push({ ...base, kind: "pr-owner", who: "owner", gap: ownerOnlyGap(r.guard, r), action: `소유자 병합(${r.guard.owner.join(", ")})` });
     else if (r.cause === "owner" && waited != null && waited >= lim.autoReadyMin * 60000) out.push({ ...base, kind: "pr-merge-stall", who: "agent", action: "병합 실행기 정체: merge-watch.mjs report·Auto merge 실행 결과 확인, merge-test 재요청은 mju-run ci-rerun" });
     else if ((r.cause === "ci" || r.cause === "github") && waited != null && waited >= lim.ciMin * 60000) out.push({ ...base, kind: "pr-ci-stall", who: "agent", action: "CI·GitHub 계산 정체: 실행 목록 확인, 같은 head에 한해 mju-run ci-rerun" });
   }
@@ -113,7 +115,10 @@ export function withApprovalState(items, heads, runs, jobsByRun = {}, now = Date
     if (i.kind !== "pr-owner" || !heads[i.pr]) return i;
     const name = `소유자 승인 merge #${i.pr}@${heads[i.pr]}`;
     const run = (runs ?? []).find((r) => String(r.display_title ?? r.name ?? "") === name);
-    if (!run) return { ...i, kind: "pr-owner-unrequested", who: "agent", action: `소유자 승인 요청이 이 head에 없다: 실행기 재실행(auto-merge.yml을 vercel에서 workflow_dispatch), 그래도 없으면 Auto merge 실행 로그의 '소유자 승인 요청' 줄 확인` };
+    // no request: either something besides the owner still holds the PR (the executor rightly waits; the agent clears it or
+    // fixes the harness), or nothing does and the request was lost (re-run the executor). Never the owner's to create.
+    if (!run && i.gap?.length) return { ...i, kind: "pr-owner-blocked", who: "agent", action: `소유자 승인 요청을 만들 수 없는 상태(${i.gap.join(", ")}): 대기·차단은 풀리면 실행기가 요청, ops:*는 decision.mjs brief --pr ${i.pr}로 확인해 기록 배정, 소유자에게 넘긴 PR에 남은 위임 기록 누락이면 하네스 결함(#157)` };
+    if (!run) return { ...i, kind: "pr-owner-unrequested", who: "agent", action: `소유자 승인 요청이 이 head에 없다: 실행기 재실행(auto-merge.yml을 vercel에서 workflow_dispatch), 그래도 없으면 Auto merge 실행 로그의 '소유자 승인 요청 안 함' 줄 확인` };
     const minutes = mins(age(run.created_at, now));
     // `url` is set only on an approvable run (the brief's approval list is built from APPROVABLE kinds); others carry
     // `ref` for the agent's reading

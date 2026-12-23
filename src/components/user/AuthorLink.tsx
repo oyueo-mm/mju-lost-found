@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 
+import { useI18n } from "@/lib/i18n/client";
 import { ExternalVerifiedBadge } from "./ExternalVerifiedBadge";
 
 type AuthorLinkProps = {
@@ -34,7 +37,8 @@ export function AuthorLink({ nickname, publicId, className, userType }: AuthorLi
 }
 
 function AuthorName({ nickname, publicId, className }: Omit<AuthorLinkProps, "userType">) {
-  const label = nickname ?? "알 수 없음";
+  const { t } = useI18n();
+  const label = nickname ?? t("common.unknown");
   if (!publicId) return <span className={className}>{label}</span>;
   return (
     // No prefetch: author links repeat on every card (see PostCard).

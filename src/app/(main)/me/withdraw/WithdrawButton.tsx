@@ -16,14 +16,14 @@ import { useI18n } from "@/lib/i18n/client";
 // 회원탈퇴: mode "deactivate" (reversible) or "delete" (irreversible).
 const COPY = {
   deactivate: {
-    agree: "위 내용을 확인했으며, 계정 비활성화에 동의합니다.",
-    button: "계정 비활성화하기",
-    failed: "계정 비활성화를 처리하지 못했습니다. 다시 시도해주세요.",
+    agree: "withdraw.deactivate.agree",
+    button: "withdraw.deactivate.button",
+    failed: "withdraw.deactivate.failed",
   },
   delete: {
-    agree: "탈퇴하면 이 계정을 복구할 수 없다는 것을 확인했으며, 회원탈퇴에 동의합니다.",
-    button: "회원탈퇴하기",
-    failed: "회원탈퇴를 처리하지 못했습니다. 다시 시도해주세요.",
+    agree: "withdraw.delete.agree",
+    button: "withdraw.delete.button",
+    failed: "withdraw.delete.failed",
   },
 } as const;
 
@@ -38,7 +38,7 @@ export function WithdrawButton({ mode }: { mode: "deactivate" | "delete" }) {
 
   async function handleWithdraw() {
     if (submitting || !checked) return;
-    if (mode === "delete" && !window.confirm("회원탈퇴는 되돌릴 수 없습니다. 정말 탈퇴할까요?")) return;
+    if (mode === "delete" && !window.confirm(t("withdraw.delete.confirm"))) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -49,7 +49,7 @@ export function WithdrawButton({ mode }: { mode: "deactivate" | "delete" }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(json.error ?? copy.failed);
+        setError(json.error ?? t(copy.failed));
         return;
       }
       // The API already cleared the session cookie (signOut) -- landing
@@ -81,7 +81,7 @@ export function WithdrawButton({ mode }: { mode: "deactivate" | "delete" }) {
           disabled={submitting}
           className="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-border text-destructive accent-destructive disabled:cursor-not-allowed disabled:opacity-60"
         />
-        <span>{copy.agree}</span>
+        <span>{t(copy.agree)}</span>
       </label>
 
       <Button
@@ -91,7 +91,7 @@ export function WithdrawButton({ mode }: { mode: "deactivate" | "delete" }) {
         disabled={submitting || !checked}
         className="w-full"
       >
-        {submitting ? "처리 중..." : copy.button}
+        {submitting ? t("withdraw.processing") : t(copy.button)}
       </Button>
     </div>
   );
