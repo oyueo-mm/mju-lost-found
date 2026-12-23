@@ -1,7 +1,7 @@
 // Ops watch (scripts/operations/ops-watch.mjs): the rules that keep a normal day free of AI calls and notices.
 // Scenarios: normal, transient error, lasting error, duplicate/flapping error, approvals, the AI queue label, text hygiene.
 import { describe, expect, it } from "vitest";
-import { clean, confirm, decide, decodeState, encodeState, eligible, itemKey, needsRecheck, POLICY, queueAction, renderBody, renderNotice, route, titleFor, underFreeze } from "./ops-watch.mjs";
+import { clean, confirm, decide, decodeState, encodeState, eligible, itemKey, needsRecheck, POLICY, queueAction, renderBody, renderNotice, route, titleFor, underFreeze, waitingOnOwner, withContext } from "./ops-watch.mjs";
 import { mask } from "../ci/ci-digest.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,6 +122,26 @@ describe("ops-watch", () => {
     const frozen = underFreeze([{ kind: "integrity-clear-approve", who: "owner", issue: 147, action: "해제" }, unreq, stall, fail]);
     expect(frozen.map(route)).toEqual(["owner", "log", "log", "queue"]);
     expect(underFreeze([unreq, stall]).map(route)).toEqual(["queue", "queue"]);
+  });
+
+  it("a record that waits for the owner does not also queue 'all PRs closed' work", () => {
+    const done = { kind: "task-done-unrecorded", who: "agent", task: "S5", action: "x" };
+    expect(waitingOnOwner([done, ownerTask]).map(route)).toEqual(["log", "owner"]);
+    expect(waitingOnOwner([done]).map(route)).toEqual(["queue"]);
+  });
+
+  it("a new issue carries the queue context in its body; updates keep it only while queue work is open", () => {
+    const created = withContext("B1", "", true, ["AI가 처리할 때", "- abc"]);
+    expect(created).toContain("- abc");
+    expect(withContext("B2", created, true)).toBe(created.replace("B1", "B2"));
+    expect(withContext("B3", created, false)).toBe("B3");
+    expect(withContext("B4", "no block", true)).toBe("B4");
+  });
+
+  it("passes the Preview daily cap the deploy workflow uses", () => {
+    const wf = (n: string) => readFileSync(join(process.cwd(), ".github", "workflows", n), "utf8");
+    const cap = /vars\.MJU_AUTO_PREVIEW_DAILY_MAX \|\| '\d+' \}\}/;
+    expect(wf("ops-watch.yml").match(cap)?.[0]).toBe(wf("deploy-preview.yml").match(cap)?.[0]);
   });
 
   it("owner-action task records are announced once and never reminded (they stay listed)", () => {
