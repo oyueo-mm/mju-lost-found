@@ -40,10 +40,11 @@ describe("개인정보처리방침 변경 안내", () => {
     const notice = privacyNotice(effective, effective)!;
     expect(notice.id).toBe(effective);
     expect(notice.href).toBe("/policy/privacy#changes");
-    // the newest revision's own summary (the 단계 5 revision; the 운영 주체 안내
-    // and 검색어 통계 revisions before it keep their own entries)
+    // the newest revision's own summary (the 백업 클라우드 보관 one; the earlier
+    // revisions keep their own entries)
     expect(notice.summary).toBe(PRIVACY_POLICY_REVISIONS[0].summary);
-    expect(notice.summary).toContain("감사 후기 모음");
+    expect(notice.summary).toContain("Cloudflare");
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("1·2·3항에 단계 5"))!.summary).toContain("감사 후기 모음");
     const searchStats = PRIVACY_POLICY_REVISIONS.find((r) => r.summary.startsWith("5항에 검색어 통계"))!;
     expect(searchStats.summary).toContain("검색어 통계");
     expect(searchStats.summary).toContain("90일 보관");
