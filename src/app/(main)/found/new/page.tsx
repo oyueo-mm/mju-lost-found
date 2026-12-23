@@ -2,6 +2,7 @@ import { getCurrentUser, requireIdentityReadyUser } from "@/lib/auth/session";
 import { getMyOrganizationMemberships } from "@/lib/organization/service";
 import { loadNextPostDefaults } from "@/lib/posts/nextPostDefaults";
 import { PostForm } from "@/components/post/PostForm";
+import { loadAffiliationCampus } from "@/lib/posts/defaultCampus";
 import { listCustodyInstitutions } from "@/lib/posts/custodyInstitutions";
 import { postLandingPath } from "@/lib/metrics/landing";
 import { photoFirstDeviceOf } from "@/lib/posts/photoFirstDevice";
@@ -21,11 +22,12 @@ export default async function NewFoundPostPage({ searchParams }: { searchParams:
     user ? loadNextPostDefaults("found", typeof params.after === "string" ? params.after : undefined, user.id, myOrganizations) : null,
     listCustodyInstitutions(),
   ]);
+  const affiliationCampus = await loadAffiliationCampus(user?.id ?? null);
 
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-bold text-foreground md:text-2xl">습득물 등록</h1>
-      <PostForm type="found" myOrganizations={myOrganizations} defaults={defaults} draftOwnerId={user?.id ?? null} custodyInstitutions={custodyInstitutions} photoFirstDevice={photoFirstDevice} />
+      <PostForm type="found" affiliationCampus={affiliationCampus} myOrganizations={myOrganizations} defaults={defaults} draftOwnerId={user?.id ?? null} custodyInstitutions={custodyInstitutions} photoFirstDevice={photoFirstDevice} />
     </div>
   );
 }
