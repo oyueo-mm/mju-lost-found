@@ -2,12 +2,12 @@
 // integrity watch. No network, no GitHub.
 import { describe, expect, it } from "vitest";
 import {
-  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings,
-  ownerApprovedRun, ownerOnlyGap, recheckableFreeze, rulesProblems, withOwnerApproval,
+  appGuardStatus, appStatusChanged, approvalRequested, approvalRunName, approvedRelease, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState,
+  integrityFindings, ownerApprovedRun, ownerOnlyGap, recheckableFreeze, RELEASE_APPROVED, releaseApprovalSha, rulesProblems, withOwnerApproval,
 } from "./hardening.mjs";
 import { freezeDisproved } from "./merge-executor.mjs";
-import { parseInputs, releaseProblems } from "./owner-approval.mjs";
-import { ANCHORS, HOLD_MAX_MS, loadBranch, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
+import { parseInputs, releaseApprovedRecord, releaseProblems } from "./owner-approval.mjs";
+import { ANCHORS, HOLD_MAX_MS, loadBranch, loadRelease, LookupError, resolvePr, seenFindings, WATCH_BOT } from "./integrity-watch.mjs";
 
 const BOT = "mju-automerge[bot]";
 const H = "a".repeat(40), H2 = "b".repeat(40);
@@ -121,6 +121,51 @@ describe("integrity watch", () => {
     ]);
   });
 
+  it("an owner's production merge counts only when it is exactly the release the owner approved (2026-12-23 #162)", () => {
+    const M = "m".repeat(40).replace(/m/g, "9"), P0 = "8".repeat(40), H = "7".repeat(40), T = "t".repeat(40).replace(/t/g, "6");
+    const pr = { number: 162, merge_commit_sha: M, merged_by: "oyueo-mm", head_sha: H };
+    const release = { approvalPr: 162, approvedSha: H, approvedTree: T, parentShas: [P0, H], tree: T };
+    const one = (over: Record<string, unknown> = {}, prOver: Record<string, unknown> = {}, branch = "production") =>
+      integrityFindings(branch, [{ sha: M, date: "", parents: 2, pr: { ...pr, ...prOver }, release: { ...release, ...over } }], { botLogin: BOT, since: null });
+    expect(one()).toEqual([]);
+    const finding = [`production:${M.slice(0, 12)}:merged-by-oyueo-mm#162`];
+    expect(one({ tree: "5".repeat(40) })).toEqual(finding); // merge changed files beyond the approved head
+    expect(one({ parentShas: [P0, "4".repeat(40)] })).toEqual(finding); // merged another head
+    expect(one({ parentShas: [H] })).toEqual(finding); // not a merge commit (squash/rebase)
+    expect(one({}, { head_sha: "3".repeat(40) })).toEqual(finding); // the PR head moved after the approval
+    expect(one({ approvalPr: 161 })).toEqual(finding); // a record of another PR
+    expect(one({ approvedTree: null, tree: null })).toEqual(finding); // unreadable tree: fail closed
+    expect(one({}, {}, "vercel")).toEqual([`vercel:${M.slice(0, 12)}:merged-by-oyueo-mm#162`]); // only production releases
+    expect(integrityFindings("production", [{ sha: M, date: "", parents: 2, pr }], { botLogin: BOT, since: null })).toEqual(finding); // no record
+    expect(approvedRelease("production", { pr, release })).toBe(true);
+  });
+
+  it("the release record counts only from the App and for that PR; the owner-approval apply writes it", () => {
+    const H = "7".repeat(40);
+    const rec = (login: string, body: string) => ({ user: { login }, body });
+    const body = releaseApprovedRecord("oyueo-mm/r", 162, H, "51202384962");
+    expect(body).toMatch(RELEASE_APPROVED);
+    expect(body).toContain("https://github.com/oyueo-mm/r/pull/162");
+    expect(releaseApprovalSha([rec(BOT, body)], 162, BOT)).toBe(H);
+    expect(releaseApprovalSha([rec("oyueo-mm", body)], 162, BOT)).toBeNull(); // a session holding the owner's identity
+    expect(releaseApprovalSha([rec(BOT, body)], 161, BOT)).toBeNull();
+    expect(releaseApprovalSha([rec(BOT, `x ${body}`)], 162, BOT)).toBeNull(); // the marker must start the comment
+    expect(releaseApprovalSha([rec(BOT, body)], 162, undefined)).toBeNull();
+    const newer = releaseApprovedRecord("oyueo-mm/r", 162, "2".repeat(40), "9");
+    expect(releaseApprovalSha([rec(BOT, body), rec(BOT, newer)], 162, BOT)).toBe("2".repeat(40)); // the newest approval
+  });
+
+  it("loadRelease reads the record, parents and trees, and fails closed", async () => {
+    const H = "7".repeat(40), M = "9".repeat(40), P0 = "8".repeat(40);
+    const commit = { sha: M, parents: [{ sha: P0 }, { sha: H }], commit: { tree: { sha: "6".repeat(40) } } };
+    const comments = [{ user: { login: BOT }, body: releaseApprovedRecord("o/r", 162, H, "1") }];
+    const get = async (p: string) => { if (p === "repos/o/r/issues/162/comments?per_page=100") return comments; if (p === `repos/o/r/commits/${H}`) return { commit: { tree: { sha: "6".repeat(40) } } }; throw new Error("404"); };
+    const r = await loadRelease("o/r", get, commit, { number: 162 }, BOT);
+    expect(r).toEqual({ approvalPr: 162, approvedSha: H, approvedTree: "6".repeat(40), parentShas: [P0, H], tree: "6".repeat(40) });
+    expect(await loadRelease("o/r", async () => { throw new Error("x"); }, commit, { number: 162 }, BOT)).toBeNull();
+    expect(await loadRelease("o/r", async () => [], commit, { number: 162 }, BOT)).toBeNull();
+  });
+
   it("freeze by anyone counts; only the App's clear lifts it", () => {
     const iss = (comments: { body: string; user: { login: string }; created_at: string }[]) => [{ number: 9, body: "MJU-INTEGRITY freeze key=vercel:abc:no-pr", user: { login: WATCH_BOT }, created_at: "2026-12-18T01:00:00Z", comments }];
     expect(frozenState(iss([]), BOT).frozen).toBe(true);
@@ -159,7 +204,7 @@ describe("integrity watch PR lookup (2026-12-21 false no-pr freeze, issue #147)"
 
   it("retries a failed or empty commits/{sha}/pulls before deciding", async () => {
     const { get } = api({ [`repos/${R}/commits/${S}/pulls`]: [fail, () => [], () => [merged]], [`repos/${R}/pulls/145`]: [() => merged] });
-    expect(await resolvePr(R, get, S, "x", { sleep: noSleep })).toEqual({ number: 145, merge_commit_sha: S, merged_by: BOT });
+    expect(await resolvePr(R, get, S, "x", { sleep: noSleep })).toEqual({ number: 145, merge_commit_sha: S, merged_by: BOT, head_sha: null });
   });
 
   it("falls back to the merge message, but only when that PR's own merge commit is this sha", async () => {
