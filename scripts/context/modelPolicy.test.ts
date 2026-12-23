@@ -72,14 +72,15 @@ describe("floors", () => {
       r.models = [m, ...r.models.filter((x: Model) => x !== m)];
       return r;
     };
-    for (const id of ["claude-haiku-5-5", NEW, BIG_NEW]) {
+    // models that are in the registry but not in the owner-merged list
+    for (const id of ["claude-haiku-5-5", "claude-fable-5-2"]) {
       for (const role of Object.keys(FLOORS)) {
         const s = select(promote(id), { role });
         expect([s.model, ...s.fallbacks.map((f) => f.model)], `${id} ${role}`).not.toContain(id);
       }
     }
     expect(validateRegistry(promote(OLD)).join()).toMatch(/class differs from scripts\/ci\/guarded-models/);
-    expect(select(promote(OLD), { role: "security" }).model).toBe(BIG);
+    expect(select(promote(OLD), { role: "security" }).model).toBe(BIG_NEW);
   });
   it("a guarded role never gets a canary, never drops effort, and holds when nothing qualifies", () => {
     expect(select(reg(), { role: "verify-deep", difficulty: "simple" })).toMatchObject({ model: BIG, effort: "high", fallbacks: [] });

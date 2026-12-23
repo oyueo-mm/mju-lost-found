@@ -1,0 +1,52 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "MODEL-56",
+  "goal": "소유자 결정에 따라 5.6 세대 모델을 일반 개발·설계 기본과 보호 역할 허용 모델로 올린다. 5.5 세대는 되돌릴 대상으로 남기고 게이트·하한은 바꾸지 않는다.",
+  "status": "review",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "개발 모델을 5.6으로 전환",
+  "branch": "claude/project-thread-868okg",
+  "prs": [177],
+  "head": null,
+  "scope": {
+    "files": [
+      "docs/operations/model-registry.json",
+      "docs/operations/AI-RESOURCE-POLICY.md",
+      "docs/operations/handover.md",
+      "scripts/ci/guarded-models.mjs",
+      "scripts/context/modelPolicy.test.ts"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-sonnet-5-6",
+    "effort": "medium",
+    "rationale": "총괄은 claude-opus-5-6 medium으로 배정했으나 시작 직후 프로젝트 기본 모델 변경으로 세션 모델이 claude-sonnet-5-6으로 바뀜(get_session configured_model과 다름)",
+    "verified": "mismatch",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [],
+  "verification": { "scope": "L4 심층 독립 검증·보안 검토(이 PR 전 허용 목록의 모델로)", "status": "pending" },
+  "approvals": [
+    { "item": "5.6 전환", "state": "approved", "basis": "소유자, 프로젝트 스레드 '개발 모델을 5.6으로 전환' 첫 메시지(2026-12-23 06:18Z)" },
+    { "item": "자체 비교 검증 대신 공개 자료로 판단", "state": "approved", "basis": "소유자, 프로젝트 채팅(2026-12-23 06:21Z): 직접 검증하지 말고 인터넷에서 찾아보라는 취지. 총괄이 비교 스레드를 중단" },
+    { "item": "PR 병합(scripts/ci를 바꾸므로 소유자 병합)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "독립 검증과 소유자 병합" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "checkpoint": "레지스트리·허용 목록·정책 문서 변경 완료",
+  "remaining": ["독립 검증·보안 검토", "소유자 병합"],
+  "next_steps": ["총괄에 PR 번호·HEAD 전달(기존 허용 모델 high 검증 스레드)"],
+  "decisions": [
+    { "what": "시험 3건과 보호 역할 side-by-side 비교 없이 승격", "why": "소유자 결정. 하지 않은 시험·비교는 기록하지 않는다" },
+    { "what": "근거: Anthropic 2026-12-21 발표(https://www.anthropic.com/news/claude-opus-5-6). CVE 재발견(안전장치 끈 자체 평가) Opus 81.2→91.2%, Sonnet 82.5→85.6%, 정렬 위반 대화 비율 Opus 2.3→0.5%, Sonnet 5.0→0.6%", "why": "코드 리뷰 벤치마크는 발표문에 없다. 외부 평가(CodeRabbit)는 검색 요약만 보았고 본문은 열지 못했다" },
+    { "what": "Sonnet 새 세대도 일반 검증에 포함", "why": "위 지표와 발표문 속 외부 시험자의 감사 과제(심은 오류 발견 65→94%)가 있다. Terminal-Bench 4.1은 68.8→67.9%로 약간 낮다" },
+    { "what": "알려진 위험: 지적이 많아지고 오탐이 늘 수 있다", "why": "발표문 인용(Wakefield)과 검색 요약. 재작업이 늘면 레지스트리 순서를 되돌린다" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 1, "usage": "측정 전" },
+  "updated_at": "2026-12-23T06:27:00Z"
+}
