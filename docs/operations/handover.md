@@ -27,6 +27,8 @@
 
 **후속 출시 2(같은 날, 다국어 수정 #172·#173·#175)**: 릴리스 PR #179(`vercel` 75d90b2, 소유자 병합 `dbe3f84`), 승인 참조 `RELEASE-2026-12-23-3`, DB 변경 없음. 배포 `dpl_4DgZrFiHMLcooJRDCkXNQmuHorXh`(2026-12-23 18:19 KST, 실제 배포 명령 1회), 프로브 16/16, 헤더 12/12, 감시 8회(18:25~19:07 KST) 5xx 0·오류 0. 롤백 대상: `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2`.
 
+**다음 배포 절차서에 넣을 마지막 단계**: 점검이 끝나면 작업 폴더를 `vercel`로 되돌린다(`git fetch origin vercel` → `git switch vercel` → `git merge --ff-only origin/vercel`). `production` 체크아웃의 `.claude/settings.json`은 설치된 가드와 달라 사소한 편집까지 확인 창이 뜬다(2026-12-23 실측). 배포 중 추적 안 된 `hardening-undo.json`은 저장소 밖에 잠시 옮겼다가 되돌린다(배포 도구의 깨끗한 트리 검사).
+
 ## 1. 현재 배포 상태 (2026-12-23 갱신)
 
 | 구분 | 배포 ID | 커밋 | 확인 방법 |
