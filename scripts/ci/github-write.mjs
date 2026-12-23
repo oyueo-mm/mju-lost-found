@@ -18,7 +18,7 @@
  *   dispatchOwnerApproval owner-approval.yml run that waits in environment `owner-approval`    (auto-merge.yml, GITHUB_TOKEN)
  *   dispatchClear         owner-approval.yml kind=clear for an integrity freeze               (integrity-watch.yml, GITHUB_TOKEN)
  *   dispatchExecutor      start auto-merge.yml once more after an owner approval              (owner-approval.yml, GITHUB_TOKEN)
- *   postAppComment        MJU-FIND-OWNER-APPROVED / MJU-INTEGRITY clear record, as the App    (owner-approval.yml, App)
+ *   postAppComment        MJU-FIND-OWNER-APPROVED / -RELEASE-APPROVED / MJU-INTEGRITY clear record, as the App    (owner-approval.yml, App)
  *   postIntegrityAlert    mju-integrity issue + MJU-INTEGRITY freeze record                   (integrity-watch.yml, GITHUB_TOKEN)
  * With MJU_GUARD_SOURCE=app, merge-guard.yml posts `merge-guard/decision` (informational) instead of `merge-guard`.
  *
@@ -241,14 +241,14 @@ export function dispatchExecutor(repo) {
 }
 
 /**
- * One comment written as the auto-merge App (owner approval and integrity clear records). Only owner-approval.yml's
+ * One comment written as the auto-merge App (owner approval, release approval and integrity clear records). Only owner-approval.yml's
  * job after the environment approval calls it; the executor trusts these markers only from the App's bot account.
  */
 export function postAppComment(repo, n, body) {
   assertRepo(repo);
   actionsOnly("postAppComment");
   if (!Number.isInteger(n) || n <= 0) throw new Error("bad issue number");
-  if (!/^MJU-(FIND-OWNER-APPROVED|INTEGRITY) /.test(String(body ?? ""))) throw new Error("App comments carry an owner approval or integrity record only");
+  if (!/^MJU-(FIND-OWNER-APPROVED|FIND-RELEASE-APPROVED|INTEGRITY) /.test(String(body ?? ""))) throw new Error("App comments carry an owner approval or integrity record only");
   return ghApp(["-X", "POST", `repos/${repo}/issues/${n}/comments`, "--input", "-"], JSON.stringify({ body }));
 }
 

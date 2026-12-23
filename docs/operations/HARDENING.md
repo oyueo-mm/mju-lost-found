@@ -48,7 +48,7 @@
 - 소유자 병합 대상(예약 경로·정책·소유자 등급)이고 그 밖에 막힌 것이 없는 PR이면, 실행기가 HEAD마다 한 번 "Owner approval" 실행을 요청한다. 실행은 환경 `owner-approval`(검토자 = 소유자, 관리자 우회 불가, vercel 브랜치만)에서 멈추고 GitHub가 소유자에게 알린다.
 - **소유자 조작**: GitHub 앱(모바일) 또는 웹 → 알림 또는 Actions → "소유자 승인 merge #N@…" → Review deployments → `owner-approval` 체크 → Approve. 거절하면 그 HEAD는 다시 묻지 않는다(PR이 바뀌면 다시 요청).
 - 승인 뒤 App이 `MJU-FIND-OWNER-APPROVED pr= sha= run=`를 남기고 실행기를 깨운다. 실행기는 그 HEAD에 대해서만 소유자 사유를 충족으로 보고, 종전처럼 최신 `vercel`과 merge-test 뒤 SHA 고정 병합한다. 기록은 App 계정 것만 인정한다(소유자 계정 댓글 = 세션도 쓸 수 있으므로 무효).
-- 릴리스(`production` 대상 PR): 실행기가 App 상태를 "소유자 승인 필요"로 두고 `kind=release` 승인을 요청한다. 승인하면 App이 그 HEAD에 성공 상태와 승인 기록(`MJU-FIND-RELEASE-APPROVED pr= sha= run=`)을 게시하고, **소유자가 PR 페이지에서 직접 병합한다**(Create a merge commit). 배포는 종전대로 소유자 PC 절차다(Production 보류 정책 유지).
+- 릴리스(`production` 대상 PR): 실행기가 App 상태를 "소유자 승인 필요"로 두고 `kind=release` 승인을 요청한다. 승인하면 App이 그 HEAD에 성공 상태와 승인 기록(`MJU-FIND-RELEASE-APPROVED pr= sha= run=`)을 게시하고, **소유자가 PR 페이지에서 직접 병합한다**(Create a merge commit). 배포는 종전대로 소유자 PC 절차다(Production 보류 정책 유지). 승인한 뒤 apply가 실패하면 실행기가 다음 실행에서 PR에 run 링크를 한 번 댓글로 남긴다(2026-12-23 #179).
   - 2026-12-23 #162 실측: App의 병합은 HTTP 405였다. 규칙 "delivery: branches admin-only"가 vercel 외 브랜치 수정을 관리자만 할 수 있게 하고, App은 그 예외에 없다. 규칙과 App 권한은 바꾸지 않고, App이 병합하지 않도록 고쳤다.
   - 무결성 감시는 소유자의 production 병합을 다음이 **모두** 맞을 때만 정상으로 본다(`hardening.approvedRelease`): 그 PR에 App이 쓴 최신 승인 기록이 있고, 기록의 sha가 병합 때 PR HEAD와 같고, 병합 커밋의 부모가 두 개이고 둘째 부모가 그 sha이고, 병합 커밋의 트리가 그 sha의 트리와 같을 것. 하나라도 다르거나 기록·트리를 읽지 못하면 종전처럼 `merged-by-…` 발견이고 동결이다. 실측: #162의 68f9c61은 부모 109545e·f0719fc, 트리가 f0719fc와 같았다.
 - 세션은 승인할 수 없다: 프록시가 Actions 승인 경로를 막고, 가드·중개자가 `pending_deployments`를 거부하며, 환경 검토자는 소유자뿐이다.

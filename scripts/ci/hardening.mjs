@@ -217,3 +217,20 @@ export function approvalRequested(runs, kind, n, sha) {
   const name = approvalRunName(kind, n, sha);
   return (runs ?? []).some((r) => String(r?.display_title ?? r?.name ?? "").includes(name));
 }
+
+/**
+ * Pure. Newest owner-approval run of this PR head, or null. An approval is asked once per head, so when that run's apply
+ * job fails nothing else would say so (2026-12-23 #179: unnoticed for over an hour).
+ */
+export function failedApprovalCandidate(runs, kind, n, sha) {
+  const name = approvalRunName(kind, n, sha);
+  const run = (runs ?? []).filter((r) => String(r?.display_title ?? r?.name ?? "").includes(name))
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+  return run?.status === "completed" && run.conclusion !== "success" ? run : null;
+}
+
+/** Pure. The owner approved but the apply job did not finish (a rejected request skips apply, so it is not reported). */
+export function applyFailed(jobs) {
+  return (jobs ?? []).some((j) => j?.name === "apply" && ["failure", "timed_out", "cancelled"].includes(j.conclusion));
+}
+
