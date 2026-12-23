@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "글쓰기 화면 단순화와 캠퍼스 자동 설정",
   "branch": "claude/project-thread-umxggp",
-  "prs": [],
+  "prs": [165],
   "head": null,
   "scope": {
     "files": [
