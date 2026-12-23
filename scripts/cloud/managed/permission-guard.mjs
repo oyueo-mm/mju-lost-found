@@ -1140,6 +1140,30 @@ export function isProtectedWrite(p) {
   if (/^\/(etc|opt|usr|bin|sbin|lib|boot|root|var|proc|sys|dev)(\/|$)/i.test(p) && !/^\/dev\/null$/.test(p)) return true;
   return false;
 }
+// 셸 쓰기 → Write·Edit 도구로 대체(2026-12-21). `.github`(워크플로 제외)와 지침 파일은 관리 설정의 Edit ask 규칙에 없어 파일 도구로는
+// 확인 창 없이 쓰고, 병합 단계(소유자 병합 경로)에서 검토한다. 같은 쓰기를 셸로 하면 가드 ask로 스레드가 멈췄다(실측 2건). 그래서 셸 쪽만
+// ask → deny + 대체 방법으로 바꾼다. 파일 도구에서도 확인 대상인 경로(워크플로·.claude·.git·마이그레이션·.env)와 그 밖의 보호 경로는
+// ask 그대로다. 경로와 링크를 따라간 실제 경로가 모두 해당해야 한다.
+const REVIEWED_FILES = new Set(["agents.md", "claude.md", "codeowners"]);
+const REPLACEABLE_WRITE_OPS = new Set([">", ">>", "&>", "&>>", "mkdir", "touch", "cp"]);
+// 병합 단계에서 검토되는 것은 저장소 안의 파일뿐이다. 저장소 밖(/home/user/CLAUDE.md, 공유 폴더 등)은 ask 그대로 둔다.
+function insideGitRepo(p) {
+  for (let d = P.dirname(p); ; d = P.dirname(d)) {
+    if (existsSync(P.join(d, ".git"))) return true;
+    if (d === P.dirname(d)) return false;
+  }
+}
+function isReviewedPath(p) {
+  const ps = cparts(p); // 정규화한 이름으로 본다(Windows는 `workflows.`도 workflows다)
+  if (!inRoots(p) || !insideGitRepo(p) || PROTECTED_PATHS.some(([re]) => re.test(ps.join("/")))) return false;
+  const k = ps.indexOf(".github");
+  if (ps.some((x) => x !== ".github" && PROTECTED_DIRS.has(x))) return false;
+  if (k >= 0) return !PROTECTED_FILES.has(ps[ps.length - 1]) || REVIEWED_FILES.has(ps[ps.length - 1]);
+  return REVIEWED_FILES.has(ps[ps.length - 1] ?? "");
+}
+function replaceableWrite(abs, why) {
+  return REPLACEABLE_WRITE_OPS.has(why) && isReviewedPath(abs) && isReviewedPath(realish(abs));
+}
 // 새 마이그레이션 폴더(2026-12-16): 저장소 prisma/migrations 바로 아래, 아직 없는 `<14자리 시각>_<이름>` 폴더 하나.
 // 폴더를 만드는 것만이다(파일을 바꾸지 않고 되돌릴 수 있음). 기존 마이그레이션 수정·DB 적용은 계속 확인·승인 대상이고,
 // 병합 단계에서 추가형이 아닌 마이그레이션은 소유자 병합이다(AGENTS.md 병합 규칙). 내용은 `mju-run migration-new`로 쓴다.
@@ -2121,7 +2145,15 @@ export function strictAllow(command, ctx = {}) {
   }
   for (const [p, why] of c.reads) { const e = checkRead(p, why); if (e) return { ok: false, reason: e.why, deny: e.deny }; }
   // 보호 경로 쓰기는 Claude Code 내장 판정(편집 허용 등)에 맡기지 않고 직접 확인을 요구한다.
-  for (const [p, why] of c.writes) { const e = checkWrite(p, why); if (e) return { ok: false, reason: e.why, ask: e.why.endsWith("보호 경로") }; }
+  // 그중 Write·Edit 도구로 같은 일을 확인 창 없이 할 수 있는 것(REVIEWED_WRITES)은 대체 방법과 함께 거부한다(PERMISSIONS.md 12장).
+  let bad = null;
+  for (const [p, why] of c.writes) {
+    const e = checkWrite(p, why);
+    if (!e) continue;
+    if (e.why.endsWith("보호 경로") && replaceableWrite(p, why)) return { ok: false, reason: REPLACEABLE(`셸로 ${P.basename(p)} 쓰기(${why})는 하지 않는다`, `${ALT_EDIT}. 새 파일은 Write 도구가 상위 폴더까지 만든다(mkdir 불필요). 여러 파일이면 파일마다 Write 한 번씩`).reason, deny: true };
+    bad ??= { ok: false, reason: e.why, ask: e.why.endsWith("보호 경로") };
+  }
+  if (bad) return bad;
   for (const [p, why, opt] of c.recReads) {
     if (!isDir(p)) continue;
     // 재귀 읽기 범위 안에 비밀 파일이 있으면 Claude Code 내장 읽기 전용 허용에 맡기지 않고 거부한다.
@@ -2866,8 +2898,10 @@ export function auditRedact(s, max = 400) {
   t = t.replace(/(--(?:token|password|secret|api-key)(?:=|\s+)|\b(?:Bearer|token|Basic)\s+)(["']?)[^\s"']{8,}/gi, "$1$2<REDACTED>");
   return t.length > max ? `${t.slice(0, max)}…(+${t.length - max})` : t;
 }
-export function auditDir() {
+// read: 읽는 쪽(mju-run audit). 세션 격리 안에서는 /var/log가 읽기 전용이라 쓰기 검사로 고르면 훅(격리 밖)이 남긴 기록을 못 찾는다(2026-12-21 실측).
+export function auditDir({ read = false, system = "/var/log/mju-guard" } = {}) {
   if (process.env.MJU_GUARD_AUDIT_DIR) return process.env.MJU_GUARD_AUDIT_DIR;
+  if (read && process.platform !== "win32" && existsSync(system)) return system;
   if (process.platform === "win32") return P.join(process.env.LOCALAPPDATA || P.join(homedir(), "AppData", "Local"), "mju-guard", "audit");
   try { accessSync("/var/log", fsConstants.W_OK); return "/var/log/mju-guard"; } catch { /* root 아님 */ }
   return P.join(homedir(), ".local", "state", "mju-guard");
@@ -3016,6 +3050,24 @@ export function ensureBroker() {
   try { const pid = Number(readFileSync("/run/mju/broker.pid", "utf8")); if (pid > 0) { process.kill(pid, 0); if (existsSync("/run/mju/broker.sock")) return; } } catch { /* 다시 띄운다 */ }
   try { spawnSync(process.execPath, [broker, "ensure"], { stdio: "ignore", timeout: 4000 }); } catch { /* 무시 */ }
 }
+// ── 답이 없는 확인 창은 자동 보류(2026-12-21 소유자 지시: 승인 대기 하나로 전체가 멈추지 않게, PERMISSIONS.md 12장) ──────────────
+// 확인 창(PermissionRequest)이 뜨면 사람이 답할 때까지 스레드가 멈추고, 다른 세션은 대신 답하거나 멈출 수 없다(7-4). 클라우드 설치본
+// (/opt/mju)은 HOLD_SECONDS 동안 사람의 답을 기다린 뒤 **거부**로 답한다. 사람이 먼저 답하면 그 답이 쓰인다. PC 설치본은 기다리지
+// 않는다(사람이 앞에 있다). 훅 명령 문자열은 그대로다: mju-shell.sh는 글자가 정확히 같은 고정 훅만 격리 밖에서 실행한다.
+// `--hold-seconds N`은 시험용이다.
+// 허용은 절대 내지 않는다: 확인 대상은 그대로 확인 대상이고, 답이 없을 때의 결과만 "무한 대기"에서 "실행 안 함 + 보류"로 바뀐다.
+export const HOLD_SECONDS = 600; // 관리 설정 PermissionRequest 훅의 timeout(660)보다 짧아야 한다(managedSettings.test.ts)
+const HOLD_SKIP = new Set(["AskUserQuestion", "ExitPlanMode"]); // 권한이 아니라 질문·계획 확인
+export function holdSeconds(argv, dir = GUARD_DIR) {
+  const k = argv.indexOf("--hold-seconds");
+  if (k >= 0 && /^\d{1,3}$/.test(argv[k + 1] ?? "")) return Math.min(Number(argv[k + 1]), HOLD_SECONDS);
+  return dir === "/opt/mju" ? HOLD_SECONDS : 0;
+}
+export function holdResponse(req, seconds) {
+  if (!seconds || req?.hook_event_name !== "PermissionRequest" || HOLD_SKIP.has(req?.tool_name) || !inProjectScope(req)) return null;
+  const wait = seconds >= 60 ? `${Math.round(seconds / 60)}분` : `${seconds}초`;
+  return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: `MJU-GUARD hold: 소유자가 ${wait} 동안 답하지 않아 이 호출만 보류했다(실행 안 됨, 소유자의 거절이 아니다). 같은 호출을 다시 시도하거나 다른 방법으로 우회하지 않는다. 할 일: ① 저장소가 허용하는 방식(Write·Edit 도구, mju-run)이 있으면 그것으로 한다 ② 없으면 작업 기록 wait(user_action)와 보고의 "사용자가 할 일"에 명령·목적·영향을 한 줄로 남긴다 ③ 이 단계가 필요 없는 작업을 계속한다. 소유자가 돌아와 지시하면 그때 다시 실행한다` } } };
+}
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
@@ -3026,6 +3078,12 @@ async function main() {
   if (res) process.stdout.write(JSON.stringify(res) + "\n");
   // 감사 기록은 판정을 내보낸 뒤에 남긴다(실패해도 판정은 그대로). 등록 프로젝트 밖(PC의 다른 프로젝트)은 남기지 않는다.
   try { if (inProjectScope(req)) writeAudit(req, res); } catch { /* 기록 실패 무시 */ }
+  const seconds = holdSeconds(process.argv);
+  const held = holdResponse(req, seconds);
+  if (!held) return;
+  await new Promise((r) => setTimeout(r, seconds * 1000)); // 사람이 먼저 답하면 CLI가 이 훅을 끝내거나 결과를 버린다
+  process.stdout.write(JSON.stringify(held) + "\n");
+  try { writeAudit({ ...req, hook_event_name: "PermissionHold" }, null); } catch { /* 기록 실패 무시 */ }
 }
 
 // fileURLToPath: Windows에서 URL.pathname("/C:/Program%20Files/…")은 실제 경로가 아니어서 가드가 아무 판정도 하지 않았다.

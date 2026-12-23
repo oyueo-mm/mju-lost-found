@@ -21,20 +21,18 @@ describe("privacy policy 시행일", () => {
   // An announced policy change moves only the 시행일: the consent versions
   // stay the Production ones, so no member is asked to consent again.
   it("records new consents with the current screen versions", () => {
-    expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
+    expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(CURRENT_IDENTITY_CONSENT_VERSION).toBe("2026-10-14");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
   });
 
-  it("keeps the Production consents valid, and nothing older than 2026-10-14", () => {
-    for (const ok of ["2026-10-14", "2026-10-16"]) {
-      expect(isAcceptedPrivacyVersion(ok)).toBe(true);
-      expect(isAcceptedIdentityConsentVersion(ok)).toBe(true);
-    }
-    for (const no of [null, "2026-10-05", "2026-10-04", "2026-10-22"]) {
+  it("asks every member for the 2026-12-23 privacy consent again, while the 이름·소속 consent stays valid", () => {
+    expect(isAcceptedPrivacyVersion("2026-12-23")).toBe(true);
+    for (const no of [null, "2026-10-05", "2026-10-04", "2026-10-14", "2026-10-16", "2026-10-22"]) {
       expect(isAcceptedPrivacyVersion(no)).toBe(false);
-      expect(isAcceptedIdentityConsentVersion(no)).toBe(false);
     }
+    for (const ok of ["2026-10-14", "2026-10-16"]) expect(isAcceptedIdentityConsentVersion(ok)).toBe(true);
+    for (const no of [null, "2026-10-05", "2026-10-04", "2026-10-22"]) expect(isAcceptedIdentityConsentVersion(no)).toBe(false);
   });
 
   it("is shown as a Korean date", () => {

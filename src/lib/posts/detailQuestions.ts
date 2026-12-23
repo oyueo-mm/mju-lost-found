@@ -15,7 +15,7 @@ import type { Locale } from "@/lib/i18n/config";
 //     칩 *이름*만 언어별로 보여 준다.
 //
 // 주인만 아는 특징(각인 내용, 안에 든 물건)은 질문지에 넣지 않는다. 공개 글에
-// 쓰면 소유 확인에 쓸 수 없게 되기 때문이다(N-1 소유 확인 질문과 같은 원칙).
+// 쓰면 주인 확인에 쓸 수 없게 되기 때문이다.
 
 export type DetailGroup = "color" | "brand" | "feature";
 export const DETAIL_GROUPS: readonly DetailGroup[] = ["color", "brand", "feature"];
