@@ -210,10 +210,10 @@ describe("캠퍼스 기본값", () => {
       </I18nProvider>,
     ).match(/<button[^>]*aria-pressed="true"[^>]*>(인문캠퍼스|자연캠퍼스)<\/button>/)?.[1];
 
-  it("starts on the member's affiliation campus; the previous post and an edited post win over it", () => {
-    expect(pressed({ affiliationCampus: "자연캠퍼스" })).toBe("자연캠퍼스");
-    expect(pressed({ affiliationCampus: "자연캠퍼스", defaults: { campus: "인문캠퍼스", organizationId: null } })).toBe("인문캠퍼스");
-    expect(pressed({ affiliationCampus: "자연캠퍼스", postId: 1, initialValues: editValues(null, null) })).toBe("인문캠퍼스");
+  it("starts on the member's last post campus; 연속 등록 and an edited post win over it", () => {
+    expect(pressed({ lastPostCampus: "자연캠퍼스" })).toBe("자연캠퍼스");
+    expect(pressed({ lastPostCampus: "자연캠퍼스", defaults: { campus: "인문캠퍼스", organizationId: null } })).toBe("인문캠퍼스");
+    expect(pressed({ lastPostCampus: "자연캠퍼스", postId: 1, initialValues: editValues(null, null) })).toBe("인문캠퍼스");
   });
 });
 

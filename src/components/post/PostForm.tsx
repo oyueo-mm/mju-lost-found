@@ -117,9 +117,9 @@ type PostFormProps = {
   // Sec-CH-UA-Mobile (a phone or tablet, which has a camera at hand). Decided on
   // the server so the order never jumps after hydration.
   photoFirstDevice?: boolean;
-  // Create mode: the campus of the signed-in member's own 소속, the default
-  // when nothing else chose one (see posts/defaultCampus.ts).
-  affiliationCampus?: string | null;
+  // Create mode: the campus of the member's newest post, the default when
+  // nothing else chose one (see posts/defaultCampus.ts).
+  lastPostCampus?: string | null;
 };
 
 const DATE_FIELD = { lost: "lostDate", found: "foundDate" } as const;
@@ -198,7 +198,7 @@ function KnownToggle({
   );
 }
 
-export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false, affiliationCampus = null }: PostFormProps) {
+export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false, lastPostCampus = null }: PostFormProps) {
   // null: not answered yet -- a new found post must pick one (no default is
   // assumed); an older post without custody info keeps none until changed.
   const initialCustody: CustodyInput | null = initialValues?.custody ? custodyInputOf(initialValues.custody) : null;
@@ -280,10 +280,10 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   const [locationMenuOpen, setLocationMenuOpen] = useState(false);
   // Phase 31: required, unlike the earlier decorative version of this
   // control -- always starts on a real value (the existing post's campus in
-  // edit mode; for a new one the previous post's, else the member's 소속,
-  // else DEFAULT_CAMPUS), and the toggle buttons below no longer allow
+  // edit mode; for a new one the 연속 등록 post's, else the member's newest
+  // post's, else DEFAULT_CAMPUS), and the toggle buttons below no longer allow
   // deselecting back to "none".
-  const initialCampus: string = initialValues?.campus ?? nextDefaults?.campus ?? affiliationCampus ?? DEFAULT_CAMPUS;
+  const initialCampus: string = initialValues?.campus ?? nextDefaults?.campus ?? lastPostCampus ?? DEFAULT_CAMPUS;
   const [campus, setCampus] = useState<string>(initialCampus);
   // 다국어(i18n) Phase: 폼이 실제로 제출하는 값은 항상 위 `campus` 원문
   // (DB/zod가 아는 한국어 문자열)이고, 이 키는 화면에 보여줄 라벨을

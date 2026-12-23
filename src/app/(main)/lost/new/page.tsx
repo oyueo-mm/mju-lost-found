@@ -2,7 +2,7 @@ import { getCurrentUser, requireIdentityReadyUser } from "@/lib/auth/session";
 import { getMyOrganizationMemberships } from "@/lib/organization/service";
 import { loadNextPostDefaults } from "@/lib/posts/nextPostDefaults";
 import { PostForm } from "@/components/post/PostForm";
-import { loadAffiliationCampus } from "@/lib/posts/defaultCampus";
+import { loadLastPostCampus } from "@/lib/posts/defaultCampus";
 import { postLandingPath } from "@/lib/metrics/landing";
 
 export default async function NewLostPostPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -19,12 +19,12 @@ export default async function NewLostPostPage({ searchParams }: { searchParams: 
   // 연속 등록: ?after=<id> from the post page's "다음 등록" link -- see
   // posts/nextPostDefaults.ts.
   const defaults = user ? await loadNextPostDefaults("lost", typeof params.after === "string" ? params.after : undefined, user.id, myOrganizations) : null;
-  const affiliationCampus = await loadAffiliationCampus(user?.id ?? null);
+  const lastPostCampus = await loadLastPostCampus(user?.id ?? null);
 
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-bold text-foreground md:text-2xl">분실물 등록</h1>
-      <PostForm type="lost" affiliationCampus={affiliationCampus} myOrganizations={myOrganizations} defaults={defaults} draftOwnerId={user?.id ?? null} />
+      <PostForm type="lost" lastPostCampus={lastPostCampus} myOrganizations={myOrganizations} defaults={defaults} draftOwnerId={user?.id ?? null} />
     </div>
   );
 }
