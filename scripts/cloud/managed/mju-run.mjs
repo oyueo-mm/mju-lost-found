@@ -347,7 +347,7 @@ function causeOf(pre) {
   return `가드 ${pre.decision}`;
 }
 function cmdAudit(args) {
-  let since = 24 * 3600e3, json = false, verify = false, dir = guard.auditDir();
+  let since = 24 * 3600e3, json = false, verify = false, dir = guard.auditDir({ read: true });
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (a === "--json") json = true;
@@ -385,6 +385,7 @@ function cmdAudit(args) {
   out(`이벤트: ${JSON.stringify(byEv)}  가드 판정: ${JSON.stringify(byDecision)}`);
   out(`사람에게 간 확인 창: ${promptList.reduce((s, p) => s + p.count, 0)}건`);
   for (const p of promptList) out(`  ${p.repeated ? "[반복] " : ""}${p.count}건  ${p.cause}${p.examples.length ? `  예: ${p.examples[0].slice(0, 120)}` : ""}`);
+  if (byEv.PermissionHold) out(`답이 없어 자동 보류한 확인 창: ${byEv.PermissionHold}건`);
   if (denied.size) { out("auto 분류기 거부:"); for (const d of report.classifier_denied) out(`  ${d.count}건  ${d.reason}`); }
   if (verify) out(`무결성: ${broken.length ? `문제 ${broken.length}건(--json으로 위치)` : "ok"}`);
 }
