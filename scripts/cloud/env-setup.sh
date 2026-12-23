@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=1c0c4449f7ce session-init sha256(12)=80be8509830c permission-guard sha256(12)=95b05c276d21 mju-run sha256(12)=f16f50eb6746 mju-broker sha256(12)=57013eeba776 mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=b7b04a552eb1 session-init sha256(12)=80be8509830c permission-guard sha256(12)=cd48139fd88a mju-run sha256(12)=f16f50eb6746 mju-broker sha256(12)=57013eeba776 mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -67,7 +67,7 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.*.local)", "Read(**/.env.production*)", "Read(**/.env.operations-*)",
       "Read(~/.config/gh/**)", "Read(~/.local/share/com.vercel.cli/**)", "Read(~/.ssh/**)", "Read(~/.netrc)", "Read(~/.git-credentials)",
       "Read(~/.npmrc)",
-      "Bash(gh secret *)", "Bash(gh variable *)", "Bash(gh auth token*)", "Bash(gh pr merge *)", "Bash(gh pr review *)",
+      "Bash(gh secret *)", "Bash(gh auth token*)", "Bash(gh pr merge *)", "Bash(gh pr review *)",
       "Bash(gh workflow run deploy-production*)", "Bash(gh workflow run rollback-production*)",
       "Bash(gh workflow run .github/workflows/deploy-production*)", "Bash(gh workflow run .github/workflows/rollback-production*)",
       "Bash(gh api *pulls/*/merge*)", "Bash(gh api *pending_deployments*)",
@@ -91,12 +91,12 @@ cat > /etc/claude-code/managed-settings.json <<'MJU_EOF'
       "Bash(npm *deployments:record*)", "Bash(node *approved-operation.mjs*)", "Bash(npx *approved-operation.mjs*)",
       "Bash(node *deploy.mjs production*)", "Bash(node *deployments/record.mjs*)",
       "PowerShell(*npm *operations:production*)", "PowerShell(*pnpm *operations:production*)", "PowerShell(*yarn *operations:production*)",
-      "PowerShell(*node *approved-operation.mjs*)", "PowerShell(*node *deploy.mjs production*)",
+      "PowerShell(gh variable *)", "PowerShell(*node *approved-operation.mjs*)", "PowerShell(*node *deploy.mjs production*)",
       "PowerShell(*node *record.mjs*)", "PowerShell(*npm *deployments:record*)",
       "PowerShell(*vercel --prod*)", "PowerShell(*vercel deploy --prod*)", "PowerShell(*vercel promote*)", "PowerShell(*vercel rollback*)",
       "PowerShell(*npx prisma migrate deploy*)", "PowerShell(*npx prisma migrate resolve*)", "PowerShell(*npx prisma migrate reset*)",
       "PowerShell(*npx prisma db push*)", "PowerShell(*npx prisma db execute*)",
-      "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)",
+      "Bash(psql *)", "Bash(pg_dump *)", "Bash(pg_restore *)", "Bash(gh run rerun*)", "Bash(gh workflow run *)", "Bash(gh variable *)",
       "Edit(/.claude/**)", "Edit(/.github/workflows/**)", "Edit(/prisma/migrations/**)", "Edit(**/.env*)"
     ]
   },
@@ -537,7 +537,10 @@ const OWNER_ONLY_ENDPOINTS = [
   [/(^|\/)pending_deployments$|(^|\/)deployment_protection_rule$|\/actions\/runs\/[^/]+\/approve$/, "배포·실행 승인은 소유자가 한다"],
   [/(^|\/)environments(\/|$)/, "Environments 변경은 소유자가 한다"],
   [/(^|\/)rulesets(\/|$)|\/branches\/.+\/protection(\/|$)|(^|\/)protection(\/|$)/, "Ruleset·브랜치 보호 변경은 소유자가 한다"],
-  [/(^|\/)(secrets|variables)(\/|$)/, "시크릿·변수 변경은 소유자가 한다"],
+  [/(^|\/)secrets(\/|$)/, "시크릿 변경은 소유자가 한다"],
+  // 이 저장소의 Actions 변수(repoVariableApi)는 이 목록 앞에서 확인으로 판정한다. 여기 걸리는 것은 그 밖의 변수(조직·다른 저장소·
+  // Environments·형식이 다른 요청)다.
+  [/(^|\/)variables(\/|$)/, "이 저장소 Actions 변수 외의 변수 변경은 소유자가 한다"],
   [/(^|\/)(collaborators|invitations)(\/|$)/, "협업자 변경은 소유자가 한다"],
   [/\/actions\/permissions(\/|$)|\/actions\/oidc(\/|$)|^repos\/[^/]+\/[^/]+\/(hooks|keys|autolinks|transfer|topics|vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)(\/|$)/, "저장소 보안 설정 변경은 소유자가 한다"],
   [/^repos\/[^/]+\/[^/]+$/, "저장소 설정 변경·삭제는 소유자가 한다"],
@@ -618,6 +621,8 @@ export function classifyGhApi(args) {
     return D("allow", "GitHub 조회(GET)");
   }
   if (endpoint.includes("$")) return D("ask", "대상 경로를 알 수 없는 GitHub 쓰기 요청");
+  const variable = repoVariableApi(args);
+  if (variable) return variable;
   for (const [re, why] of OWNER_ONLY_ENDPOINTS) if (re.test(endpoint)) return D("deny", why);
   // 검증·보안·결정 기록(PR 댓글)을 지우면 이견이 사라진다(위임 체계 독립 검증 B2). 고칠 일은 새 댓글로 한다.
   if (method === "DELETE" && /(^|\/)(issues|pulls)\/comments\/[^/]+$|(^|\/)comments\/[^/]+$/.test(endpoint)) return D("deny", "PR·이슈 댓글(검증·결정 기록)은 지우지 않는다. 바로잡을 내용은 새 댓글로 남긴다");
@@ -635,11 +640,88 @@ export function classifyGhApi(args) {
   return NONE;
 }
 
+// ── 이 저장소의 Actions 변수: 소유자가 확인 창에서 허용하면 실행(2026-12-23 소유자 지시) ─────────────────────────────────────
+// 전에는 시크릿과 함께 무조건 거부였다. 소유자가 직접 허용해도 실행할 수 없어서, 이 저장소의 Actions 변수 하나를 만들기·바꾸기·지우는
+// 요청만 확인(ask)으로 바꾼다. 확인 창에서 무엇이 바뀌는지 보이도록 변수 이름·값이 명령에 그대로 있어야 한다(파일 입력·`@파일`·
+// 같은 키 반복·다른 호스트·조직·Environments·다른 저장소·여러 변수 한꺼번에는 거부). 시크릿은 그대로 거부다. 자동 허용은 없다.
+// 클라우드 세션은 중개자가 사람의 Allow를 받지 못하므로 hookResponse가 이 확인을 거부+안내로 바꾼다(brokerOnly).
+const VAR_NAME = /^(?!GITHUB_)[A-Za-z_][A-Za-z0-9_]*$/i;
+const VAR_DENY = (why) => D("deny", `${why}. 이 저장소 Actions 변수는 한 번에 하나, 이름·값을 명령에 적으면 확인 창으로 묻는다: \`gh variable set <이름> --body <값> --repo ${REPO}\` 또는 \`gh api -X POST repos/${REPO}/actions/variables -f name=<이름> -f value=<값>\`(바꾸기 PATCH …/variables/<이름> -f value=<값>, 지우기 DELETE …/variables/<이름>). 조회는 \`gh api repos/${REPO}/actions/variables\``);
+// 값이 셸 확장이면 확인 창에는 `$이름`만 보이고 실제로는 환경 변수·명령 출력(비밀값일 수 있음)이 공개 저장소의 변수에 실린다
+const SHELL_VALUE = /[$`]/;
+const SHELL_VALUE_WHY = "값에 `$`·백틱(변수·명령 치환)이 있으면 실제 값이 확인 창에 보이지 않는다. 값을 글자 그대로 적는다";
+const varAsk = (action, name, value) => D("ask", `저장소 Actions 변수 ${action}: ${name}${value === undefined ? "" : `=${String(value).slice(0, 120)}`} (${REPO}). 소유자가 확인 창에서 허용하면 실행한다. 시크릿 변경은 계속 거부`);
+function fieldKeys(args) {
+  const keys = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let kv = null;
+    if (["-f", "-F", "--field", "--raw-field"].includes(a)) kv = args[i + 1] ?? "";
+    else { const mm = /^(?:-[fF]|--(?:raw-)?field=)(.+)$/.exec(a); if (mm) kv = mm[1]; }
+    if (kv !== null) keys.push(kv.indexOf("=") > 0 ? kv.slice(0, kv.indexOf("=")) : kv);
+  }
+  return keys;
+}
+/** gh api 인자가 이 저장소 Actions 변수 요청이면 판정(ask|deny), 아니면 null(순수). */
+export function repoVariableApi(args) {
+  const { method, endpoint, fields, hasInput } = parseGhApi(args);
+  const m = new RegExp(`^repos/${REPO}/actions/variables(?:/([^/]+))?$`, "i").exec(endpoint);
+  if (!m) return null;
+  if (method === "GET" || method === "HEAD") return null;
+  if (hasInput || args.some((a) => /^--hostname(=|$)/.test(a))) return VAR_DENY("파일 입력(--input)·다른 호스트로는 변수를 바꾸지 않는다(확인 창에 값이 보이지 않는다)");
+  const keys = fieldKeys(args);
+  if (new Set(keys).size !== keys.length) return VAR_DENY("같은 필드를 두 번 준 요청은 판정과 실제 요청이 다를 수 있다");
+  if (Object.values(fields).some((v) => /^@/.test(String(v)))) return VAR_DENY("`@파일` 값은 확인 창에 보이지 않는다");
+  if (Object.values(fields).some((v) => SHELL_VALUE.test(String(v)))) return VAR_DENY(SHELL_VALUE_WHY);
+  const name = m[1];
+  if (!name && method === "POST") {
+    if (keys.length !== 2 || !keys.includes("name") || !keys.includes("value") || !VAR_NAME.test(fields.name ?? "")) return VAR_DENY("변수 만들기는 name·value 두 필드만 받는다");
+    return varAsk("만들기", fields.name, fields.value);
+  }
+  if (name && VAR_NAME.test(name) && method === "PATCH") {
+    if (keys.length !== 1 || keys[0] !== "value") return VAR_DENY("변수 바꾸기는 value 한 필드만 받는다(이름 바꾸기는 소유자가 한다)");
+    return varAsk("바꾸기", name, fields.value);
+  }
+  if (name && VAR_NAME.test(name) && method === "DELETE") {
+    if (keys.length) return VAR_DENY("변수 지우기에는 필드를 주지 않는다");
+    return varAsk("지우기", name);
+  }
+  return VAR_DENY("알 수 없는 변수 요청");
+}
+/** `gh variable …` 판정(순수). set·delete 한 개, 이 저장소 지정만 확인. */
+export function classifyGhVariable(rest) {
+  const action = rest[0];
+  if (action !== "set" && action !== "delete" && action !== "remove") return VAR_DENY(`gh variable ${action ?? ""}는 받지 않는다`);
+  let repo = null, body, bad = null;
+  const names = [];
+  for (let i = 1; i < rest.length; i++) {
+    const a = rest[i];
+    let mm;
+    if (a === "-R" || a === "--repo") { if (repo !== null) bad = "--repo 반복"; repo = rest[++i] ?? ""; continue; }
+    if ((mm = /^--repo=(.*)$/.exec(a))) { if (repo !== null) bad = "--repo 반복"; repo = mm[1]; continue; }
+    if (a === "-b" || a === "--body") { if (body !== undefined) bad = "--body 반복"; body = rest[++i] ?? ""; continue; }
+    if ((mm = /^--body=(.*)$/.exec(a))) { if (body !== undefined) bad = "--body 반복"; body = mm[1]; continue; }
+    if (/^-/.test(a)) { bad = `옵션 ${a}(조직·Environments·파일 입력 등)`; continue; }
+    names.push(a);
+  }
+  if (bad) return VAR_DENY(`gh variable: ${bad}는 받지 않는다`);
+  if (repo === null || repo.toLowerCase() !== REPO.toLowerCase()) return VAR_DENY(`gh variable은 --repo ${REPO}를 적어야 한다(대상 저장소가 확인 창에 보이게)`);
+  if (names.length !== 1 || !VAR_NAME.test(names[0])) return VAR_DENY("변수 이름 하나만 받는다");
+  if (action === "set") {
+    if (body === undefined) return VAR_DENY("값은 --body로 적어야 한다(표준 입력은 확인 창에 보이지 않는다)");
+    if (SHELL_VALUE.test(body)) return VAR_DENY(SHELL_VALUE_WHY);
+    return varAsk("설정", names[0], body);
+  }
+  if (body !== undefined) return VAR_DENY("지우기에는 --body를 주지 않는다");
+  return varAsk("지우기", names[0]);
+}
+
 export function classifyGh(args) {
   const sub = args[0];
   const rest = args.slice(1);
   if (sub === "api") return classifyGhApi(rest);
-  if (sub === "secret" || sub === "variable") return D("deny", "시크릿·변수는 소유자가 관리한다");
+  if (sub === "secret") return D("deny", "시크릿은 소유자가 관리한다");
+  if (sub === "variable") return classifyGhVariable(rest);
   if (sub === "auth" && rest[0] === "token") return D("deny", "토큰 출력은 시크릿 접근이다");
   // gh auth status -t·--show-token(축약 포함)은 토큰을 화면에 출력한다(2026-12-12).
   if (sub === "auth" && rest[0] === "status" && rest.slice(1).some((x) => /^-[A-Za-z]*t/.test(x) && !x.startsWith("--") || /^--sh/.test(x))) return D("deny", "gh auth status -t는 토큰을 출력한다(시크릿 접근). 대체: 옵션 없는 gh auth status");
@@ -3940,7 +4022,8 @@ function judge(req) {
 export function brokerOnly(command) {
   const c = String(command ?? "").trim();
   if (/[;&|`\n]|\$\(/.test(c)) return false;
-  return /^(gh\s+api|git\s+(push|fetch|pull|ls-remote))(\s|$)/.test(c);
+  // gh variable: 격리 안의 gh는 중개자 대행(netbin/gh)이고 중개자는 gh api만 실행한다. 확인해도 실행되지 않으므로 같이 거부+안내.
+  return /^(gh\s+(api|variable)|git\s+(push|fetch|pull|ls-remote))(\s|$)/.test(c);
 }
 /** 이 세션의 네트워크 명령을 중개자가 실행하는가. MJU_GUARD_BROKER=on|off는 시험용(off는 지금까지의 ask로 돌아갈 뿐이다). */
 export function brokerActive(env = process.env) {

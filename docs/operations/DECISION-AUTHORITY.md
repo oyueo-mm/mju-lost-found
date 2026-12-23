@@ -94,7 +94,7 @@
 - 권한 가드(위임)는 경계 회귀 시험에서 예약 작업마다 `deny`·`ask`를 내야 한다. 시험 목록·시험 범위(`vitest.config.*`)·게이트(`verify.sh`)·관리 설정(`managed-settings.json`)은 예약이다.
 - 기록 댓글 삭제, 커밋 상태·체크 실행 생성, production 참조 변경은 가드가 거부한다(경계 시험). 댓글 수정은 허용되지만 수정된 기록은 통과로 치지 않고 이견으로 남는다.
 - **의존성 기계 검사**(위임된 의존성 PR의 바닥): lockfile의 모든 패키지가 `https://registry.npmjs.org/` 출처이고 무결성 해시가 있어야 한다(HEAD의 lockfile 전체를 읽는다, `lockfileIssues`). `package.json`은 의존성 버전 범위만 바뀌어야 한다: 스크립트(설치 수명 주기 포함)·`overrides`·`npm:`/git/파일/URL/GitHub 출처 변경은 예약(`manifestIssues`). lockfile을 읽지 못하면 예약.
-- 에이전트는 저장소 변수·Ruleset·Environments·시크릿을 바꾸지 못한다(가드 deny + GitHub 권한). 병합 API·리뷰 승인도 deny.
+- 에이전트는 Ruleset·Environments·시크릿을 바꾸지 못한다(가드 deny + GitHub 권한). 병합 API·리뷰 승인도 deny. 저장소 Actions 변수는 가드가 확인(ask)으로 판정해 소유자가 확인 창에서 허용한 때만 바뀐다(2026-12-23, 중지 스위치 포함. 중개자 경유 세션은 거부).
 - 중지 스위치: 저장소 변수 `MJU_DELEGATION=off`(소유자만). 끄면 종전 규칙(모든 소유자 사유 = 소유자 병합, 개인정보 문서·필드 포함). 값이 없으면 켜짐: 이 체계를 담은 PR의 소유자 병합이 곧 승인이다.
 - 한계: `model=`은 자기 신고다. 같은 계정의 댓글이라 `mju-run record`를 거치지 않은 `session=` 위조(가드는 `gh api … comments` 직접 게시를 허용한다)는 기계가 막지 못한다(기록은 감사 가능, `ledger`). 판정 불가·검증 실패는 보류로 남는다(병합되지 않는다).
 - 결정 D(2026-12-17, 근본 보강): 세션 자격 증명은 소유자 계정이고 Ruleset이 관리자 PR 우회를 허용해, 세션에서 실행된 코드가 필수 검사를 건너뛸 수 있었다. 소유자 지시로 [HARDENING](HARDENING.md)에서 한 번에 해결한다: ① 세션의 모든 셸 명령을 네트워크 없는 격리에서 실행하고 GitHub·npm은 고정 중개자가 가드 `allow`만 실행(자격 증명 분리), ② Ruleset 우회 제거 + `merge-guard`를 자동 병합 App 출처로 고정, 소유자 병합은 환경 `owner-approval` Approve로(관리자 우회 대체), ③ 무결성 감시가 App 병합이 아닌 커밋·규칙 변경을 감지해 동결(탐지). 소유자 1회 설정 전까지는 종전 위험이 남고, 하네스의 예약(세션 실행 코드)·시험 바닥(medium)·의존성 기계 바닥이 줄인다. 남은 위험(소유자 PC 세션 미격리 등)은 HARDENING 9장.
