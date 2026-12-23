@@ -83,7 +83,7 @@ function StatusLine({ event, label, time }: { event: ChatStatusEvent; label: str
   return (
     <div role="status" className="my-2 flex justify-center" data-status-event={event.kind}>
       <span className="max-w-[90%] rounded-lg bg-muted px-3 py-1.5 text-center text-xs break-keep [overflow-wrap:anywhere] text-muted-foreground">
-        {label} <span className="whitespace-nowrap text-muted-foreground/80">· {time}</span>
+        {label} <span className="whitespace-nowrap text-muted-foreground">· {time}</span>
       </span>
     </div>
   );

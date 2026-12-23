@@ -9,14 +9,17 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Lost112Notice } from "@/components/search/Lost112Notice";
 import { LinkButton } from "@/components/ui/Button";
 import { BoardHeader } from "@/components/search/BoardHeader";
+import { everytimeWelcome } from "@/components/home/EverytimeWelcomeSlot";
 import { BOARD_RESULTS_GRID_CLASS } from "@/components/search/resultsLayout";
-import { searchPosts } from "@/lib/posts/service";
+import { searchPostsCached } from "@/lib/posts/listCache";
 import { recordDaily } from "@/lib/metrics/record";
+import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, LOST_STATUSES, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
 import { getTranslator } from "@/lib/i18n/server";
 import { statusLabelKey } from "@/lib/i18n/labels";
+import { NO_IMAGE_INDEX_ROBOTS } from "@/lib/posts/indexPolicy";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -25,6 +28,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `${t("board.lost.title")} | ${t("brand.name")}`,
     alternates: { canonical: "/lost" },
+    // 단계 4 G-3: 목록의 사진이 이미지 검색에 노출되지 않게 한다(Preview는 layout에서 noindex).
+    ...(process.env.VERCEL_ENV === "production" ? { robots: NO_IMAGE_INDEX_ROBOTS } : {}),
   };
 }
 
@@ -77,7 +82,7 @@ export default async function LostListPage({
     posts =
       needsSearchApi(mode, searchWords)
         ? null
-        : await searchPosts(query);
+        : await searchPostsCached(query); // 단계 4 C-2: 검색어·기간 없는 목록만 20초 메모리 캐시
   } catch (error) {
     console.error("Failed to load lost posts", error);
     return (
@@ -90,10 +95,16 @@ export default async function LostListPage({
     );
   }
 
+  // 검색어·미충족 수요 (lib/metrics/searchDemand.ts), with the same first-page rule
+  if (posts && searchWords && (query.page ?? 1) === 1) {
+    recordSearchDemand({ board: "lost", q: searchWords, total: posts.total, filtered: narrowsResults(query) });
+  }
+
   return (
     // data-wide-board: on a wide screen the page shell widens for a
     // fourth column (the wide-board variant, globals.css).
     <div data-wide-board className="flex flex-col gap-4 sm:gap-6">
+      {await everytimeWelcome(raw.utm_source)}
       <BoardHeader
         title={t("board.lost.title")}
         description={t("board.lost.description")}

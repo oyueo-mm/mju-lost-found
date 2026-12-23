@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db/prisma";
 import { checkRateLimit, rateLimitFailure, type RateLimitFailure } from "@/lib/rateLimit";
 import { KeywordAlertPostType as PrismaKeywordAlertPostType, type User } from "@/generated/prisma/client";
-import { MAX_KEYWORD_ALERTS_PER_USER } from "./config";
+import { dateOnlyToDb, dbDateToDateOnly } from "@/lib/posts/eventDate";
+import { activeUntilForPeriod, isKeywordAlertExpired, MAX_KEYWORD_ALERTS_PER_USER, type KeywordAlertPeriod } from "./config";
 import type { CreateKeywordAlertInput, KeywordAlertPostTypeValue, UpdateKeywordAlertInput } from "./schema";
 
 // 키워드 알림 Phase: 이 앱의 다른 "내 것만 보이는" 개인 설정 도메인들
@@ -29,6 +30,10 @@ export type KeywordAlertDTO = {
   campuses: string[];
   categories: string[];
   excludeKeywords: string[];
+  // M-3: 알림을 받는 마지막 날(KST "YYYY-MM-DD", 그날 포함). null = 끝 없음.
+  activeUntil: string | null;
+  // 끝 날짜가 지나 지금은 알리지 않는 알림(서버 시각 기준).
+  expired: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -40,11 +45,13 @@ type KeywordAlertRow = {
   campuses: string[];
   categories: string[];
   excludeKeywords: string[];
+  activeUntil: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
-function toKeywordAlertDTO(row: KeywordAlertRow): KeywordAlertDTO {
+function toKeywordAlertDTO(row: KeywordAlertRow, now: Date = new Date()): KeywordAlertDTO {
+  const activeUntil = row.activeUntil ? dbDateToDateOnly(row.activeUntil) : null;
   return {
     id: row.id,
     keyword: row.keyword,
@@ -52,9 +59,17 @@ function toKeywordAlertDTO(row: KeywordAlertRow): KeywordAlertDTO {
     campuses: row.campuses,
     categories: row.categories,
     excludeKeywords: row.excludeKeywords,
+    activeUntil,
+    expired: isKeywordAlertExpired(activeUntil, now),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+// 폼이 고른 기간 -> 저장할 DATE 값. undefined = 그대로 둔다("keep", 수정만).
+function activeUntilWrite(period: KeywordAlertPeriod): Date | null | undefined {
+  const value = activeUntilForPeriod(period);
+  return value === undefined ? undefined : value === null ? null : dateOnlyToDb(value);
 }
 
 export type KeywordAlertMutationResult<T> =
@@ -73,7 +88,8 @@ export async function listKeywordAlerts(user: User): Promise<KeywordAlertDTO[]> 
     where: { userId: user.id },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-  return rows.map(toKeywordAlertDTO);
+  const now = new Date();
+  return rows.map((row) => toKeywordAlertDTO(row, now));
 }
 
 export async function createKeywordAlert(
@@ -98,6 +114,8 @@ export async function createKeywordAlert(
         campuses: input.campuses,
         categories: input.categories,
         excludeKeywords: input.excludeKeywords,
+        // 새 알림의 "keep"은 끝 없음(null)과 같다.
+        activeUntil: activeUntilWrite(input.period) ?? null,
       },
   });
   return { kind: "ok", data: toKeywordAlertDTO(row) };
@@ -121,6 +139,8 @@ export async function updateKeywordAlert(
       campuses: input.campuses,
       categories: input.categories,
       excludeKeywords: input.excludeKeywords,
+      // undefined("keep") = 지금 끝 날짜를 그대로 둔다.
+      activeUntil: activeUntilWrite(input.period),
     },
   });
   return { kind: "ok", data: toKeywordAlertDTO(row) };

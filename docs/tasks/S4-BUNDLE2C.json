@@ -1,0 +1,76 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S4-BUNDLE2C",
+  "goal": "단계 4 2차 묶음 C(매칭 정확도·기관 담당자 운영)를 M-1 → M-6 → M-3 → R-4 → O-4 순서로 작은 PR로 구현한다. 순위 변경은 M-1 전후 비교로만 채택, 마이그레이션은 추가형만, AI 추론 신규 도입 없음, Production은 승인 전 금지.",
+  "status": "blocked",
+  "priority": "P2",
+  "risk": "high",
+  "thread": "매칭 정확도·담당자 운영 개선",
+  "branch": "claude/project-thread-3xm048",
+  "prs": [95, 97, 98, 99, 100],
+  "head": null,
+  "scope": {
+    "files": [
+      "scripts/ai-eval-seed/offline/",
+      "scripts/items/",
+      "src/lib/recommendation/ranking.ts",
+      "src/lib/recommendation/service.ts",
+      "src/lib/ai/vectorSearch.ts",
+      "docs/ai-eval-seed/offline-m1-m6.md",
+      "src/lib/keywordAlert/",
+      "src/components/keywordAlert/",
+      "prisma/schema.prisma",
+      "prisma/migrations/20261216000000_keyword_alert_active_until/",
+      "src/lib/i18n/messages/*.ts",
+      "src/lib/i18n/messages/localeParity.test.ts",
+      "src/app/(main)/items/",
+      "src/components/items/",
+      "src/lib/posts/longTermCustody.ts",
+      "src/lib/posts/longTermCustodySql.ts",
+      "src/lib/posts/custodyLabel.ts",
+      "docs/operations/long-term-custody.md"
+    ]
+  },
+  "depends_on": ["S4-BUNDLE1"],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "순위 가중치 채택 판단과 추가형 마이그레이션(M-3)이 있어 코디네이터가 지정",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "npx tsx scripts/ai-eval-seed/offline/benchmark.ts (M-1 기준선·M-6 전후)", "result": "pass" },
+    { "name": "node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/ai-eval-seed/offline/localdb-check.mts", "result": "pass" },
+    { "name": "npx vitest run src/lib/recommendation scripts/ai-eval-seed/offline", "result": "pass" },
+    { "name": "M-3: bash scripts/ci/verify.sh --skip-install --skip-build (4592 통과) + 로컬 DB active_until 열 확인", "result": "pass" },
+    { "name": "R-4: node scripts/db/local-test-db.mjs run --reset -- npx tsx scripts/items/longterm-localdb-check.mts", "result": "pass" },
+    { "name": "O-4: vitest custodyLabel·label page + Playwright 라벨 캡처(320·390·다크·인쇄, 넘침 없음)", "result": "pass" }
+  ],
+  "verification": { "scope": "#95 high·#97 high(추가형 마이그레이션)·#98 high(관리자)·#99 high(관리자·개인정보)·#100 medium 대상 SHA 독립 검증(전부 pass, sha는 마지막 #100)", "status": "passed", "sha": "0741d2e21b8938eb2fc54cf12a6c0e5dffbf6a60" },
+  "approvals": [
+    { "item": "M-3 키워드 알림 기간 컬럼의 Production 마이그레이션", "state": "pending" },
+    { "item": "Production 배포", "state": "pending" }
+  ],
+  "merge": { "state": "merged", "blocked_by": "#95·#97·#98·#99·#100 모두 병합" },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
+  "wait": { "kind": "user_action", "action": "출시 시점에 M-3 Production 마이그레이션과 Production 배포를 승인", "detail":"출시 시점의 M-3 Production 마이그레이션·Production 배포 승인, 담당자 지정(O-3) 뒤 R-4 기본 일수·O-4 라벨 실물 확인" },
+  "checkpoint": "묶음 C 5개 항목 구현·검증·병합 완료(#95·#97·#98·#99·#100). Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884)에 코드 포함(Preview DB의 M-3 마이그레이션 적용 여부는 미확인). M-3 Production 마이그레이션은 release-2026-12-23.md 2장의 3건 중 하나로 승인 대기",
+  "remaining": ["Preview에서 M-3 기간 선택·R-4·O-4 화면 확인(담당자 지정 뒤)", "M-3 Production 마이그레이션 승인(출시 시)", "실물 봉투·라벨 용지·프린터 확인(O-4)"],
+  "next_steps": ["출시 승인 대기", "담당자 지정(O-3) 뒤 R-4 기본 14일·O-4 라벨 크기 의견 반영"],
+  "decisions": [
+    { "what": "M-1은 DB 없이 seed 정의와 ground truth를 이어 249개를 재구성하고 앱과 같은 순위 함수를 부른다", "why": "클라우드 세션은 Preview DB 접근이 없고, 같은 함수를 써야 평가 숫자가 화면 순위와 같다. 재현 기준선이 Preview 실측 R@5와 일치" },
+    { "what": "M-6은 다른 캠퍼스 −0.1 + 7일 내 습득 +0.03만 채택(풀 5 유지), 최소값 이상 후보끼리만 재정렬, 풀 확대·같은 장소 가점·습득일 선행 감점 제외", "why": "후보 표가 평탄해 가장 작은 가중치를 골랐고, 풀 확대·같은 장소는 효과 0, 습득일 선행 감점은 분실을 늦게 알아챈 실제 이용에서 정답을 밀어낼 위험. 최소값 미만 재정렬은 보일 추천을 지움(독립 검증 지적)" },
+    { "what": "근접도 값은 findCandidateCosines 같은 쿼리에서 함께 읽는다", "why": "추가 DB 왕복 없이(서버 비용 C-1) 캐시 미스 때만 계산" },
+    { "what": "캐시 식별자 RECOMMENDATION_RANKING_ID에 최소값(min=0.35)을 넣는다(#100)", "why": "최소값이 재정렬 범위를 정하므로, 최소값만 바꿔도 이전 캐시가 무효가 돼야 한다(#95 재검증 비차단 권고). 한 번 전체 캐시 미스" },
+    { "what": "M-3은 기간(active_until DATE NULL)만 추가: 계속 받기·1주·2주·1개월, KST 날짜, 끝나는 날 포함, 만료 알림은 지우지 않고 매칭에서 제외", "why": "캠퍼스·분류·글 종류 조건은 이미 있음. NULL=무기한이라 기존 행·앱 되돌림과 호환(되돌리면 만료 알림이 다시 울림: 검증 비차단 지적)" },
+    { "what": "R-4 장기 보관 기본 14일(7/14/30/60 선택), 보관 시작=기관 접수 확인(없으면 등록일), 경찰 제출은 새 상태 없이 안내만", "why": "법정 기한(제9조 7일)과 혼동 방지, 실사용 전 상태 설계 보류. 인계 수령 시 접수 시각이 다시 쓰여 받은 기관 기준으로 다시 센다(기관별 보관 기준으로 의도)" },
+    { "what": "O-4 라벨 62×40mm, 글 번호·분류(목록 라벨만)·날짜·캠퍼스·기관·보관 장소·Production QR만, 제목·설명·발견 장소는 조회하지 않음", "why": "학생증 이름 등 자유 입력의 개인정보가 보관함 앞에 노출되지 않게. 라벨 크기는 실물 확인 전 가정" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
+  "updated_at": "2026-12-21T23:19:03Z"
+}

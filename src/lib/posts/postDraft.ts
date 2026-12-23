@@ -17,6 +17,9 @@ export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 export type DraftBoard = "lost" | "found";
 
 export type PostDraft = {
+  // A committed post with an unfinished photo step resumes that step only.
+  createdPostId?: number;
+  attachedImages?: { id: number; imageUrl: string }[];
   custody?: CustodyInput;
   savedAt: number;
   title: string;

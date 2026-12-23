@@ -17,7 +17,7 @@
 
 ---
 
-> MJU Find는 명지대학교 학생이 개발·운영하는 서비스이며, 명지대학교의 공식 서비스가 아닙니다.
+> 서비스 이름은 **명지대학교 분실물 센터**(영문 MJU Find)이며, 교내 분실물의 통합 조회·등록·관리를 돕습니다. 운영 주체와 이용 조건은 서비스 내 개인정보 처리방침·이용약관을 따릅니다.
 
 ## 소개
 
@@ -210,7 +210,7 @@ flowchart TD
 
 현재 전체 테스트 기준:
 
-> **1,842 tests passed**
+> **3,232 tests passed** (2026-12-07)
 
 ## 프로젝트 성과
 
@@ -241,16 +241,15 @@ cd mju-lost-found
 ### 2. 패키지 설치
 
 ```bash
-npm install
+npm ci
+npx prisma generate --config prisma7.config.ts
 ```
+
+Node.js 24가 필요합니다.
 
 ### 3. 환경 변수 설정
 
-```bash
-cp .env.example .env
-```
-
-필요한 환경 변수는 `.env.example`을 참고하세요.
+필요한 환경 변수는 `.env.example`을 참고해 `.env.development.local`에 둡니다(Preview 또는 로컬 PostgreSQL만 허용). 운영 DB 연결은 개발 서버가 거부합니다.
 
 실제 서비스의 비밀키와 인증 정보는 저장소에 포함하지 않습니다.
 
@@ -262,11 +261,13 @@ npm run dev
 
 ## 테스트
 
+비밀값과 DB 없이 실행되는 품질 게이트(설치, Prisma 클라이언트, 타입, 린트, 단위 테스트, 빌드):
+
 ```bash
-npm test
-npm run lint
-npx tsc --noEmit
+bash scripts/ci/verify.sh
 ```
+
+개발 맥락과 운영 문서는 [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md)에서 시작합니다.
 
 Production 배포 전 Preview 환경에서 주요 기능과 데이터베이스 Migration을 먼저 검증합니다.
 

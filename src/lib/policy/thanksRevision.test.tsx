@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/lib/i18n/translate";
 import { ko } from "@/lib/i18n/messages/ko";
 import { ACCEPTED_PRIVACY_VERSIONS, CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "@/lib/auth/terms";
-import { LATEST_PRIVACY_POLICY_REVISION } from "@/lib/policy/privacyPolicy";
+import { LATEST_PRIVACY_POLICY_REVISION, PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
 import { TERMS_EFFECTIVE_DATE, TERMS_REVISIONS } from "@/lib/policy/termsRevisions";
 import { POLICY_REVISION_NOTICE } from "@/lib/policy/revisionNotice";
 import termsArchive from "@/lib/policy/archives/terms-450f78a.json";
@@ -22,11 +22,11 @@ const ChangesPage = (await import("@/app/(policy)/policy/changes/page")).default
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 
 describe("감사 후기 개정 (이용약관·개인정보처리방침)", () => {
-  it("is a notice-only revision: no consent version moves, so nobody is sent back to a consent screen", () => {
+  it("keeps the terms notice-only; the privacy revision of 2026-12-23 is the one that asks members to agree again (backup notice)", () => {
     expect(TERMS_REVISIONS[0].consent).toBe("notice");
-    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("notice");
+    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("reconsent");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
-    expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
+    expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
   });
 
@@ -76,6 +76,10 @@ describe("감사 후기 개정 (이용약관·개인정보처리방침)", () => 
     expect(html).toContain(LATEST_PRIVACY_POLICY_REVISION.summary);
     for (const href of ["/policy/terms", "/policy/terms/history", "/policy/privacy", "/policy/privacy/history"]) expect(html).toContain(`href="${href}"`);
     expect(html).toContain(ko["policyChanges.note"]);
-    expect(POLICY_REVISION_NOTICE.relatedId).toBe(Number(LATEST_PRIVACY_POLICY_REVISION.date.replaceAll("-", "")));
+    // the notice stays tied to the 감사 후기 revision it announced, which is
+    // a real entry of the registry (later revisions do not re-date it)
+    const announced = PRIVACY_POLICY_REVISIONS.find((r) => r.date === POLICY_REVISION_NOTICE.effectiveDate);
+    expect(announced?.summary).toContain("감사 후기");
+    expect(POLICY_REVISION_NOTICE.relatedId).toBe(Number(POLICY_REVISION_NOTICE.effectiveDate.replaceAll("-", "")));
   });
 });

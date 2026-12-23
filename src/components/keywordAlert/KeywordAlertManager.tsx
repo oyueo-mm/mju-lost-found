@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -9,7 +9,11 @@ import {
   updateKeywordAlertAction,
 } from "@/app/(main)/me/keyword-alerts/actions";
 import type { KeywordAlertDTO } from "@/lib/keywordAlert/service";
-import { KeywordAlertForm, type KeywordAlertFormValues } from "./KeywordAlertForm";
+import type { KeywordAlertPrefill } from "@/lib/keywordAlert/prefill";
+import { statsOptedOut } from "@/lib/metrics/zeroResultClient";
+import { offerInstallAfterAlert, syncInstallPromptFromBrowser } from "@/lib/pwa/installPrompt";
+import { InstallAppPrompt } from "@/components/settings/InstallAppPrompt";
+import { KeywordAlertForm, keywordAlertPeriodLabel, type KeywordAlertFormValues } from "./KeywordAlertForm";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PenIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/client";
@@ -26,7 +30,7 @@ function KeywordAlertSummaryCard({
   onDelete: () => void;
   pending: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const postTypeLabel =
     alert.postType === "all" ? t("common.all") : alert.postType === "lost" ? t("nav.lost") : t("nav.found");
@@ -73,6 +77,9 @@ function KeywordAlertSummaryCard({
           {t("keywordAlert.form.excludeKeywords")}: {alert.excludeKeywords.join(", ")}
         </p>
       )}
+      <p className={alert.expired ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
+        {t("keywordAlert.form.period")}: {keywordAlertPeriodLabel(alert, t, locale)}
+      </p>
     </div>
   );
 }
@@ -83,16 +90,30 @@ function KeywordAlertSummaryCard({
 // 이 컴포넌트 자신은 alerts 배열을 따로 복제해 들고 있지 않고
 // router.refresh()로 부모를 다시 렌더링시킨다 -- 로컬 state는 "지금 어느
 // 카드가 수정 모드인지"만 갖는다.
-export function KeywordAlertManager({ alerts }: { alerts: KeywordAlertDTO[] }) {
+export function KeywordAlertManager({ alerts, prefill = null }: { alerts: KeywordAlertDTO[]; prefill?: KeywordAlertPrefill }) {
   const { t } = useI18n();
   const router = useRouter();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  // only the first alert made after arriving from a 0건 screen counts as one
+  const [fromZero, setFromZero] = useState(prefill?.fromZero === true);
+  const [offerInstall, setOfferInstall] = useState(false);
+  // read the browser's install state now so the card knows what to offer later
+  useEffect(() => {
+    syncInstallPromptFromBrowser();
+  }, []);
 
   async function handleCreate(values: KeywordAlertFormValues) {
-    const result = await createKeywordAlertAction(values);
-    if ("ok" in result) router.refresh();
+    // "zero": this form was opened from a 0건 search screen -- counted once
+    // as a fixed event after a real create (lib/metrics/zeroResult.ts).
+    const result = await createKeywordAlertAction(values, fromZero && !statsOptedOut() ? "zero" : undefined);
+    if ("ok" in result) {
+      setFromZero(false);
+      // U-2: right after the first alert, once, the install card (phones only)
+      if (offerInstallAfterAlert()) setOfferInstall(true);
+      router.refresh();
+    }
     return result;
   }
 
@@ -120,7 +141,17 @@ export function KeywordAlertManager({ alerts }: { alerts: KeywordAlertDTO[] }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <KeywordAlertForm submitLabel={t("keywordAlert.form.submit")} onSubmit={handleCreate} />
+      {fromZero && prefill && (
+        <p data-keyword-alert-prefill className="rounded-card border border-primary/30 bg-primary-muted px-4 py-3 text-sm text-foreground">
+          {t(prefill.keyword ? "keywordAlert.prefill.notice" : "keywordAlert.prefill.empty")}
+        </p>
+      )}
+      <KeywordAlertForm
+        prefill={prefill ? { keyword: prefill.keyword, postType: prefill.postType } : undefined}
+        submitLabel={t("keywordAlert.form.submit")}
+        onSubmit={handleCreate}
+      />
+      {offerInstall && <InstallAppPrompt />}
 
       <div className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-foreground">{t("keywordAlert.list.title")}</h2>

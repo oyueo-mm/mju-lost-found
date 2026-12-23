@@ -1,0 +1,72 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "MODEL-POLICY",
+  "goal": "하네스 지침을 특정 모델 이름이 아니라 역할로 쓰고, 모델 선택·대체·시험 적용·측정을 단일 레지스트리와 도구로 모은다. 위험도별 검증, 독립 검증, 권한 경계, 소유자 승인은 그대로 둔다.",
+  "status": "done",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "모델 독립적 하네스 운용 정책 전환",
+  "branch": "claude/project-thread-pf1uw8",
+  "prs": [151],
+  "head": null,
+  "scope": {
+    "files": [
+      "docs/operations/model-registry.json",
+      "docs/operations/AI-RESOURCE-POLICY.md",
+      "docs/operations/TOKEN-EFFICIENCY.md",
+      "docs/operations/RISK-TIERS.md",
+      "docs/operations/DECISION-AUTHORITY.md",
+      "scripts/context/model-policy.mjs",
+      "scripts/context/modelPolicy.test.ts",
+      "scripts/context/task-state.mjs",
+      "scripts/ci/guarded-models.mjs",
+      "scripts/ci/delivery-metrics.mjs",
+      "scripts/ci/pr-risk.mjs",
+      "AGENTS.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-opus-5-6",
+    "effort": "medium",
+    "rationale": "여러 정책 문서와 게이트를 함께 보는 설계. 총괄이 지정한 모델·Effort(get_session으로 확인)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": [],
+    "outcome": {
+      "result": "success",
+      "rework_rounds": 1,
+      "defects_found": null,
+      "minutes": 65,
+      "output_tokens": 74300,
+      "source": "token-usage.mjs 실측(호출 49, 평균 컨텍스트 302k로 인계 기준 200k 초과). minutes는 소유자 대기 포함. design 시험 1/3"
+    }
+  },
+  "tests": [],
+  "verification": {
+    "scope": "L4 심층 독립 검증·보안 검토",
+    "status": "passed",
+    "sha": "7e2f4f904a9f91fb629216bcee6e0f66610dc170"
+  },
+  "approvals": [{ "item": "PR 병합(AGENTS.md·scripts/ci는 소유자 병합)", "state": "pending" }],
+  "merge": {
+    "state": "merged",
+    "blocked_by": null
+  },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "checkpoint": "#151 병합(2026-12-21 22:06Z, 26d5a60, 소유자 승인). approvals 값은 이번 정리에서 바꾸지 않았다",
+  "remaining": [],
+  "next_steps": [
+    "claude-sonnet-5-6을 일반 구현 3건에 배정하고 outcome 기록한 뒤 model-policy.mjs report로 승격 판단"
+  ],
+  "decisions": [
+    { "what": "새 모델 2종은 기본으로 바꾸지 않고 비보호 역할의 시험 적용(3건)으로 시작", "why": "이 프로젝트의 결과 기록이 없다. 검증·보안·운영 결정은 검증된 기존 모델을 유지해야 결함을 놓칠 위험이 늘지 않는다" },
+    { "what": "보호 역할의 하한과 거기에 쓸 수 있는 모델 목록은 레지스트리가 아니라 scripts/ci/guarded-models.mjs(소유자 병합)에 둔다", "why": "레지스트리는 소유자 없이 병합되고 자기 등급을 스스로 적는다. 목록만 고쳐 검증 모델을 바꾸는 길을 막는다(독립 검증 B1 반영)" },
+    { "what": "병합 게이트의 운영 결정 모델 계열 조건(delegation.mjs)은 바꾸지 않는다", "why": "위임 경계라 소유자 결정이다. 레지스트리의 gate_family와 일치하는지만 시험한다" },
+    { "what": "별도 벤치마크 없이 실제 PR 기록으로 비교", "why": "커밋 트레일러와 검증 기록으로 모델별 통과율·blocker·재작업이 이미 측정된다. 벤치마크는 토큰만 쓴다" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "측정 전" },
+  "updated_at": "2026-12-21T23:19:03Z"
+}

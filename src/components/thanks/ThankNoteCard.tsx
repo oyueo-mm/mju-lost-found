@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 
-import { setThankNotePublishedAction } from "@/app/(main)/me/thanks/actions";
+import { setThankNotePublishedAction, setThankNoteSenderPublicAction } from "@/app/(main)/me/thanks/actions";
 import { useI18n } from "@/lib/i18n/client";
 import type { RoomThankNote } from "@/lib/thanks/service";
 import { ThankTagList } from "./ThankTagList";
@@ -18,6 +18,7 @@ import { ThankTagList } from "./ThankTagList";
 export function ThankNoteCard({ note, time }: { note: RoomThankNote; time: string }) {
   const { t } = useI18n();
   const [published, setPublished] = useState(note.published);
+  const [senderPublic, setSenderPublic] = useState(note.senderPublic === true);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const received = note.role === "received";
@@ -31,6 +32,22 @@ export function ThankNoteCard({ note, time }: { note: RoomThankNote; time: strin
         const r = await setThankNotePublishedAction(note.id, next);
         if (r.ok) setPublished(next);
         else setError(r.reason === "personal" ? t("thanks.personalBlockedError") : r.reason === "sender_withdrawn" ? t("thanks.senderWithdrawn") : t("thanks.changeFailed"));
+      } catch {
+        setError(t("thanks.changeFailed"));
+      }
+    });
+  };
+
+  // U-5: the writer's consent to the anonymous public collection
+  const toggleCollection = () => {
+    const next = !senderPublic;
+    if (next && !window.confirm(t("thanks.collection.confirm"))) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const r = await setThankNoteSenderPublicAction(note.id, next);
+        if (r.ok) setSenderPublic(next);
+        else setError(r.reason === "personal" ? t("thanks.collection.personalBlocked") : t("thanks.changeFailed"));
       } catch {
         setError(t("thanks.changeFailed"));
       }
@@ -74,7 +91,27 @@ export function ThankNoteCard({ note, time }: { note: RoomThankNote; time: strin
             )}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{t("thanks.review.sentDone")}</p>
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">{t("thanks.review.sentDone")}</p>
+            {note.personal && !senderPublic ? (
+              <p className="text-xs text-muted-foreground">{t("thanks.collection.personalBlocked")}</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                <span className="text-xs text-muted-foreground" aria-live="polite">
+                  {senderPublic ? t("thanks.collection.agreed") : t("thanks.collection.notAgreed")}
+                </span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={toggleCollection}
+                  aria-pressed={senderPublic}
+                  className="min-h-11 rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {senderPublic ? t("thanks.collection.withdraw") : t("thanks.collection.agree")}
+                </button>
+              </div>
+            )}
+          </div>
         )}
         {error && (
           <p role="alert" className="text-xs text-destructive">

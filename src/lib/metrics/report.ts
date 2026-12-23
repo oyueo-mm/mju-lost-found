@@ -20,7 +20,8 @@ import { kstDay } from "./record";
 import { EARLIEST_SELECTABLE_DAY } from "./daySelection";
 import { DURATION_BUCKETS, PAGES_BUCKETS, type DurationBucket, type PagesBucket } from "./flow";
 import { DEVICE_KINDS, PAGE_KINDS, type DeviceKind, type PageKind } from "./visits";
-import { loadCategoryCounts, type CategoryReport } from "./categories";
+import { categoryReport, loadCategoryCounts, type CategoryReport } from "./categories";
+import { buildingReport, loadBuildingCounts, type BuildingReport } from "./buildings";
 import { loadClassifiedMarks, tableAudienceSql } from "./legacyAudience";
 
 // 운영 통계 for any KST date range -- the one loader behind both the
@@ -275,6 +276,9 @@ export type Report = {
   capacity: Awaited<ReturnType<typeof loadCapacity>>;
   // 카테고리별 현황: lost / found posts by category, per scope and basis
   categories: CategoryReport;
+  // 건물별 현황(N-3): campus -> building, per basis. Optional so older
+  // fixtures/exports that predate it still type-check.
+  buildings?: BuildingReport;
 };
 
 // created_at columns store UTC wall time without a zone.
@@ -306,7 +310,9 @@ export function kstNow(at = new Date()): string {
   return new Date(at.getTime() + 9 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
 }
 
-export async function loadReport(range: ReportRange, { now = new Date() } = {}): Promise<Report> {
+// `lite`: only the series and totals (the dashboard's comparison with the
+// previous period) -- no timings, capacity, device, flow or category reads.
+export async function loadReport(range: ReportRange, { now = new Date(), lite = false } = {}): Promise<Report> {
   const buckets = bucketsOf(range);
   const { from, until } = range;
   const trunc = Prisma.raw(`'${range.unit}'`);
@@ -368,7 +374,8 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
       const rows = await prisma.$queryRaw<(Row & { metric: string })[]>`
         SELECT date_trunc(${trunc}, "day")::date AS bucket, "metric", sum("value") AS n
         FROM "OperationalMetricDaily"
-        WHERE ("metric" LIKE 'visit.%' OR "metric" LIKE 'search.%.%') AND "day" >= ${from}::date AND "day" < ${until}::date
+        WHERE ("metric" LIKE 'visit.%' OR ("metric" LIKE 'search.%.%' AND "metric" NOT LIKE 'search.term.%' AND "metric" NOT LIKE 'search.demand.%'))
+          AND "day" >= ${from}::date AND "day" < ${until}::date
         GROUP BY 1, 2`.catch(() => []);
       const seriesOf = new Map<string, VisitSeriesKey>(VISIT_SERIES.flatMap((s) => s.metrics.map((m) => [m, s.key] as const)));
       visitTotals = new Map();
@@ -382,7 +389,9 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
     })(),
   ]);
 
-  const [timings, capacity, firstDevice, flowFirsts, perDay, categories] = await Promise.all([
+  const [timings, capacity, firstDevice, flowFirsts, perDay, categories, buildings] = lite
+    ? ([[] as TimingRow[], null, [] as { day: Date | string | null }[], [] as { start_day: Date | string | null; flow_day: Date | string | null }[], [] as { day: Date | string; starts: bigint | number | null; flows: bigint | number | null }[], categoryReport([]), buildingReport([])] as const)
+    : await Promise.all([
     loadTimingsBetween(from, until),
     loadCapacity(),
     prisma.$queryRaw<{ day: Date | string | null }[]>`SELECT min("day") AS day FROM "OperationalMetricDaily" WHERE "metric" LIKE 'visit.device.%'`.catch(() => []),
@@ -399,6 +408,7 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
         AND ("metric" IN ('visit.session.anon', 'visit.session.member') OR "metric" LIKE 'visit.flow.sessions.%')
       GROUP BY 1`.catch(() => []),
     loadCategoryCounts(from, until),
+    loadBuildingCounts(from, until),
   ]);
   deviceSince = firstDevice[0]?.day ? asDay(firstDevice[0].day) : null;
   const deviceCoverage = buckets.map((b) => {
@@ -450,12 +460,15 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
     totals,
     totalCoverage,
     breakdown: totalCoverage.pvAnon === "none" ? breakdownOf(new Map()) : breakdownOf(visitTotals),
-    flow: await withPageViewsSinceFlow(flowReportOf(visitTotals, perDay, {
-      startSince: flowFirsts[0]?.start_day ? asDay(flowFirsts[0].start_day) : null,
-      since: flowFirsts[0]?.flow_day ? asDay(flowFirsts[0].flow_day) : null,
-      from,
-      until,
-    }), from, until),
+    flow: await (async () => {
+      const flow = flowReportOf(lite ? new Map() : visitTotals, perDay, {
+        startSince: flowFirsts[0]?.start_day ? asDay(flowFirsts[0].start_day) : null,
+        since: flowFirsts[0]?.flow_day ? asDay(flowFirsts[0].flow_day) : null,
+        from,
+        until,
+      });
+      return lite ? flow : withPageViewsSinceFlow(flow, from, until);
+    })(),
     device: {
       since: deviceSince,
       coverage: deviceCoverage,
@@ -468,6 +481,7 @@ export async function loadReport(range: ReportRange, { now = new Date() } = {}):
     timings,
     capacity,
     categories,
+    buildings,
   };
 }
 

@@ -12,7 +12,10 @@ const html = renderToStaticMarkup(await CampusPartners());
 
 describe("교내 협력 안내", () => {
   it("states only the cooperation, in one short line, linked to the existing 운영정책", () => {
-    expect(ko["home.partners.body"]).toBe("학생지원팀·교목팀·교내 경비실과 협력하는 분실물 서비스");
+    expect(ko["home.partners.body"]).toBe("학생지원팀·채플 측의 습득물 관리·운영 협조와 일부 경비실과 협의한 이용 안내를 바탕으로 합니다");
+    // states the real scope only: no school-wide agreement, not every guard office
+    expect(ko["home.partners.body"]).toContain("일부 경비실");
+    expect(ko["home.partners.body"]).not.toMatch(/전체|모든|협약|제휴/);
     expect(html).toContain(ko["home.partners.body"]);
     expect(html).toContain('href="/policy/community"');
   });
@@ -20,8 +23,9 @@ describe("교내 협력 안내", () => {
   it("claims no official operation/designation and shows no partner logo or image", () => {
     expect(html).not.toMatch(/공식|지정|운영하는|직영|인증/);
     expect(html).not.toMatch(/<img|<svg|background-image/);
-    // the footer still says this is a student-run, non-official service
-    expect(ko["footer.disclaimer"]).toContain("공식 서비스가 아닌");
+    // the footer names the operating team and never claims official operation
+    expect(ko["footer.disclaimer"]).toContain("분실물 센터 운영팀");
+    expect(ko["footer.disclaimer"]).not.toMatch(/공식 운영|직영/);
   });
 });
 

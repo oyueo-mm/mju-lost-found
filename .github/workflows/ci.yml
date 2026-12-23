@@ -1,0 +1,91 @@
+# Quality gate for every pull request and every push to the deploy line.
+# No secrets, no database, no deployment: scripts/ci/verify.sh is the same
+# gate that Claude Code Web sessions and WSL run (docs/CI_CD.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    # production: the owner-merged release line (docs/operations/PREVIEW-ISOLATION.md); trusted-commit.sh
+    # needs a successful CI run on its tip
+    branches: [vercel, production]
+  # Manual runs, and the auto-merge executor's merge-test (docs/operations/AUTO-MERGE.md 9장): with `pr` and `head`
+  # set, the vercel commit this run was dispatched on gets the PR head merged into it locally and the full gate runs on
+  # that merge result, i.e. on exactly the tree GitHub would create by merging the PR now. The check run is then named
+  # "merge-test #<pr> head=<sha>" (never `verify`) and sits on the vercel commit; the executor merges only after it
+  # passed for that head and that vercel tip.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "merge-test: PR number (empty = an ordinary run of this branch)"
+        type: string
+        default: ""
+      head:
+        description: "merge-test: the PR head SHA to merge onto this commit"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  # merge-tests have their own group per PR: they must never cancel (or be cancelled by) the vercel push CI
+  group: ci-${{ github.event.pull_request.number || (inputs.pr && format('merge-test-{0}', inputs.pr)) || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # the required check is `verify`: only a merge-test run (dispatch with `pr`) gets another name
+    # quoted: unquoted, YAML would cut the plain scalar at ` #` (a comment) and the workflow would be invalid
+    name: "${{ inputs.pr && format('merge-test #{0} head={1}', inputs.pr, inputs.head) || 'verify' }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
+          fetch-depth: 0
+          persist-credentials: false
+
+      # merge-test only. The head must be the tip of a branch of THIS repository (never fork code in a run that has
+      # the default branch's cache scope), and the merge must apply cleanly. No cache is saved in this mode.
+      - name: Merge-test target (PR head merged onto this vercel commit)
+        if: inputs.pr != ''
+        env:
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ inputs.head }}
+        run: |
+          [[ "$PR" =~ ^[0-9]{1,6}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::merge-test needs pr=<number> head=<40-hex sha>"; exit 1; }
+          git ls-remote --heads origin | awk '{print $1}' | grep -qx "$HEAD_SHA" || { echo "::error::$HEAD_SHA is not the tip of a branch of this repository"; exit 1; }
+          git fetch --no-tags --quiet origin "$HEAD_SHA"
+          git -c user.name=merge-test -c user.email=merge-test@users.noreply.github.com merge --no-ff --no-edit "$HEAD_SHA" \
+            || { echo "::error::PR #$PR head does not merge cleanly onto $GITHUB_SHA"; exit 1; }
+          echo "merge-test #$PR: $(git rev-parse HEAD) = $GITHUB_SHA + $HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # no npm cache in a merge-test (it would be saved in vercel's cache scope)
+          cache: ${{ inputs.pr == '' && 'npm' || '' }}
+
+      # ~200 MB of pinned ONNX models (scripts/downloadModel.mjs checks every
+      # file's SHA-256, so a cached copy is verified before it is trusted).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pr == ''
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/downloadModel.mjs') }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.pr != ''
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/downloadModel.mjs') }}
+
+      # The permission guard judges Grep with ripgrep (the engine Claude Code ships). Installing it here
+      # runs those tests on the real rg path; without it they test the stricter full-walk fallback.
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep && rg --version
+
+      - name: Quality gate (install, prisma generate, QR registry, route types, typecheck, lint, unit tests, build)
+        run: bash scripts/ci/verify.sh

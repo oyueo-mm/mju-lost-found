@@ -1,0 +1,173 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S5-FEATURES",
+  "goal": "단계 5 승인 항목(2026-12-17 소유자 지침 11장)을 구현한다: N-2 분실물 상세 질문, N-3 건물 기준 장소·건물 통계, N-1 소유 확인 질문, M-5 추천 피드백, R-5 양측 반환 확인, N-7 반환 만족도, U-5 감사 후기 모음(명시적 동의만), 처리방침 통합 개정, N-5 일부(학교 협의 불필요한 관리자 알림·점검표), N-6 무료 공유만. N-4는 출시 뒤. Production 배포 금지.",
+  "status": "blocked",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "단계 5 기능 개발",
+  "branch": "claude/project-thread-x461s4",
+  "prs": [
+    123,
+    125,
+    126,
+    127,
+    128,
+    129
+  ],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/posts/detailQuestions.ts",
+      "src/components/post/DetailChips.tsx",
+      "src/components/post/PostForm.tsx",
+      "src/lib/posts/buildings.ts",
+      "src/lib/metrics/buildings.ts",
+      "src/components/admin/BuildingStats.tsx",
+      "prisma/migrations/20261217000000_stage5_ownership_feedback/",
+      "src/lib/posts/ownershipCheck.ts",
+      "src/lib/posts/returnFeedback.ts",
+      "src/lib/recommendation/feedback.ts",
+      "src/lib/thanks/service.ts",
+      "src/app/(main)/thanks/",
+      "src/app/(policy)/policy/privacy/page.tsx",
+      "src/lib/policy/privacyPolicy.ts",
+      "src/lib/admin/season.ts",
+      "src/app/(main)/admin/page.tsx",
+      "prisma/migrations/20261217100000_stage5_rating_consent/",
+      "src/lib/metrics/returnSatisfaction.ts",
+      "src/components/admin/ReturnSatisfactionStats.tsx",
+      "src/components/chat/ReturnFeedback.tsx",
+      "src/lib/auth/withdrawal.ts",
+      "src/lib/posts/returns.ts"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-medium",
+    "model": "claude-opus-5-5",
+    "effort": "medium",
+    "rationale": "코디네이터 배정(단계 5 기능 묶음). 고위험 PR은 별도 Opus High 심층 검증 세션",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    {
+      "name": "#123 N-2: verify.sh, 오프라인 평가 변형(detail-variants)",
+      "result": "pass"
+    },
+    {
+      "name": "#125 N-3: verify.sh, 층·호 보존 회귀",
+      "result": "pass"
+    },
+    {
+      "name": "#126 N-1: verify.sh, 로컬 PGlite 마이그레이션 적용, next build(c76d530)",
+      "result": "pass"
+    },
+    {
+      "name": "N-5: verify.sh 4719",
+      "result": "pass"
+    },
+    {
+      "name": "#127 76f2049: verify.sh 4768, next build, 로컬 PGlite 두 마이그레이션 적용, 집계 재식별 속성 시험(표 쌍 판독기 전수)",
+      "result": "pass"
+    }
+  ],
+  "verification": {
+    "scope": "#123·#125·#126·#127·#128·#129 병합(#126·#127은 소유자 owner-approval 승인). #127: e294f72 fail(2항 문구) → 9db6280 pass → N-7 소유자 재설계 50e29e1 fail 2(동의 수명 주기·표 안 차감) → 5c6e306 fail 1(표 간 차감) → 601dd20 fail 1(여러 칸 합 차감) → 76f2049 high 심층 검증·보안 검토 pass 차단 0",
+    "status": "passed",
+    "sha": "76f20496d74230e53afb43c41fef10fd4e8893ee"
+  },
+  "approvals": [
+    {
+      "item": "#126 단계 5 추가형 마이그레이션(DO $$·RLS·REVOKE 포함) 소유자 병합",
+      "state": "pending"
+    },
+    {
+      "item": "#127 처리방침 개정 소유자 병합",
+      "state": "pending"
+    },
+    {
+      "item": "단계 5 Production 마이그레이션·배포",
+      "state": "pending"
+    }
+  ],
+  "merge": {
+    "state": "merged",
+    "blocked_by": null
+  },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
+  "wait": {
+    "kind": "user_action",
+    "action": "출시 때 Production 마이그레이션 3건(M-3 포함, release-2026-12-23.md 2장)·배포 승인",
+    "detail": "배포·마이그레이션은 2026-12-23 00:00 KST 이후. 처리방침 시행일은 #152에서 2026-12-23으로 정정"
+  },
+  "checkpoint": "단계 5 구현 PR(#123·#125·#126·#127·#128)과 후속 #129·#138 모두 병합. Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884). N-6 코드 변경 없음, N-4 출시 뒤. approvals의 pending 값은 이번 정리에서 바꾸지 않았다(#126·#127은 병합됨)",
+  "remaining": [
+    "Production 마이그레이션·배포(소유자 승인)",
+    "N-4 출시 뒤 실제 수치를 보고 결정",
+    "만족도 집계에 담당자·일반 회원 구분은 없음(후속 후보)"
+  ],
+  "next_steps": [
+    "N-6 카카오 링크 공유는 소유자가 Kakao Developers 앱 등록·JavaScript 키 발급(자격 증명) 뒤에만"
+  ],
+  "decisions": [
+    {
+      "what": "N-2 상세 질문은 새 필드 없이 설명 마지막 줄에 고정 형식으로 기록",
+      "why": "임베딩 입력(제목·설명·분류·장소)을 그대로 쓰고 마이그레이션이 없다. 오프라인 평가에서 짧은 설명에 상세를 더하면 Top-1 0.714→0.750"
+    },
+    {
+      "what": "N-3 같은 건물 가점은 넣지 않음",
+      "why": "M-6에서 장소 근접 가점 효과가 없었다. 건물 이름 정규화와 건물별 통계만"
+    },
+    {
+      "what": "단계 5 새 수집은 '중대한 확대'가 아니라고 판단해 기능 플래그 없이 구현, 처리방침은 notice 개정",
+      "why": "고정 선택지·글 짝·작성자만 보는 메모뿐이고 필수 항목·보관기간·제3자 제공 변화 없음. Production은 어차피 소유자 승인"
+    },
+    {
+      "what": "U-5 모음은 보낸 분 동의와 받은 분 공개가 모두 있을 때만",
+      "why": "받은 분의 프로필 공개는 받은 분 결정, 모음 공개는 글쓴이 결정이라 둘 다 필요"
+    },
+    {
+      "what": "N-5는 저장 없는 월 단위 대략 기간과 기존 화면 링크 점검표만, 폐기·이관 기준 없음",
+      "why": "학사 일정·처리 기준은 학교 협의 대상. 기존 R-4 장기 보관 목록 안내로만 연결"
+    },
+    {
+      "what": "N-6은 코드 변경 없음",
+      "why": "휴대폰의 기기 공유창(Web Share)이 이미 카카오톡을 포함한다. 카카오 SDK 공유는 앱 등록·키 발급(소유자 자격 증명)이 필요"
+    },
+    {
+      "what": "U-5 받은 분 쪽은 모음 안내 뒤(THANK_COLLECTION_SINCE = 처리방침 단계 5 개정 시행일)의 프로필 공개만 인정",
+      "why": "심층 검증 지적: 기존 프로필 공개는 모음 공개 동의가 아니다. 다시 공개하면 포함"
+    },
+    {
+      "what": "N-7 만족도는 반환 기록과 연동해 반환 소요 기간·물품 분류·반환 경로·추천 이용·30일 재방문과의 관계를 집계",
+      "why": "소유자 결정(2026-12-17 13:40Z): 익명 통계는 분석 가치가 낮음. 불필요한 개인정보 없이 가명·접근 제한·집계 화면"
+    },
+    {
+      "what": "N-7 법적 근거는 별도 동의(체크, 동의 시각 저장, DB CHECK), 지우기·탈퇴·반환 취소 때 만족도와 동의 삭제",
+      "why": "정당한 이익(15조1항6호)은 '명백히 우위' 요건과 만족도 조사 해석 부재로 불확실. 소유자 지시: 불확실하면 별도 동의. 동의 고지에 보유 기간 포함(15조 2항)"
+    },
+    {
+      "what": "추천 이용 여부는 ChatRoom.via_recommendation(추천 카드 ?via=rec로 연 방, 생성 시 1회)",
+      "why": "R-2 경로는 합계만 있어 반환 단위 연결이 불가. 위조 영향은 분석 왜곡뿐이라 화면에 참고용 표시"
+    },
+    {
+      "what": "집계 보호: 칸 5건 미만 가림 + 같은 표 2차 가림 + 표 쌍 겹침 칸(g∩h)이 0 또는 5 이상이 아니면 뒤쪽 표 통째로 가림",
+      "why": "검증에서 표 안·표 간·여러 칸 합 차감으로 소집단 복원이 연달아 확인됨. 겹침 칸 규칙은 두 표 단위로 증명 가능. 세 표 이상은 문서화된 한계, 열람은 stats.operations"
+    },
+    {
+      "what": "만족도 물품 분류 표의 가린 칸은 이름 없는 한 줄('그 밖의 분류')로 합침",
+      "why": "#127 검증 비차단 지적: 가린 분류 이름만으로도 그런 반환이 있었다는 사실이 드러남. 고정 구간 표는 이름이 데이터가 아니라 유지"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "미측정"
+  },
+  "updated_at": "2026-12-21T23:19:03Z"
+}

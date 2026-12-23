@@ -17,7 +17,7 @@ import {
   type Report,
 } from "./report";
 import { describeRoute } from "./apiRoutes";
-import { NEW_MEMBER_DAYS, RETURN_WINDOW_DAYS, windowNote, type UserReport } from "./userReport";
+import { LONG_RETURN_WINDOW_DAYS, NEW_MEMBER_DAYS, RETURN_WINDOW_DAYS, windowNote, type Retention, type UserReport } from "./userReport";
 import { byHour, HOURLY_METRICS, type CellStatus, type HourlyCells } from "./hourly";
 import { describeDays } from "./daySelection";
 import { changeOf, type DayVisitReport, type MultiDayReport } from "./dayVisits";
@@ -70,9 +70,9 @@ function coverageNote(coverage: Coverage, key: MetricKey | VisitSeriesKey): stri
   return coverage === "none" ? `미측정(${sinceLabel(source)}부터 집계)` : `${sinceLabel(source)} 이후만 집계(이전은 미측정)`;
 }
 
-export function datasetsOf(report: Report, users?: UserReport, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): Dataset[] {
+export function datasetsOf(report: Report, users?: UserReport, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): Dataset[] {
   return [
-    ...opsDatasets(report),
+    ...opsDatasets(report, options),
     ...(users ? [userDataset(users)] : []),
     ...(hourly ? [hourlyDataset(hourly)] : []),
     ...(dayVisits ? ["figures" in dayVisits ? multiDayVisitsDataset(dayVisits) : dayVisitsDataset(dayVisits)] : []),
@@ -370,7 +370,12 @@ export function hourlyDataset(h: HourlyCells): Dataset {
   };
 }
 
-function opsDatasets(report: Report): Dataset[] {
+// Admin page views (관리자 페이지뷰, 제외분) are admin activity: with a handful of admins they are close to per-person
+// activity, so the file carries them only for viewers of every admin's activity -- the 관리자 활동 tab's boundary
+// (stats.admins + canViewAllAdminActivity), as on the dashboard.
+export type ExportOptions = { adminActivity?: boolean };
+
+function opsDatasets(report: Report, { adminActivity = false }: ExportOptions = {}): Dataset[] {
   const { totals, totalCoverage: cov, buckets } = report;
   const at = (key: MetricKey, i: number) => report.core[key][i];
   const vat = (key: VisitSeriesKey, i: number) => report.visit[key][i];
@@ -419,7 +424,8 @@ function opsDatasets(report: Report): Dataset[] {
     const start = startOf(b);
     const anon = vat("pvAnon", i);
     const all = sumOf(anon, vat("pvMember", i));
-    return [start, anon, vat("pvMember", i), all, vat("sessionAnon", i), vat("sessionMember", i), sumOf(vat("sessionAnon", i), vat("sessionMember", i)), ratio(anon, all), at("active", i), vat("internalPv", i)];
+    const row = [start, anon, vat("pvMember", i), all, vat("sessionAnon", i), vat("sessionMember", i), sumOf(vat("sessionAnon", i), vat("sessionMember", i)), ratio(anon, all), at("active", i)];
+    return adminActivity ? [...row, vat("internalPv", i)] : row;
   });
   const visitTotal = [
     "합계",
@@ -431,7 +437,7 @@ function opsDatasets(report: Report): Dataset[] {
     sessions,
     ratio(totals.pvAnon, sumOf(totals.pvAnon, totals.pvMember)),
     totals.active,
-    totals.internalPv,
+    ...(adminActivity ? [totals.internalPv] : []),
   ];
   const pagesMeasured = cov.pvAnon !== "none";
   const deviceRows = buckets.map((b, i) => [
@@ -510,7 +516,7 @@ function opsDatasets(report: Report): Dataset[] {
             { label: "방문 세션 합계", kind: "int" },
             { label: "비로그인 비율(PV)", kind: "pct" },
             { label: "활성 회원", kind: "int" },
-            { label: "관리자 페이지뷰(제외분)", kind: "int" },
+            ...(adminActivity ? [{ label: "관리자 페이지뷰(제외분)", kind: "int" as const }] : []),
           ],
           rows: visitRows,
           total: visitTotal,
@@ -725,22 +731,21 @@ export const USER_NOTES = [
   "로그인 완료 = Google 로그인을 마친 횟수(시간대별, 관리자 제외). 로그인 상태가 유지되는 동안은 다시 세지 않으므로 이용량도 사람 수도 아닙니다.",
   "활동 = 그날 로그인한 상태로 사이트를 이용한 회원(하루 한 번, 방문 도중 로그인해도 포함, 관리자 제외). 기간·DAU·WAU·MAU는 서로 다른 회원 수(사람 수)입니다. 활동 기록은 400일 뒤 삭제되므로, 그보다 오래된 날짜는 0명이 아니라 미측정입니다. 회원이 탈퇴하면 그 회원의 활동 기록이 삭제되므로, 이미 지난 기간의 활성 회원 수·DAU·WAU·MAU·재방문 수도 그만큼 줄어들 수 있습니다(시간대별 로그인·페이지뷰 합계는 회원 정보가 없어 그대로 남음).",
   "시간대별 로그인 회원 이용량 = 로그인 상태에서 본 화면 수(각 화면을 볼 때의 로그인 여부 기준). 시간대별로 서로 다른 회원 수는 저장하지 않습니다. 페이지뷰에는 동의 미완료·이용 정지 회원이 본 동의·안내 화면도 들어가고, 활동(사람 수)은 동의·닉네임을 마친 회원만 셉니다.",
-  `신규 회원 = 가입한 날부터 ${NEW_MEMBER_DAYS}일 이내. 기간별 활성 회원의 신규·기존은 한 회원을 한쪽에만 넣어(그 기간 활동일 중 하루라도 신규면 신규) 합이 활성 회원 수와 같습니다. 재방문 = 가입 다음 날부터 ${RETURN_WINDOW_DAYS}일 안에 다시 활동. 그 ${RETURN_WINDOW_DAYS}일이 다 지나고 활동 기록이 모두 있는 가입자만 산출하며, 아직 안 지난 가입자는 집계 대기, 활동 기록이 없는 날짜(기록 시작 전, 보관기한 경과)가 섞인 가입자는 미측정, 그 뒤 탈퇴한 가입자는 활동 기록이 삭제되어 탈퇴로 따로 셉니다(재방문하지 않은 것으로 세지 않음).`,
+  `신규 회원 = 가입한 날부터 ${NEW_MEMBER_DAYS}일 이내. 기간별 활성 회원의 신규·기존은 한 회원을 한쪽에만 넣어(그 기간 활동일 중 하루라도 신규면 신규) 합이 활성 회원 수와 같습니다. 재방문 = 가입 다음 날부터 ${RETURN_WINDOW_DAYS}일(또는 ${LONG_RETURN_WINDOW_DAYS}일) 안에 다시 활동. 그 기간이 다 지나고 활동 기록이 모두 있는 가입자만 산출하며, 아직 안 지난 가입자는 집계 대기, 활동 기록이 없는 날짜(기록 시작 전, 보관기한 경과)가 섞인 가입자는 미측정, 그 뒤 탈퇴한 가입자는 활동 기록이 삭제되어 탈퇴로 따로 셉니다(재방문하지 않은 것으로 세지 않음).`,
   "회원 단위 비율은 실제 기록을 회원별로 대조한 값이며, 합계로 추정한 전환율이 아닙니다. 회원별 검색 이용은 기록하지 않아 제공하지 않습니다.",
   "실명·이메일·학과·학번·회원 식별자·회원별 접속 기록은 포함하지 않습니다. 모든 날짜·시간은 한국 시간(KST)입니다.",
 ];
 
 // 재방문: the returned count over the judged sign-ups, then every sign-up
 // that could not be judged, by reason (집계 대기 vs 미측정 are different).
-function retentionRows(u: UserReport): Value[][] {
-  const r = u.activity.retention;
-  const title = `가입 후 ${RETURN_WINDOW_DAYS}일 내 재방문`;
+function retentionRows(u: UserReport, r: Retention | null, windowDays: number): Value[][] {
+  const title = `가입 후 ${windowDays}일 내 재방문`;
   if (!r) return [[title, 0, "이 기간 가입자 없음"]];
   const value: Value = r.eligible ? r.returned : r.pending ? "집계 대기" : null;
   return [
     [title, value, r.eligible ? `산출 가능 ${r.eligible}명 중 (${Math.round((r.returned / r.eligible) * 100)}%) · 기간 가입 ${r.cohort}명` : `산출 가능한 가입자 없음 · 기간 가입 ${r.cohort}명`],
-    ["  재방문 산출 가능 가입자", r.eligible, `${RETURN_WINDOW_DAYS}일이 지났고 그 기간 활동 기록이 모두 있음`],
-    ["  제외: 집계 대기", r.pending, r.nextReadyDay ? `${RETURN_WINDOW_DAYS}일이 아직 안 지남 · ${r.nextReadyDay}부터 산출` : `${RETURN_WINDOW_DAYS}일이 아직 안 지남`],
+    ["  재방문 산출 가능 가입자", r.eligible, `${windowDays}일이 지났고 그 기간 활동 기록이 모두 있음`],
+    ["  제외: 집계 대기", r.pending, r.nextReadyDay ? `${windowDays}일이 아직 안 지남 · ${r.nextReadyDay}부터 산출` : `${windowDays}일이 아직 안 지남`],
     ["  제외: 미측정(기록 시작 전)", r.beforeCollection, `재방문 기간에 활동 기록 시작(${u.activity.since}) 전 날짜 포함`],
     ["  제외: 미측정(보관기한 경과)", r.expired, "재방문 기간의 활동 기록이 400일 보관기한이 지나 삭제됨"],
     ["  제외: 탈퇴", r.withdrawn, "탈퇴로 그 회원의 활동 기록이 삭제됨"],
@@ -781,7 +786,8 @@ function userDataset(u: UserReport): Dataset {
           ["로그인 완료 (횟수)", u.hourly.loginTotal, u.hourly.loginSince ? `이 환경 수집 시작 ${u.hourly.loginSince}` : "이 환경에서 수집 전"],
           ["로그인 회원 페이지뷰 (화면 수)", u.hourly.memberPvTotal, u.hourly.memberPvSince ? `이 환경 수집 시작 ${u.hourly.memberPvSince}` : "이 환경에서 수집 전"],
           ["2일 이상 활동한 회원", a.repeat ? a.repeat.multiDay : null, a.repeat ? `기간 활성 ${a.repeat.active}명 중` : ""],
-          ...retentionRows(u),
+          ...retentionRows(u, u.activity.retention, RETURN_WINDOW_DAYS),
+          ...retentionRows(u, u.activity.retention30, LONG_RETURN_WINDOW_DAYS),
           ["가장 많이 가입한 날", u.signups.peakDay ? u.signups.peakDay.n : null, u.signups.peakDay?.day ?? "-"],
           ["가장 많이 가입한 요일", u.signups.peakDow ? u.signups.peakDow.n : null, u.signups.peakDow ? dows[u.signups.peakDow.dow] : "-"],
           ["가장 많이 가입한 시간대", u.signups.peakHour ? u.signups.peakHour.n : null, u.signups.peakHour ? `${u.signups.peakHour.hour}시` : "-"],
@@ -975,14 +981,14 @@ export function toSheets(report: Report, label?: string, datasets = datasetsOf(r
   });
 }
 
-export function toXlsx(report: Report, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): Buffer {
-  return buildXlsx(toSheets(report, label, datasetsOf(report, users, hourly, dayVisits, inflow), notice), { title: `${KOREAN_SITE_NAME} 운영 통계`, createdAt: new Date() });
+export function toXlsx(report: Report, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): Buffer {
+  return buildXlsx(toSheets(report, label, datasetsOf(report, users, hourly, dayVisits, inflow, options), notice), { title: `${KOREAN_SITE_NAME} 운영 통계`, createdAt: new Date() });
 }
 
 // One CSV per data kind: "#" lines (service, period, time, caveats) on top
 // -- skipped by most tools with a comment option -- then plain tables.
-export function toCsv(report: Report, key: DatasetKey, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport): string {
-  const ds = datasetsOf(report, users, hourly, dayVisits, inflow).find((d) => d.key === key);
+export function toCsv(report: Report, key: DatasetKey, label?: string, users?: UserReport, notice?: string | null, hourly?: HourlyCells, dayVisits?: DayVisitReport | MultiDayReport, inflow?: InflowReport, options?: ExportOptions): string {
+  const ds = datasetsOf(report, users, hourly, dayVisits, inflow, options).find((d) => d.key === key);
   if (!ds) throw new Error(`no data for ${key}`);
   // "#" lines are written as they are (never quoted), so a reader's comment
   // option skips each one whole even when it holds a comma.

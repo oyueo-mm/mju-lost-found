@@ -127,6 +127,7 @@ export function DesktopNavDropdown({ item, active, open, onOpen, onClose, onSign
       <Link
         ref={triggerRef}
         href={item.href}
+        prefetch={false}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={menuId}
@@ -208,6 +209,7 @@ export function DesktopProfileDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const { t } = useI18n();
   const item = DESKTOP_PROFILE_NAV_ITEM;
 
   return (
@@ -224,6 +226,10 @@ export function DesktopProfileDropdown({
           <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <UserIcon className="size-4" />
           </span>
+          {/* X-5(접근성 점검): 아이콘만 보이는 폭에서도 링크 이름이 있도록
+              메뉴 이름을 화면 낭독기용으로 둔다. 이름이 보이는 폭에서도
+              접근 가능한 이름이 보이는 닉네임을 포함한다(WCAG 2.5.3). */}
+          <span className="sr-only">{t(item.labelKey)}</span>
           {/* Header 정렬 Phase: 모바일(640px 미만)에서는 어떤 locale이든
               사용자 이름을 표시하지 않는다 -- 이전에는 sm:inline 때문에
               640~768px 구간(아직 그리드로 전환되지 않은 모바일 레이아웃)
@@ -282,6 +288,7 @@ function NavChildEntry({
     <Link
       ref={index === 0 ? (node) => { firstLinkRef.current = node; } : undefined}
       href={child.href ?? "#"}
+      prefetch={false}
       tabIndex={open ? 0 : -1}
       aria-label={t(child.labelKey)}
       className={className}

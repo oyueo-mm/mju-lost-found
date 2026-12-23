@@ -19,8 +19,11 @@ vi.mock("@/lib/metrics/record", () => ({
 const { recordVisitsAction } = await import("./visitActions");
 
 // The counters these tests compare exactly; visit.start.* (start hour, first
-// screen) and the page views by hour are checked on their own below.
-const counted = () => Object.fromEntries([...counts].filter(([k]) => k !== "meta.first.utm_content_v1" && !k.startsWith("visit.start.") && !/^visit\.(anon|member)\.hour\./.test(k)));
+// screen), the page views by hour and 검색 성공 are checked on their own below.
+const counted = () =>
+  Object.fromEntries(
+    [...counts].filter(([k]) => k !== "meta.first.utm_content_v1" && !k.startsWith("visit.start.") && !k.startsWith("visit.search_success.") && !/^visit\.(anon|member)\.hour\./.test(k)),
+  );
 
 beforeEach(() => {
   counts.clear();
@@ -305,5 +308,45 @@ describe("방문 통계 server action", () => {
     audience = "internal";
     await recordVisitsAction([{ kind: "home", sessionStart: true, ref: "everytime", utmSource: "everytime" }]);
     expect([...counts.keys()].filter((k) => k.startsWith("visit.src.") || k.startsWith("visit.entry."))).toEqual([]);
+  });
+
+  it("화면 이동: one count per continuing view under its previous screen kind, fixed names only, admins out", async () => {
+    await recordVisitsAction([
+      { kind: "home", sessionStart: true, from: "search" }, // a session start never carries a step
+      { kind: "search", sessionStart: false, from: "home" },
+      { kind: "post", sessionStart: false, from: "search" },
+      { kind: "post", sessionStart: false, from: "post" },
+      { kind: "write", sessionStart: false, from: "admin" }, // admin screens are not a step source
+      { kind: "write", sessionStart: false, from: "/post/123" }, // not a kind: dropped
+      { kind: "write", sessionStart: false }, // no previous screen in this tab
+    ]);
+    const steps = Object.fromEntries([...counts].filter(([k]) => k.startsWith("visit.step.")));
+    expect(steps).toEqual({ "visit.step.home.search": 1, "visit.step.search.post": 1, "visit.step.post.post": 1 });
+    expect(counts.get("visit.pv.anon")).toBe(7); // page views are unchanged
+
+    counts.clear();
+    audience = "internal";
+    await recordVisitsAction([{ kind: "search", sessionStart: false, from: "home" }]);
+    expect([...counts.keys()].some((k) => k.startsWith("visit.step."))).toBe(false);
+  });
+
+  it("검색 성공: search screen views, and only post views the browser marked; fixed names, admins and opt-out out", async () => {
+    await recordVisitsAction([
+      { kind: "search", sessionStart: true },
+      { kind: "post", sessionStart: false, from: "search", searchHit: true },
+      { kind: "post", sessionStart: false, from: "post" }, // not marked
+      { kind: "home", sessionStart: false, searchHit: true }, // only a post view can be a hit
+      { kind: "post", sessionStart: false, searchHit: "yes" }, // only `true`
+      { kind: "search", sessionStart: false, from: "post" },
+    ]);
+    const success = Object.fromEntries([...counts].filter(([k]) => k.startsWith("visit.search_success.")));
+    expect(success).toEqual({ "visit.search_success.v1.search": 2, "visit.search_success.v1.detail": 1 });
+
+    for (const [who, optedOut] of [["internal", false], ["member", true]] as const) {
+      counts.clear();
+      audience = who;
+      await recordVisitsAction([{ kind: "search", sessionStart: true }, { kind: "post", sessionStart: false, searchHit: true }], { optedOut });
+      expect([...counts.keys()].some((k) => k.startsWith("visit.search_success."))).toBe(false);
+    }
   });
 });

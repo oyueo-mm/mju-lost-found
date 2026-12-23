@@ -2,7 +2,24 @@
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
-type Entry = { id: string; title: string };
+// level 1: an area (always listed); level 2: a part of an area, listed only
+// under the area being read, so the table of contents stays short.
+type Entry = { id: string; title: string; level: 1 | 2; area: string };
+
+export function entriesOf(sections: { id: string; title: string; level?: string | null }[]): Entry[] {
+  let area = "";
+  return sections.map(({ id, title, level }) => {
+    const depth = level === "2" ? 2 : 1;
+    if (depth === 1 || !area) area = id;
+    return { id, title, level: depth, area };
+  });
+}
+
+// The entries to list while `active` is being read.
+export function visibleEntries(entries: Entry[], active: string): Entry[] {
+  const area = entries.find((e) => e.id === active)?.area ?? entries[0]?.area;
+  return entries.filter((e) => e.level === 1 || e.area === area);
+}
 
 // Use heading positions, rather than intersection ratios: a tall section
 // stays active until the next heading crosses the same fixed reading line.
@@ -28,7 +45,7 @@ export function StatsSectionNavigation({ children }: { children: ReactNode }) {
     if (!root) return;
     // Register only opted-in sections that the server actually rendered.
     const sections = Array.from(root.querySelectorAll<HTMLElement>("[data-stats-section][id]"));
-    setEntries(sections.map((section) => ({ id: section.id, title: section.dataset.statsSection! })));
+    setEntries(entriesOf(sections.map((section) => ({ id: section.id, title: section.dataset.statsSection!, level: section.dataset.statsLevel }))));
     if (mobile.current) mobile.current.open = false;
     let frame = 0;
     const update = () => {
@@ -82,21 +99,26 @@ export function StatsSectionNavigation({ children }: { children: ReactNode }) {
     setActive(id);
   }
 
+  const activeArea = entries.find((e) => e.id === active)?.area;
   const links = (
     <ul className="border-l border-border">
-      {entries.map(({ id, title }) => (
-        <li key={id}>
-          <a href={`#${id}`} onClick={(event) => navigate(event, id)} aria-current={active === id ? "location" : undefined}
-            className={`-ml-px block border-l-2 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${active === id ? "border-primary font-semibold text-primary" : "border-transparent text-foreground hover:text-primary"}`}>
-            {title}
-          </a>
-        </li>
-      ))}
+      {visibleEntries(entries, active).map(({ id, title, level }) => {
+        const current = active === id;
+        const inArea = level === 1 && activeArea === id && !current;
+        return (
+          <li key={id}>
+            <a href={`#${id}`} onClick={(event) => navigate(event, id)} aria-current={current ? "location" : undefined}
+              className={`-ml-px block border-l-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${level === 2 ? "pl-6 pr-3 text-xs" : "px-3 text-sm"} ${current ? "border-primary font-semibold text-primary" : inArea ? "border-primary/40 font-medium text-foreground" : `border-transparent hover:text-primary ${level === 2 ? "text-muted-foreground" : "text-foreground"}`}`}>
+              {title}
+            </a>
+          </li>
+        );
+      })}
     </ul>
   );
 
   return (
-    <div data-wide-board data-stats-navigation className={`min-w-0 ${entries.length ? "xl:grid xl:grid-cols-[minmax(0,1fr)_11rem] xl:items-start xl:gap-8" : ""}`}>
+    <div data-wide-board data-stats-navigation className={`min-w-0 ${entries.length ? "xl:grid xl:grid-cols-[minmax(0,1fr)_12.5rem] xl:items-start xl:gap-8" : ""}`}>
       {entries.length > 0 && (
         <details ref={mobile} className="sticky top-[var(--header-height)] z-20 mb-4 border-b border-border bg-background xl:hidden"
           onKeyDown={(event) => {

@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
+
 import { FallbackImage } from "@/components/ui/FallbackImage";
+import { PhotoMaskDialog } from "./PhotoMaskDialog";
 
 import { MAX_IMAGES_PER_POST } from "@/lib/images/config";
 import type { GalleryItem } from "@/lib/images/galleryState";
@@ -18,6 +21,8 @@ type PostImageManagerProps = {
   onRemoveNew: (localId: string) => void;
   onDeleteExisting: (id: number) => void;
   onMove: (index: number, direction: -1 | 1) => void;
+  // 단계 4 O-2: replaces a not-yet-uploaded photo with its masked copy.
+  onReplaceNew?: (localId: string, file: File) => void;
 };
 
 // Phase 11-4D: replaces the old single-image ImageUploader -- PostForm now
@@ -35,9 +40,12 @@ export function PostImageManager({
   onRemoveNew,
   onDeleteExisting,
   onMove,
+  onReplaceNew,
 }: PostImageManagerProps) {
   const { t } = useI18n();
   const atMax = items.length >= MAX_IMAGES_PER_POST;
+  const [maskingId, setMaskingId] = useState<string | null>(null);
+  const masking = items.find((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new" && item.localId === maskingId);
 
   function handleFileInputChange(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
@@ -130,6 +138,18 @@ export function PostImageManager({
                     <XIcon className="size-4" />
                   </button>
                 </div>
+                {/* 단계 4 O-2: only a photo not uploaded yet can be masked here. */}
+                {item.kind === "new" && onReplaceNew && (
+                  <button
+                    type="button"
+                    onClick={() => setMaskingId(item.localId)}
+                    disabled={itemDisabled}
+                    className="min-h-9 w-full rounded-full border border-border px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-40"
+                    data-photo-mask-open
+                  >
+                    {t("imageManager.mask")}
+                  </button>
+                )}
               </li>
             );
           })}
@@ -148,10 +168,11 @@ export function PostImageManager({
           case anywhere downstream. On a browser that ignores `capture`
           (every desktop browser, and some mobile ones) this input just
           behaves like a plain file picker -- never broken, only ever
-          degrades to "갤러리에서 선택"의 동작. */}
+          degrades to "갤러리에서 선택"의 동작. 단계 4 X-1: 44px tall so a
+          thumb hits them first time on the photo-first phone form. */}
       <div className="flex flex-wrap gap-2">
         <label
-          className={`inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           {t("imageManager.camera")}
           <input
@@ -165,7 +186,7 @@ export function PostImageManager({
         </label>
 
         <label
-          className={`inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-foreground/30 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          className={`inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-foreground/30 has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 ${atMax ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
         >
           {t("imageManager.gallery")}
           <input
@@ -182,6 +203,16 @@ export function PostImageManager({
       <p className="text-xs text-muted-foreground">
         {t("imageManager.limits", { max: MAX_IMAGES_PER_POST, count: items.length })}
       </p>
+
+      {masking && onReplaceNew && (
+        <PhotoMaskDialog
+          key={masking.localId}
+          file={masking.file}
+          previewUrl={masking.previewUrl}
+          onApply={(file) => onReplaceNew(masking.localId, file)}
+          onClose={() => setMaskingId(null)}
+        />
+      )}
     </div>
   );
 }

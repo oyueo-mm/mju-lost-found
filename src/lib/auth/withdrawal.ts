@@ -87,6 +87,8 @@ export async function clearPostInTx(tx: Tx, kind: PostKind, id: number, removedA
   } else {
     await tx.foundPost.update({ where: { id }, data: { ...cleared, foundAt: null, foundDate: null } });
     await tx.$executeRaw`UPDATE "FoundPost" SET embedding = NULL, "imageEmbedding" = NULL WHERE id = ${id}`;
+    // N-1: the finder's private ownership memo goes with the post's content.
+    await tx.ownershipCheck.deleteMany({ where: { foundPostId: id } });
   }
   // The emptied post is no longer public: same derived-data cleanup as a
   // full delete (views, its own and the other board's cached rankings).
@@ -108,6 +110,8 @@ export async function withdrawAccount(userId: number): Promise<WithdrawAccountRe
 
       const lostPosts = await tx.lostPost.findMany({ where: { userId }, select: { id: true } });
       const foundPosts = await tx.foundPost.findMany({ where: { userId }, select: { id: true } });
+      // N-1: private ownership memos go even when a post is kept as evidence.
+      if (foundPosts.length) await tx.ownershipCheck.deleteMany({ where: { foundPostId: { in: foundPosts.map((p) => p.id) } } });
       const comments = await tx.comment.findMany({ where: { authorUserId: userId }, select: { id: true }, orderBy: { id: "desc" } });
       const messages = await tx.message.findMany({ where: { senderUserId: userId }, select: { id: true, content: true, imagePath: true } });
       const appealIds = (await tx.suspensionAppeal.findMany({ where: { userId }, select: { id: true } })).map((a) => a.id);
@@ -249,6 +253,13 @@ export async function withdrawAccount(userId: number): Promise<WithdrawAccountRe
       // being thanked; the sender shows as 탈퇴한 사용자), but are no longer
       // public anywhere and cannot be published again (lib/thanks).
       await tx.thankNote.updateMany({ where: { senderUserId: userId, publishedAt: { not: null } }, data: { publishedAt: null } });
+      // U-5: and their consent to the public collection goes with the account
+      await tx.thankNote.updateMany({ where: { senderUserId: userId, senderPublicAt: { not: null } }, data: { senderPublicAt: null } });
+      // N-7: their return-satisfaction answers were kept only on their consent
+      // to the linked analysis; that ends with the account. The return record
+      // itself (and the other party's answer) stays.
+      await tx.postReturn.updateMany({ where: { ownerUserId: userId, ownerRating: { not: null } }, data: { ownerRating: null, ownerRatingConsentAt: null } });
+      await tx.postReturn.updateMany({ where: { finderUserId: userId, finderRating: { not: null } }, data: { finderRating: null, finderRatingConsentAt: null } });
 
       // ---- everything else that only belongs to this user
       await tx.keywordAlert.deleteMany({ where: { userId } });

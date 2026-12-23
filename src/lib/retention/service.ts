@@ -13,6 +13,8 @@ import {
   ACTIVITY_RETENTION_DAYS,
   API_METRIC_RETENTION_DAYS,
   CSP_REPORT_METRIC_PREFIX,
+  SEARCH_TERM_METRIC_PREFIX,
+  SEARCH_TERM_RETENTION_DAYS,
   CSP_REPORT_RETENTION_DAYS,
   daysBefore,
   evidenceReleased,
@@ -56,6 +58,8 @@ import { purgeReportSnapshot, readSnapshot } from "@/lib/report/snapshot";
 //    for every admin (the other admin records follow their own rows above).
 //  - D-4 CSP report counters (MetricDaily "csp.*", no personal data):
 //    90 days.
+//  - 검색어 통계 per-term totals (MetricDaily "audience_v3.search.term.v1.*":
+//    searched words, never who searched): 90 days.
 
 export const EXPIRED_MESSAGE_TEXT = "(보유기간이 지나 삭제된 메시지)";
 
@@ -76,6 +80,7 @@ export type RetentionResult = {
   rejoinRequestsDeleted: number;
   metricsDeleted: number;
   cspReportMetricsDeleted: number;
+  searchTermMetricsDeleted: number;
   withdrawnActivityDeleted: number;
   adminActivityDeleted: number;
   adminVisitsDeleted: number;
@@ -101,6 +106,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     rejoinRequestsDeleted: 0,
     metricsDeleted: 0,
     cspReportMetricsDeleted: 0,
+    searchTermMetricsDeleted: 0,
     adminActivityDeleted: 0,
     adminVisitsDeleted: 0,
     withdrawnActivityDeleted: 0,
@@ -139,7 +145,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     }
     // A still-suspended account, or one whose hold is open, keeps the
     // records about it and their evidence: the matter is not over.
-    const sanctionOpen = w._count.withdrawnIdentities > 0 || isCurrentlySuspended(w);
+    const sanctionOpen = w._count.withdrawnIdentities > 0 || isCurrentlySuspended(w, now);
     const evidenceFree = (type: ReportTargetType, id: number) => {
       const reports = reportsOn.get(key(type, id));
       if (!reports) return true; // never reported: not evidence
@@ -211,7 +217,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
       const subject = subjectId ? await prisma.user.findUnique({ where: { id: subjectId }, select: {
         isSuspended: true, suspendedUntil: true, _count: { select: { withdrawnIdentities: true } },
       } }) : null;
-      if (subject && (isCurrentlySuspended(subject) || subject._count.withdrawnIdentities > 0)) {
+      if (subject && (isCurrentlySuspended(subject, now) || subject._count.withdrawnIdentities > 0)) {
         result.reportSnapshotsDeferred++;
         continue;
       }
@@ -289,7 +295,7 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     const recentViews =
       (await prisma.adminAccessLog.count({ where: { reportId: r.id, accessedAt: { gt: accessLogCutoff } } })) +
       (await prisma.identityAccessLog.count({ where: { reportId: r.id, accessedAt: { gt: accessLogCutoff } } }));
-    if ((subject && (isCurrentlySuspended(subject) || subject._count.withdrawnIdentities > 0)) || recentViews > 0) {
+    if ((subject && (isCurrentlySuspended(subject, now) || subject._count.withdrawnIdentities > 0)) || recentViews > 0) {
       result.reportSnapshotsDeferred++;
       continue;
     }
@@ -318,6 +324,13 @@ export async function runRetention(now: Date = new Date()): Promise<RetentionRes
     ).count;
   } catch (error) {
     console.error("CSP report retention skipped:", error instanceof Error ? error.name : "unknown");
+  }
+  try {
+    result.searchTermMetricsDeleted = (
+      await prisma.metricDaily.deleteMany({ where: { metric: { startsWith: SEARCH_TERM_METRIC_PREFIX }, day: { lt: daysBefore(now, SEARCH_TERM_RETENTION_DAYS) } } })
+    ).count;
+  } catch (error) {
+    console.error("Search term retention skipped:", error instanceof Error ? error.name : "unknown");
   }
   try {
     result.withdrawnActivityDeleted = await deleteActivityMarks(prisma, withdrawn.map((w) => w.id));

@@ -4,24 +4,15 @@ import { QuickActions } from "@/components/home/QuickActions";
 import { CategoryShortcuts } from "@/components/home/CategoryShortcuts";
 import { LandingHero } from "@/components/home/LandingHero";
 import { Hero } from "@/components/home/landing/Hero";
-import { LandingStats } from "@/components/home/landing/LandingStats";
 import { CampusPartners } from "@/components/home/CampusPartners";
 import { RecentPostsSections } from "@/components/home/RecentPostsSections";
 import { getTranslator } from "@/lib/i18n/server";
-import { ENGLISH_SITE_NAME, KOREAN_SITE_NAME } from "@/lib/brand";
-import { PRODUCTION_HOST } from "@/lib/devstats/vercelDeployment.mjs";
+import { everytimeWelcome } from "@/components/home/EverytimeWelcomeSlot";
+import { siteSchemaJson } from "@/lib/siteSchema";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
-const siteData = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: KOREAN_SITE_NAME,
-  alternateName: ENGLISH_SITE_NAME,
-  url: `https://${PRODUCTION_HOST}/`,
-}).replace(/</g, "\\u003c");
-
-const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteData }} />;
+const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: siteSchemaJson() }} />;
 
 // Home. Public, no auth gate: the session only decides what follows the
 // first screen.
@@ -31,7 +22,7 @@ const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{
 // subtitle, the AI search with its popular searches, the blue glow, and the
 // 분실물·습득물 등록 buttons -- signed out, those go through sign-in and back to
 // the form; signed in, straight to the form) and the links into the two
-// boards. The real registration counts (LandingStats) come after the posts.
+// boards. (등록 건수 영역은 없앴다.)
 //
 // Both then show the newest lost / found posts as two slowly drifting card
 // rows (RecentPostsSections) -- signed in after the category shortcuts,
@@ -39,12 +30,16 @@ const siteSchema = <script type="application/ld+json" dangerouslySetInnerHTML={{
 // of posting, AI search, matching).
 //
 // Search only replaces the list inside Hero; everything below stays mounted.
-export default async function Home() {
-  const [user, t] = await Promise.all([getCurrentUser(), getTranslator()]);
+// 단계 4 E-3: arriving from 에브리타임 (utm_source or referrer), a short
+// "search, then keyword alert" tip comes first (EverytimeWelcomeSlot).
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [user, t, params] = await Promise.all([getCurrentUser(), getTranslator(), searchParams]);
+  const welcome = await everytimeWelcome(params.utm_source);
   if (!user) {
     return (
       <>
         {siteSchema}
+        {welcome && <div className="mb-4">{welcome}</div>}
         <LandingHero />
         <CampusPartners />
       </>
@@ -54,6 +49,7 @@ export default async function Home() {
   return (
     <div className="flex flex-col gap-6 md:gap-8">
       {siteSchema}
+      {welcome}
       <Hero />
       <QuickActions />
 
@@ -63,7 +59,6 @@ export default async function Home() {
       </section>
 
       <RecentPostsSections />
-      <LandingStats />
       <CampusPartners />
     </div>
   );

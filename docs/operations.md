@@ -24,8 +24,13 @@
   `CRON_SECRET`(보유기간 정리 cron 인증, 환경별로 다른 값, Sensitive). Vercel Cron이 매일 03:00(KST) 무렵
   `GET /api/admin/settings`(CRON_SECRET 인증)을 호출해 탈퇴 계정의 보유기간이 지난 데이터를 정리한다(Production에서만 자동 실행).
   키가 없으면 정리는 실행되지 않는다(503). 실행 결과는 Vercel 로그의 `retention run` 줄에서 확인한다.
-- 로컬에서 각 DB에 붙을 때는 로컬 전용 파일을 쓴다: Production은 `.env`, Preview는 `.env.preview.local`.
+- 로컬에서 각 DB에 붙을 때는 로컬 전용 파일을 쓴다: Preview는 `.env.preview.local`, Production은
+  `.env.operations-production`을 승인 실행기(`npm run operations:production`, 승인 참조 필요)로만 읽는다. 기본 `.env`에는
+  운영 비밀을 두지 않는다([DB 접근 보호](operations/database-safety.md) "승인된 운영 작업").
   스크립트는 대상 파일을 명시해서 실행한다(예: `npx tsx --env-file=.env.preview.local ...`).
+  승인 실행기는 저장소의 `.mjs` 운영 도구만 실행한다. 아래의 `.ts` 도구(`npx tsx …`)를 Production에 쓰려면
+  별도로 검토한 실행 경로가 먼저 필요하다(2026-12-16 문서 정리: 이전의 `--env-file=.env` Production 예시는 접근 보호
+  도입(2026-11-10) 전 방식이라 현재는 DB 접근 보호가 거부한다).
   **어느 DB를 가리키는지 확인하지 않고 쓰기 작업을 하지 않는다.** 운영 스크립트는 대상 프로젝트를 검사하고
   다르면 실행을 거부하도록 만든다.
 
@@ -39,6 +44,8 @@
   (`.env.example`만 허용).
 
 ## 3. 배포 절차 (Preview 검증 후 Production 승격)
+
+> 2026-12-07: 아래는 초기 절차다. 현행 명령은 게이트가 포함된 `scripts/deployments/deploy.mjs`([operations/deployment.md](operations/deployment.md))이며, GitHub Actions 전환은 [CI_CD.md](CI_CD.md)를 따른다. `vercel deploy --prod`를 직접 실행하지 않는다.
 
 배포는 Vercel CLI로 한다(Git 연동 자동 배포 없음). 작업 트리가 깨끗하고 commit/push된 상태에서 진행한다.
 
@@ -71,14 +78,16 @@ Preview에서 실패하면 Production에 배포하지 않는다. 문제가 생�
 Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 만든다.
 
 - 백업 파일은 **저장소 밖**, 암호화된 디스크에 보관한다(개인정보 포함). 저장소·이슈·채팅·클라우드 공유 폴더에 올리지 않는다.
-- 주기: **매주 1회** + **migration·대량 작업 직전 1회**. 보관은 최근 4주분과 migration 직전본(다음 migration까지)만 남기고
-  나머지는 삭제한다(개인정보 최소 보관).
+- 주기: **매일 자동 백업**(아래 "자동 실행") + **migration·배포·대량 작업 직전 수동 1회**. 자동 백업 보관은 일 7·주 4·월 3개(최장 약 3개월).
+  수동·배포 전 백업은 **다음 배포의 복원 검증이 끝나면 삭제하며 늦어도 6개월 안에 삭제**한다(처리방침 3항의 약속). 복원 검증에 실패한
+  `auto-*`와 예전 `weekly-*`는 자동으로 지워지지 않으므로 운영자가 확인한 뒤 늦어도 6개월 안에 삭제한다(처리방침 3항). 삭제는 소유자가 직접 하며 에이전트는 하지 않는다.
 - 필요한 도구: PostgreSQL 클라이언트(`pg_dump`, `pg_restore`, `psql`, 17 이상)와, 복원 검증용으로 pgvector가 설치된 로컬
   PostgreSQL. Windows는 MSYS2 `mingw-w64-ucrt-x86_64-postgresql` + pgvector 소스 빌드로 준비했다.
 - 백업 (원본은 읽기만 한다. `--expect`에 Supabase 프로젝트 ref를 주면 다른 DB를 가리킬 때 실행을 거부한다):
   ```
-  PG_BIN=<pg_dump 폴더> node --env-file=.env scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
+  PG_BIN=<pg_dump 폴더> npm run operations:production -- --confirm-production --approval-reference <승인 참조> -- scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
   ```
+  (자동 백업 실행기의 실제 명령은 아래 "매일 백업" 항목. 위는 수동 1회 실행 형식이며 승인 참조가 필요하다.)
   결과: DB 전체/앱 스키마 덤프, 테이블별 행 수와 적용된 migration 목록, Storage 전체 파일과 SHA-256, `SHA256SUMS`.
 - 복원 검증 (빈 로컬 DB에만 동작한다. migration 리허설도 함께 할 수 있다):
   ```
@@ -89,6 +98,24 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
 - 실제 복원: 새(빈) Supabase 프로젝트에 같은 migration을 적용하지 말고, `extensions` 스키마와 `vector` 확장을 만든 뒤
   `pg_restore --no-owner --no-privileges db/public.dump`, Storage 파일을 같은 경로·MIME으로 다시 올린다. **운영 중인 DB 위에
   덮어쓰지 않는다.**
+- **복구 후 삭제 재적용(처리방침 3항의 약속)**: 덤프는 백업 시점의 스냅샷이라 그 뒤의 보관기간 만료·탈퇴·삭제가 모두 되살아난다. 복원 DB를
+  앱에 연결해 서비스를 다시 열기 **전에** 아래를 한다(복원 중 앱은 새 DB에 연결하지 않는다).
+  자세한 표(탈퇴·게시글·사진·댓글·동의 철회·본인 삭제 행별 대조와 적용 함수)와 대조 불가 시 공지는 [restore-erasure.md](operations/restore-erasure.md).
+  1) **보관기간 정리**: 정리 작업(`runRetention`)은 시각 기준이라 복원 DB에 한 번 돌리면 백업 뒤 만료된 것이 다시 지워진다. 복원 DB를 가리키는 환경
+     파일로 `runRetention`을 실행한다(restore-erasure.md 1단계, 첫 사용 전 로컬 DB에서 먼저 시험). 대안: 앱을 비공개로 둔 채 복원 DB에 연결한 배포에서
+     Vercel 대시보드 Cron Jobs의 Run으로 `/api/admin/settings`를 실행하거나 03:00~03:59(KST) 실행(Hobby는 그 시간 안 어딘가)을 기다리고, 결과는
+     Vercel 로그의 `retention run` 줄로 확인한다. 이 결과를 확인하기 전에는 서비스를 열지 않는다(`CRON_SECRET`은 꺼내 쓰지 않는다).
+  2) **백업 이후 탈퇴·삭제 대조**: 손상된 기존 DB를 읽을 수 있으면 읽기 전용으로 (a) `User.withdrawn_at`이 백업 시각 이후인 회원, (b) 복원 DB에는 있으나 기존 DB에는 없거나
+     삭제 표시(`deleted_at`·`removed_at`)가 붙은 `LostPost`·`FoundPost`·`Comment`(사용자가 직접 삭제한 것)를 뽑아 목록을 만든다. 목록의 각 항목은 운영 DB 변경이므로
+     소유자 승인 뒤 항목별로 다시 삭제·탈퇴 처리한다(일괄 SQL 금지, 처리한 목록을 작업 기록에 남긴다). 사진·동의 철회·본인이 지운 행(키워드 알림, 푸시 구독, 소속 정보, 건의)과 앱의 삭제 함수는 restore-erasure.md 표를 따른다.
+  3) **대조할 수 없을 때**(기존 DB를 읽을 수 없음): 서비스를 다시 열 때 복구 시점(백업 일시)을 공지하고, 그 이후에 탈퇴·삭제를 요청했던 이용자는
+     다시 요청해 달라고 안내한다(문의처로도 받는다). 이 경우 마지막 백업 이후(보통 1일 이내)의 요청은 기록이 없어 알 수 없다.
+- **백업 사본 목록 확인(소유자 PC, 읽기 전용)**: 이름·날짜만 본다. 파일을 열거나 옮기거나 지우지 않는다.
+  ```
+  Get-ChildItem "$env:USERPROFILE\mju-lost-found-backups" | Sort-Object LastWriteTime | Select-Object Name, LastWriteTime
+  ```
+  처리방침의 보관 약속과 대조한다: `auto-*`는 일 7·주 4·월 3개 안팎, `weekly-*`·`release-*`·`production-*-pre-*`·`*-pre-*` 같은 수동·배포 전·예전 사본은
+  마지막 수정일이 다음 배포의 복원 검증 뒤이거나 6개월을 넘었으면 삭제 후보다. 삭제는 소유자가 목록을 확인한 뒤 직접 한다(에이전트는 지우지 않는다).
 - 암호: Windows 자격 증명 관리자(이 PC·이 Windows 사용자만, DPAPI 보호)에 둔다. 사용자 환경변수·파일·채팅에 두지 않는다.
   같은 암호를 암호 관리자에도 보관하고 2명 이상이 안다(잃으면 복원 불가, PC를 바꾸면 새 PC에서 다시 저장).
   ```
@@ -157,7 +184,7 @@ egister-backup.ps1
   `robocopy %USERPROFILE%\mju-lost-found-backups E:\mju-backups *.tar.enc /XO` →
   `Get-FileHash <원본>, <사본> -Algorithm SHA256`. 개인 클라우드에 올린다면 암호화본만, 공유 폴더가 아닌 본인 계정에.
   암호는 백업 파일과 같은 곳에 두지 않는다. 평문 폴더는 외부로 옮기지 않는다.
-- 보존: 주간 암호화본 4개, migration 직전본은 다음 migration 검증까지(암호화본으로). 평문 폴더는 암호화본의 복원 검증 뒤 삭제한다.
+- 보존: 자동 백업은 일 7·주 4·월 3개(`retention.mjs`), 배포 전·수동 백업은 다음 배포의 복원 검증 뒤(늦어도 6개월) 암호화본으로 삭제한다. 평문 폴더는 암호화본의 복원 검증 뒤 삭제한다.
 
 ## 6. 관리자
 
@@ -165,7 +192,8 @@ egister-backup.ps1
   (UI 표시만으로 권한이 생기지 않는다).
 - **첫 관리자 지정** (관리자가 한 명도 없을 때만 동작):
   1. 운영자가 Production에서 Google 로그인 → 개인정보·약관 동의 → 닉네임 등록을 마친다.
-  2. dry run: `npx tsx --env-file=.env scripts/grantFirstAdmin.ts --email <운영자 이메일>`
+  2. dry run: `npx tsx scripts/grantFirstAdmin.ts --email <운영자 이메일>` (Production 접속 정보는 위 1장의 승인 경로로만.
+     `.ts` 도구는 승인 실행기 대상이 아니라 별도 검토한 실행 경로가 필요하다. Production에는 관리자가 이미 있어 현재 쓸 일이 없다)
   3. 대상 확인 후 적용: 같은 명령에 `--apply --confirm-production` 추가
   - 관리자가 이미 있으면 스크립트가 거부한다. 영구적인 우회 수단이 아니다.
 - **이후 관리자 추가**: 앱의 관리자 화면에서 권한 부여 제안을 만들고 다른 관리자가 승인한다(AdminActionProposal).
@@ -215,7 +243,8 @@ egister-backup.ps1
 - 화면에서는 `next/image`의 `unoptimized`로 표시한다(`/_next/image` 공용 캐시에 남지 않게).
 - **bucket 생성/확인** (새 Supabase 프로젝트를 만들 때도 같은 방법):
   1. dry run: `npx tsx --env-file=.env.preview.local scripts/ensureChatImagesBucket.ts`
-  2. 생성: 같은 명령에 `--apply` (Production은 `--env-file=.env ... --apply --confirm-production`)
+  2. 생성: 같은 명령에 `--apply` (Production은 `--apply --confirm-production`을 더하고, 접속 정보는 1장의 승인 경로로만 —
+     `.ts` 도구라 별도 검토한 실행 경로가 먼저 필요하다)
   - 이미 있으면 설정만 검사한다(비공개, 10MB, 이미지 타입). 다르면 실패로 끝나고 기존 bucket은 바꾸지 않는다.
 - storage RLS 정책은 두지 않는다. 비공개 bucket은 service role(서버)만 접근하고, 업로드는 서버가 발급한 signed upload URL로만 한다.
 - **신고 증거 사진 `report-evidence`** (릴리스 C, M-1):
@@ -231,7 +260,8 @@ egister-backup.ps1
   - 생성: `scripts/ensureChatImagesBucket.ts --bucket report-evidence` (dry run → `--apply`, Production은 `--confirm-production` 추가).
     **마이그레이션 `20261121000000_report_snapshot` 배포 전에** 만든다(없으면 사진 복사만 `failed`로 기록됨).
 - **고아 채팅 이미지 점검** (업로드만 하고 전송하지 않은 파일, Storage 삭제 실패):
-  `npx tsx --env-file=.env scripts/reportChatImageOrphans.ts` — 읽기 전용. 24시간 넘게 어떤 메시지도 참조하지 않는 파일과,
+  `npx tsx --env-file=.env.preview.local scripts/reportChatImageOrphans.ts`(Preview) — 읽기 전용. Production은 1장의 승인 경로로만
+  (`.ts` 도구라 별도 검토한 실행 경로 필요). 24시간 넘게 어떤 메시지도 참조하지 않는 파일과,
   메시지가 가리키는데 실제로는 없는 파일을 보고한다. 자동 삭제는 하지 않는다. 지워야 하면 보고서의 path를 확인한 뒤 그 path만 삭제한다.
 
 ## 9. 데이터 삭제 시 주의사항
@@ -316,9 +346,16 @@ MJU Find의 이용약관, 운영정책과 게시글 작성 화면의 안내 문�
 
 - 관리자 화면 `/admin/stats`(관리자만): 일·주·월 단위 신규 가입, 활성 이용자, 분실/습득 등록, 키워드·자연어·이미지 검색,
   AI 추천 노출, 채팅방·메시지, 반환 완료, 홍보 전후 비교, API 응답 시간(p50/p95)·오류율, AI 추론·DB 지연, DB·Storage 용량.
-- 기존 테이블로 셀 수 있는 지표는 그 테이블에서 센다. 나머지만 `MetricDaily`(검색·추천 일별 카운터, 검색어 원문 없음),
+- 검색어·미충족 수요(2026-12-11 S3-DATA): 검색 글은 저장하지 않고 허용 어휘(물품명·브랜드·모델·색상 등) 낱말별 검색 수·0건 수만 `MetricDaily`에
+  남긴다. 그 밖의 낱말(이름·학번·전화번호·이메일 등)은 저장 전에 버리고, 어휘가 없는 검색은 횟수·0건 여부만 센다. 검색한 사람과 잇지 않으며
+  90일 뒤 삭제, 3회 이상만 조회된다. 상세 [search-demand.md](operations/search-demand.md).
+- 기존 테이블로 셀 수 있는 지표는 그 테이블에서 센다. 나머지만 `MetricDaily`(검색·추천 일별 카운터. 검색어는 위 검색어 통계만),
   `ActivityDay`(회원 id의 HMAC으로 하루 1행), `ApiMetricHourly`(시간대·경로별 요청 수·오류 수·지연 분포)에 기록한다.
   기록은 응답 뒤에 하고 실패해도 요청에 영향이 없다. API 지연은 인스턴스 메모리에 모았다가 최대 1분에 한 번 쓴다.
+- 화면 이동(`visit.step.<이전 화면 종류>.<화면 종류>`, 2026-12-11 S3-DATA): 같은 탭에서 방문이 이어진 조회를 바로 앞 화면 종류별로
+  하루 합계만 센다(최대 16×16개 고정 이름, 경로·게시글 번호·검색어·개인별 경로 없음). 새 탭으로 연 화면은 이전 화면이 없어 빠진다.
+  읽기는 `src/lib/metrics/pathAnalysis.ts`(`loadTransitions`: 화면별 진입·유입·다음 화면·종료 비율, 수집 시작일 이후만;
+  `loadFunnelSteps`: 게시글 등록 전환의 단계 간 전환율·이탈 수). 관리자 화면 표시는 S3-ADMIN.
 - 보관: 활성 기록 400일, API 지연 90일(매일 정리 cron). 일별 카운터는 하루 몇 행이라 유지한다.
 - 용량: 매일 정리 cron이 DB·Storage 크기를 기록하고 대시보드가 무료 한도 대비 %로 보여 준다(60% 주의, 80% 조치).
 - 매월 1회 확인: Vercel 대시보드 → Usage(함수 호출, Active CPU, 이미지 변환, 데이터 전송)와 Supabase 대시보드 → Usage.

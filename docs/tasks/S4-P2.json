@@ -1,0 +1,104 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S4-P2",
+  "goal": "단계 4 묶음 C 뒤 남은 P2 후보(docs/SERVICE_IMPROVEMENT_CANDIDATES.md 4장)를 S-4 → U-4 → E-2 → X-3 → X-1 순서로 작은 PR로 구현하고, 이어서 새 수집 없는 P3(E-3·C-5·X-5)와 백로그 저위험 항목을 처리한다. 새 수집·새 AI 추론·마이그레이션 없음, Production은 승인 전 금지.",
+  "status": "blocked",
+  "priority": "P2",
+  "risk": "high",
+  "thread": "매칭 정확도·담당자 운영 개선",
+  "branch": "claude/project-thread-3xm048-docs-p2",
+  "prs": [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 112, 114, 117, 118, 119, 120],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/lib/metrics/unmetDemandDigest.ts",
+      "src/lib/metrics/searchDemandReport.ts",
+      "src/app/(main)/items/page.tsx",
+      "src/components/post/PostManagement.tsx",
+      "src/lib/metrics/userReport.ts",
+      "src/lib/metrics/export.ts",
+      "src/components/admin/UserStatsView.tsx",
+      "src/lib/posts/weeklyFoundDigest.ts",
+      "src/components/admin/WeeklyFoundDigestCopy.tsx",
+      "src/app/(main)/admin/utm/",
+      "scripts/e2e/mobilePerf.mjs",
+      "scripts/e2e/a11y.mjs",
+      "scripts/e2e/release-check.mjs",
+      "src/lib/posts/photoFirstDevice.ts",
+      "src/components/post/PostForm.tsx",
+      "src/components/post/PostImageManager.tsx",
+      "src/app/(main)/found/new/page.tsx",
+      "src/lib/metrics/everytimeArrival.ts",
+      "src/components/home/EverytimeWelcome.tsx",
+      "src/lib/metrics/capacityOutlook.ts",
+      "src/components/admin/dashboard/OpsDashboardView.tsx",
+      "src/lib/theme/constants.ts",
+      "src/app/globals.css",
+      "src/lib/auth/suspension.ts",
+      "src/lib/retention/service.ts",
+      "docs/operations/release-verification.md",
+      "docs/operations.md"
+    ]
+  },
+  "depends_on": ["S4-BUNDLE2C"],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "묶음 C 스레드가 이어서 진행(코디네이터 지시). 관리자·개인정보 경계 화면 포함",
+    "verified": "confirmed",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "S-4: vitest unmetDemandDigest·searchDemandReport, tsc·eslint", "result": "pass" },
+    { "name": "U-4: vitest metrics·admin(481), tsc·eslint", "result": "pass" },
+    { "name": "E-2: vitest 전체 4639, utm page·weeklyFoundDigest", "result": "pass" },
+    { "name": "X-3: node scripts/e2e/release-check.mjs --only mobile-perf (초과 0/6)", "result": "pass" },
+    { "name": "X-1: release-check regression-pages·deferred-auth-draft·campus-recommend·quick-register·photo-first-mobile", "result": "pass" },
+    { "name": "E-3: release-check everytime-arrival, vitest 전체", "result": "pass" },
+    { "name": "C-5: vitest 전체 4647, scripts/metrics/capacity-localdb-check.mts", "result": "pass" },
+    { "name": "X-5: release-check a11y(33화면 위반 0)·regression-pages·privacy-notice·guide·post-sticky-action, vitest 전체 4700", "result": "pass" },
+    { "name": "#110·#112: vitest 전체, tsc, 이전 코드에서 실패하는 회귀 테스트", "result": "pass" },
+    { "name": "#118: release-check a11y 93개 화면 위반 0·regression-pages·admin-stats-sections, vitest 전체 4713", "result": "pass" }
+  ],
+  "verification": { "scope": "#101~#110·#112·#118 대상 SHA 독립 검증 전부 pass(#109 dbb2323 승계, #112 1598115 high, #118 8b2f6a2 high, sha는 마지막 #118), #114·#117 문서만", "status": "passed", "sha": "8b2f6a23612e8e53f33aad921aa64967f2802488" },
+  "approvals": [
+    { "item": "Production 배포", "state": "pending" }
+  ],
+  "merge": {
+    "state": "merged",
+    "blocked_by": null
+  },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
+  "wait": {
+    "kind": "user_action",
+    "action": "출시 시점에 Production 배포를 승인",
+    "detail": "Preview 확인 항목은 remaining"
+  },
+  "checkpoint": "P2 5개, P3 중 새 수집 없는 E-3·C-5·X-5, 접근성 점검 확대, 백로그 2건 완료. #101~#110·#112·#114·#117~#120 모두 병합(#119는 2026-12-17). Preview 배포 성공 55ae68f5(2026-12-21 23:12Z, deployment 8741603884). 남은 P3였던 M-5·R-5·U-5는 단계 5(S5-FEATURES)에서 승인·구현됨, O-5·M-4는 AI 추론 보류, C-4는 C-1 결과 조건",
+  "remaining": [
+    "Preview에서 /items 미충족 수요·/admin/utm 요약 글·휴대폰 사진 먼저 등록·에브리타임 유입 안내·용량 추이·접근성 수정(푸터·강조 바탕) 확인",
+    "화면 낭독기(VoiceOver·TalkBack) 실제 흐름은 실기기 필요(release-verification.md 3장), 미확인"
+  ],
+  "next_steps": [
+    "출시 승인 대기",
+    "조건부 후보: C-1·C-4(출시 뒤 CPU 기준선), U-1·G-5·O-3 지정(소유자 계정·설정), U-3(소유자 판단), X-2(실기기)"
+  ],
+  "decisions": [
+    { "what": "S-4는 기존 검색어 통계의 unmet(허용 어휘, 0건 3회 이상)에서 분실물 게시판을 빼고 습득물·전체를 합쳐 상위 5개, 보관 탭(/items?view=stored)에만", "why": "새 수집 없이 기관 담당자가 미등록 보관물을 찾게 하려는 것. 분실물 게시판 검색은 습득물 등록 수요가 아님" },
+    { "what": "U-4는 기기 단위가 아니라 가입 회원 단위 가명 표식(ActivityDay)으로 30일 재방문, 7일 지표와 같은 함수", "why": "기기 식별자를 새로 모으지 않고 7일 값과 비교 가능. 비로그인 방문자는 빠진다" },
+    { "what": "E-2 요약 글은 캠퍼스·분류 라벨별 건수와 고정 UTM 링크만, 제목·설명·장소는 조회하지 않음", "why": "제목에 이름이 흔하다. 링크 유입은 기존 utm.everytime 집계로 측정" },
+    { "what": "X-3 예산은 LCP 2500ms·INP 200ms, 기본은 기록만·--perf-strict일 때 실패", "why": "클라우드 에뮬레이션 수치가 실행마다 수백 ms 흔들려 출시 게이트로 쓰기엔 이르다" },
+    { "what": "X-1 기기 판정은 서버(User-Agent·Sec-CH-UA-Mobile, 기존 deviceOf), 휴대폰·태블릿만 사진 먼저", "why": "클라이언트 판정은 하이드레이션 뒤 레이아웃이 뛰고, CSS order는 Tab 순서가 어긋난다" },
+    { "what": "E-3 에브리타임 유입 판정은 기존 방문 통계 함수(refSourceOf·channelOf·siteOf) 재사용, 닫기는 저장하지 않음", "why": "새 수집 없이 같은 기준으로 집계와 일치. 닫은 안내가 새로고침 뒤 다시 보이는 것은 의도" },
+    { "what": "C-5는 매일 기록 중인 용량 31일을 한 번에 읽어 추세로 70% 도달 예상, 데이터 7일 미만이면 예측하지 않음", "why": "operations.md 13장 유료 전환 기준 70%. 짧은 구간 추세는 흔들린다" },
+    { "what": "X-5 기본 --primary-muted를 #dbebf7(14%)→#e8f2fa(9%)로 밝히고 브랜드 색은 유지, 다른 강조색은 14% 틴트 위에서 글자색을 맞춤, a11y 검사는 모션 줄이기로 실행", "why": "12px 강조 글자 4.25→4.57:1. ScrollReveal의 투명 상태는 사용자가 보는 최종 색이 아니다" },
+    { "what": "고대비면 기본 강조색도 accentSchemeVars(…,7) 적용(#112)", "why": "기존에는 고대비에서도 명지 블루가 5.0:1이었다" },
+    { "what": "#118 넘치는 관리자 표 래퍼에 tabIndex=0, 처리방침 현재판은 수탁자 목록 ul에 [&_a]:underline(이메일 줄·문구 불변)", "why": "키보드로 가로 스크롤 가능하게. 이메일 줄 수정은 mju-run 개인정보 검사가 막아(정상) 상위 요소에 스타일. 넓은 화면에서도 탭 순서에 드는 것은 비차단으로 남김" }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0, "usage": "미측정" },
+  "updated_at": "2026-12-21T23:19:03Z"
+}

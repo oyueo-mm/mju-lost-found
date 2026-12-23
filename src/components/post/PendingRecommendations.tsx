@@ -12,6 +12,8 @@ type PendingRecommendationsProps = {
   sourceId: number;
   initialRecommendations: PostDTO[];
   initialFailed: boolean;
+  // M-5: the viewer wrote the source post, so each card offers "이 물건 아니에요".
+  canGiveFeedback?: boolean;
   // Only a fresh "게시글이 등록되었습니다" redirect turns polling on (see
   // post/[id]/page.tsx's own `created` search param) -- a normal page
   // view (or revisiting the same post later) renders this exactly like a
@@ -63,6 +65,7 @@ export function PendingRecommendations({
   initialRecommendations,
   initialFailed,
   pollForResults,
+  canGiveFeedback = false,
 }: PendingRecommendationsProps) {
   const [recommendations, setRecommendations] = useState(initialRecommendations);
   const [attempt, setAttempt] = useState(0);
@@ -124,6 +127,7 @@ export function PendingRecommendations({
       recommendations={recommendations}
       loadFailed={failed}
       pending={stillWaiting}
+      feedbackSourceId={canGiveFeedback ? sourceId : undefined}
     />
   );
 }

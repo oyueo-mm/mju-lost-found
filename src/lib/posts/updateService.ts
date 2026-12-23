@@ -5,7 +5,7 @@
 // trigger (migration 20261124000000_text_embedding_jobs) and run by /api/posts
 // (src/lib/ai/textJob.ts). aiService.ts re-exports these for existing callers.
 import { custodyInputOf, readCustody } from "./custodySchema";
-import { broadcastPostStatus } from "./returns";
+import { broadcastPostStatus, revokedReturnData } from "./returns";
 import { after } from "next/server";
 
 import { prisma } from "@/lib/db/prisma";
@@ -99,7 +99,7 @@ export async function updateLostPost(
               data: { postType: "lost", postId: id, fromStatus: LOST_STATUS_FROM_DB[current.status], toStatus: status, changedByUserId: userId, action: "owner_status" },
             });
             // undoing 찾음 ends the chat-room return link (kept, marked revoked)
-            if (updated.status !== "FOUND") await tx.postReturn.updateMany({ where: { postType: "lost", postId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+            if (updated.status !== "FOUND") await tx.postReturn.updateMany({ where: { postType: "lost", postId: id, revokedAt: null }, data: revokedReturnData() });
           }
           return updated;
         });
@@ -186,7 +186,7 @@ export async function updateFoundPost(
             await tx.postStatusChange.create({
               data: { postType: "found", postId: id, fromStatus: FOUND_STATUS_FROM_DB[current.status], toStatus: FOUND_STATUS_FROM_DB[updated.status], changedByUserId: userId, action: "owner_status" },
             });
-            if (updated.status !== "COMPLETED") await tx.postReturn.updateMany({ where: { postType: "found", postId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+            if (updated.status !== "COMPLETED") await tx.postReturn.updateMany({ where: { postType: "found", postId: id, revokedAt: null }, data: revokedReturnData() });
           }
           if (input.custody !== undefined || input.campus !== undefined) {
             await tx.postStatusChange.create({ data: { postType: "found", postId: id, fromStatus: FOUND_STATUS_FROM_DB[current!.status], toStatus: FOUND_STATUS_FROM_DB[updated.status], changedByUserId: userId, action: "owner_custody", beforeCustody: current!.custody ?? undefined, afterCustody: updated.custody ?? undefined } });

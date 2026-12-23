@@ -77,6 +77,7 @@ export async function Header() {
             아이콘은 별도 파일이라 이 변경과 무관하다. */}
         <Link
           href="/"
+          prefetch={false}
           aria-label={t("brand.name")}
           className="flex min-w-0 shrink-0 items-center text-base font-bold tracking-tight whitespace-nowrap text-foreground sm:text-lg md:min-w-0 md:justify-self-start"
         >

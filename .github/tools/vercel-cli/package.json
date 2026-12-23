@@ -1,0 +1,8 @@
+{
+  "name": "mju-find-vercel-cli",
+  "private": true,
+  "description": "Vercel CLI for the deploy/rollback workflows, pinned with its full dependency tree by package-lock.json (installed with npm ci --ignore-scripts).",
+  "dependencies": {
+    "vercel": "59.11.7"
+  }
+}

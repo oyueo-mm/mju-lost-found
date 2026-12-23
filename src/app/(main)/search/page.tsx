@@ -5,9 +5,10 @@ import { Pagination } from "@/components/search/Pagination";
 import { SemanticSearchNotice } from "@/components/search/SemanticSearchNotice";
 import { PostCard } from "@/components/post/PostCard";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Lost112Notice } from "@/components/search/Lost112Notice";
+import { ZeroResultActions } from "@/components/search/ZeroResultActions";
 import { searchPosts } from "@/lib/posts/service";
 import { recordDaily } from "@/lib/metrics/record";
+import { narrowsResults, recordSearchDemand } from "@/lib/metrics/searchDemand";
 import { SemanticSearchResults } from "@/components/search/SemanticSearchResults";
 import { DEFAULT_LIMIT, DEFAULT_PAGE, listQuerySchema } from "@/lib/posts/schema";
 import { normalizeSearchParams } from "@/lib/posts/searchParams";
@@ -66,6 +67,11 @@ export default async function SearchPage({
     );
   }
 
+  // 검색어·미충족 수요 (lib/metrics/searchDemand.ts), with the same first-page rule
+  if (results && searchWords && (query.page ?? 1) === 1) {
+    recordSearchDemand({ board: query.type, q: searchWords, total: results.total, filtered: narrowsResults(query) });
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-semibold text-foreground">{t("search.title")}</h1>
@@ -78,7 +84,7 @@ export default async function SearchPage({
         {results.items.length === 0 ? (
           <div className="flex flex-col gap-4">
             <EmptyState title={t("search.empty.title")} description={t("search.empty.description")} />
-            <Lost112Notice />
+            <ZeroResultActions q={searchWords} type={query.type} basePath="/search" params={raw} />
           </div>
         ) : (
           <div className={SEARCH_RESULTS_GRID_CLASS}>

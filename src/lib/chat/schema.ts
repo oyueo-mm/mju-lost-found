@@ -29,6 +29,8 @@ export const createDirectChatRoomSchema = z.object({
   // getOrCreateDirectChatRoom's own comment) -- a client can't just claim
   // "chat with user 123".
   commentId: z.coerce.number().int().positive("commentId가 올바르지 않습니다.").optional(),
+  // 단계 5 N-7 분석: opened from an AI recommendation card (a room fact only)
+  viaRecommendation: z.literal(true).optional(),
 });
 
 export const createChatRoomSchema = createDirectChatRoomSchema;

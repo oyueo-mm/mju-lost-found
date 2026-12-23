@@ -1,0 +1,29 @@
+#!/bin/sh
+# MJU 격리 대행 명령: 네트워크가 필요한 git push·fetch·ls-remote·pull만 중개자로 보내고 나머지는 진짜 git을 바로 실행한다.
+# 격리 안에서는 mju-sandbox.sh가 이 파일을 진짜 git 위에 덧씌우고(PATH와 무관), 진짜 git은 /run/mju-real/git에 있다.
+N=/opt/node24/bin/node; [ -x "$N" ] || N=node
+REAL=/run/mju-real/git; [ -x "$REAL" ] || REAL=/usr/bin/git
+# 원격이 로컬 저장소(경로·file://)면 네트워크가 필요 없으므로 진짜 git으로 실행한다(시험이 만드는 임시 저장소 등). 격리는
+# 오프라인이라 이 판단이 틀려도 네트워크에는 닿지 않는다(기능만 잃음). 판단: 첫 위치 인자(없으면 현재 브랜치의 원격, 그것도
+# 없으면 origin)의 주소가 / . file:// 로 시작하거나 있는 폴더다.
+local_remote() {
+  shift
+  r=""
+  for a in "$@"; do case "$a" in -*) ;; *) r=$a; break ;; esac; done
+  if [ -z "$r" ]; then
+    b=$("$REAL" symbolic-ref --quiet --short HEAD 2>/dev/null)
+    r=$([ -n "$b" ] && "$REAL" config --get "branch.$b.remote" 2>/dev/null); [ -n "$r" ] || r=origin
+  fi
+  case "$r" in /*|./*|../*|file://*) return 0 ;; *://*|*@*:*) return 1 ;; esac
+  u=$("$REAL" config --get "remote.$r.url" 2>/dev/null) || u=$r
+  case "$u" in /*|./*|../*|file://*) return 0 ;; esac
+  [ -d "$u" ]
+}
+case "${1-}" in
+  push|fetch|ls-remote|pull) local_remote "$@" && exec "$REAL" "$@" ;;
+esac
+case "${1-}" in
+  push|fetch|ls-remote) exec "$N" /opt/mju/mju-broker.mjs client git "$@" ;;
+  pull) shift; exec "$N" /opt/mju/mju-broker.mjs client git-pull "$@" ;;
+esac
+exec "$REAL" "$@"

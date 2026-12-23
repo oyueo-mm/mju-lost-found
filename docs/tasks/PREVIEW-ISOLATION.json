@@ -1,0 +1,114 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PREVIEW-ISOLATION",
+  "goal": "Preview는 사용자 개별 승인 없이 자율 개발·병합·배포·DB 실험, Production은 통합 보고 뒤 소유자 승인으로만. 같은 Vercel 프로젝트·같은 토큰 구조를 Preview 전용 Vercel 프로젝트·운영 계보 production 브랜치·Production 자격증명 부재로 분리하고, 로컬 임시 DB 전용 경로를 만든다. 토큰 권한 확대·보안 규칙 제거 없음.",
+  "status": "done",
+  "priority": "P0",
+  "risk": "high",
+  "thread": "Preview와 Production 분리 설계",
+  "branch": "claude/project-thread-pxbelx",
+  "prs": [37, 38, 39, 41, 43],
+  "head": "2b7df0ac091003f325071aba164da4866f7f52c5",
+  "scope": {
+    "files": [
+      "docs/operations/PREVIEW-ISOLATION.md",
+      ".github/workflows/deploy-preview.yml",
+      ".github/workflows/deploy-production.yml",
+      ".github/workflows/rollback-production.yml",
+      ".github/workflows/merge-guard.yml",
+      ".github/workflows/ci.yml",
+      ".github/tools/setup/preview-isolation-setup.mjs",
+      ".github/tools/setup/previewIsolation.mjs",
+      "scripts/ci/merge-guard.mjs",
+      "scripts/ci/merge-watch.mjs",
+      "scripts/ci/trusted-commit.sh",
+      "scripts/ci/previewIsolation.test.ts",
+      "scripts/deployments/preview-alias.mjs",
+      "scripts/deployments/releaseCheck.mjs",
+      "scripts/deployments/deploy.mjs",
+      "scripts/db/local-test-db.mjs",
+      "scripts/db/localTestDb.test.ts",
+      ".gitignore",
+      "AGENTS.md",
+      "docs/CI_CD.md",
+      "docs/operations/AUTO-MERGE.md",
+      "docs/CLOUD_DEVELOPMENT.md",
+      "docs/operations/handover.md",
+      "docs/ROADMAP.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "배포·보안 경계 설계(총괄 지정, 프로젝트 정책상 고난도)",
+    "verified": "confirmed",
+    "usage_state": "ok",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "local-test-db.mjs run --reset: 빈 PGlite에 마이그레이션 83개 적용, vector 0.8.1 (이 컨테이너)", "result": "pass" },
+    { "name": "vitest previewIsolation·localTestDb·autoMerge·workflowPolicy·deployments", "result": "pass" },
+    { "name": "소유자 PC 설정 도구 V1~V4·G1~G4 적용, 경계 실측(자기 프로젝트 200, Production 프로젝트·환경변수·배포·별칭 403/404)", "result": "pass" },
+    { "name": "새 토큰 Deploy Preview run 49039068475, 분리 후 자동 Preview run 49043758489(862edb0, 고정 주소 이동)", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "PR #37·#39·#41·#43 각 HEAD 독립 검증(MJU-FIND-VERIFY 댓글)",
+    "status": "passed",
+    "sha": "2b7df0ac091003f325071aba164da4866f7f52c5"
+  },
+  "approvals": [
+    { "item": "PR #37·#38·#39·#41 병합", "state": "approved", "basis": "소유자 직접 병합(2026-12-12)" },
+    { "item": "Preview 전용 토큰 발급", "state": "approved", "basis": "소유자 지시(프로젝트 스레드 2026-12-12 21:26Z)·이메일 코드 직접 입력" },
+    { "item": "PR #35·#36 Chrome 병합", "state": "approved", "basis": "소유자 결정 카드 '둘 다 병합'(2026-12-13 00:01Z)" },
+    { "item": "PR #43 병합", "state": "pending" }
+  ],
+  "merge": {
+    "state": "merged",
+    "blocked_by": null
+  },
+  "deploy": {
+    "target": "preview",
+    "state": "deployed"
+  },
+  "wait": null,
+  "checkpoint": "완료: 분리 적용(격리 on, 새 토큰, 옛 토큰 폐기, 고정 주소 이전), PR #35·#36 병합·Preview 반영(862edb0), 마지막 PR #43도 병합됨. 2026-12-16 ops-brief(task-done-unrecorded)로 발견해 상태만 실제와 맞춤. 선택 후속은 next_steps에 남김",
+  "remaining": [],
+  "next_steps": [
+    "선택: mju-find-preview production 슬롯 배포를 정적 자리표시로 교체(그 배포에서만 cron이 돈다)",
+    "선택: 설정 도구 finish 토큰 목록 조회 400(teamId) 수정"
+  ],
+  "decisions": [
+    {
+      "what": "통합 계보는 vercel 그대로, 운영 계보 production 브랜치 신설",
+      "why": "vercel은 기본 브랜치·PR 대상·Ruleset·가드·Dependabot 전제. 바꿀 곳을 Production 워크플로 3개로 줄임"
+    },
+    {
+      "what": "Preview 전용 Vercel 프로젝트 + 그 프로젝트 한정 토큰, 등록 전 Production 거부 실측(fail-closed)",
+      "why": "Vercel 토큰은 Preview/Production을 나눌 수 없어 같은 프로젝트에선 기술적 분리가 불가능"
+    },
+    {
+      "what": "Production 자격증명은 GitHub·클라우드 세션에 두지 않고 소유자 PC에서만 배포",
+      "why": "에이전트 GitHub 권한 = 소유자 계정이라 GitHub 안의 승인은 소프트 통제. 자격증명 부재만이 기술적 보장"
+    },
+    {
+      "what": "고정 주소는 target=preview 배포에 REST 별칭(기존 별칭 이름 재사용)",
+      "why": "--prod 배포는 VERCEL_ENV=production이 되어 accessPolicy가 Preview DB를 거부하고 cron·공개 도메인 문제. 기존 별칭 이름은 Google OAuth 리디렉트가 이미 등록됨"
+    },
+    {
+      "what": "Preview 안에서도 인프라·정책 파일은 소유자 병합",
+      "why": "배포 경계·공급망·에이전트 가드를 Preview 안에서 스스로 넓히지 못하게(보안 규칙 유지)"
+    },
+    {
+      "what": "로컬 테스트 DB는 PGlite(prisma 의존성으로 잠금 고정)",
+      "why": "시스템 Postgres 16에 pgvector 없음, Setup script 변경 없이 단일 명령"
+    }
+  ],
+  "metrics": {
+    "owner_questions": 0,
+    "manual_interventions": 0,
+    "usage": "get_session: 5시간 한도 allowed(수치 미제공)"
+  },
+  "updated_at": "2026-12-16T20:10:00Z"
+}

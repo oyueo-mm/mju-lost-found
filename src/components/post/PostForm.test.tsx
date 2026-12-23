@@ -1,3 +1,5 @@
+vi.mock("@/app/postSubmissionActions", () => ({ preparePostSubmission: vi.fn() }));
+vi.mock("@/app/postFunnelActions", () => ({ recordPostFunnelAction: vi.fn() }));
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -197,5 +199,26 @@ describe("PostForm 연속 등록", () => {
     );
     expect(markup).not.toContain(ko["form.nextPostNotice"]);
     expect(campusButton(markup, "인문캠퍼스")).toBe("true");
+  });
+});
+
+describe("N-2 quick details", () => {
+  it("shows the detail chips on the lost form only, with pressed state read from the description", () => {
+    const lost = render(editValues(null, null));
+    expect(lost).toContain("data-detail-chips");
+    const withLine = render({ ...editValues(null, null), description: "학생회관\n색상: 검정" });
+    expect(withLine).toMatch(/aria-pressed="true"[^>]*>검정</);
+    const found = renderToStaticMarkup(<I18nProvider locale="ko" messages={ko}><PostForm type="found" /></I18nProvider>);
+    expect(found).not.toContain("data-detail-chips");
+  });
+});
+
+describe("N-3 building hints", () => {
+  it("suggests the official building for a typed place and none once it is official", () => {
+    const typed = render({ ...editValues(null, null), location: "종합관 3층" });
+    expect(typed).toContain("data-building-hints");
+    expect(typed).toMatch(/이 건물인가요\?/);
+    const official = render({ ...editValues(null, null), location: "종합관(S1) 3층" });
+    expect(official).not.toContain("data-building-hints");
   });
 });

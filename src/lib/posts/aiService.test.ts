@@ -918,7 +918,7 @@ describe("updateLostPost", () => {
         data: { postType: "found", postId: 2, fromStatus: "완료", toStatus: "보관 중", changedByUserId: 1, action: "owner_status" },
       });
       // putting it back ends the chat-room return link in the same transaction (the row is kept)
-      expect(postReturn.updateMany).toHaveBeenCalledWith({ where: { postType: "found", postId: 2, revokedAt: null }, data: { revokedAt: expect.any(Date) } });
+      expect(postReturn.updateMany).toHaveBeenCalledWith({ where: { postType: "found", postId: 2, revokedAt: null }, data: { revokedAt: expect.any(Date), ownerRating: null, ownerRatingConsentAt: null, finderRating: null, finderRatingConsentAt: null } });
       expect(embedPostBestEffort).not.toHaveBeenCalled();
     });
 

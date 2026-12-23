@@ -61,8 +61,8 @@ export async function chatRoomPostState(db: Db, chatRoomId: number, viewerId: nu
 
 // Whether the viewer may press 찾음 완료 in this room (the UI hint; the
 // server re-checks everything in completeFromChat).
-export function canCompleteFromChat(state: ChatRoomPostState | null, viewerId: number): boolean {
-  return !!state && !state.completed && state.authorId === viewerId && state.partnerId !== null && state.partnerId !== viewerId;
+export function canCompleteFromChat(state: ChatRoomPostState | null, viewerId: number, hasActiveReturn = false): boolean {
+  return !!state && (!state.completed || !hasActiveReturn) && state.authorId === viewerId && state.partnerId !== null && state.partnerId !== viewerId;
 }
 
 export type CompleteFromChatResult =
@@ -86,14 +86,22 @@ export async function completeFromChat(user: { id: number; isSuspended: boolean;
       if (!locked[0]) return { kind: "not_found" } as const;
       const fromLabel = locked[0].status;
       const doneLabel = state.postType === "lost" ? LABEL.lost.FOUND : LABEL.found.COMPLETED;
-      if (fromLabel === doneLabel) return { kind: "already_completed" } as const;
+      // 글이 이미 완료인데 반환 기록이 없으면(글 화면에서 완료로 바꾼 경우) 이 채팅
+      // 상대에게 돌려받은 것으로 기록만 남긴다 -- 상태는 건드리지 않는다. 그래야
+      // 감사 후기·만족도 조사가 이 방에 나타난다. 이미 기록이 있으면 종전대로.
+      const alreadyDone = fromLabel === doneLabel;
+      if (alreadyDone && (await tx.postReturn.count({ where: { postType: state.postType, postId: state.postId, revokedAt: null } })) > 0) {
+        return { kind: "already_completed" } as const;
+      }
       const partner = await tx.user.findUnique({ where: { id: state.partnerId }, select: { withdrawnAt: true } });
       if (!partner || partner.withdrawnAt) return { kind: "forbidden", reason: "partner_unavailable" } as const;
-      if (state.postType === "lost") await tx.lostPost.update({ where: { id: state.postId }, data: { status: DONE.lost } });
-      else await tx.foundPost.update({ where: { id: state.postId }, data: { status: DONE.found } });
-      await tx.postStatusChange.create({
-        data: { postType: state.postType, postId: state.postId, fromStatus: fromLabel, toStatus: doneLabel, changedByUserId: user.id, action: "owner_status", reason: "chat" },
-      });
+      if (!alreadyDone) {
+        if (state.postType === "lost") await tx.lostPost.update({ where: { id: state.postId }, data: { status: DONE.lost } });
+        else await tx.foundPost.update({ where: { id: state.postId }, data: { status: DONE.found } });
+        await tx.postStatusChange.create({
+          data: { postType: state.postType, postId: state.postId, fromStatus: fromLabel, toStatus: doneLabel, changedByUserId: user.id, action: "owner_status", reason: "chat" },
+        });
+      }
       const roles = returnRoles(state.postType, state.authorId, state.partnerId);
       const row = await tx.postReturn.create({
         data: { postType: state.postType, postId: state.postId, chatRoomId, completedByUserId: user.id, ...roles },
@@ -113,9 +121,15 @@ export async function completeFromChat(user: { id: number; isSuspended: boolean;
 }
 
 // Undoing a completion (post page / institution reopen) ends the active
-// return; the row stays, and notes already sent keep pointing at it.
+// return; the row stays, and notes already sent keep pointing at it. The
+// satisfaction ratings and their analysis consent (N-7) go with it: there is
+// no return left for them to describe.
+export function revokedReturnData() {
+  return { revokedAt: new Date(), ownerRating: null, ownerRatingConsentAt: null, finderRating: null, finderRatingConsentAt: null };
+}
+
 export async function revokeActiveReturn(tx: Prisma.TransactionClient, postType: "lost" | "found", postId: number): Promise<void> {
-  await tx.postReturn.updateMany({ where: { postType, postId, revokedAt: null }, data: { revokedAt: new Date() } });
+  await tx.postReturn.updateMany({ where: { postType, postId, revokedAt: null }, data: revokedReturnData() });
 }
 
 export async function activeReturnOf(db: Db, postType: "lost" | "found", postId: number) {

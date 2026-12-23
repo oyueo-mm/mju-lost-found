@@ -1,0 +1,178 @@
+# Auto-merge executor (docs/operations/AUTO-MERGE.md 9장, scripts/ci/merge-executor.mjs).
+#
+# Merges PRs whose merge-guard decision is success, in merge-queue order, one by one: a PR whose head already contains
+# the vercel tip merges directly; otherwise ci.yml first runs a merge-test (head merged onto the CURRENT vercel tip, full
+# quality gate) and the PR merges only after it passed for exactly that head and tip. Also: stacked PRs are retargeted
+# to vercel once their base is merged, a cancelled/timed-out first CI attempt is re-run, and conflicts / missing
+# verifications / failed merge-tests get one PR comment each (the authoring thread is subscribed to its PR).
+#
+# Who merges: a GitHub App created by the owner (environment `automerge`: deployment branch vercel only, secret
+# MJU_AUTOMERGE_APP_KEY, variable MJU_AUTOMERGE_CLIENT_ID). A merge made with GITHUB_TOKEN would not start the vercel
+# push workflows (CI → Preview); the App's does. The App is NOT a ruleset bypass actor: GitHub keeps enforcing PR +
+# `verify` + `merge-guard` on every merge it makes. The token is limited to contents/pull-requests/workflows write
+# (workflows: to merge an audited workflow change) and lives only in the `apply` job.
+#
+# Trust: NO PR code runs here. Every trigger runs vercel's copy of this file and of scripts/ci (workflow_run, schedule
+# and workflow_dispatch on vercel), checks out only vercel with no credentials, installs nothing (no npm), and reads PRs
+# as data. Changing this file, merge-guard.yml, pr-events.yml, ci.yml's gate or scripts/ci is the owner's merge
+# (merge-guard owner reasons: protected workflow / infrastructure).
+#
+# DORMANT until the owner sets the repository variable MJU_AUTOMERGE=on (.github/tools/setup/automerge-setup.mjs, which
+# also creates the App and the environment). Before that, the `plan` job only writes what it would do. Kill switch:
+# set MJU_AUTOMERGE to anything but `on`.
+name: Auto merge
+
+on:
+  workflow_run:
+    # Merge guard: a PR's decision changed. CI: vercel moved (push CI of a merge; the next PR needs a new merge-test)
+    # or a merge-test finished. A merge-test started by this workflow runs under GITHUB_TOKEN and wakes nothing, so
+    # the job that starts one waits for it (merge-executor.mjs awaitMergeTest).
+    workflows: [Merge guard, CI]
+    types: [completed]
+  # fallback only: GitHub delays or skips schedules on this repository (measured 2026-12-16: the 09:53 run never
+  # started; the weekly Dependabot cleanup ran 16 hours late)
+  schedule:
+    - cron: "23,53 * * * *"
+  workflow_dispatch:
+    inputs:
+      probe:
+        # hardening setup pre-check (hardening-setup.mjs): only the `probe` job runs, with a statuses-only App token
+        description: App status-posting probe only (no merge)
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      vars.MJU_AUTOMERGE != 'on' && github.ref == 'refs/heads/vercel' && inputs.probe != true &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Plan only (MJU_AUTOMERGE is not on)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          # technical decision delegation (docs/operations/DECISION-AUTHORITY.md): on unless the owner sets it to off
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
+        run: node scripts/ci/merge-executor.mjs
+
+  probe:
+    # Hardening setup pre-check (HARDENING.md 7장): proves the App can post a commit status here before the setup sets
+    # MJU_GUARD_SOURCE=app and hardens the rulesets (the executor refuses to act until those rules are in force, so it
+    # cannot be the pre-check). The token has statuses write ONLY: this job cannot merge, retarget or comment. It posts
+    # `merge-guard-probe` (required by no ruleset) on the run's vercel commit. Owner dispatch only.
+    if: >-
+      vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' && github.event_name == 'workflow_dispatch' &&
+      inputs.probe == true && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: automerge
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Auto-merge App token (statuses only)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MJU_AUTOMERGE_CLIENT_ID }}
+          private-key: ${{ secrets.MJU_AUTOMERGE_APP_KEY }}
+          permission-statuses: write
+
+      - name: Post the probe status (scripts/ci/app-probe.mjs)
+        env:
+          MJU_MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/ci/app-probe.mjs
+
+  apply:
+    # one executor at a time across all triggers; a newer pending run replaces an older pending one
+    concurrency:
+      group: auto-merge
+      cancel-in-progress: false
+    if: >-
+      vars.MJU_AUTOMERGE == 'on' && github.ref == 'refs/heads/vercel' && inputs.probe != true &&
+      (github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner ||
+      (vars.MJU_GUARD_SOURCE == 'app' && github.triggering_actor == 'github-actions[bot]'))) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.name == 'Merge guard' || github.event.workflow_run.event == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel'))))
+    runs-on: ubuntu-24.04
+    # the job waits for the merge-tests it starts (merge-executor.mjs awaitMergeTest, whole run within RUN_BUDGET_MIN =
+    # 50 min because the App token expires after 60): a merge-test run under GITHUB_TOKEN does not wake this workflow
+    # through workflow_run when it ends
+    timeout-minutes: 60
+    environment: automerge
+    permissions:
+      contents: read
+      pull-requests: write # notices (PR comments)
+      actions: write # merge-test dispatch of ci.yml, re-run of a cancelled/timed-out first CI attempt, owner approval request
+      checks: read
+      statuses: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Auto-merge App token (merge, retarget)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MJU_AUTOMERGE_CLIENT_ID }}
+          private-key: ${{ secrets.MJU_AUTOMERGE_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          # hardening (docs/operations/HARDENING.md): the App also posts the required merge-guard status (the ruleset
+          # requires it from this App's integration id; a GITHUB_TOKEN status could come from any pushed workflow).
+          # Empty until the owner's setup switches MJU_GUARD_SOURCE to app (an empty input requests nothing).
+          permission-statuses: ${{ vars.MJU_GUARD_SOURCE == 'app' && 'write' || '' }}
+
+      - name: Merge eligible PRs (scripts/ci/merge-executor.mjs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MJU_MERGE_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_AUTOMERGE: ${{ vars.MJU_AUTOMERGE }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+        run: node scripts/ci/merge-executor.mjs --apply

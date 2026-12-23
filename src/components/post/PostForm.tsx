@@ -5,6 +5,10 @@ import { custodyInputOf, custodyInputSchema, type CustodyInput } from "@/lib/pos
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { clearDeferredDraft, readDeferredDraft, saveDeferredDraft } from "@/lib/posts/deferredDraft";
+import { preparePostSubmission } from "@/app/postSubmissionActions";
+import { postFunnel, trackPostFunnel } from "@/lib/metrics/postFunnelClient";
+import { POST_FUNNEL_KEY, type PostFunnel } from "@/lib/metrics/postFunnel";
 
 import {
   CAMPUSES,
@@ -14,8 +18,10 @@ import {
 } from "@/lib/posts/schema";
 import type { PostType } from "@/lib/posts/schema";
 import { getLocalizedLocationSuggestions, getLocationSuggestions } from "@/lib/posts/campusLocations";
+import { suggestBuildings, withBuilding } from "@/lib/posts/buildings";
 import { ImageProcessingError, prepareImageForUpload, UploadRateLimitedError, uploadPostImage } from "@/lib/images/client";
 import { browserStorage, clearDraft, draftKey, readDraft, writeDraft, type PostDraft } from "@/lib/posts/postDraft";
+import { belongsToPrevious, receiptRedirect } from "@/lib/posts/nextPostDraft";
 import { isValidCategorySelection } from "@/lib/posts/categoryTaxonomy";
 import { LOCALE_INTL_TAG } from "@/lib/i18n/config";
 import { MAX_IMAGES_PER_POST } from "@/lib/images/config";
@@ -28,6 +34,8 @@ import {
 import { PostImageManager } from "./PostImageManager";
 import { ChevronRightIcon } from "@/components/icons";
 import { CategoryPicker } from "./CategoryPicker";
+import { DetailChips } from "./DetailChips";
+import { pruneDetailsForCategory } from "@/lib/posts/detailQuestions";
 import { categoryBodyFields, initialCategoryState, type CategoryFormValue } from "./categoryFormState";
 import { Button } from "@/components/ui/Button";
 import { PostAsSelector } from "@/components/organization/PostAsSelector";
@@ -36,6 +44,7 @@ import { campusLabelKey } from "@/lib/i18n/labels";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { nowAsKstDateTimeLocalValue } from "@/lib/posts/kstDateTime";
 import type { NextPostDefaults } from "@/lib/posts/nextPostDefaults";
+import { DEPARTMENT_OPTIONS, campusForDepartment, readDepartmentPref, writeDepartmentPref } from "@/lib/posts/departmentCampus";
 
 const FIELD_CLASS =
   "rounded-lg border border-border bg-transparent px-3 py-2.5 text-sm text-foreground disabled:opacity-60";
@@ -107,6 +116,10 @@ type PostFormProps = {
   // 보관 상태 > 기관에 맡김: registered 관리 기관 (name + campus), fetched
   // server-side on the found pages -- suggestions only.
   custodyInstitutions?: readonly CustodyInstitution[];
+  // 사진 먼저 (단계 4 X-1): set by found/new from the request's User-Agent /
+  // Sec-CH-UA-Mobile (a phone or tablet, which has a camera at hand). Decided on
+  // the server so the order never jumps after hydration.
+  photoFirstDevice?: boolean;
 };
 
 const DATE_FIELD = { lost: "lostDate", found: "foundDate" } as const;
@@ -185,11 +198,17 @@ function KnownToggle({
   );
 }
 
-export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [] }: PostFormProps) {
+export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false }: PostFormProps) {
   // null: not answered yet -- a new found post must pick one (no default is
   // assumed); an older post without custody info keeps none until changed.
   const initialCustody: CustodyInput | null = initialValues?.custody ? custodyInputOf(initialValues.custody) : null;
-  const [custody, setCustody] = useState<CustodyInput | null>(initialCustody);
+  // Edit mode never carries defaults over.
+  const nextDefaults = postId === undefined ? defaults : null;
+  // 연속 등록 (단계 4 O-1): a found post starts from the previous post's
+  // 직접 보관 / 기관에 맡김 (see nextPostDefaults.ts); the notice above the
+  // form says so and the answer can still be changed or cleared.
+  const carriedCustody = type === "found" ? (nextDefaults?.custody ?? null) : null;
+  const [custody, setCustody] = useState<CustodyInput | null>(initialCustody ?? carriedCustody);
   // 기타 chosen but left empty: asked for on submit, next to its field.
   const [custodyError, setCustodyError] = useState<string | null>(null);
   const custodyNoteRef = useRef<HTMLTextAreaElement>(null);
@@ -197,11 +216,12 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [deferredReady, setDeferredReady] = useState(postId !== undefined);
+  const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const funnelRef = useRef<PostFunnel | null>(null);
   // Set synchronously on submit, before `pending` re-renders the button
   // disabled -- a quick double tap must not create the same post twice.
   const submittingRef = useRef(false);
-  // Edit mode never carries defaults over.
-  const nextDefaults = postId === undefined ? defaults : null;
   // Phase 12-5 §13: "개인" (null) or one of myOrganizations's ids -- only
   // ever read in create mode (see handleSubmit below, gated on !isEdit),
   // so this has no effect on an edit submission regardless of its value.
@@ -247,7 +267,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // the same post. Only the photos stay editable, and the submit button
   // retries them.
   const createdAlready = postId === undefined && savedPostId !== null;
-  const fieldsLocked = pending || createdAlready;
+  const fieldsLocked = pending || createdAlready || (postId === undefined && !deferredReady);
   // Phase H-3: 위치 stays an uncontrolled native input (read via FormData
   // in handleSubmit, unchanged) -- this ref only lets a suggestion chip
   // write into it directly, the same way a user's own typing would,
@@ -267,6 +287,35 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // (DB/zod가 아는 한국어 문자열)이고, 이 키는 화면에 보여줄 라벨을
   // 고를 때만 쓴다.
   const campusKey = campusLabelKey(campus);
+  // 학과별 기본 캠퍼스 추천: 신규 등록에서만, 이 기기에 저장된 학과 선택으로
+  // 캠퍼스 초기값을 정한다(서버 전송 없음). 사용자가 캠퍼스를 직접 바꿨거나
+  // 연속 등록 기본값이 있으면 건드리지 않고, 추천으로 정해진 값은 "시작"
+  // 지표의 기준(baselineCampus)으로 삼아 입력 시작으로 세지 않는다.
+  const [department, setDepartment] = useState("");
+  const [baselineCampus, setBaselineCampus] = useState<string>(nextDefaults?.campus ?? DEFAULT_CAMPUS);
+  const campusTouchedRef = useRef(false);
+  useEffect(() => {
+    if (postId !== undefined || nextDefaults) return;
+    const stored = readDepartmentPref(browserStorage());
+    const suggested = campusForDepartment(stored);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (stored && suggested) setDepartment(stored);
+    if (suggested && !campusTouchedRef.current) {
+      setCampus(suggested);
+      setBaselineCampus(suggested);
+    }
+    // 처음 한 번만 읽는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const chooseDepartment = (value: string) => {
+    setDepartment(value);
+    writeDepartmentPref(browserStorage(), value || null);
+    const suggested = campusForDepartment(value);
+    if (suggested) {
+      campusTouchedRef.current = true;
+      setCampus(suggested);
+    }
+  };
   // Phase P-5: "미상" toggles -- initialized from whether the existing post
   // (edit mode) actually has a null location/date, never guessed from an
   // empty string. Create mode has no initialValues at all, so both default
@@ -288,6 +337,10 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // -- the poster fills in only what they actually know. Editing restores
   // exactly what's stored.
   const [locationUnknown, setLocationUnknown] = useState(initialValues ? initialValues.location === null : true);
+  // N-3: mirror of the (uncontrolled) location input, read only for the
+  // building hints under it.
+  const [locationTyped, setLocationTyped] = useState(initialValues?.location ?? "");
+  const buildingHints = suggestBuildings(campus, locationTyped);
   const [dateUnknown, setDateUnknown] = useState(initialValues ? initialValues.dateValue === null : true);
   // Create-form default for the date/time inputs (KST "now"), fixed at mount.
   const [defaultNow] = useState(nowAsKstDateTimeLocalValue);
@@ -336,10 +389,12 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // only in the browser) -- the same useSyncExternalStore pattern as
   // ThemeSettings, so no setState runs inside an effect.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const storedDraft = useMemo(
-    () => (hydrated && draftStorageKey ? readDraft(browserStorage(), draftStorageKey) : null),
-    [hydrated, draftStorageKey],
-  );
+  // The post this 연속 등록 follows (null otherwise): its own draft is never offered here.
+  const previousPostId = nextDefaults?.afterId ?? null;
+  const storedDraft = useMemo(() => {
+    const draft = hydrated && draftStorageKey ? readDraft(browserStorage(), draftStorageKey) : null;
+    return belongsToPrevious(draft, previousPostId) ? null : draft;
+  }, [hydrated, draftStorageKey, previousPostId]);
   const [draftOfferClosed, setDraftOfferClosed] = useState(false);
   const pendingDraft = draftOfferClosed ? null : storedDraft;
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
@@ -363,6 +418,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     dateUnknown,
     exactTime,
     organizationId,
+    ...(savedPostId !== null && { createdPostId: savedPostId, attachedImages: items.filter((item): item is Extract<GalleryItem, { kind: "existing" }> => item.kind === "existing").map(item => ({ id: item.id, imageUrl: item.url })) }),
     ...(type === "found" && custody && { custody }),
     photoCount: items.filter((item) => item.kind === "new").length,
   });
@@ -372,7 +428,62 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // so merely opening the page never replaces an earlier draft.
   const [draftTick, setDraftTick] = useState(0);
   useEffect(() => {
-    if (!draftStorageKey || draftClosedRef.current) return;
+    if (postId !== undefined) return;
+    let active = true;
+    funnelRef.current = postFunnel(type, draftOwnerId !== null);
+    void trackPostFunnel(funnelRef.current, "enter");
+    void readDeferredDraft(type, draftOwnerId).then(async found => {
+      if (!active) return;
+      // 연속 등록 (단계 4 O-1): a draft or receipt left by the post this one
+      // follows (its photos failed and the poster moved on) belongs to that
+      // post -- it must not fill the next item's form or send it back there.
+      const restored = belongsToPrevious(found?.draft, previousPostId) ? null : found;
+      if (found && !restored) void clearDeferredDraft(type).catch(() => {});
+      if (draftStorageKey && belongsToPrevious(readDraft(browserStorage(), draftStorageKey), previousPostId)) {
+        clearDraft(browserStorage(), draftStorageKey);
+      }
+      if (!restored) {
+        try {
+          const receipt = JSON.parse(sessionStorage.getItem(`mju-find:post-receipt:${type}`) ?? "null");
+          const resumeId = receiptRedirect(receipt, draftOwnerId, previousPostId, Date.now());
+          if (resumeId !== null) router.replace(`/post/${resumeId}/edit?type=${type}`);
+          else sessionStorage.removeItem(`mju-find:post-receipt:${type}`);
+        } catch {}
+        return;
+      }
+      applyDraft(restored.draft);
+      setRestoredPhotoCount(0);
+      if (restored.draft.createdPostId) setSavedPostId(restored.draft.createdPostId);
+      setItems([
+        ...(restored.draft.attachedImages ?? []).map(image => ({ kind: "existing" as const, id: image.id, url: image.imageUrl })),
+        ...restored.photos.map(file => ({ kind: "new" as const, localId: crypto.randomUUID(), file, previewUrl: URL.createObjectURL(file) })),
+      ]);
+      if (restored.authenticated) await trackPostFunnel(funnelRef.current, "login_success");
+    }).catch(() => { if (active) setDraftStorageFailed(true); }).finally(() => { if (active) setDeferredReady(true); });
+    return () => { active = false; };
+    // Initial restore only. Changes are persisted by the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, postId, draftOwnerId]);
+
+  useEffect(() => {
+    if (postId !== undefined || !deferredReady || draftClosedRef.current) return;
+    const snapshot = { ...currentDraft(), savedAt: Date.now() };
+    const photos = items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file);
+    // What 연속 등록 filled in (campus, 게시 주체, 보관 상태) is the starting
+    // point, not the start of input.
+    const custodyChanged = JSON.stringify(snapshot.custody ?? null) !== JSON.stringify(carriedCustody);
+    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || custodyChanged || snapshot.campus !== baselineCampus || snapshot.organizationId !== (nextDefaults?.organizationId ?? null)) void trackPostFunnel(funnelRef.current, "start");
+    const save = () => draftClosedRef.current ? Promise.resolve() : saveDeferredDraft(type, draftOwnerId, snapshot, photos);
+    // Persist on every edit, including photos, and flush on pagehide. Encryption
+    // of unchanged files is cached; text changes only encrypt the small fields.
+    void save().catch(() => setDraftStorageFailed(true));
+    const flush = () => { void save().catch(() => {}); };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredReady, draftTick, type, postId, draftOwnerId, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody, savedPostId]);
+  useEffect(() => {
+    if (!draftStorageKey || !deferredReady || draftClosedRef.current) return;
     const snapshot = JSON.stringify(currentDraft());
     if (draftBaselineRef.current === null) {
       draftBaselineRef.current = snapshot;
@@ -392,7 +503,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     // currentDraft() reads exactly these values (plus the uncontrolled
     // inputs, which bump draftTick through the form's onInput).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftStorageKey, draftTick, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody]);
+  }, [deferredReady, draftStorageKey, draftTick, titleText, descriptionText, categoryValue, campus, locationUnknown, dateUnknown, exactTime, organizationId, items, custody]);
 
   function setFieldValue(name: string, value: string) {
     const input = formRef.current?.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -400,13 +511,17 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   }
 
   function restoreDraft() {
-    const d = pendingDraft;
-    if (!d) return;
+    if (pendingDraft) applyDraft(pendingDraft);
+  }
+
+  function applyDraft(d: PostDraft) {
+    if (Number.isSafeInteger(d.createdPostId) && d.createdPostId! > 0) setSavedPostId(d.createdPostId!);
     const storedCustody = custodyInputSchema.safeParse(d.custody);
     if (storedCustody.success) setCustody(storedCustody.data);
     setFieldValue("title", d.title);
     setFieldValue("description", d.description);
     setFieldValue("location", d.location);
+    setLocationTyped(d.location);
     if (d.date) setFieldValue("date", d.date);
     if (d.time) setFieldValue("time", d.time);
     setTitleText(d.title);
@@ -428,6 +543,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   }
 
   function discardDraft() {
+    void clearDeferredDraft(type).catch(() => {});
     // A save still waiting from the last edit must not bring it back; the
     // current form becomes the new starting point (the next edit saves again).
     if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
@@ -442,6 +558,8 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   // The post exists now: its draft is done (also stops any pending save).
   function closeDraft() {
     draftClosedRef.current = true;
+    void clearDeferredDraft(type).catch(() => {});
+    try { sessionStorage.removeItem(POST_FUNNEL_KEY + type); } catch {}
     if (draftStorageKey) clearDraft(browserStorage(), draftStorageKey);
   }
 
@@ -479,6 +597,18 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       if (target?.kind === "new") URL.revokeObjectURL(target.previewUrl);
       return prev.filter((item) => !(item.kind === "new" && item.localId === localId));
     });
+  }
+
+  // 단계 4 O-2: swap a not-yet-uploaded photo for its masked copy (same slot,
+  // same order). The unmasked original was never uploaded; its preview URL is
+  // released and the masked file starts the photo step right away.
+  function handleReplaceNewImage(localId: string, file: File) {
+    const old = items.find((item) => item.kind === "new" && item.localId === localId);
+    if (old?.kind !== "new") return;
+    void prepareImageForUpload(file);
+    const previewUrl = URL.createObjectURL(file);
+    URL.revokeObjectURL(old.previewUrl);
+    setItems((prev) => prev.map((item) => (item.kind === "new" && item.localId === localId ? { ...item, file, previewUrl } : item)));
   }
 
   // Phase 11-4D section 9: an *existing* image's delete uses the real
@@ -626,7 +756,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || !deferredReady) return;
     if (createdAlready) {
       await handleRetryImage();
       return;
@@ -642,7 +772,38 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     setError(null);
     setPending(true);
 
+    // Capture before any asynchronous work or navigation.
     const formData = new FormData(event.currentTarget);
+    if (postId === undefined) {
+      await trackPostFunnel(funnelRef.current, "start");
+      await trackPostFunnel(funnelRef.current, "submit");
+      try {
+        await saveDeferredDraft(type, draftOwnerId, { ...currentDraft(), savedAt: Date.now() }, items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file), true);
+      } catch {
+        // A guest must not be sent away when the photos cannot be recovered.
+        if (draftOwnerId === null) {
+          setError(t("form.deferred.storageFailed"));
+          setPending(false); submittingRef.current = false; return;
+        }
+      }
+      try {
+        const owner = await preparePostSubmission(type);
+        if (owner === null) {
+          sessionStorage.setItem("mju-find:deferred-login-board", type);
+          router.push(`/login?reason=write&callbackUrl=${encodeURIComponent(`/${type}/new`)}`);
+          setPending(false); submittingRef.current = false; return;
+        }
+        if (owner !== draftOwnerId) {
+          // Login completed in another tab: re-render and restore under the
+          // verified account, then require another explicit submit.
+          router.refresh();
+          setPending(false); submittingRef.current = false; return;
+        }
+      } catch {
+        setError(t("common.networkError"));
+        setPending(false); submittingRef.current = false; return;
+      }
+    }
     const title = String(formData.get("title") ?? "");
     const description = String(formData.get("description") ?? "");
     // Phase P-5: null (never an empty string or a "미상" placeholder) when
@@ -695,7 +856,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     try {
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(postId === undefined && funnelRef.current ? { "X-Post-Funnel": JSON.stringify(funnelRef.current) } : {}) },
         body: JSON.stringify(body),
       });
       const json = await res.json();
@@ -715,7 +876,14 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
       const id = postId ?? json.data.id;
       setSavedPostId(id);
-      if (postId === undefined) closeDraft();
+      if (postId === undefined) {
+        try { sessionStorage.setItem(`mju-find:post-receipt:${type}`, JSON.stringify({ id, owner: draftOwnerId, expires: Date.now() + 86400000 })); } catch {}
+      }
+      if (postId === undefined) {
+        // Persist the receipt before uploading: a refresh must retry only the
+        // photos, never create a second post with the same draft.
+        try { await saveDeferredDraft(type, draftOwnerId, { ...currentDraft(), createdPostId: id, savedAt: Date.now() }, items.filter((item): item is Extract<GalleryItem, { kind: "new" }> => item.kind === "new").map(item => item.file)); } catch {}
+      }
 
       const imageError = await applyImageChanges(id);
       if (imageError) {
@@ -734,7 +902,9 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       // -- see post/[id]/page.tsx's own comment on what this turns on
       // (the "게시글이 등록되었습니다" banner + PendingRecommendations
       // polling), both purely cosmetic and both skipped on an edit.
+      if (postId === undefined) closeDraft();
       router.push(`/post/${id}?type=${type}${postId === undefined ? "&created=1" : ""}`);
+      try { sessionStorage.removeItem(`mju-find:post-receipt:${type}`); } catch {}
       router.refresh();
     } catch {
       setError(t("common.networkError"));
@@ -767,9 +937,48 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       return;
     }
 
+    if (postId === undefined) closeDraft();
     router.push(`/post/${savedPostId}?type=${type}${postId === undefined ? "&created=1" : ""}`);
+    try { sessionStorage.removeItem(`mju-find:post-receipt:${type}`); } catch {}
     router.refresh();
   }
+
+  // 사진 우선 (단계 4 O-1): a found item registered in a batch (연속 등록) or
+  // by someone who can post for an organization starts from its photos --
+  // the quickest thing to take at a desk -- with the masking reminder next
+  // to them. Everything else keeps its order; nothing is skipped.
+  // 사진 먼저 (단계 4 X-1): the same order for anyone registering a found item
+  // from a phone or tablet -- camera → photo → the rest (photoFirstDevice).
+  const photoFirst = type === "found" && postId === undefined && (nextDefaults !== null || myOrganizations.length > 0 || photoFirstDevice);
+  const photoSection = (
+    <section className="flex flex-col gap-4 rounded-card border border-border bg-card p-5" data-photo-section>
+      <h2 className="text-sm font-semibold text-foreground">
+        {t("form.photos")} <span className="font-normal text-muted-foreground">{t("form.photosOptional")}</span>
+      </h2>
+      {photoFirst && <p className="text-sm text-foreground" data-photo-first-hint>{t("form.photoFirstHint")}</p>}
+      {/* 짧은 한 줄 + 펼치면 가릴 정보 전체(form.photoPrivacyNotice, 그대로). */}
+      <details className="group text-xs leading-relaxed text-muted-foreground">
+        <summary className="flex min-h-8 cursor-pointer list-none flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+          <span className="text-foreground">{t("form.photoPrivacyShort")}</span>
+          <span className="inline-flex items-center gap-0.5 font-medium whitespace-nowrap text-primary">
+            {t("form.photoPrivacyMore")}
+            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+          </span>
+        </summary>
+        <p className="mt-1.5">{t("form.photoPrivacyNotice").replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</p>
+      </details>
+      <PostImageManager
+        items={items}
+        disabled={pending}
+        deletingExistingId={deletingExistingId}
+        onFilesSelected={handleFilesSelected}
+        onRemoveNew={handleRemoveNewImage}
+        onReplaceNew={handleReplaceNewImage}
+        onDeleteExisting={handleDeleteExistingImage}
+        onMove={handleMoveItem}
+      />
+    </section>
+  );
 
   return (
     <form
@@ -780,7 +989,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       // before `change`, and re-rendering on `input` put a controlled select
       // (카테고리) back to its old value before its own onChange ran -- the
       // choice never stuck. onChange runs in the same update as the field's own.
-      onChange={draftStorageKey ? () => setDraftTick((n) => n + 1) : undefined}
+      onChange={postId === undefined ? () => { setDraftTick((n) => n + 1); void trackPostFunnel(funnelRef.current, "start"); } : undefined}
       className="flex flex-col gap-5"
     >
       {pendingDraft && (
@@ -829,8 +1038,12 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
       {/* 연속 등록: says what came over from the previous post (and that
           the item itself starts empty), so nothing is assumed silently. */}
       {nextDefaults && (
-        <p className="rounded-card bg-primary-muted px-4 py-2.5 text-sm text-primary">{t("form.nextPostNotice")}</p>
+        <p className="rounded-card bg-primary-muted px-4 py-2.5 text-sm text-primary" data-next-post-notice>
+          {t(carriedCustody ? "form.nextPostNotice.custody" : "form.nextPostNotice")}
+        </p>
       )}
+
+      {photoFirst && photoSection}
 
       <section className="flex flex-col gap-4 rounded-card border border-border bg-card p-5">
         <h2 className="text-sm font-semibold text-foreground">{t("form.basicInfo")}</h2>
@@ -853,23 +1066,31 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
           />
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium text-foreground">
-            {t("form.description")}
-            <RequiredMark />
-          </span>
-          <textarea
-            name="description"
-            required
-            rows={5}
-            maxLength={POST_DESCRIPTION_MAX_LENGTH}
-            placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
-            defaultValue={initialValues?.description}
-            onChange={(event) => setDescriptionText(event.target.value)}
-            disabled={fieldsLocked}
-            className={FIELD_CLASS}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5 text-sm">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium text-foreground">
+              {t("form.description")}
+              <RequiredMark />
+            </span>
+            <textarea
+              name="description"
+              required
+              rows={5}
+              maxLength={POST_DESCRIPTION_MAX_LENGTH}
+              placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
+              defaultValue={initialValues?.description}
+              onChange={(event) => setDescriptionText(event.target.value)}
+              disabled={fieldsLocked}
+              aria-describedby={type === "found" ? "found-description-hint" : undefined}
+              className={FIELD_CLASS}
+            />
+          </label>
+          {type === "found" && (
+            <p id="found-description-hint" className="text-xs text-muted-foreground">
+              {t("form.found.descriptionHint")}
+            </p>
+          )}
+        </div>
 
       </section>
 
@@ -902,13 +1123,35 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
         <CategoryPicker
           value={categoryValue}
-          onChange={setCategoryValue}
+          onChange={(next) => {
+            setCategoryValue(next);
+            if (type === "lost" && next.categoryCode !== categoryValue.categoryCode) {
+              const pruned = pruneDetailsForCategory(descriptionText, next.categoryCode);
+              if (pruned !== descriptionText) {
+                setFieldValue("description", pruned);
+                setDescriptionText(pruned);
+              }
+            }
+          }}
           required={!(postId !== undefined && initialCategory.categoryCode === null)}
           legacyUnmapped={initialCategory.legacyUnmapped}
           title={titleText}
           description={descriptionText}
           disabled={fieldsLocked}
         />
+
+        {type === "lost" && (
+          <DetailChips
+            categoryCode={categoryValue.categoryCode}
+            description={descriptionText}
+            maxLength={POST_DESCRIPTION_MAX_LENGTH}
+            disabled={fieldsLocked}
+            onChange={(next) => {
+              setFieldValue("description", next);
+              setDescriptionText(next);
+            }}
+          />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5 text-sm">
@@ -936,7 +1179,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                     size="sm"
                     aria-pressed={campus === c}
                     disabled={fieldsLocked}
-                    onClick={() => setCampus(c)}
+                    onClick={() => { campusTouchedRef.current = true; setCampus(c); }}
                     className="h-auto min-h-9 max-w-full px-3 py-1.5 text-xs leading-tight whitespace-normal"
                   >
                     {key ? t(key) : c}
@@ -944,6 +1187,23 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                 );
               })}
             </div>
+            {postId === undefined && !nextDefaults && (
+              <label className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground">
+                <span>{t("form.campusDepartment")}</span>
+                <select
+                  value={department}
+                  disabled={fieldsLocked}
+                  onChange={(e) => chooseDepartment(e.target.value)}
+                  className="h-9 w-full max-w-xs rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                >
+                  <option value="">{t("form.campusDepartmentNone")}</option>
+                  {DEPARTMENT_OPTIONS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <span>{t("form.campusDepartmentHint")}</span>
+              </label>
+            )}
           </div>
         </div>
       </section>
@@ -994,6 +1254,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
               placeholder={t("form.locationPlaceholder")}
               defaultValue={initialValues?.location ?? undefined}
               disabled={fieldsLocked || locationUnknown}
+              onChange={(event) => setLocationTyped(event.target.value)}
               className={`${FIELD_CLASS} flex-1`}
             />
             <button
@@ -1024,6 +1285,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                           locationInputRef.current.value = place.value;
                           locationInputRef.current.focus();
                         }
+                        setLocationTyped(place.value);
                         setLocationMenuOpen(false);
                       }}
                       className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
@@ -1035,6 +1297,29 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
               </div>
             )}
           </div>
+          {/* N-3: 입력 중 건물 추천. 누르면 건물 이름으로 바꾸고, 사용자가
+              적은 층·호실 같은 나머지 글은 버리지 않고 뒤에 붙인다. */}
+          {!locationUnknown && buildingHints.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-building-hints>
+              <span className="text-xs text-muted-foreground">{t("form.buildingHint")}</span>
+              {buildingHints.map((building) => (
+                <button
+                  key={building}
+                  type="button"
+                  disabled={fieldsLocked}
+                  onClick={() => {
+                    const next = withBuilding(locationTyped, building);
+                    setFieldValue("location", next);
+                    setLocationTyped(next);
+                    locationInputRef.current?.focus();
+                  }}
+                  className="min-h-11 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  {getLocalizedLocationSuggestions(campus, t.locale).find((p) => p.value === building)?.label ?? building}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col gap-2 text-sm">
@@ -1099,31 +1384,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
         </section>
       )}
 
-      <section className="flex flex-col gap-4 rounded-card border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">
-          {t("form.photos")} <span className="font-normal text-muted-foreground">{t("form.photosOptional")}</span>
-        </h2>
-        {/* 짧은 한 줄 + 펼치면 가릴 정보 전체(form.photoPrivacyNotice, 그대로). */}
-        <details className="group text-xs leading-relaxed text-muted-foreground">
-          <summary className="flex min-h-8 cursor-pointer list-none flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-            <span className="text-foreground">{t("form.photoPrivacyShort")}</span>
-            <span className="inline-flex items-center gap-0.5 font-medium whitespace-nowrap text-primary">
-              {t("form.photoPrivacyMore")}
-              <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
-            </span>
-          </summary>
-          <p className="mt-1.5">{t("form.photoPrivacyNotice").replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</p>
-        </details>
-        <PostImageManager
-          items={items}
-          disabled={pending}
-          deletingExistingId={deletingExistingId}
-          onFilesSelected={handleFilesSelected}
-          onRemoveNew={handleRemoveNewImage}
-          onDeleteExisting={handleDeleteExistingImage}
-          onMove={handleMoveItem}
-        />
-      </section>
+      {!photoFirst && photoSection}
 
       {draftStorageKey && !createdAlready && (draftSavedAt !== null || restoredPhotoCount > 0) && (
         <div className="flex flex-col gap-1 text-xs text-muted-foreground" aria-live="polite">
@@ -1153,10 +1414,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
         <div className="flex flex-col gap-2 border-t border-border px-3.5 py-3">
           <ul className="flex list-disc flex-col gap-1 pl-4">
             {type === "found" ? (
-              <>
-                <li>{t("form.found.noticeHandover")}</li>
-                <li>{t("form.found.noticeVerify")}</li>
-              </>
+              <li>{t("form.found.noticeHandover")}</li>
             ) : (
               <>
                 <li>{t("form.lostRewardPrivacyNotice")}</li>
@@ -1165,13 +1423,15 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
             )}
           </ul>
           <p className="font-medium text-foreground">{t(type === "found" ? "form.found.noticeMore" : "form.lost.noticeMore")}</p>
-          {(type === "found" ? (["form.foundLegalNotice", "form.foundNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
+          {(type === "found" ? (["form.foundLegalNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
             <p key={key}>{t(key).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</p>
           ))}
         </div>
       </details>
 
-      <Button type="submit" disabled={pending} className="w-full sm:w-auto sm:self-start">
+      {postId === undefined && draftOwnerId === null && <p className="text-xs text-muted-foreground">{t("form.deferred.notice")}</p>}
+      {draftStorageFailed && <p role="status" className="text-xs text-muted-foreground">{t("form.deferred.storageFailed")}</p>}
+      <Button type="submit" disabled={pending || !deferredReady} className="w-full sm:w-auto sm:self-start">
         {pending
           ? t("form.saving")
           : postId

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db/prisma";
-import { guardPublicPage } from "@/lib/security/readGuardPage";
+import { guardPublicPage, publicPageAdmitted } from "@/lib/security/readGuardPage";
 import { managementScope, inManagementScope, managementHistory } from "@/lib/posts/management";
 import { PostManagement } from "@/components/post/PostManagement";
+import { notItCandidateIds } from "@/lib/recommendation/feedback";
 import { custodyView, MANAGEMENT_ACTION_LABELS } from "@/lib/posts/custodySchema";
 import { FallbackImage } from "@/components/ui/FallbackImage";
 import Link from "next/link";
@@ -31,11 +32,20 @@ import { StatusScreen } from "@/components/layout/StatusScreen";
 import { LinkButton } from "@/components/ui/Button";
 import { ChevronRightIcon, ImageOffIcon, EyeIcon } from "@/components/icons";
 import { ExpandableDescription } from "@/components/post/ExpandableDescription";
+import { EverytimeOriginalLink } from "@/components/post/EverytimeOriginalLink";
+import { shareArrivalNotice } from "@/components/share/ShareArrivalNotice";
+import { splitEverytimeLink } from "@/lib/posts/everytimeLink";
+import { isPostIndexable, NO_IMAGE_INDEX_ROBOTS } from "@/lib/posts/indexPolicy";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { getLocale, getTranslator } from "@/lib/i18n/server";
 import { LOCALE_INTL_TAG, type Locale } from "@/lib/i18n/config";
 import { campusLabelKey, postCategoryLabel, postTypeLabelKey, statusLabelKeyOrNull } from "@/lib/i18n/labels";
 import { recordDaily } from "@/lib/metrics/record";
+import type { Metadata } from "next";
+import { cache } from "react";
+import { ShareMenu } from "@/components/post/ShareMenu";
+import { StickyPostAction } from "@/components/post/StickyPostAction";
+import { postShareDescription } from "@/lib/share/postShare";
 
 // 다국어(i18n) Phase: 하드코딩된 "ko-KR" 대신 현재 언어의 Intl 태그를
 // 쓴다. 타임존은 언제나 Asia/Seoul 그대로 -- 캠퍼스에서 실제로 일어난
@@ -78,12 +88,66 @@ function Notice({ short, full, more }: { short: string; full: string; more: stri
   );
 }
 
+// Request-scoped (React cache): generateMetadata and the page body share one
+// read of the post instead of querying it twice.
+const loadPost = cache((type: "lost" | "found", id: number): Promise<PostDTO | null> =>
+  type === "lost" ? getLostPost(id) : getFoundPost(id),
+);
+
+// 링크 미리보기(OG): 공개 글(숨김·삭제 아님)만, 제목·종류·캠퍼스 정도의 최소
+// 정보로 만든다. 본문·작성자·사진·연락 정보는 넣지 않는다. 숨김·삭제·없는 글,
+// 잘못된 주소는 일반 메타데이터(색인 제외)로 돌려 존재 여부도 드러내지 않는다.
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ type?: string }>;
+}): Promise<Metadata> {
+  const [{ id: idParam }, { type: typeParam }] = await Promise.all([params, searchParams]);
+  const id = Number(idParam);
+  const typeResult = postTypeSchema.safeParse(typeParam);
+  const generic: Metadata = { robots: { index: false, follow: false } };
+  if (!Number.isInteger(id) || id < 1 || !typeResult.success) return generic;
+  const type = typeResult.data;
+  // Same A-5 brake as the page body (one shared admission per request): an
+  // over-limit request gets the generic metadata and no database work.
+  if (!(await publicPageAdmitted())) return generic;
+  try {
+    // The page body reads the same row through loadPost(): one query serves both.
+    const row = await loadPost(type, id);
+    if (!row || row.tempHiddenAt || row.removedAt) return generic;
+    const t = await getTranslator();
+    const typeLabel = t(postTypeLabelKey(type));
+    const campusKey = campusLabelKey(row.campus);
+    const title = `[${typeLabel}] ${row.title}`;
+    const description = postShareDescription([typeLabel, campusKey ? t(campusKey) : row.campus, t("brand.name")]);
+    return {
+      title,
+      description,
+      alternates: { canonical: `/post/${id}?type=${type}` },
+      openGraph: { type: "article", title, description, siteName: t("brand.name") },
+      twitter: { card: "summary_large_image", title, description },
+      // 단계 4 G-3: 완료·오래된·사진 글은 색인 제외(기준은 posts/indexPolicy.ts).
+      // Preview는 layout의 noindex를 덮어쓰지 않도록 Production에서만 색인 허용을 내본다.
+      ...(isPostIndexable(row)
+        ? process.env.VERCEL_ENV === "production"
+          ? { robots: NO_IMAGE_INDEX_ROBOTS }
+          : {}
+        : { robots: { index: false, follow: false } }),
+    };
+  } catch (error) {
+    console.error("Failed to build post metadata", error);
+    return generic;
+  }
+}
+
 export default async function PostDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; created?: string }>;
+  searchParams: Promise<{ type?: string; created?: string; utm_source?: string | string[] }>;
 }) {
   // Security audit A-5: brake on floods before any query.
   await guardPublicPage();
@@ -98,7 +162,7 @@ export default async function PostDetailPage({
   };
 
   const { id: idParam } = await params;
-  const { type: typeParam, created } = await searchParams;
+  const { type: typeParam, created, utm_source: utmSource } = await searchParams;
   // Phase 11-2: set only by PostForm's own post-creation redirect (never
   // by an edit, and never by anyone just sharing/revisiting this URL --
   // there's nothing sensitive gated by it, it only turns on the "게시글이
@@ -122,10 +186,7 @@ export default async function PostDetailPage({
   // on a subsequently-404'd id/type, which it didn't before -- its result
   // is never used on that path either way, so this changes nothing about
   // what the viewer sees.)
-  const [post, currentUser] = await Promise.all([
-    type === "lost" ? getLostPost(id) : getFoundPost(id),
-    getCurrentUser(),
-  ]);
+  const [post, currentUser] = await Promise.all([loadPost(type, id), getCurrentUser()]);
   if (!post) notFound();
 
   const isOwner = currentUser?.id === post.author.id;
@@ -213,7 +274,10 @@ export default async function PostDetailPage({
     recommendationsFailed: boolean;
   }> {
     try {
-      const recommendations = await findPostRecommendations(type, post!.id);
+      const all = await findPostRecommendations(type, post!.id);
+      // M-5: the author no longer sees the ones they marked "이 물건 아니에요".
+      const notIt = isOwner ? await notItCandidateIds(type, post!.id).catch(() => new Set<number>()) : null;
+      const recommendations = notIt ? all.filter((r) => !notIt.has(r.id)) : all;
       // 운영 통계: AI 추천 shown on a post page (not the creator's polling).
       if (recommendations.length > 0) recordDaily("recommend.shown");
       return { recommendations, recommendationsFailed: false };
@@ -279,6 +343,30 @@ export default async function PostDetailPage({
   // (open to its literal author too, unless a manager of that organization);
   // a personal post is never offered to its own author.
   const showChat = post.organizationId !== null ? organizationChat.show : !isOwner;
+  // 본문 속 에브리타임 원본 글 URL은 버튼으로 옮기고 본문에서는 뺀다(렌더 시에만, DB 원문 불변).
+  const everytime = splitEverytimeLink(post.description);
+  const originalButton = everytime.url ? (
+    <EverytimeOriginalLink
+      href={everytime.url}
+      label={t("post.everytimeOriginal")}
+      ariaLabel={t("post.everytimeOriginal.aria")}
+    />
+  ) : null;
+
+  // The main action (also repeated in the phone's fixed bar, X-4).
+  const chatAction = currentUser ? (
+    <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
+  ) : (
+    <Link
+      href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
+      className="flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    >
+      {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
+    </Link>
+  );
+
+  // 입소문: 친구의 공유 링크로 처음 들어온 사람에게 한 번 보여 주는 안내(없으면 null).
+  const shareNotice = await shareArrivalNotice(utmSource);
 
   return (
     <div className="flex flex-col gap-6">
@@ -289,10 +377,11 @@ export default async function PostDetailPage({
         </p>
       )}
       <ViewTracker type={type} postId={post.id} />
+      {shareNotice}
       {justCreated &&
         (isOwner ? (
           // 연속 등록: the next item starts from a fresh form; only the
-          // campus and 게시 주체 come over (see posts/nextPostDefaults.ts).
+          // campus, 게시 주체 and (found) 보관 상태 come over (see posts/nextPostDefaults.ts).
           <div className="flex flex-col gap-2.5 rounded-card bg-success-muted px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium text-success">{t("post.created")}</p>
             <LinkButton href={`/${type}/new?after=${post.id}`} size="sm" className="w-full sm:w-auto">
@@ -321,23 +410,26 @@ export default async function PostDetailPage({
             </div>
             {/* Phase I section 8: the owner gets the manage menu, any other
                 signed-in user 신고 -- never both, always in this one place. */}
-            {isOwner ? (
-              <PostManageMenu
-                id={post.id}
-                type={type}
-                currentStatus={post.status}
-                statuses={type === "lost" ? LOST_STATUSES : FOUND_STATUSES}
-              />
-            ) : (
-              currentUser && (
-                <ReportButton
-                  targetType="post"
-                  targetId={encodePostTargetId(type, post.id)}
-                  buttonLabel={t("report.short")}
-                  triggerClassName="flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            <div className="flex shrink-0 items-center gap-0.5">
+              {!tempHidden && !post.removedAt && <ShareMenu type={type} id={post.id} title={post.title} />}
+              {isOwner ? (
+                <PostManageMenu
+                  id={post.id}
+                  type={type}
+                  currentStatus={post.status}
+                  statuses={type === "lost" ? LOST_STATUSES : FOUND_STATUSES}
                 />
-              )
-            )}
+              ) : (
+                currentUser && (
+                  <ReportButton
+                    targetType="post"
+                    targetId={encodePostTargetId(type, post.id)}
+                    buttonLabel={t("report.short")}
+                    triggerClassName="flex h-9 shrink-0 items-center rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  />
+                )
+              )}
+            </div>
           </div>
 
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -351,6 +443,26 @@ export default async function PostDetailPage({
               className="w-fit max-w-full truncate text-sm font-medium text-muted-foreground hover:text-foreground hover:underline"
               iconClassName="size-4 shrink-0"
             />
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground" data-post-meta>
+              {/* 작성일 only: updated_at is not a trustworthy edit time for
+                  older posts (views used to move it). */}
+              <span>{t("post.createdAt", { created: formatDate(post.createdAt, locale) })}</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <EyeIcon aria-hidden="true" className="size-3.5" />
+                <span className="sr-only">{t("post.detail.views")}</span>
+                {post.viewCount}
+              </span>
+              {!hasPhotos && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <ImageOffIcon aria-hidden="true" className="size-3.5" />
+                    {t("post.noImage")}
+                  </span>
+                </>
+              )}
+            </p>
           </div>
 
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-y border-border py-3.5 text-sm">
@@ -398,7 +510,9 @@ export default async function PostDetailPage({
             )}
           </dl>
 
-          <ExpandableDescription text={post.description} className="text-[15px] leading-relaxed text-foreground" />
+          {everytime.text && (
+            <ExpandableDescription text={everytime.text} className="text-[15px] leading-relaxed text-foreground" />
+          )}
 
           {/* The main action. Phase 10/14: someone else's post only (never a
               chat with yourself); signed out, the same button goes through
@@ -408,18 +522,22 @@ export default async function PostDetailPage({
           {showChat && (
             <div className="flex flex-col gap-2">
               {organizationChat.disabled ? (
-                <span className="w-fit rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground opacity-60">
-                  {t("post.closedOrganization")}
-                </span>
-              ) : currentUser ? (
-                <DirectChatButton postType={type} postId={post.id} isOrganizationPost={post.organizationId !== null} wide />
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-fit rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground opacity-60">
+                    {t("post.closedOrganization")}
+                  </span>
+                  {originalButton}
+                </div>
               ) : (
-                <Link
-                  href={`/login?reason=chat&callbackUrl=${encodeURIComponent(`/post/${post.id}?type=${type}`)}`}
-                  className="flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:w-fit"
-                >
-                  {post.organizationId !== null ? t("post.contactOrganization") : t("post.startChat")}
-                </Link>
+                <div id="post-main-action" className="flex flex-wrap items-start gap-2 [&>*]:grow sm:[&>*]:grow-0">
+                  {chatAction}
+                  {originalButton}
+                </div>
+              )}
+              {/* X-4: on a phone the same action stays reachable below the
+                  fold (hidden while the button above is on screen). */}
+              {!organizationChat.disabled && (
+                <StickyPostAction watchId="post-main-action">{chatAction}</StickyPostAction>
               )}
               {/* LOST112 연계 §9/§10: contacting a found post's finder */}
               {post.type === "found" && (
@@ -427,31 +545,12 @@ export default async function PostDetailPage({
               )}
             </div>
           )}
+          {!showChat && originalButton && <div className="flex">{originalButton}</div>}
           {post.type === "lost" && (
             <Notice short={t("post.lostPropertyNotice.short")} full={t("post.lostPropertyNotice")} more={t("post.notice.more")} />
           )}
 
           <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              {/* 작성일 only: updated_at is not a trustworthy edit time for
-                  older posts (views used to move it). */}
-              <span>{t("post.createdAt", { created: formatDate(post.createdAt, locale) })}</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <EyeIcon aria-hidden="true" className="size-3.5" />
-                <span className="sr-only">{t("post.detail.views")}</span>
-                {post.viewCount}
-              </span>
-              {!hasPhotos && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <ImageOffIcon aria-hidden="true" className="size-3.5" />
-                    {t("post.noImage")}
-                  </span>
-                </>
-              )}
-            </p>
             {lastStatusChange && (
               <p>
                 {t("post.lastStatusChange", {
@@ -552,6 +651,7 @@ export default async function PostDetailPage({
         initialRecommendations={recommendations}
         initialFailed={recommendationsFailed}
         pollForResults={justCreated}
+        canGiveFeedback={isOwner}
       />
 
       <CommentSection

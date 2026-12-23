@@ -6,7 +6,8 @@ import { landingTags } from "@/lib/metrics/landing";
 
 import { recordVisitsAction } from "@/app/visitActions";
 import { ACTIVITY_THROTTLE_MS, changesBuckets, markSent, pendingUpdate, type FlowRecord, type FlowUpdate } from "@/lib/metrics/flow";
-import { pageKindOf, refSourceOf, sanitizeUtm, SESSION_IDLE_MS, MAX_EVENTS_PER_CALL, type PageKind, type VisitEvent } from "@/lib/metrics/visits";
+import { creditSearch, parseSearchMark, type SearchMark } from "@/lib/metrics/searchSuccess";
+import { pageKindOf, refSourceOf, sanitizeUtm, SESSION_IDLE_MS, MAX_EVENTS_PER_CALL, stepFrom, type PageKind, type VisitEvent } from "@/lib/metrics/visits";
 
 // 방문 통계 beacon (운영 통계). One event per page the browser actually shows
 // (a path change -- filter or page changes on the same screen are not new
@@ -33,6 +34,11 @@ import { pageKindOf, refSourceOf, sanitizeUtm, SESSION_IDLE_MS, MAX_EVENTS_PER_C
 // session starts here, the previous one is reported as ended. localStorage
 // (not the tab's sessionStorage) so a tab closed before it could report is
 // still reported on the next visit.
+//
+// 화면 이동 (lib/metrics/transitions.ts): a view that continues the session
+// in the same tab also carries the kind of the tab's previous screen (kept
+// in this tab's sessionStorage), so the server can add one to the "from ->
+// to" daily total. Nothing else about the path is sent or stored.
 //
 // Not counted: browsers driven by automation (navigator.webdriver) and admin
 // pages. An opted-out browser ("내 방문 통계에서 제외" on /admin/stats) still
@@ -67,6 +73,8 @@ function optedOut(): boolean {
 const SESSION_KEY = "mju-find:visit";
 const FLOW_KEY = "mju-find:visit-flow";
 const QUEUE_KEY = "mju-find:visit-queue";
+// 화면 이동: this tab's last screen kind and when (sessionStorage, per tab).
+const PREV_KEY = "mju-find:visit-prev";
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const SEND_DELAY_MS = 1500;
 const kstDay = (ms: number) => new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -75,6 +83,54 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let lastPath: { path: string; at: number } | null = null;
 let memorySession: number | null = null; // when storage is unavailable
 let memoryQueue: VisitEvent[] = []; // when storage is unavailable
+let memoryPrev: { kind: PageKind; at: number } | null = null; // when storage is unavailable
+
+// The tab's previous screen, replaced by this one.
+function swapPrevious(kind: PageKind, now: number): { kind: unknown; at: unknown } | null {
+  let prev: { kind: unknown; at: unknown } | null = memoryPrev;
+  try {
+    const raw = window.sessionStorage.getItem(PREV_KEY);
+    prev = raw ? (JSON.parse(raw) as { kind: unknown; at: unknown }) : null;
+    window.sessionStorage.setItem(PREV_KEY, JSON.stringify({ kind, at: now }));
+  } catch {
+    memoryPrev = { kind, at: now };
+  }
+  return prev;
+}
+// 검색 성공 (lib/metrics/searchSuccess.ts): this tab's last search screen
+// view (time, and whether a detail view has already been credited to it).
+const SEARCH_MARK_KEY = "mju-find:visit-search";
+let memorySearchMark: SearchMark | null = null; // when storage is unavailable
+
+function readSearchMark(): SearchMark | null {
+  try {
+    const raw = window.sessionStorage.getItem(SEARCH_MARK_KEY);
+    return raw ? parseSearchMark(JSON.parse(raw)) : null;
+  } catch {
+    return memorySearchMark;
+  }
+}
+
+function writeSearchMark(mark: SearchMark) {
+  try {
+    window.sessionStorage.setItem(SEARCH_MARK_KEY, JSON.stringify(mark));
+  } catch {
+    memorySearchMark = mark;
+  }
+}
+
+// A search screen view starts a new window; a detail view inside it is
+// marked once.
+function noteSearchStep(kind: PageKind, now: number): boolean {
+  if (kind === "search") {
+    writeSearchMark({ at: now, hit: false });
+    return false;
+  }
+  if (kind !== "post") return false;
+  const { hit, next } = creditSearch(readSearchMark(), now);
+  if (next) writeSearchMark(next);
+  return hit;
+}
 let unloading = false;
 let lastActivityNote = 0;
 
@@ -267,6 +323,9 @@ export function VisitBeacon() {
     lastPath = { path: pathname, at: now };
 
     const event: VisitEvent = { kind, sessionStart: startsSession(now) };
+    const from = stepFrom(swapPrevious(kind, now), event.sessionStart, now);
+    if (from) event.from = from;
+    if (noteSearchStep(kind, now)) event.searchHit = true;
     notePageView(kind, now, event.sessionStart);
     if (event.sessionStart) {
       const params = landingTags(window.location.search);

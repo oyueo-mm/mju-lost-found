@@ -50,8 +50,16 @@ export function formatEffectiveDate(isoDay: string): string {
 // 기록 and its keeping / deletion at 회원탈퇴 (consentText.ts), as the policy
 // does. 2026-10-14 consents stay accepted: whether that processing needs
 // their consent is an open legal question, not settled by this screen.
-export const CURRENT_PRIVACY_VERSION = "2026-10-16";
-export const ACCEPTED_PRIVACY_VERSIONS: readonly string[] = ["2026-10-16", "2026-10-14"];
+// 2026-12-23: the screen states how the recovery backups are kept and
+// destroyed (consentText.ts BACKUP_NOTICE). The owner decided that a longer
+// disclosed backup retention is asked for again (policy 3항), so the earlier
+// versions are dropped: every member sees the screen once. The version is an
+// identifier, not a date -- it stays "2026-12-23" even if the release slips.
+// Rolling the app back to a build before this version makes members on it
+// look unconsented to that build (asked once on the old screen, and again
+// when rolled forward); nothing is lost or blocked.
+export const CURRENT_PRIVACY_VERSION = "2026-12-23";
+export const ACCEPTED_PRIVACY_VERSIONS: readonly string[] = ["2026-12-23"];
 
 // 이름·소속 수집·이용 동의: part of the required 개인정보 동의 since
 // 2026-10-14 (stamped together with it by recordRequiredConsents; also

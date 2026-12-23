@@ -35,8 +35,8 @@ export function ThankReviewDialog({
   postTitle: string;
   postImageUrl: string | null;
   triggerLabel: string;
-  // "link": a small text link (after 나중에 하기)
-  triggerStyle?: "button" | "link";
+  // "link": a small text link; "chip": the compact button on the 반환 완료 card
+  triggerStyle?: "button" | "link" | "chip";
   onSent?: () => void;
 }) {
   const { t } = useI18n();
@@ -66,7 +66,11 @@ export function ThankReviewDialog({
 
   return (
     <>
-      {triggerStyle === "link" ? (
+      {triggerStyle === "chip" ? (
+        <button type="button" onClick={open} className="inline-flex min-h-8 items-center rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+          {triggerLabel}
+        </button>
+      ) : triggerStyle === "link" ? (
         <button type="button" onClick={open} className="min-h-9 rounded-md px-2 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary">
           {triggerLabel}
         </button>

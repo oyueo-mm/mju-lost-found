@@ -289,7 +289,7 @@ describe("getOrCreateDirectChatRoom", () => {
       expect(result.data.id).toBe(200);
     }
     expect(chatRoom.create).toHaveBeenCalledWith({
-      data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: lostOwner },
+      data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: lostOwner, viaRecommendation: false },
       select: { id: true },
     });
   });
@@ -306,7 +306,7 @@ describe("getOrCreateDirectChatRoom", () => {
 
     expect(result.kind).toBe("ok");
     expect(chatRoom.create).toHaveBeenCalledWith({
-      data: { directFoundPostId: 5, postType: "found", postTitle: "지갑 습득", initiatorUserId: stranger, counterpartUserId: foundOwner },
+      data: { directFoundPostId: 5, postType: "found", postTitle: "지갑 습득", initiatorUserId: stranger, counterpartUserId: foundOwner, viaRecommendation: false },
       select: { id: true },
     });
   });
@@ -415,7 +415,7 @@ describe("getOrCreateDirectChatRoom", () => {
 
       expect(result.kind).toBe("ok");
       expect(chatRoom.create).toHaveBeenCalledWith({
-        data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: foundOwner },
+        data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: foundOwner, viaRecommendation: false },
         select: { id: true },
       });
     });
@@ -491,7 +491,7 @@ describe("getOrCreateDirectChatRoom", () => {
 
       expect(result.kind).toBe("ok");
       expect(chatRoom.create).toHaveBeenCalledWith({
-        data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: thirdUser },
+        data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: thirdUser, viaRecommendation: false },
         select: { id: true },
       });
     });
@@ -536,7 +536,7 @@ describe("getOrCreateDirectChatRoom", () => {
     if (result.kind === "ok") expect(result.data.roomType).toBe("direct");
     expect(organizationTable.findUnique).not.toHaveBeenCalled();
     expect(chatRoom.create).toHaveBeenCalledWith({
-      data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: foundOwner },
+      data: { directLostPostId: 1, postType: "lost", postTitle: "지갑 분실", initiatorUserId: stranger, counterpartUserId: foundOwner, viaRecommendation: false },
       select: { id: true },
     });
   });
@@ -565,7 +565,7 @@ describe("getOrCreateOrganizationChatRoom", () => {
       expect(result.data.counterpart).toEqual({ kind: "organization", id: 10, name: "총학생회" });
     }
     expect(txChatRoomCreate).toHaveBeenCalledWith({
-      data: { directLostPostId: 1, postType: "lost", postTitle: "우산", initiatorUserId: stranger, organizationId: 10 },
+      data: { directLostPostId: 1, postType: "lost", postTitle: "우산", initiatorUserId: stranger, organizationId: 10, viaRecommendation: false },
       select: { id: true },
     });
     expect(fanOutToOrganizationManagers).toHaveBeenCalledWith(expect.anything(), {

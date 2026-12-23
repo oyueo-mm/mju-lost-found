@@ -8,6 +8,8 @@ vi.mock("@/lib/metrics/record", () => ({ recordDaily: vi.fn() }));
 vi.mock("@/lib/i18n/server", () => ({ getTranslator: async () => (key: string) => key }));
 // Security audit A-5: the flood brake reads request headers (tested in lib/security/readGuard.test.ts).
 vi.mock("@/lib/security/readGuardPage", () => ({ guardPublicPage: async () => {} }));
+// 단계 4 E-3: the 에브리타임 tip reads the request headers (tested in lib/metrics/everytimeArrival.test.ts).
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("./SearchFilterBar", () => ({ SearchFilterBar: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("./BoardHeader", () => ({ BoardHeader: () => null }));
 vi.mock("./SemanticSearchNotice", () => ({ SemanticSearchNotice: () => null }));

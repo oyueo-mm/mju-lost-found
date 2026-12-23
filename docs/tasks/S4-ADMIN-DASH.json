@@ -1,0 +1,76 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "S4-ADMIN-DASH",
+  "goal": "관리자 운영 통계 탭을 8개 영역(개요·방문·행동·검색·등록 전환·반환·서버·상세)으로 재구성하고, 미측정·표본 부족·진행 중을 구분해 보이며, Preview의 Google 로그인 성공 0건 불일치 원인을 조사한다. 수집 범위·개인정보 정책은 약화하지 않는다.",
+  "status": "done",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "관리자 분석 대시보드 전면 개편",
+  "branch": "claude/project-thread-f1haiw",
+  "prs": [55, 59, 60],
+  "head": null,
+  "scope": {
+    "files": [
+      "src/app/(main)/admin/stats/page.tsx",
+      "src/components/admin/dashboard/",
+      "src/components/admin/StatsSectionNavigation.tsx",
+      "src/components/admin/StatsBlocks.tsx",
+      "src/components/admin/CategoryStats.tsx",
+      "src/components/admin/DayVisitsView.tsx",
+      "src/components/admin/HourlyStatsView.tsx",
+      "src/lib/metrics/opsDashboard.ts",
+      "src/lib/metrics/dashboardMeasure.ts",
+      "src/lib/metrics/report.ts",
+      "src/lib/metrics/record.ts",
+      "src/lib/metrics/postFunnelRecord.ts",
+      "src/lib/metrics/postFunnelReport.ts",
+      "src/lib/metrics/postFunnelSql.ts",
+      "scripts/e2e/admin-stats-shots.mjs",
+      "scripts/e2e/release-check.mjs",
+      "docs/operations/admin-dashboard.md"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "tier": "opus-high",
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "rationale": "관리자 통계 전면 개편과 집계 불일치 조사(코디네이터 지정)",
+    "verified": "unverifiable",
+    "escalations": []
+  },
+  "tests": [
+    { "name": "bash scripts/ci/verify.sh --skip-install (4312 tests, lint, typecheck, build)", "result": "pass" },
+    { "name": "release-check --only admin-stats-sections (320/390/1440)", "result": "pass" },
+    { "name": "admin-stats-shots before/after 6개 화면 overflow 0", "result": "pass" }
+  ],
+  "verification": {
+    "scope": "관리자 통계 화면 재구성, 퍼널 제외 계정 분리 집계, 테스트 모드 로그인 카운터",
+    "status": "passed",
+    "sha": "5174162f2114338b97eb96d2e91bee3b90dc636d",
+    "record": "PR #55 3be137f fail blockers=3(issuecomment-7744214225) → 5174162 pass(issuecomment-7744430366)"
+  },
+  "approvals": [],
+  "merge": { "state": "merged" },
+  "deploy": { "target": "preview", "state": "deployed" },
+  "wait": null,
+  "checkpoint": "PR #55·#59 소유자 병합, 자동 Preview 배포(a917370 이후). 2026-12-16 KST: Preview 실데이터 화면 확인(소유자 Chrome, 관리자 세션), 권한 5단계 화면·Excel·CSV 일치 53개 검사 통과(admin-stats-permissions.mjs, 로컬 임시 DB), PR #60 소유자 병합. 후속(소유자 지시): 로컬 검증 스크립트가 localhost 터널로 원격 DB에 쓰지 않도록 local-test-db 실행 토큰 확인(assertLocalTestDatabase), 합성 캡처에 '합성 데이터' 띠(syntheticLabel.mjs), 관리자 대시보드·공유 메뉴 검증 기록(admin-dashboard.md·share-menu.md), 공유 메뉴 단일화로 깨진 release-check share-metadata 기대값 갱신",
+  "remaining": [],
+  "next_steps": [],
+  "decisions": [
+    {
+      "what": "기존 PostFunnelStats·PathAnalysisStats·SearchDemandStats를 새 대시보드 영역으로 흡수하고 삭제",
+      "why": "같은 데이터를 두 번 보이지 않게 하고 목차를 8개 영역으로 묶기 위해. 데이터·내보내기·다른 탭은 그대로"
+    },
+    {
+      "what": "제외 계정 로그인을 버리지 않고 login_excluded·auth.login.unclassified로 횟수만 셈",
+      "why": "로그인 성공 0건의 원인을 화면에서 구분하기 위해. 계정 식별자 없이 기존 카운터와 같은 일별 합계라 수집 범위가 늘지 않음. 완료 등 이후 단계는 여전히 집계하지 않음"
+    },
+    {
+      "what": "비율은 분모 20 미만, 증감률은 직전 값 10 미만이면 숫자 대신 표본 부족·건수 차이",
+      "why": "극소 표본 100% 이탈 같은 과장 방지(소유자 요구)"
+    }
+  ],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-15T19:55:00Z"
+}

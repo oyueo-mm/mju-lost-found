@@ -1,3 +1,5 @@
+vi.mock("@/app/postSubmissionActions", () => ({ preparePostSubmission: vi.fn() }));
+vi.mock("@/app/postFunnelActions", () => ({ recordPostFunnelAction: vi.fn() }));
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,6 +62,13 @@ describe("login page", () => {
     const other = await render({ error: "Configuration" });
     expect(other).toContain(ko["auth.login.error.default"]);
     expect(other).toContain(ko["auth.login.domainNotice"]);
+  });
+
+  it("links to the terms and the privacy policy before signing in", async () => {
+    const html = await render();
+
+    expect(html).toContain('href="/policy/terms"');
+    expect(html).toContain('href="/policy/privacy"');
   });
 
   it("links to the operator's mailbox for anyone who can't sign in", async () => {

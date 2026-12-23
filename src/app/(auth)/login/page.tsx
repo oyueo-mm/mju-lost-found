@@ -1,3 +1,4 @@
+import { DeferredLoginForm } from "@/components/post/DeferredLoginForm";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { onboardingUrl } from "@/lib/auth/onboardingUrl";
@@ -146,21 +147,24 @@ export default async function LoginPage({
           </p>
         )}
 
-        <form
-          className="w-full"
-          action={async () => {
+        <DeferredLoginForm
+          callbackUrl={callbackUrl}
+          backLabel={t("form.deferred.back")}
+          action={async (data: FormData) => {
             "use server";
             // callbackUrl was already validated as same-origin-relative by
             // sanitizeCallbackUrl() above -- signIn's redirectTo accepts it
             // as-is, sending the user back to the page they came from
             // instead of always landing on "/".
-            await signIn("google", callbackUrl ? { redirectTo: callbackUrl } : undefined);
+            const draftReturn = data.get("draftReturn");
+            const returnTo = callbackUrl ?? (draftReturn === "/lost/new" || draftReturn === "/found/new" ? draftReturn : undefined);
+            await signIn("google", returnTo ? { redirectTo: returnTo } : undefined);
           }}
         >
           <Button type="submit" variant="secondary" className="w-full">
             {t("auth.login.google")}
           </Button>
-        </form>
+        </DeferredLoginForm>
 
         {/* No MJU account yet: its own box right under the Google button
             (it used to be one small line further down), the guide as a
@@ -187,6 +191,16 @@ export default async function LoginPage({
             {t("auth.login.contactSupport")}
           </a>
         </p>
+
+        {/* The home footer isn't on this screen: the two documents that
+            govern signing up are reachable before doing it. */}
+        <nav aria-label={t("footer.section.guide")} className="-mt-6 flex flex-wrap justify-center gap-x-4 text-xs">
+          {([["/policy/terms", "footer.link.terms"], ["/policy/privacy", "footer.link.privacy"]] as const).map(([href, key]) => (
+            <Link key={href} href={href} prefetch={false} className="inline-flex min-h-6 items-center text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              {t(key)}
+            </Link>
+          ))}
+        </nav>
       </div>
     </div>
   );

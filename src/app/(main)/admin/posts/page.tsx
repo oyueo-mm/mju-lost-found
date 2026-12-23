@@ -81,6 +81,7 @@ export default async function AdminPostsPage({
           name="q"
           defaultValue={q}
           placeholder="제목 검색"
+          aria-label="제목 검색"
           className="rounded-lg border border-border bg-transparent px-3 py-2 text-sm text-foreground"
         />
         <input
@@ -88,10 +89,12 @@ export default async function AdminPostsPage({
           name="author"
           defaultValue={author}
           placeholder="작성자 닉네임 검색"
+          aria-label="작성자 닉네임 검색"
           className="rounded-lg border border-border bg-transparent px-3 py-2 text-sm text-foreground"
         />
         <Select
           name="category"
+          aria-label="카테고리"
           defaultValue={category ?? ""}
           className="rounded-lg border border-border bg-transparent px-3 py-2 text-sm text-foreground"
         >

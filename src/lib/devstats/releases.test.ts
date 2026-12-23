@@ -111,6 +111,11 @@ describe("커밋과 배포 연결", () => {
     expect(currentPreview(list, "dpl_v1", null)).toMatchObject({ basis: "api", gitSha: sha("d") });
     expect(currentPreview(list, null, { id: "dpl_v1", viaAlias: true })).toMatchObject({ basis: "self" });
     expect(currentPreview(list, null, { id: "dpl_v1", viaAlias: false })).toMatchObject({ basis: "unknown" });
+    // nothing confirms the deployment: the branch head is an estimate, not a deployment
+    expect(currentPreview(list, null, { id: "dpl_v1", viaAlias: false }, { sha: sha("e"), fetchedAt: "t" })).toMatchObject({ basis: "branch", gitSha: sha("e"), id: null });
+    expect(currentProduction(list, { ok: false, reason: "unavailable" }, null, { sha: sha("e"), fetchedAt: "t" })).toMatchObject({ basis: "branch", gitSha: sha("e") });
+    // a confirmed answer always wins over the estimate
+    expect(currentProduction(list, { ok: true, deploymentId: "dpl_p2", gitSha: sha("d"), checkedAt: "t" }, null, { sha: sha("e"), fetchedAt: "t" })).toMatchObject({ basis: "live" });
   });
 
   it("traces a commit to the first release and Preview containing it", () => {

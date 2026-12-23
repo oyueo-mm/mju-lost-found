@@ -86,15 +86,16 @@ export function CategoryStats({
   const whoText = scope === "all" ? "관리자·일반 사용자" : CATEGORY_SCOPE_LABELS[scope];
 
   return (
-    <div id={CATEGORY_ANCHOR} data-stats-section="카테고리별 현황" tabIndex={-1}>
+    <div id={CATEGORY_ANCHOR} data-stats-section="카테고리별 현황" data-stats-level="2" tabIndex={-1} className="scroll-mt-[calc(var(--header-height)+4rem)] focus:outline-none xl:scroll-mt-[calc(var(--header-height)+1rem)]">
     <Section
+      plain
       title="카테고리별 현황"
       description={
         <>
           <p>
             {whenText} {whoText} 게시글 — 분실물 {fmt(lostTotal)}건·습득물 {fmt(foundTotal)}건을 대분류별로 나눴습니다.
           </p>
-          <p className="mt-1">물품 현황이라 기본으로 관리자 게시글도 셉니다. 위 서비스 이용의 게시글 등록은 일반 사용자 활동만 세므로 &lsquo;일반 사용자 · 조회 기간 등록&rsquo;과 같습니다.</p>
+          <p className="mt-1">물품 현황이라 기본으로 관리자 게시글도 셉니다. 위 게시글 등록 지표는 일반 사용자 활동만 세므로 &lsquo;일반 사용자 · 조회 기간 등록&rsquo;과 같습니다.</p>
           {scope === "all" && unknown > 0 && <p className="mt-1">작성 당시 역할을 확인할 수 없는 게시글 {fmt(unknown)}건은 전체에만 포함됩니다.</p>}
         </>
       }
@@ -130,6 +131,7 @@ export function CategoryStats({
         </div>
       )}
 
+      <More label="카테고리 표로 보기 (건수·비율·순위)">
       {/* relative: keeps the sr-only caption inside the scroll box */}
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[560px] text-right text-xs tabular-nums">
@@ -189,6 +191,7 @@ export function CategoryStats({
           </tfoot>
         </table>
       </div>
+      </More>
       <More label="집계 기준">
         <ul className="flex list-disc flex-col gap-1 pl-4">
           <li>전체 = 관리자와 일반 사용자가 등록한 모든 게시글. 일반 사용자·관리자는 작성 당시 역할 기준이며, 역할 기록 도입(2026-11-03) 전 글은 관리자 지정·해제 이력으로 당시 역할을 확인합니다. 확인할 수 없는 글은 어느 쪽으로도 추측하지 않고 전체에만 넣습니다.</li>

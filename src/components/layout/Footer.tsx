@@ -28,8 +28,10 @@ import { DEVELOPER_EMAIL, DEVELOPER_MAILTO, SUPPORT_EMAIL, SUPPORT_MAILTO } from
 // that component), so whatever is at the very bottom of a fully-scrolled
 // page needs its own clearance from it -- exactly the same reasoning
 // (main)/layout.tsx's own `<main>` already uses `pb-20 md:pb-0` for.
+// X-5(접근성 점검): 링크 높이를 24px 이상으로 두어 WCAG 2.2 target-size
+// (2.5.8)를 만족한다. 이전 16px 줄 높이에 6px 간격으로는 미달이었다.
 const FOOTER_LINK_CLASS =
-  "text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+  "inline-flex min-h-6 w-fit items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
 
 // Footer 구조 개선 Phase: 예전에는 링크 6개짜리 "바로가기" nav 하나와
 // 6개짜리 "도움말" nav 하나, 이렇게 라벨 없는 두 묶음이 나란히 있었다 --
@@ -72,11 +74,14 @@ const FOOTER_SECTIONS: { titleKey: TranslationKey; links: { href: string; labelK
     links: [
       { href: "/chat", labelKey: "footer.link.chat" },
       { href: "/notifications", labelKey: "footer.link.notifications" },
+      // 단계 5 U-5: 두 사람이 모두 동의한 감사 쪽지 모음(이름 없이)
+      { href: "/thanks", labelKey: "footer.link.thanks" },
     ],
   },
   {
     titleKey: "footer.section.guide",
     links: [
+      { href: "/guide", labelKey: "footer.link.findGuide" },
       { href: "/account-guide", labelKey: "footer.link.accountGuide" },
       { href: "/organizations/guide", labelKey: "footer.link.organizationGuide" },
       { href: "/feedback", labelKey: "footer.link.feedback" },
@@ -120,10 +125,9 @@ export async function Footer() {
                 이제 모든 화면 크기에서 한 번만 나온다(모바일에서 브랜드명을
                 한 번 더 적던 중복 문구는 없앴다). */}
             <p className="text-xs text-muted-foreground">{t("footer.tagline")}</p>
-            {/* Phase 12-9 §5: "이 학교 공식 서비스가 아니다" + "학생이
-                개발·운영한다" 고지 -- 모든 화면 크기에서 보인다. 같은 사실을
-                되풀이하던 "Created by MJU students" 줄은 이 문장과 중복이라
-                뺐다. */}
+            {/* 운영 주체(MJU Find 운영팀)만 밝힌다. 학교 공식 운영이라고
+                표시하지 않으며, 법적 고지(운영 주체·학교와의 관계)는 개인정보
+                처리방침 7항·이용약관에 그대로 있다. 모든 화면 크기에서 보인다. */}
             <p className="text-xs text-muted-foreground">{t("footer.disclaimer")}</p>
           </div>
 
@@ -134,7 +138,7 @@ export async function Footer() {
           {FOOTER_SECTIONS.map((section) => (
             <div key={section.titleKey} className="hidden flex-col gap-2.5 md:flex">
               <h3 className="text-xs font-semibold text-foreground">{t(section.titleKey)}</h3>
-              <nav aria-label={t(section.titleKey)} className="flex flex-col gap-1.5 text-xs">
+              <nav aria-label={t(section.titleKey)} className="flex flex-col gap-0.5 text-xs">
                 {section.links.map((link) => (
                   <Link key={link.href} href={link.href} prefetch={false} className={FOOTER_LINK_CLASS}>
                     {t(link.labelKey)}

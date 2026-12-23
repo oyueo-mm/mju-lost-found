@@ -38,7 +38,7 @@ describe("Footer contact", () => {
     expect(html).toContain('href="mailto:mjusmartlostfound@gmail.com"');
   });
 
-  it("lists the team and developer mailboxes (no GitHub link) and says it is a student-run, unofficial service", async () => {
+  it("lists the team and developer mailboxes (no GitHub link) and names the operating team without claiming official operation", async () => {
     locale = "ko";
     const html = await render();
 
@@ -49,7 +49,9 @@ describe("Footer contact", () => {
     expect(html).toContain('href="mailto:oyueo.mm@mju.ac.kr"');
     expect(html).not.toContain("oyeo.mm@");
     expect(html).toContain(ko["footer.disclaimer"]);
-    expect(ko["footer.disclaimer"]).toMatch(/공식 서비스가 아닌.*학생이 개발·운영/);
+    expect(ko["footer.disclaimer"]).toContain("명지대학교 분실물 센터 운영팀이 운영합니다");
+    // never claims official university operation, nor adds a "비공식" label
+    expect(ko["footer.disclaimer"]).not.toMatch(/공식|비공식|학생이 개발/);
   });
 });
 

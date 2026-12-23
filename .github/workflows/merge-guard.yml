@@ -1,0 +1,113 @@
+# Merge guard (docs/operations/AUTO-MERGE.md). Posts the commit status `merge-guard` on a PR's head commit and turns
+# GitHub auto-merge OFF when the PR no longer qualifies (scripts/ci/merge-guard.mjs). Once the owner adds `merge-guard`
+# to the required checks of the `vercel` ruleset, GitHub refuses to merge a head commit this guard has not cleared:
+# success only for risk low/medium PRs by oyueo-mm whose CURRENT head passed `verify` and (medium) has an
+# MJU-FIND-VERIFY record by the owner for that exact SHA. High-risk and policy PRs stay pending = owner merge.
+#
+# DORMANT until the owner sets the repository variable MJU_MERGE_GUARD=on (part of the one-time permission change):
+# before that every run is a dry run that only writes the job summary.
+#
+# Trust: NO PR code is executed and no secret is used. Every trigger runs the copy of this file and of scripts/ci/ that
+# is on `vercel` (the default branch: workflow_run, issue_comment and schedule always do), checks out only vercel, and
+# reads the PR's diff, comments and checks as data through the API. With plain pull_request the workflow file would
+# come from the PR, so a PR could replace the guard with a step that posts a forged `success`; that is why PR events
+# reach the guard only through workflow_run.
+#   workflow_run CI requested  a PR was opened / got a new head / was reopened (CI starts): the new head gets `pending`
+#                              and auto-merge is switched off within seconds, minutes before `verify` can finish
+#   workflow_run CI completed  CI finished
+#   workflow_run PR events     labels, draft/ready, base edits, auto-merge switched on (.github/workflows/pr-events.yml)
+#   issue_comment              a verification, security review or operations decision record (MJU-FIND-VERIFY,
+#                              MJU-FIND-SECURITY, MJU-FIND-DECISION) was posted, edited or deleted by the OWNER (others' comments never
+#                              count and must not be able to cancel a running guard)
+#   workflow_run CI push       a commit landed on vercel (a PR merged; CI requested): re-judge every open PR whose body
+#                              names a prerequisite (`Depends-on: #N`, --dependents). Before 2026-12-16 such a PR kept
+#                              its "dependency open" status until its own next event (#105 waited 35 min after #104).
+#   schedule                   re-check PRs whose auto-merge is on but GitHub has not merged them, and PRs that name a
+#                              prerequisite and have been quiet for 20 minutes (--stalled)
+# Until 2026-12-16 the PR events came through pull_request_target, which GitHub blocks on public repositories by default:
+# all 160 such runs ended in startup_failure. The relay needs no Actions policy change (AUTO-MERGE.md 9장).
+# Fork PRs are never written to (scripts/ci/merge-guard.mjs): the required status stays missing = owner merge.
+name: Merge guard
+
+on:
+  workflow_run:
+    workflows: [CI, PR events]
+    types: [requested, completed]
+  issue_comment:
+    types: [created, edited, deleted]
+  # Stalled auto-merge (scripts/ci/merge-guard.mjs stalledAutoMerge): every 30 minutes, re-evaluate only the PRs whose
+  # auto-merge is on and that have been quiet for 20 minutes, and post a fresh status so GitHub re-checks them.
+  schedule:
+    - cron: "11,41 * * * *"
+
+permissions: {}
+
+jobs:
+  guard:
+    # One group per PR for all events, so the newest run (which re-reads the PR as it is now) wins and an older run
+    # cannot overwrite a newer status. workflow_run of a fork PR has no PR list: it falls back to the SHA and writes
+    # nothing. The scheduled re-check has its own group (github.event_name = schedule). Job-level, so a run whose `if`
+    # skips the job (another user's comment, the relay's `requested`) never enters the group and cancels nothing.
+    concurrency:
+      group: merge-guard-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || github.event_name }}
+      cancel-in-progress: true
+    # PR events: CI when it is requested or finished, the relay only when finished (one run per PR event is enough)
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.name == 'CI' || github.event.action == 'completed')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.name == 'CI' && github.event.workflow_run.head_branch == 'vercel' &&
+      github.event.action == 'requested') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      github.event.comment.author_association == 'OWNER' &&
+      (contains(github.event.comment.body, 'MJU-FIND-VERIFY') || contains(github.event.comment.body, 'MJU-FIND-SECURITY') ||
+      contains(github.event.comment.body, 'MJU-FIND-DECISION')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # turn auto-merge off (GraphQL disablePullRequestAutoMerge)
+      statuses: write # the merge-guard commit status
+      checks: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # never the PR head: the default ref of every trigger here is the vercel (default/base branch) commit
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Evaluate and (when switched on) post merge-guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_MERGE_GUARD: ${{ vars.MJU_MERGE_GUARD }}
+          # set by the owner's setup tool only after the Preview/Production boundary is proven
+          # (docs/operations/PREVIEW-ISOLATION.md): high APPLICATION changes may then merge with a high verification
+          MJU_PREVIEW_ISOLATION: ${{ vars.MJU_PREVIEW_ISOLATION }}
+          # technical decision delegation (docs/operations/DECISION-AUTHORITY.md): on unless the owner sets it to off
+          MJU_DELEGATION: ${{ vars.MJU_DELEGATION }}
+          MJU_SESSION_SANDBOX: ${{ vars.MJU_SESSION_SANDBOX }}
+          # app (owner's hardening setup, docs/operations/HARDENING.md): this decision is posted as merge-guard/decision and
+          # the required merge-guard comes from the auto-merge App (auto-merge.yml); a GITHUB_TOKEN status is forgeable
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          if [ ! -f scripts/ci/merge-guard.mjs ]; then echo "vercel has no merge-guard.mjs yet: nothing to do"; exit 0; fi
+          if [ "$EVENT" = "schedule" ]; then
+            node scripts/ci/merge-guard.mjs --stalled --apply
+          elif [ "$EVENT" = "workflow_run" ] && [ "$RUN_EVENT" = "push" ]; then
+            node scripts/ci/merge-guard.mjs --dependents --apply
+          elif [ "$EVENT" = "workflow_run" ]; then
+            node scripts/ci/merge-guard.mjs --sha "$RUN_SHA" --apply
+          else
+            node scripts/ci/merge-guard.mjs --pr "$PR_NUMBER" --apply
+          fi

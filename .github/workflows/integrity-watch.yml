@@ -1,0 +1,53 @@
+# Integrity watch (docs/operations/HARDENING.md, scripts/ci/integrity-watch.mjs).
+#
+# Detection behind the prevention: after the owner's hardening setup every commit that reaches vercel or production must
+# be the merge commit of a PR the auto-merge App merged, and the rules must still require PR + verify + merge-guard
+# (App). Anything else (an admin bypass, a direct push, a rule change) opens the alert issue, freezes the executor and
+# asks the owner to review (Owner approval, kind=clear). Dormant until MJU_GUARD_SOURCE=app.
+#
+# Trust: NO PR code runs here (vercel's copy only, no npm, no credentials in the checkout). GITHUB_TOKEN writes only the
+# alert issue and the clear request; lifting a freeze needs the App's record after the owner's approval.
+name: Integrity watch
+
+on:
+  workflow_run:
+    # a push CI on vercel = something landed on vercel
+    workflows: [CI]
+    types: [requested]
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watch:
+    if: >-
+      vars.MJU_GUARD_SOURCE == 'app' && github.ref == 'refs/heads/vercel' &&
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'vercel'))
+    concurrency:
+      group: integrity-watch
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write # the alert issue and its freeze record
+      actions: write # the owner's clear request (owner-approval.yml)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check merges and rules since the switch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
+          MJU_GUARD_SOURCE_SINCE: ${{ vars.MJU_GUARD_SOURCE_SINCE }}
+          MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
+          MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
+        run: node scripts/ci/integrity-watch.mjs --apply

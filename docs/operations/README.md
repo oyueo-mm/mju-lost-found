@@ -11,6 +11,7 @@
 | [QR 발급·설치 등록부](qr-registry.csv) | QR별 URL, 승인된 장소, 발급 준비·설치·회수 상태 |
 | [확정 건물 코드](buildings.json) | 운영자가 학생지원팀 확인 결과로 확정한 8개 코드 |
 | [포스터 절차](poster-workflow.md) | 생성, 검증, 인쇄, 배부, 점검 |
+| [기관 담당자 지정·온보딩](officer-onboarding.md) | 소유자 지정 절차, 담당자 접속 QR, 담당자용 1쪽 안내 |
 | [배포·검증·롤백](deployment.md) | 환경 분리, Preview 검증, 배포 기록과 복구 |
 | [D-1 Production 최종 검증](release-d1-production-2026-11-16.md) | 배포 SHA·롤백 대상·사용자 검증·백업 실패 별도 기록 |
 | [D-2 초기 상세 계획](release-d2-plan-2026-11-16.md) | 최초 설계 근거. 이후 승인된 구현·Preview 결과는 아래 별도 문서 |
@@ -19,8 +20,15 @@
 | [D-2 배포 전환·롤백](release-d2-transition.md) | 구버전 저장 차단·새 worker 330초 대기·큐 보존·비파괴 검사 |
 | [D-2 Production 최종 결과](release-d2-production-2026-11-16.md) | 현재 Production 8baa381·공존 보완·53개 테이블 복원·성능 비교 |
 | [D-3 상세 계획](release-d3-plan-2026-11-16.md) | Auth.js 연결·private 수신·참여자 권한·읽음 검증·이벤트 합치기, 미구현 |
+| [세션 연속성·자동 재개·휴대폰 운영](CONTINUITY.md) | 끊긴 턴의 플랫폼 재개, 주기 점검, 중복 작업 감지, 휴대폰으로 하는 소유자 조작 |
 | [보안 후속 항목](security-followups.md) | 삭제 이미지 CDN 잔존·백업 snapshot 일관성 문제 |
-| [인수인계](handover.md) | 계정·권한·등록부·현장 상태·미결 사항 전달 |
+| [기술 의사결정 위임](DECISION-AUTHORITY.md) | 통합 운영 모델의 판단 범위, 소유자 예약 범위(헌법), 위임 병합 기록·이견·보류·상향, 경계 회귀 시험, 개인정보 문서 통상 개정 위임, 소유자 결정 A~D·요청 형식 |
+| [위임 체계 근본 보강](HARDENING.md) | 결정 D: 클라우드 세션 오프라인 격리·네트워크 중개자, App 출처 merge-guard·Ruleset 우회 제거, 환경 `owner-approval` 승인 병합(휴대폰), 무결성 감시·동결, 소유자 1회 설정·되돌리기·남은 위험 |
+| [Production 자동 배포 설계](PRODUCTION-AUTODEPLOY-DESIGN.md) | 설계만(비활성): 변경 등급 P0~P4, 사전 점검, 마이그레이션 동반 릴리스(M-3), 배포 뒤 관찰·자동 롤백·중지, 활성화 절차 |
+| [인수인계](handover.md) | **현재 배포·DB·브랜치 상태**, 운영 이슈, 승인 대기, 계정·등록부·현장 미결 사항 |
+| [프로젝트 맥락](../PROJECT_CONTEXT.md) · [로드맵](../ROADMAP.md) | 새 세션 진입점, 우선순위와 백로그 |
+| [클라우드 개발](../CLOUD_DEVELOPMENT.md) · [CI/CD](../CI_CD.md) | Claude Code Web 환경, GitHub Actions 배포 체계와 전환 단계 |
+| [PC 없이 도는 운영](CLOUD-ONLY.md) | PC 의존 목록·대체 경로, 정체 감지(`ops-brief.mjs`), 소유자에게 남는 것, PC를 꺼도 되는 조건 |
 
 기존 상세 지침은 복제하지 않고 아래 원문을 연결합니다.
 

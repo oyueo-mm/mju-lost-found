@@ -161,7 +161,7 @@ export function channelOf(ref: RefSource, utmSource: string | null): ChannelKey 
 // its own, or "unknown" -- no referrer is not proof of a direct visit
 // (typed address, bookmark, but also in-app browsers and privacy settings
 // that drop the referrer).
-const UTM_SITES: Record<string, RefSource | "qr"> = {
+const UTM_SITES: Record<string, RefSource | "qr" | "share"> = {
   everytime: "everytime",
   et: "everytime",
   instagram: "instagram",
@@ -182,8 +182,10 @@ const UTM_SITES: Record<string, RefSource | "qr"> = {
   poster: "qr",
   poster_qr: "qr",
   "poster-qr": "qr",
+  // 게시글 공유 메뉴가 붙이는 값(share/postShare.ts): 이용자가 직접 퍼뜨린 입소문 유입.
+  share: "share",
 };
-export type SiteKey = RefSource | "qr" | "unknown" | `utm:${string}`;
+export type SiteKey = RefSource | "qr" | "share" | "unknown" | `utm:${string}`;
 export function siteOf(channel: string): SiteKey {
   if (channel.startsWith("utm.")) {
     const v = channel.slice(4);
@@ -196,6 +198,7 @@ export function siteOf(channel: string): SiteKey {
 export function siteLabel(site: SiteKey): string {
   if (site === "unknown") return "출처 확인 불가 (리퍼러 없음)";
   if (site === "qr") return "포스터·QR (UTM)";
+  if (site === "share") return "이용자 공유 링크 (입소문)";
   if (site.startsWith("utm:")) return `기타 UTM: ${site.slice(4)}`;
   return REF_SOURCE_LABELS[site as RefSource] ?? site;
 }
@@ -217,7 +220,23 @@ export type VisitEvent = {
   utmMedium?: string | null;
   utmCampaign?: string | null;
   utmContent?: string | null;
+  // 화면 이동 (lib/metrics/transitions.ts): the kind of the screen this tab
+  // showed just before, within the same visit session. Only on a view that
+  // does not start a session; never a path, id or query.
+  from?: PageKind;
+  // 검색 성공 (lib/metrics/searchSuccess.ts): on a post detail view only, the
+  // first one within the window after this tab's last search screen view.
+  searchHit?: true;
 };
+
+// The screen a tab moves from, if this view continues its session in the
+// same tab. `prev` is the tab's own last view (sessionStorage), so two tabs
+// open side by side never read as one moving into the other.
+export function stepFrom(prev: { kind: unknown; at: unknown } | null, sessionStart: boolean, now: number): PageKind | undefined {
+  if (sessionStart || !prev || !isPageKind(prev.kind) || prev.kind === "admin") return undefined;
+  const at = typeof prev.at === "number" ? prev.at : NaN;
+  return now - at >= 0 && now - at <= SESSION_IDLE_MS ? prev.kind : undefined;
+}
 
 // Visit session: 30 minutes without a page view, or a new KST day, starts a
 // new one (a common web-analytics convention). A session is not a person:
