@@ -81,6 +81,31 @@ async function check(repo, gh, inp) {
   return { problems, lines: [...head, `소유자 결정 사유: ${guard.owner.join(", ") || "-"}`, `merge-guard: ${guard.description}`, "승인하면 자동 병합 실행기가 최신 vercel과의 merge-test 뒤 이 HEAD로 병합합니다."] };
 }
 
+/**
+ * The writes of an approved request, after check() passed. Exported so the tests run it against the real
+ * github-write.mjs (2026-12-23 #179: a mock hid that postAppComment refused the release record). Returns the summary.
+ */
+export function applyApproval(repo, inp, run, write, lines) {
+    if (inp.kind === "merge") {
+    write.postAppComment(repo, inp.pr, `MJU-FIND-OWNER-APPROVED pr=${inp.pr} sha=${inp.sha} run=${run}\n\n소유자가 환경 \`owner-approval\`에서 이 HEAD의 병합을 승인했습니다. 자동 병합 실행기가 최신 \`vercel\`과의 merge-test 뒤 병합합니다. HEAD가 바뀌면 다시 승인이 필요합니다.`);
+    write.dispatchExecutor(repo);
+    return [...lines, "승인 기록 게시, 실행기 시작"];
+  } else if (inp.kind === "release") {
+    // The App cannot update production (ruleset "delivery: branches admin-only": admins only; 2026-12-23 #162 got HTTP
+    // 405), so it does not try: it passes the required merge-guard for this head and records the approval; the owner
+    // merges on the PR page. integrity-watch accepts that merge only when it is exactly this head (hardening.approvedRelease).
+    write.postAppGuardStatus(repo, inp.sha, { state: "success", description: `소유자 승인 릴리스 run=${run} (head ${inp.sha.slice(0, 7)})` });
+    write.postAppComment(repo, inp.pr, releaseApprovedRecord(repo, inp.pr, inp.sha, run));
+    return [...lines, `릴리스 승인 기록 게시: 소유자가 https://github.com/${repo}/pull/${inp.pr} 에서 직접 병합(Create a merge commit)`];
+  } else {
+    write.postAppComment(repo, inp.pr, `MJU-INTEGRITY clear run=${run}\n\n소유자가 무결성 경보를 확인하고 동결을 해제했습니다.`);
+    // 2026-12-21: without this the executor stayed idle after a clear until some later CI event woke it
+    let started = "실행기 시작";
+    try { write.dispatchExecutor(repo); } catch (e) { started = `실행기 시작 실패(다음 CI 이벤트에서 시작): ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`; }
+    return [...lines, `동결 해제 기록 게시, ${started}`];
+  }
+}
+
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const gh = await import("./github-read.mjs");
   const repo = gh.repoFromArgs(process.argv.slice(3));
@@ -93,23 +118,5 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   if (mode === "review") { out(c.lines); process.exit(0); }
   if (mode !== "apply") { out([`알 수 없는 단계 ${mode}`]); process.exit(2); }
   const write = await import("./github-write.mjs");
-  const run = process.env.GITHUB_RUN_ID;
-  if (inp.kind === "merge") {
-    write.postAppComment(repo, inp.pr, `MJU-FIND-OWNER-APPROVED pr=${inp.pr} sha=${inp.sha} run=${run}\n\n소유자가 환경 \`owner-approval\`에서 이 HEAD의 병합을 승인했습니다. 자동 병합 실행기가 최신 \`vercel\`과의 merge-test 뒤 병합합니다. HEAD가 바뀌면 다시 승인이 필요합니다.`);
-    write.dispatchExecutor(repo);
-    out([...c.lines, "승인 기록 게시, 실행기 시작"]);
-  } else if (inp.kind === "release") {
-    // The App cannot update production (ruleset "delivery: branches admin-only": admins only; 2026-12-23 #162 got HTTP
-    // 405), so it does not try: it passes the required merge-guard for this head and records the approval; the owner
-    // merges on the PR page. integrity-watch accepts that merge only when it is exactly this head (hardening.approvedRelease).
-    write.postAppGuardStatus(repo, inp.sha, { state: "success", description: `소유자 승인 릴리스 run=${run} (head ${inp.sha.slice(0, 7)})` });
-    write.postAppComment(repo, inp.pr, releaseApprovedRecord(repo, inp.pr, inp.sha, run));
-    out([...c.lines, `릴리스 승인 기록 게시: 소유자가 https://github.com/${repo}/pull/${inp.pr} 에서 직접 병합(Create a merge commit)`]);
-  } else {
-    write.postAppComment(repo, inp.pr, `MJU-INTEGRITY clear run=${run}\n\n소유자가 무결성 경보를 확인하고 동결을 해제했습니다.`);
-    // 2026-12-21: without this the executor stayed idle after a clear until some later CI event woke it
-    let started = "실행기 시작";
-    try { write.dispatchExecutor(repo); } catch (e) { started = `실행기 시작 실패(다음 CI 이벤트에서 시작): ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`; }
-    out([...c.lines, `동결 해제 기록 게시, ${started}`]);
-  }
+  out(applyApproval(repo, inp, process.env.GITHUB_RUN_ID, write, c.lines));
 }
