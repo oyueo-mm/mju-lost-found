@@ -23,12 +23,15 @@
 
 롤백(앱만, DB는 되돌리지 않음): `node scripts/deployments/rollback.mjs dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR --confirm-production [--dry-run]`.
 
+**후속 출시(같은 날, 글쓰기 화면 단순화 #165)**: 릴리스 PR #171(`vercel` 92200d7, 소유자 병합 `52a441b`), 승인 참조 `RELEASE-2026-12-23-2`, DB 변경 없음. 배포 `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2`(2026-12-23 13:01 KST), 프로브 16/16, 헤더 12/12. 감시 기록 구간(12:57~13:08, 13:19~13:25, 14:30~15:11 KST) 5xx 0·오류 0. 13:08~14:11 일부는 노트북 꺼짐으로 미감시(Hobby 로그 보관 1시간이라 재조회 불가). 롤백 대상: `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV`.
+
 ## 1. 현재 배포 상태 (2026-12-23 갱신)
 
 | 구분 | 배포 ID | 커밋 | 확인 방법 |
 | --- | --- | --- | --- |
-| Production (`mju-find.vercel.app`) | `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV` (2026-12-23 10:49 KST) | `68f9c61` (= `f0719fc` 트리, 12월 23일 출시) | 공개 `/api/version` |
-| Production 롤백 대상 | `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR` | `109545e` 보안 하드닝 | 마이그레이션은 추가형이라 이전 코드와 호환 |
+| Production (`mju-find.vercel.app`) | `dpl_A3Ah4cDAyVLeLgEx3K7QYVtJzSE2` (2026-12-23 13:01 KST) | `52a441b` (= `92200d7` 트리, 후속 출시) | 공개 `/api/version` |
+| Production 롤백 대상 | `dpl_5ws8Wi3ELw1bidH5ddrNvuLfSKzV` | `68f9c61` (12월 23일 출시) | DB 변경 없음 |
+| 그 전 롤백 대상 | `dpl_D5ZvFNdrmo8y1ZauLekZYPWwfBtR` | `109545e` 보안 하드닝 | 마이그레이션은 추가형이라 이전 코드와 호환 |
 | 이전 롤백 대상 | `dpl_ZNj7p6cLTuiKJESDE8ZYWiWf6znD` | `dede9ce` (DB TLS) | `rollback.mjs --dry-run`: READY, TLS 코드 포함, 허용 |
 | 롤백 금지 | `dpl_HbJbyTZF…`, `dpl_JBZN…` | | `scripts/deployments/rollbackPolicy.mjs` |
 | Preview 고정 별칭 (`mju-lost-found-preview.vercel.app`) | `dpl_GjPkJEf8G9CaADbFqkSfHk2TsvVM` (2026-11-24) | `484db6b` 지연 인증 + 공지 종료 | `vercel curl /api/version` |
