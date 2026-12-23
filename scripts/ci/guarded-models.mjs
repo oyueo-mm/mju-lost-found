@@ -6,10 +6,14 @@
  */
 
 /**
- * Model id -> class it was accepted as. Adding one widens who may verify: needs the side-by-side check of 8장.
+ * Model id -> class it was accepted as. Adding one widens who may verify: needs the side-by-side check of 8장, or the
+ * owner deciding to skip it. 2026-12-23: the 5.6 models were added by that decision, on published evaluations only
+ * (no side-by-side run; docs/tasks/MODEL-56.json).
  * @type {Readonly<Record<string, string>>}
  */
 export const GUARDED_MODELS = Object.freeze({
+  "claude-sonnet-5-6": "standard",
+  "claude-opus-5-6": "frontier",
   "claude-sonnet-5-5": "standard",
   "claude-opus-5-5": "frontier",
 });
