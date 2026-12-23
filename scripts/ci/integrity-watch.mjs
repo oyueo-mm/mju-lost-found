@@ -13,7 +13,7 @@
  *   node scripts/ci/integrity-watch.mjs [--apply]   (writes only with --apply inside Actions)
  */
 import { appendFileSync } from "node:fs";
-import { frozenState, integrityFindings, RECHECKABLE_FINDING, rulesProblems } from "./hardening.mjs";
+import { frozenState, integrityFindings, RECHECKABLE_FINDING, releaseApprovalSha, rulesProblems } from "./hardening.mjs";
 
 export const BRANCHES = ["vercel", "production"];
 export const MAX_WALK = 500;
@@ -58,7 +58,7 @@ export const HOLD_MAX_MS = 6 * 3600_000;
  * Only when every primary read failed is it a LookupError.
  */
 export async function resolvePr(repo, ghGetAsync, sha, message, { tries = PR_LOOKUP_TRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  const asPr = (full) => ({ number: full.number, merge_commit_sha: full.merge_commit_sha, merged_by: full.merged_by?.login ?? null });
+  const asPr = (full) => ({ number: full.number, merge_commit_sha: full.merge_commit_sha, merged_by: full.merged_by?.login ?? null, head_sha: full.head?.sha ?? null });
   let answered = false;
   for (let t = 0; t < tries; t++) {
     if (t) await sleep(2000 * t);
@@ -82,14 +82,30 @@ export async function resolvePr(repo, ghGetAsync, sha, message, { tries = PR_LOO
 }
 
 /**
+ * What approvedRelease compares for an owner's production merge: the App's release record on the PR, the merge commit's
+ * parents and tree, and the approved head's tree. Null when there is no record or any read fails (fail closed: the
+ * merge then stays a finding, as before).
+ */
+export async function loadRelease(repo, ghGetAsync, commit, pr, botLogin) {
+  try {
+    const comments = await ghGetAsync(`repos/${repo}/issues/${pr.number}/comments?per_page=100`);
+    const approvedSha = releaseApprovalSha(comments, pr.number, botLogin);
+    if (!approvedSha) return null;
+    const approved = await ghGetAsync(`repos/${repo}/commits/${approvedSha}`);
+    return { approvalPr: pr.number, approvedSha, approvedTree: approved?.commit?.tree?.sha ?? null, parentShas: (commit.parents ?? []).map((p) => p.sha), tree: commit.commit?.tree?.sha ?? null };
+  } catch { return null; }
+}
+
+/**
  * First-parent commits of a branch tip back to `since` (bounded), with the PR each one merged. A commit whose lookup
  * failed outright (LookupError) is held (left out of `commits`, listed in `held`) while it is younger than HOLD_MAX_MS;
  * after that it is kept with pr=null, which is a `no-pr` finding.
  * @param {string} repo @param {(path: string) => Promise<any>} ghGetAsync @param {string} branch @param {string} since
- * @param {{ now?: number, anchor?: string | null, tries?: number, sleep?: (ms: number) => Promise<void> }} [options]
+ * On production a merge not made by the App also carries `release` (loadRelease) for hardening.approvedRelease.
+ * @param {{ now?: number, anchor?: string | null, botLogin?: string | null, tries?: number, sleep?: (ms: number) => Promise<void> }} [options]
  */
 export async function loadBranch(repo, ghGetAsync, branch, since, options = {}) {
-  const { now = Date.now(), anchor = null, ...opts } = options;
+  const { now = Date.now(), anchor = null, botLogin = null, ...opts } = options;
   const out = [], held = [];
   let sha;
   try { sha = (await ghGetAsync(`repos/${repo}/git/ref/heads/${branch}`)).object.sha; } catch { return { commits: out, held, missing: true }; }
@@ -106,7 +122,8 @@ export async function loadBranch(repo, ghGetAsync, branch, since, options = {}) 
       const age = now - Date.parse(date);
       if (Number.isFinite(age) && age >= 0 && age < HOLD_MAX_MS) { held.push(sha); sha = c.parents?.[0]?.sha; continue; }
     }
-    out.push({ sha, date, parents: (c.parents ?? []).length, pr });
+    const release = branch === "production" && pr && pr.merged_by !== botLogin ? await loadRelease(repo, ghGetAsync, c, pr, botLogin) : null;
+    out.push({ sha, date, parents: (c.parents ?? []).length, pr, ...(release ? { release } : {}) });
     sha = c.parents?.[0]?.sha;
   }
   // an anchor that the first-parent walk never reached: history was rewritten, or the walk hit MAX_WALK
@@ -126,7 +143,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     const findings = [];
     let unreadable = false;
     for (const b of BRANCHES) {
-      const { commits, held, missing, anchored } = await loadBranch(repo, gh.ghGetAsync, b, since, { anchor: ANCHORS[b] ?? null });
+      const { commits, held, missing, anchored } = await loadBranch(repo, gh.ghGetAsync, b, since, { anchor: ANCHORS[b] ?? null, botLogin: bot });
       if (missing) { lines.push(`${b}: 브랜치 없음`); continue; }
       // anchored: every commit above the anchor counts, whatever its date says
       findings.push(...integrityFindings(b, commits, { botLogin: bot, since: ANCHORS[b] ? null : since }));

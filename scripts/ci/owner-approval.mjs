@@ -10,7 +10,8 @@
  *   node scripts/ci/owner-approval.mjs review   before the gate: is the request still valid? writes what is approved
  *   node scripts/ci/owner-approval.mjs apply    after the gate (environment automerge, App token): re-checks, then
  *                                               merge   → App record MJU-FIND-OWNER-APPROVED for that head + executor run
- *                                               release → App merge-guard success + SHA-pinned App merge into production
+ *                                               release → App merge-guard success + App record MJU-FIND-RELEASE-APPROVED;
+ *                                                         the owner merges on the PR page (the App cannot update production)
  *                                               clear   → App record MJU-INTEGRITY clear on the alert issue (unfreeze)
  * Inputs (env, validated): INPUT_KIND merge|release|clear, INPUT_PR number, INPUT_SHA 40 hex (merge/release).
  */
@@ -30,6 +31,18 @@ export function parseInputs(env) {
 }
 
 /** Pure. Release PR eligibility: same repository, base production, head unchanged, not draft, `verify` passed on it. */
+/** Pure. The App's release approval record (hardening.RELEASE_APPROVED) with the owner's merge steps. */
+export function releaseApprovedRecord(repo, n, sha, run) {
+  return [
+    `MJU-FIND-RELEASE-APPROVED pr=${n} sha=${sha} run=${run}`,
+    "",
+    `소유자가 환경 \`owner-approval\`에서 이 HEAD(${sha.slice(0, 7)})의 production 릴리스를 승인했습니다. 필수 \`merge-guard\`는 통과했습니다.`,
+    `자동 병합 App은 production을 바꿀 수 없으므로(관리자 전용 규칙) 소유자가 직접 병합합니다: https://github.com/${repo}/pull/${n}`,
+    `1. Commits 탭의 마지막 커밋이 ${sha.slice(0, 7)}인지 확인 2. "Merge pull request" → Create a merge commit(squash·rebase 금지) 3. 병합 커밋의 두 번째 부모가 ${sha.slice(0, 7)}인지 확인`,
+    "HEAD가 바뀌면 이 승인은 무효이고 무결성 감시가 그 병합을 경보로 올립니다. Production 배포는 종전 절차대로입니다.",
+  ].join("\n");
+}
+
 export function releaseProblems(pr, checkRuns, repo, sha) {
   const out = [];
   if (pr?.state !== "open") out.push("not-open");
@@ -52,7 +65,7 @@ async function check(repo, gh, inp) {
   }
   const l = await gh.loadPr(repo, inp.pr);
   const head = [`PR #${inp.pr} ${l.pr.title}`, `https://github.com/${repo}/pull/${inp.pr}`, `base ${l.pr.base?.ref} ← ${l.pr.head?.ref} head ${String(l.pr.head?.sha).slice(0, 12)}`, `변경 파일 ${(l.files ?? []).length}개`];
-  if (inp.kind === "release") return { problems: releaseProblems(l.pr, l.checkRuns, repo, inp.sha), lines: [...head, "승인하면 production 브랜치에 병합합니다(배포는 종전대로 소유자 PC 절차)."] };
+  if (inp.kind === "release") return { problems: releaseProblems(l.pr, l.checkRuns, repo, inp.sha), lines: [...head, "승인하면 이 HEAD의 merge-guard를 통과시키고 승인 기록을 남깁니다. 병합은 소유자가 PR 페이지에서 직접 합니다(Create a merge commit, 배포는 종전대로 소유자 PC 절차)."] };
   const problems = [];
   if (l.pr.state !== "open") problems.push("not-open");
   if (l.pr.head?.repo?.full_name !== repo) problems.push("fork");
@@ -86,10 +99,12 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     write.dispatchExecutor(repo);
     out([...c.lines, "승인 기록 게시, 실행기 시작"]);
   } else if (inp.kind === "release") {
+    // The App cannot update production (ruleset "delivery: branches admin-only": admins only; 2026-12-23 #162 got HTTP
+    // 405), so it does not try: it passes the required merge-guard for this head and records the approval; the owner
+    // merges on the PR page. integrity-watch accepts that merge only when it is exactly this head (hardening.approvedRelease).
     write.postAppGuardStatus(repo, inp.sha, { state: "success", description: `소유자 승인 릴리스 run=${run} (head ${inp.sha.slice(0, 7)})` });
-    const merged = write.mergePr(repo, inp.pr, inp.sha, `Release: merge pull request #${inp.pr}`);
-    write.postAppComment(repo, inp.pr, `MJU-FIND-OWNER-APPROVED pr=${inp.pr} sha=${inp.sha} run=${run}\n\n소유자 승인으로 production에 병합했습니다(병합 커밋 ${String(merged).slice(0, 12)}). Production 배포는 종전 절차대로입니다.`);
-    out([...c.lines, `production 병합 ${String(merged).slice(0, 12)}`]);
+    write.postAppComment(repo, inp.pr, releaseApprovedRecord(repo, inp.pr, inp.sha, run));
+    out([...c.lines, `릴리스 승인 기록 게시: 소유자가 https://github.com/${repo}/pull/${inp.pr} 에서 직접 병합(Create a merge commit)`]);
   } else {
     write.postAppComment(repo, inp.pr, `MJU-INTEGRITY clear run=${run}\n\n소유자가 무결성 경보를 확인하고 동결을 해제했습니다.`);
     // 2026-12-21: without this the executor stayed idle after a clear until some later CI event woke it

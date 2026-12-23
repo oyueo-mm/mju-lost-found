@@ -117,7 +117,8 @@ export function rulesProblems(rules, appId) {
  * Pure. Every first-parent commit that reached the branch since the switch must be the merge commit of a PR that the
  * App merged (merged_by = the App's bot). Anything else is a merge without the checks (an admin bypass, a direct push,
  * a merge by another identity).
- * @param {{ sha: string, date: string, parents: number, pr: null | { number: number, merged_by?: string, merge_commit_sha?: string } }[]} commits
+ * On production, the owner's merge of a release the owner approved (approvedRelease) is not a finding either.
+ * @param {{ sha: string, date: string, parents: number, pr: null | { number: number, merged_by?: string, merge_commit_sha?: string, head_sha?: string }, release?: any }[]} commits
  */
 export function integrityFindings(branch, commits, { botLogin, since }) {
   const out = [];
@@ -125,9 +126,42 @@ export function integrityFindings(branch, commits, { botLogin, since }) {
     if (since && String(c.date) < since) continue;
     if (!c.pr) { out.push(`${branch}:${c.sha.slice(0, 12)}:no-pr`); continue; }
     if (c.pr.merge_commit_sha !== c.sha) { out.push(`${branch}:${c.sha.slice(0, 12)}:not-merge-commit#${c.pr.number}`); continue; }
-    if (c.pr.merged_by !== botLogin) out.push(`${branch}:${c.sha.slice(0, 12)}:merged-by-${c.pr.merged_by ?? "unknown"}#${c.pr.number}`);
+    if (c.pr.merged_by !== botLogin && !approvedRelease(branch, c)) out.push(`${branch}:${c.sha.slice(0, 12)}:merged-by-${c.pr.merged_by ?? "unknown"}#${c.pr.number}`);
   }
   return out;
+}
+
+/**
+ * The App's record that the owner approved a release in environment `owner-approval` (owner-approval.mjs apply). The
+ * App cannot update `production` (ruleset "delivery: branches admin-only" lets only admins do that; 2026-12-23 #162:
+ * the App's merge got HTTP 405), so the owner merges the release PR; this record is what makes that merge legitimate.
+ */
+export const RELEASE_APPROVED = /^MJU-FIND-RELEASE-APPROVED pr=(\d{1,9}) sha=([0-9a-f]{40}) run=(\d{1,15})(?:\s|$)/;
+
+/**
+ * Pure. A production merge commit that is exactly the release the owner approved: the App's RELEASE_APPROVED record
+ * on that PR names the PR's head at merge, the merge commit has two parents and its second is that head, and its tree
+ * is that head's tree (the release branch already contained production, so the merge changes nothing else). Anything
+ * that differs, or a record that could not be read, is not an approved release and stays a finding.
+ * c.release = { approvalPr, approvedSha, approvedTree, parentShas, tree } (integrity-watch.mjs loadBranch)
+ */
+export function approvedRelease(branch, c) {
+  const r = c?.release;
+  if (branch !== "production" || !r || !c.pr) return false;
+  const p = r.parentShas ?? [];
+  return r.approvalPr === c.pr.number && /^[0-9a-f]{40}$/.test(String(r.approvedSha)) && p.length === 2 && !!p[0] && p[1] === r.approvedSha
+    && c.pr.head_sha === r.approvedSha && !!r.tree && r.tree === r.approvedTree;
+}
+
+/** Pure. The approved head named by the App's release record on a PR (the newest one), or null. */
+export function releaseApprovalSha(comments, n, botLogin) {
+  if (!botLogin) return null;
+  for (const c of [...(comments ?? [])].reverse()) {
+    if (c?.user?.login !== botLogin) continue;
+    const m = RELEASE_APPROVED.exec(String(c.body ?? ""));
+    if (m && Number(m[1]) === n) return m[2];
+  }
+  return null;
 }
 
 /** Findings a later read can disprove: a merge whose PR GitHub did not return, or rules it did not return. */
