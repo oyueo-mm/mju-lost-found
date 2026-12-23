@@ -57,4 +57,6 @@ jobs:
           MJU_GUARD_SOURCE: ${{ vars.MJU_GUARD_SOURCE }}
           MJU_AUTOMERGE_BOT_LOGIN: ${{ vars.MJU_AUTOMERGE_BOT_LOGIN }}
           MJU_AUTOMERGE_APP_ID: ${{ vars.MJU_AUTOMERGE_APP_ID }}
+          # deploy-preview.yml's daily cap: at the cap a Preview lag waits by design and is log only
+          MJU_PREVIEW_CAP: ${{ vars.MJU_AUTO_PREVIEW_DAILY_MAX || '3' }}
         run: node scripts/operations/ops-watch.mjs --apply
