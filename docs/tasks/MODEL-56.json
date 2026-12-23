@@ -7,7 +7,7 @@
   "risk": "high",
   "thread": "개발 모델을 5.6으로 전환",
   "branch": "claude/project-thread-868okg",
-  "prs": [],
+  "prs": [177],
   "head": null,
   "scope": {
     "files": [
