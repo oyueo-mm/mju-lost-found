@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { askCard, decideFileTool, decideSearchTool, decideFull, grepFilterArgs, rgAvailable, _setRgCandidatesForTest, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
+import { askCard, brokerOnly, decideFileTool, decideSearchTool, decideFull, grepFilterArgs, rgAvailable, _setRgCandidatesForTest, decidePowerShell, hasUnquoted, hookResponse, inProjectScope, psToBash, psTokenize, rewriteShell } from "./managed/permission-guard.mjs";
 
 process.env.CLAUDE_PROJECT_DIR ??= process.cwd();
 const ctx = { branch: "claude/work" };
@@ -456,8 +456,31 @@ describe("PowerShell", () => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 훅 응답은 판정마다 필드가 달라 테스트에서는 느슨하게 본다
 const hook = (req: object) => hookResponse(req) as any;
 describe("approval card and hook output", () => {
+  it("a brokered network command that would ask is denied up front in a sandboxed session (Allow never reached the broker)", () => {
+    const prev = process.env.MJU_GUARD_BROKER;
+    try {
+      process.env.MJU_GUARD_BROKER = "on";
+      const cmd = "gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/owner-approval.yml/dispatches -f ref=vercel";
+      const r = hook({ tool_name: "Bash", tool_input: { command: cmd }, cwd: process.cwd() });
+      expect(r.hookSpecificOutput.permissionDecision).toBe("deny");
+      expect(r.hookSpecificOutput.permissionDecisionReason).toContain("Allow는 중개자에 전달되지 않는다");
+      expect(hook({ tool_name: "Bash", tool_input: { command: "git push -u -f origin claude/work" }, cwd: process.cwd() }).hookSpecificOutput.permissionDecision).toBe("deny");
+      // what the broker runs anyway is untouched, and a compound command keeps its ask
+      expect(hook({ tool_name: "Bash", tool_input: { command: "gh api -X POST repos/oyueo-mm/mju-lost-found/actions/workflows/auto-merge.yml/dispatches -f ref=vercel" }, cwd: process.cwd() }).hookSpecificOutput.permissionDecision).toBe("allow");
+      expect(decideFull(cmd, { cwd: process.cwd() }).decision).toBe("ask");
+      process.env.MJU_GUARD_BROKER = "off";
+      expect(hook({ tool_name: "Bash", tool_input: { command: cmd }, cwd: process.cwd() }).hookSpecificOutput.permissionDecision).toBe("ask");
+    } finally { if (prev === undefined) delete process.env.MJU_GUARD_BROKER; else process.env.MJU_GUARD_BROKER = prev; }
+    expect(brokerOnly("gh api repos/x")).toBe(true);
+    expect(brokerOnly("git push origin claude/x")).toBe(true);
+    expect(brokerOnly("gh api repos/x && rm -rf y")).toBe(false);
+    expect(brokerOnly("echo $(gh api repos/x)")).toBe(false);
+    expect(brokerOnly("rm -rf y")).toBe(false);
+  });
   it("ask carries purpose, target, risk, undo and a recommendation in Korean", () => {
+    process.env.MJU_GUARD_BROKER = "off"; // the card is what a session without the broker (owner PC) shows
     const r = hook({ tool_name: "Bash", tool_input: { command: "git push -u -f origin claude/work" }, cwd: process.cwd() });
+    delete process.env.MJU_GUARD_BROKER;
     const msg = r.hookSpecificOutput.permissionDecisionReason;
     expect(r.hookSpecificOutput.permissionDecision).toBe("ask");
     for (const k of ["목적:", "실제 변경 대상:", "위험:", "되돌리기:", "권장:"]) expect(msg).toContain(k);

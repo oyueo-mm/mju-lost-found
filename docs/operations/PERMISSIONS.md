@@ -382,6 +382,7 @@ Claude Code는 관리 설정 deny 규칙 → PreToolUse 훅(가드) → deny·as
 
 - Setup script 적용 뒤 세션의 모든 셸 명령은 네트워크 없는 격리(`/opt/mju/mju-sandbox.sh`, 관리 설정 `CLAUDE_CODE_SHELL_PREFIX`)에서 돈다. 정책·자격 증명 경로는 읽기 전용이다.
 - 네트워크가 필요한 `gh api`·`git push|fetch|ls-remote`·`npm ci|install`·`mju-run record`는 격리 안 대행 명령이 고정 중개자(`/opt/mju/mju-broker.mjs`)에 요청하고, 중개자는 **가드가 `allow`로 판정한 것만** 바깥에서 실행한다. 가드의 `ask`는 중개자에서 실행되지 않는다(확인 창 대신 `MJU-BROKER 거부`).
+  - 헛확인 창 제거(2026-12-22 실측: 소유자가 Allow를 눌렀는데 `owner-approval.yml` dispatch가 `MJU-BROKER 거부`): 중개자가 있는 격리 세션에서는 **단일** `gh api`·`git push|fetch|pull|ls-remote` 명령의 `ask`를 가드가 처음부터 `deny`로 바꾸고 대체 경로(실행기 dispatch, 소유자 조작 목록)를 안내한다(`permission-guard.mjs` `brokerOnly`·`brokerActive`). 실행되던 것은 그대로이고 판정을 넓히지 않는다. 복합 명령과 PC(중개자 없음)는 종전대로 `ask`. 사람의 Allow를 중개자에 전달하는 방식은 경계 변경이라 소유자 결정이다.
 - 그래서 가드 판정이 처음으로 네트워크 경계가 된다. 가드의 `allow` 목록을 넓히는 변경은 그만큼 격리 안 코드가 할 수 있는 GitHub 쓰기를 넓히므로 계속 소유자 병합이다(예약 경로).
 - 가드 추가: `/etc/mju`·`/run/mju`(격리 스위치·중개자 상태) 쓰기 거부, `mju-run pr-create --title … --body-file <파일>` 허용(본문 파일 읽기 검사), Bash 명령 전 중개자 생존 확인.
 - PC(Windows)는 격리가 없다. PC 판정·설치는 바뀌지 않는다(HARDENING 9장).

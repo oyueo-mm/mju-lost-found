@@ -7,7 +7,7 @@
 #          (6) 세션 격리: 셸 접두어 /opt/mju/mju-shell.sh(관리 설정 env CLAUDE_CODE_SHELL_PREFIX), 격리 실행기 mju-sandbox.sh,
 #              네트워크 중개자 mju-broker.mjs, 격리 안 대행 명령 /opt/mju/netbin/{gh,git,npm,code-sign}, loopback 도우미 lo-up.py, 시스템 호출 필터 mju-seccomp.py.
 # 하지 않는 일: 작업 공간 신뢰 우회, 저장소의 .claude/settings.json 복사·실행, 비밀값 접근.
-# managed-settings sha256(12)=cb6928a4baf2 session-init sha256(12)=80be8509830c permission-guard sha256(12)=2381b77b6583 mju-run sha256(12)=c965c63f25ab mju-broker sha256(12)=57013eeba776 mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
+# managed-settings sha256(12)=cb6928a4baf2 session-init sha256(12)=80be8509830c permission-guard sha256(12)=82c49372583b mju-run sha256(12)=c965c63f25ab mju-broker sha256(12)=57013eeba776 mju-sandbox sha256(12)=bed419f9b447 mju-shell sha256(12)=e5c974a94cd7
 set -uo pipefail
 
 # Claude Code Web environment setup script for MJU Find.
@@ -3315,13 +3315,37 @@ function judge(req) {
   const command = req.tool_input?.command;
   if (typeof command !== "string" || !command.trim()) return null;
   const ctx = { cwd: req.cwd };
-  const r = req.tool_name === "PowerShell" ? decidePowerShell(command, ctx) : decideFull(command, ctx);
+  let r = req.tool_name === "PowerShell" ? decidePowerShell(command, ctx) : decideFull(command, ctx);
   if (!r.decision || r.decision === "filter") return null;
+  if (req.tool_name === "Bash" && r.decision === "ask" && brokerActive() && brokerOnly(command)) r = brokeredAskDeny(r.reason);
   const out = { hookEventName: "PreToolUse", permissionDecision: r.decision };
   if (r.decision === "ask") out.permissionDecisionReason = `MJU-GUARD ask: ${askCard(r.reason, command)}`;
   else if (r.rewritten) { out.permissionDecisionReason = `MJU-GUARD rewrite: ${r.reason}\n실행할 명령: ${r.rewritten}`; out.updatedInput = { ...req.tool_input, command: r.rewritten }; }
   else out.permissionDecisionReason = `MJU-GUARD ${r.decision}: ${r.reason}`;
   return { hookSpecificOutput: out };
+}
+// 중개자 경유 명령의 확인(ask)은 헛확인 창이다(2026-12-22 실측: 소유자가 Allow를 눌렀는데 owner-approval.yml dispatch가
+// "MJU-BROKER 거부"). 격리 안의 gh api·git push|fetch|pull|ls-remote는 중개자가 실행하고, 중개자는 가드를 다시 돌려 allow만
+// 실행한다(사람의 Allow는 중개자에 전달되지 않는다). 그래서 격리 세션에서는 그런 단일 명령의 ask를 처음부터 거부로 바꾸고
+// 허용된 경로를 안내한다. 판정을 넓히지 않는다(실행되던 것이 막히지 않는다). Allow 전달은 경계 변경이라 소유자 결정.
+// 복합 명령은 ask를 그대로 둔다(격리 안에서 도는 다른 부분은 Allow로 실행될 수 있다). PC(중개자 없음)는 바뀌지 않는다.
+/** 단일 중개 대상 명령인가(순수). */
+export function brokerOnly(command) {
+  const c = String(command ?? "").trim();
+  if (/[;&|`\n]|\$\(/.test(c)) return false;
+  return /^(gh\s+api|git\s+(push|fetch|pull|ls-remote))(\s|$)/.test(c);
+}
+/** 이 세션의 네트워크 명령을 중개자가 실행하는가. MJU_GUARD_BROKER=on|off는 시험용(off는 지금까지의 ask로 돌아갈 뿐이다). */
+export function brokerActive(env = process.env) {
+  if (env.MJU_GUARD_BROKER === "on") return true;
+  if (env.MJU_GUARD_BROKER === "off") return false;
+  return process.platform === "linux" && existsSync("/opt/mju/mju-broker.mjs") && !existsSync("/etc/mju/sandbox-off");
+}
+export function brokeredAskDeny(reason) {
+  return {
+    decision: "deny",
+    reason: `확인이 필요한 네트워크 명령은 이 세션에서 실행되지 않는다: 중개자는 가드가 허용한 명령만 실행하고, 확인 창의 Allow는 중개자에 전달되지 않는다(눌러도 MJU-BROKER 거부). 원래 확인 사유: ${String(reason ?? "").split("\n")[0].slice(0, 200)}. 대체: 병합·승인 요청은 실행기(auto-merge.yml을 vercel에서 dispatch, 허용)가 만들게 하고, 소유자만 할 수 있는 조작(승인·실행 취소·설정)은 소유자 조작 목록에 Actions 링크와 함께 올린다. 우회하지 않는다`,
+  };
 }
 // 세션 격리의 네트워크 중개자(HARDENING.md)가 죽었으면 다시 띄운다. 가드 훅은 관리 설정의 고정 명령이라 격리 밖에서 돈다
 // (mju-shell.sh). 확인은 pid 파일 하나라 싸다. 실패해도 판정에는 영향이 없다(중개자가 없으면 격리 안의 네트워크 명령만 실패).

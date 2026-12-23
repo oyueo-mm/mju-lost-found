@@ -32,7 +32,7 @@ import { evaluate } from "./merge-readiness.mjs";
 import { AUTO_AUTHORS, guardDecision, loadApprovalChanges, loadWorkflowAudit, readIsolation } from "./merge-guard.mjs";
 import { planQueue } from "./merge-queue.mjs";
 import { delegationOn, loadDelegationInput } from "./delegation.mjs";
-import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings, ownerApprovedRun, RECHECKABLE_FINDING, recheckableFreeze, rulesProblems, withOwnerApproval } from "./hardening.mjs";
+import { appGuardStatus, appStatusChanged, approvalRequested, awaitsOwnerOnly, clearRequestedSince, freezeUnchanged, frozenState, integrityFindings, ownerApprovedRun, ownerOnlyGap, RECHECKABLE_FINDING, recheckableFreeze, rulesProblems, withOwnerApproval } from "./hardening.mjs";
 import { resolvePr, WATCH_BOT } from "./integrity-watch.mjs";
 
 /** Hardening switch (HARDENING.md): the App posts the required merge-guard and owner approvals go through the environment. */
@@ -362,7 +362,11 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       }
     }
     const { actions, wait, running } = planActions(items, ctx);
-    if (round === 0) for (const it of items) lines.push(`#${it.number} guard=${it.guard.state}${it.guard.owner.length ? `(소유자: ${it.guard.owner.join(",")})` : ""} status=${it.guardStatus ?? "없음"}`);
+    if (round === 0) for (const it of items) {
+      // a PR with owner reasons that gets no approval request says why (#157: the log showed only the owner reasons)
+      const gap = it.base === BASE && !it.ownerOnly ? ownerOnlyGap(it.guard, it.readiness) : [];
+      lines.push(`#${it.number} guard=${it.guard.state}${it.guard.owner.length ? `(소유자: ${it.guard.owner.join(",")})` : ""} status=${it.guardStatus ?? "없음"}${gap.length ? ` 소유자 승인 요청 안 함: ${gap.join(",")}` : ""}`);
+    }
     let merged = false;
     let awaiting = apply ? running : null;
     // after a merge only the queue moves on (the housekeeping of round 0 is not repeated)
