@@ -23,7 +23,7 @@ try {
     writeFileSync(file, JSON.stringify(data));
     for (const kind of ["owner", "officerA", "officerB", "newOfficer", "orgAdmin", "external", "service", "dual"]) {
       const email = `${marker}-${kind}@${kind === "external" ? "example.org" : "mju.ac.kr"}`;
-      const row = (await db.query(`INSERT INTO "User" (email,name,nickname,is_admin,user_type,privacy_consent_version,identity_consent_version,terms_version,privacy_consent_at,terms_accepted_at,updated_at) VALUES ($1,'Preview test',$2,$3,$4::"UserType",'2026-10-16','2026-10-14','2026-10-04',now(),now(),now()) RETURNING id,email,public_id`, [email, `검증 ${kind}`, ["service", "dual"].includes(kind), kind === "external" ? "external_verified" : "student"])).rows[0];
+      const row = (await db.query(`INSERT INTO "User" (email,name,nickname,is_admin,user_type,privacy_consent_version,identity_consent_version,terms_version,privacy_consent_at,terms_accepted_at,updated_at) VALUES ($1,'Preview test',$2,$3,$4::"UserType",'2026-12-23','2026-10-14','2026-10-04',now(),now(),now()) RETURNING id,email,public_id`, [email, `검증 ${kind}`, ["service", "dual"].includes(kind), kind === "external" ? "external_verified" : "student"])).rows[0];
       data.users[kind] = { ...row, cookie: await encode({ token: { userId: row.id, nickname: `검증 ${kind}` }, secret, salt: "__Secure-authjs.session-token", maxAge: 7200 }) };
       writeFileSync(file, JSON.stringify(data));
       await db.query(`INSERT INTO "UserIdentityInfo" (user_id,real_name,department,consent_version,consented_at,updated_at) VALUES ($1,'테스트','테스트 기관','2026-10-14',now(),now())`, [row.id]);

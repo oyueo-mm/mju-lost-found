@@ -34,8 +34,6 @@ import {
 import { PostImageManager } from "./PostImageManager";
 import { ChevronRightIcon } from "@/components/icons";
 import { CategoryPicker } from "./CategoryPicker";
-import { DetailChips } from "./DetailChips";
-import { pruneDetailsForCategory } from "@/lib/posts/detailQuestions";
 import { categoryBodyFields, initialCategoryState, type CategoryFormValue } from "./categoryFormState";
 import { Button } from "@/components/ui/Button";
 import { PostAsSelector } from "@/components/organization/PostAsSelector";
@@ -44,7 +42,6 @@ import { campusLabelKey } from "@/lib/i18n/labels";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { nowAsKstDateTimeLocalValue } from "@/lib/posts/kstDateTime";
 import type { NextPostDefaults } from "@/lib/posts/nextPostDefaults";
-import { DEPARTMENT_OPTIONS, campusForDepartment, readDepartmentPref, writeDepartmentPref } from "@/lib/posts/departmentCampus";
 
 const FIELD_CLASS =
   "rounded-lg border border-border bg-transparent px-3 py-2.5 text-sm text-foreground disabled:opacity-60";
@@ -120,6 +117,9 @@ type PostFormProps = {
   // Sec-CH-UA-Mobile (a phone or tablet, which has a camera at hand). Decided on
   // the server so the order never jumps after hydration.
   photoFirstDevice?: boolean;
+  // Create mode: the campus of the member's newest post, the default when
+  // nothing else chose one (see posts/defaultCampus.ts).
+  lastPostCampus?: string | null;
 };
 
 const DATE_FIELD = { lost: "lostDate", found: "foundDate" } as const;
@@ -198,7 +198,7 @@ function KnownToggle({
   );
 }
 
-export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false }: PostFormProps) {
+export function PostForm({ type, postId, initialValues, myOrganizations = [], defaults = null, draftOwnerId = null, custodyInstitutions = [], photoFirstDevice = false, lastPostCampus = null }: PostFormProps) {
   // null: not answered yet -- a new found post must pick one (no default is
   // assumed); an older post without custody info keeps none until changed.
   const initialCustody: CustodyInput | null = initialValues?.custody ? custodyInputOf(initialValues.custody) : null;
@@ -279,43 +279,16 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
   const locationMenuRef = useRef<HTMLDivElement>(null);
   const [locationMenuOpen, setLocationMenuOpen] = useState(false);
   // Phase 31: required, unlike the earlier decorative version of this
-  // control -- always starts on a real value (the existing post's campus
-  // in edit mode, DEFAULT_CAMPUS for a brand-new one), and the toggle
-  // buttons below no longer allow deselecting back to "none".
-  const [campus, setCampus] = useState<string>(initialValues?.campus ?? nextDefaults?.campus ?? DEFAULT_CAMPUS);
+  // control -- always starts on a real value (the existing post's campus in
+  // edit mode; for a new one the 연속 등록 post's, else the member's newest
+  // post's, else DEFAULT_CAMPUS), and the toggle buttons below no longer allow
+  // deselecting back to "none".
+  const initialCampus: string = initialValues?.campus ?? nextDefaults?.campus ?? lastPostCampus ?? DEFAULT_CAMPUS;
+  const [campus, setCampus] = useState<string>(initialCampus);
   // 다국어(i18n) Phase: 폼이 실제로 제출하는 값은 항상 위 `campus` 원문
   // (DB/zod가 아는 한국어 문자열)이고, 이 키는 화면에 보여줄 라벨을
   // 고를 때만 쓴다.
   const campusKey = campusLabelKey(campus);
-  // 학과별 기본 캠퍼스 추천: 신규 등록에서만, 이 기기에 저장된 학과 선택으로
-  // 캠퍼스 초기값을 정한다(서버 전송 없음). 사용자가 캠퍼스를 직접 바꿨거나
-  // 연속 등록 기본값이 있으면 건드리지 않고, 추천으로 정해진 값은 "시작"
-  // 지표의 기준(baselineCampus)으로 삼아 입력 시작으로 세지 않는다.
-  const [department, setDepartment] = useState("");
-  const [baselineCampus, setBaselineCampus] = useState<string>(nextDefaults?.campus ?? DEFAULT_CAMPUS);
-  const campusTouchedRef = useRef(false);
-  useEffect(() => {
-    if (postId !== undefined || nextDefaults) return;
-    const stored = readDepartmentPref(browserStorage());
-    const suggested = campusForDepartment(stored);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (stored && suggested) setDepartment(stored);
-    if (suggested && !campusTouchedRef.current) {
-      setCampus(suggested);
-      setBaselineCampus(suggested);
-    }
-    // 처음 한 번만 읽는다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const chooseDepartment = (value: string) => {
-    setDepartment(value);
-    writeDepartmentPref(browserStorage(), value || null);
-    const suggested = campusForDepartment(value);
-    if (suggested) {
-      campusTouchedRef.current = true;
-      setCampus(suggested);
-    }
-  };
   // Phase P-5: "미상" toggles -- initialized from whether the existing post
   // (edit mode) actually has a null location/date, never guessed from an
   // empty string. Create mode has no initialValues at all, so both default
@@ -472,7 +445,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
     // What 연속 등록 filled in (campus, 게시 주체, 보관 상태) is the starting
     // point, not the start of input.
     const custodyChanged = JSON.stringify(snapshot.custody ?? null) !== JSON.stringify(carriedCustody);
-    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || custodyChanged || snapshot.campus !== baselineCampus || snapshot.organizationId !== (nextDefaults?.organizationId ?? null)) void trackPostFunnel(funnelRef.current, "start");
+    if (snapshot.title || snapshot.description || snapshot.photoCount || !snapshot.locationUnknown || !snapshot.dateUnknown || custodyChanged || snapshot.campus !== initialCampus || snapshot.organizationId !== (nextDefaults?.organizationId ?? null)) void trackPostFunnel(funnelRef.current, "start");
     const save = () => draftClosedRef.current ? Promise.resolve() : saveDeferredDraft(type, draftOwnerId, snapshot, photos);
     // Persist on every edit, including photos, and flush on pagehide. Encryption
     // of unchanged files is cached; text changes only encrypt the small fields.
@@ -1066,23 +1039,31 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
           />
         </label>
 
-        <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium text-foreground">
-            {t("form.description")}
-            <RequiredMark />
-          </span>
-          <textarea
-            name="description"
-            required
-            rows={5}
-            maxLength={POST_DESCRIPTION_MAX_LENGTH}
-            placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
-            defaultValue={initialValues?.description}
-            onChange={(event) => setDescriptionText(event.target.value)}
-            disabled={fieldsLocked}
-            className={FIELD_CLASS}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5 text-sm">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium text-foreground">
+              {t("form.description")}
+              <RequiredMark />
+            </span>
+            <textarea
+              name="description"
+              required
+              rows={5}
+              maxLength={POST_DESCRIPTION_MAX_LENGTH}
+              placeholder={t(DESCRIPTION_PLACEHOLDER_KEY[type])}
+              defaultValue={initialValues?.description}
+              onChange={(event) => setDescriptionText(event.target.value)}
+              disabled={fieldsLocked}
+              aria-describedby={type === "found" ? "found-description-hint" : undefined}
+              className={FIELD_CLASS}
+            />
+          </label>
+          {type === "found" && (
+            <p id="found-description-hint" className="text-xs text-muted-foreground">
+              {t("form.found.descriptionHint")}
+            </p>
+          )}
+        </div>
 
       </section>
 
@@ -1115,35 +1096,13 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
 
         <CategoryPicker
           value={categoryValue}
-          onChange={(next) => {
-            setCategoryValue(next);
-            if (type === "lost" && next.categoryCode !== categoryValue.categoryCode) {
-              const pruned = pruneDetailsForCategory(descriptionText, next.categoryCode);
-              if (pruned !== descriptionText) {
-                setFieldValue("description", pruned);
-                setDescriptionText(pruned);
-              }
-            }
-          }}
+          onChange={setCategoryValue}
           required={!(postId !== undefined && initialCategory.categoryCode === null)}
           legacyUnmapped={initialCategory.legacyUnmapped}
           title={titleText}
           description={descriptionText}
           disabled={fieldsLocked}
         />
-
-        {type === "lost" && (
-          <DetailChips
-            categoryCode={categoryValue.categoryCode}
-            description={descriptionText}
-            maxLength={POST_DESCRIPTION_MAX_LENGTH}
-            disabled={fieldsLocked}
-            onChange={(next) => {
-              setFieldValue("description", next);
-              setDescriptionText(next);
-            }}
-          />
-        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5 text-sm">
@@ -1171,7 +1130,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                     size="sm"
                     aria-pressed={campus === c}
                     disabled={fieldsLocked}
-                    onClick={() => { campusTouchedRef.current = true; setCampus(c); }}
+                    onClick={() => setCampus(c)}
                     className="h-auto min-h-9 max-w-full px-3 py-1.5 text-xs leading-tight whitespace-normal"
                   >
                     {key ? t(key) : c}
@@ -1179,23 +1138,6 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
                 );
               })}
             </div>
-            {postId === undefined && !nextDefaults && (
-              <label className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground">
-                <span>{t("form.campusDepartment")}</span>
-                <select
-                  value={department}
-                  disabled={fieldsLocked}
-                  onChange={(e) => chooseDepartment(e.target.value)}
-                  className="h-9 w-full max-w-xs rounded-md border border-border bg-background px-2 text-sm text-foreground"
-                >
-                  <option value="">{t("form.campusDepartmentNone")}</option>
-                  {DEPARTMENT_OPTIONS.map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-                <span>{t("form.campusDepartmentHint")}</span>
-              </label>
-            )}
           </div>
         </div>
       </section>
@@ -1406,10 +1348,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
         <div className="flex flex-col gap-2 border-t border-border px-3.5 py-3">
           <ul className="flex list-disc flex-col gap-1 pl-4">
             {type === "found" ? (
-              <>
-                <li>{t("form.found.noticeHandover")}</li>
-                <li>{t("form.found.noticeVerify")}</li>
-              </>
+              <li>{t("form.found.noticeHandover")}</li>
             ) : (
               <>
                 <li>{t("form.lostRewardPrivacyNotice")}</li>
@@ -1418,7 +1357,7 @@ export function PostForm({ type, postId, initialValues, myOrganizations = [], de
             )}
           </ul>
           <p className="font-medium text-foreground">{t(type === "found" ? "form.found.noticeMore" : "form.lost.noticeMore")}</p>
-          {(type === "found" ? (["form.foundLegalNotice", "form.foundNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
+          {(type === "found" ? (["form.foundLegalNotice"] as const) : (["form.lostRewardNotice"] as const)).map((key) => (
             <p key={key}>{t(key).replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, "")}</p>
           ))}
         </div>

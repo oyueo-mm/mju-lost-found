@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { ReportButton } from "@/components/report/ReportButton";
+import { useI18n } from "@/lib/i18n/client";
 
 type CommentActionMenuProps = {
   commentId: number;
@@ -56,6 +57,7 @@ export function CommentActionMenu({
   onEdit,
   onDelete,
 }: CommentActionMenuProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<MenuStep>("menu");
   const [deleting, setDeleting] = useState(false);
@@ -122,14 +124,14 @@ export function CommentActionMenu({
 
   async function handleDelete() {
     if (deleting) return;
-    if (!confirm("댓글을 삭제하시겠습니까? 이 댓글에 달린 답글도 함께 삭제됩니다.")) return;
+    if (!confirm(t("comment.deleteConfirm"))) return;
     setDeleting(true);
     setDeleteError(null);
     try {
       await onDelete();
       closeMenu();
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "댓글을 삭제하지 못했습니다.");
+      setDeleteError(err instanceof Error ? err.message : t("comment.deleteFailed"));
     } finally {
       setDeleting(false);
     }
@@ -154,7 +156,7 @@ export function CommentActionMenu({
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
-          aria-label="댓글 옵션"
+          aria-label={t("comment.options")}
           aria-expanded={open}
           className="shrink-0 rounded-full px-1 text-sm text-muted-foreground hover:text-foreground"
         >
@@ -175,7 +177,7 @@ export function CommentActionMenu({
                   }}
                   className="rounded px-2 py-2 text-left text-foreground hover:bg-muted"
                 >
-                  수정
+                  {t("common.edit")}
                 </button>
               )}
 
@@ -186,7 +188,7 @@ export function CommentActionMenu({
                   disabled={deleting}
                   className="rounded px-2 py-2 text-left text-destructive hover:bg-destructive-muted disabled:opacity-60"
                 >
-                  {deleting ? "삭제하는 중..." : "삭제"}
+                  {t(deleting ? "common.deleting" : "common.delete")}
                 </button>
               )}
               {deleteError && <p className="max-w-40 px-2 py-1 text-xs text-destructive">{deleteError}</p>}
@@ -197,7 +199,7 @@ export function CommentActionMenu({
                   onClick={() => setStep("reporting")}
                   className="rounded px-2 py-2 text-left text-destructive hover:bg-destructive-muted"
                 >
-                  신고
+                  {t("comment.report")}
                 </button>
               )}
             </>

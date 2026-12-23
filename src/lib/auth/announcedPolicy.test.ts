@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// 개인정보처리방침 2026-10-16 (이용 통계): announced, not re-consented. A
-// member whose consents are the ones on Production keeps using the
+// 개인정보처리방침 2026-12-23 (백업 보관 안내): a member on the earlier
+// consent versions (Production: 2026-10-14 / Preview: 2026-10-16) is sent to
+// the consent screen once; a member on 2026-12-23 keeps using the
 // service -- the page gate (requireReadyUser, also the (main) layout's
 // hasRequiredConsents), the write API gate (requireUserForApi: posts,
 // comments, chat) and the 이름·소속 gate for posting / chatting
@@ -42,11 +43,9 @@ beforeEach(() => {
   identityCount.mockReset();
 });
 
-describe("기존 회원: 추가 동의 없이 이용", () => {
-  for (const [name, member] of [
-    ["a Production member (2026-10-14 consents)", productionMember],
-    ["a Preview member who consented on 2026-10-16", { ...productionMember, privacyConsentVersion: "2026-10-16", identityConsentVersion: "2026-10-16" }],
-  ] as const) {
+describe("기존 회원: 동의 버전별 이용", () => {
+  const agreedAgain = { ...productionMember, privacyConsentVersion: "2026-12-23" };
+  for (const [name, member] of [["a member who agreed to the 2026-12-23 consent", agreedAgain]] as const) {
     it(`lets ${name} browse, search, post and chat`, async () => {
       findUnique.mockResolvedValue(member);
       expect(hasRequiredConsents(member)).toBe(true); // (main) layout: browsing, search
@@ -58,6 +57,16 @@ describe("기존 회원: 추가 동의 없이 이용", () => {
       expect(update).not.toHaveBeenCalled(); // their consent record is untouched
     });
   }
+
+  it("sends a Production / Preview member (2026-10-14 / 2026-10-16 consent) to the consent screen once, writing nothing", async () => {
+    for (const version of ["2026-10-14", "2026-10-16"]) {
+      const member = { ...productionMember, privacyConsentVersion: version };
+      findUnique.mockResolvedValue(member);
+      expect(hasRequiredConsents(member)).toBe(false);
+      await expect(requireReadyUser()).rejects.toThrow("REDIRECT:/privacy-consent");
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
 
   it("still sends an account without the current consents to the consent screen", async () => {
     findUnique.mockResolvedValue({ ...productionMember, privacyConsentVersion: "2026-10-05" });

@@ -78,8 +78,9 @@ Preview에서 실패하면 Production에 배포하지 않는다. 문제가 생�
 Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 만든다.
 
 - 백업 파일은 **저장소 밖**, 암호화된 디스크에 보관한다(개인정보 포함). 저장소·이슈·채팅·클라우드 공유 폴더에 올리지 않는다.
-- 주기: **매주 1회** + **migration·대량 작업 직전 1회**. 보관은 최근 4주분과 migration 직전본(다음 migration까지)만 남기고
-  나머지는 삭제한다(개인정보 최소 보관).
+- 주기: **매일 자동 백업**(아래 "자동 실행") + **migration·배포·대량 작업 직전 수동 1회**. 자동 백업 보관은 일 7·주 4·월 3개(최장 약 3개월).
+  수동·배포 전 백업은 **다음 배포의 복원 검증이 끝나면 삭제하며 늦어도 6개월 안에 삭제**한다(처리방침 3항의 약속). 복원 검증에 실패한
+  `auto-*`와 예전 `weekly-*`는 자동으로 지워지지 않으므로 운영자가 확인한 뒤 늦어도 6개월 안에 삭제한다(처리방침 3항). 삭제는 소유자가 직접 하며 에이전트는 하지 않는다.
 - 필요한 도구: PostgreSQL 클라이언트(`pg_dump`, `pg_restore`, `psql`, 17 이상)와, 복원 검증용으로 pgvector가 설치된 로컬
   PostgreSQL. Windows는 MSYS2 `mingw-w64-ucrt-x86_64-postgresql` + pgvector 소스 빌드로 준비했다.
 - 백업 (원본은 읽기만 한다. `--expect`에 Supabase 프로젝트 ref를 주면 다른 DB를 가리킬 때 실행을 거부한다):
@@ -87,6 +88,7 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
   PG_BIN=<pg_dump 폴더> npm run operations:production -- --confirm-production --approval-reference <승인 참조> -- scripts/backup/backup.mjs <저장소 밖 폴더> --expect <Production ref>
   ```
   (자동 백업 실행기의 실제 명령은 아래 "매일 백업" 항목. 위는 수동 1회 실행 형식이며 승인 참조가 필요하다.)
+  `pg_dump`에는 비밀번호를 뺀 주소만 인자로 주고 비밀번호는 `PGPASSWORD`로 넘긴다(명령줄은 같은 PC의 다른 프로세스가 볼 수 있다).
   결과: DB 전체/앱 스키마 덤프, 테이블별 행 수와 적용된 migration 목록, Storage 전체 파일과 SHA-256, `SHA256SUMS`.
 - 복원 검증 (빈 로컬 DB에만 동작한다. migration 리허설도 함께 할 수 있다):
   ```
@@ -97,6 +99,24 @@ Supabase Free에는 **자동 백업이 없다.** 백업은 운영자가 직접 �
 - 실제 복원: 새(빈) Supabase 프로젝트에 같은 migration을 적용하지 말고, `extensions` 스키마와 `vector` 확장을 만든 뒤
   `pg_restore --no-owner --no-privileges db/public.dump`, Storage 파일을 같은 경로·MIME으로 다시 올린다. **운영 중인 DB 위에
   덮어쓰지 않는다.**
+- **복구 후 삭제 재적용(처리방침 3항의 약속)**: 덤프는 백업 시점의 스냅샷이라 그 뒤의 보관기간 만료·탈퇴·삭제가 모두 되살아난다. 복원 DB를
+  앱에 연결해 서비스를 다시 열기 **전에** 아래를 한다(복원 중 앱은 새 DB에 연결하지 않는다).
+  자세한 표(탈퇴·게시글·사진·댓글·동의 철회·본인 삭제 행별 대조와 적용 함수)와 대조 불가 시 공지는 [restore-erasure.md](operations/restore-erasure.md).
+  1) **보관기간 정리**: 정리 작업(`runRetention`)은 시각 기준이라 복원 DB에 한 번 돌리면 백업 뒤 만료된 것이 다시 지워진다. 복원 DB를 가리키는 환경
+     파일로 `runRetention`을 실행한다(restore-erasure.md 1단계, 첫 사용 전 로컬 DB에서 먼저 시험). 대안: 앱을 비공개로 둔 채 복원 DB에 연결한 배포에서
+     Vercel 대시보드 Cron Jobs의 Run으로 `/api/admin/settings`를 실행하거나 03:00~03:59(KST) 실행(Hobby는 그 시간 안 어딘가)을 기다리고, 결과는
+     Vercel 로그의 `retention run` 줄로 확인한다. 이 결과를 확인하기 전에는 서비스를 열지 않는다(`CRON_SECRET`은 꺼내 쓰지 않는다).
+  2) **백업 이후 탈퇴·삭제 대조**: 손상된 기존 DB를 읽을 수 있으면 읽기 전용으로 (a) `User.withdrawn_at`이 백업 시각 이후인 회원, (b) 복원 DB에는 있으나 기존 DB에는 없거나
+     삭제 표시(`deleted_at`·`removed_at`)가 붙은 `LostPost`·`FoundPost`·`Comment`(사용자가 직접 삭제한 것)를 뽑아 목록을 만든다. 목록의 각 항목은 운영 DB 변경이므로
+     소유자 승인 뒤 항목별로 다시 삭제·탈퇴 처리한다(일괄 SQL 금지, 처리한 목록을 작업 기록에 남긴다). 사진·동의 철회·본인이 지운 행(키워드 알림, 푸시 구독, 소속 정보, 건의)과 앱의 삭제 함수는 restore-erasure.md 표를 따른다.
+  3) **대조할 수 없을 때**(기존 DB를 읽을 수 없음): 서비스를 다시 열 때 복구 시점(백업 일시)을 공지하고, 그 이후에 탈퇴·삭제를 요청했던 이용자는
+     다시 요청해 달라고 안내한다(문의처로도 받는다). 이 경우 마지막 백업 이후(보통 1일 이내)의 요청은 기록이 없어 알 수 없다.
+- **백업 사본 목록 확인(소유자 PC, 읽기 전용)**: 이름·날짜만 본다. 파일을 열거나 옮기거나 지우지 않는다.
+  ```
+  Get-ChildItem "$env:USERPROFILE\mju-lost-found-backups" | Sort-Object LastWriteTime | Select-Object Name, LastWriteTime
+  ```
+  처리방침의 보관 약속과 대조한다: `auto-*`는 일 7·주 4·월 3개 안팎, `weekly-*`·`release-*`·`production-*-pre-*`·`*-pre-*` 같은 수동·배포 전·예전 사본은
+  마지막 수정일이 다음 배포의 복원 검증 뒤이거나 6개월을 넘었으면 삭제 후보다. 삭제는 소유자가 목록을 확인한 뒤 직접 한다(에이전트는 지우지 않는다).
 - 암호: Windows 자격 증명 관리자(이 PC·이 Windows 사용자만, DPAPI 보호)에 둔다. 사용자 환경변수·파일·채팅에 두지 않는다.
   같은 암호를 암호 관리자에도 보관하고 2명 이상이 안다(잃으면 복원 불가, PC를 바꾸면 새 PC에서 다시 저장).
   ```
@@ -165,7 +185,7 @@ egister-backup.ps1
   `robocopy %USERPROFILE%\mju-lost-found-backups E:\mju-backups *.tar.enc /XO` →
   `Get-FileHash <원본>, <사본> -Algorithm SHA256`. 개인 클라우드에 올린다면 암호화본만, 공유 폴더가 아닌 본인 계정에.
   암호는 백업 파일과 같은 곳에 두지 않는다. 평문 폴더는 외부로 옮기지 않는다.
-- 보존: 주간 암호화본 4개, migration 직전본은 다음 migration 검증까지(암호화본으로). 평문 폴더는 암호화본의 복원 검증 뒤 삭제한다.
+- 보존: 자동 백업은 일 7·주 4·월 3개(`retention.mjs`), 배포 전·수동 백업은 다음 배포의 복원 검증 뒤(늦어도 6개월) 암호화본으로 삭제한다. 평문 폴더는 암호화본의 복원 검증 뒤 삭제한다.
 
 ## 6. 관리자
 

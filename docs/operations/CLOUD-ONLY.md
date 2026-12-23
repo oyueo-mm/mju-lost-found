@@ -87,12 +87,17 @@ MJU_PREVIEW_CAP=6 node scripts/context/ops-brief.mjs --json
 
 - 소유자에게 승인을 청하기 전에 실제로 승인할 수 있는 상태인지 확인한다: 현재 head용 `소유자 승인 merge #N@<head>` run이 있고, `review` 잡이 성공했고, `approve` 잡이 `waiting`일 것. 안내는 PR 페이지가 아니라 **그 Actions run 링크**와 "Review deployments → owner-approval → Approve"다. `ops-brief.mjs`의 맨 위 "소유자 승인" 목록이 이것을 모아 준다.
 - 승인 대기와 시스템 오류를 구분한다. 요청 run이 없거나, 사전 검사가 실패했거나, 승인 뒤에도 병합되지 않거나, 상태를 읽지 못한 것은 에이전트 일이다(`pr-owner-unrequested`·`pr-owner-review-failed`·`pr-merge-stall`·`*-unreadable`). 옛 head용 요청은 안내하지 않는다.
+- 승인 요청 생성은 소유자 일이 아니다. 요청이 있어야 하는데 없으면 하트비트의 `ops-brief.mjs`가 찾는다. 소유자 외의 것이 PR을 잡고 있으면(`ops:*`·대기·차단) 그 사유와 함께 `pr-owner-blocked`, 아무것도 없는데 요청이 없으면 `pr-owner-unrequested`(실행기 dispatch)다. 실행기 로그도 `소유자 승인 요청 안 함: <사유>` 줄을 남긴다(2026-12-22 #157: 소유자에게 넘긴 PR에 위임 기록 누락 코드가 남아 요청이 없었다, PR #158).
 - 승인 요청이 여러 개면 한 번에 모아 안내한다. 승인을 기다리는 동안에도 독립 작업은 계속한다.
 - 작업 종료는 CI·독립 검증 통과가 아니다. **병합 → `vercel` CI → Preview 배포 → Preview smoke 통과**까지 확인해야 끝난다(Production 대상은 출시 절차까지). 소유자 승인이 남으면 스레드는 그 run 링크를 남기고 열어 둔다. 하트비트(4-1)가 다음 확인을 맡는다.
 
 ### 4-1. 하트비트
 
+스레드 자체의 정체(확인 창·질문 대기, 중단, 실패)는 `ops-brief.mjs`가 볼 수 없다. 예약 점검("MJU Find 운영 점검(3시간)")과 총괄이 프로젝트 스레드 목록을 `blocked`·`stopped`·`failed` 상태로 **한 번** 조회해 다음처럼 나눈다: 소유자 결정 대기면 보류 목록에 두고 다시 묻지 않는다, 기술 질문이면 총괄이 답한다, 중단·실패면 작업 기록으로 새 스레드에서 재개한다, 확인 창이면 대신 답하지 않는다(10분 뒤 자동 보류, PERMISSIONS 12장). 새 예약 작업은 만들지 않는다.
+
 감지 도구만으로는 아무도 실행하지 않으면 소용이 없다. 이 저장소의 GitHub `schedule`은 실행이 크게 늦거나 빠진다(AUTO-MERGE 실측) — 예약 Actions는 믿을 수 없다. 대안은 Claude 예약 작업(claude.ai 프로젝트의 scheduled task)이 총괄 세션을 몇 시간마다 깨워 `ops-brief.mjs`를 돌리고, 에이전트 조치가 있을 때만 움직이며 없으면 말없이 끝내는 것이다. 2026-12-21 확인 시 이 예약 작업은 만들어지지 않은 상태였다(프로젝트 예약 작업은 일회성 재개 하나뿐). 4-2장 개선이 병합되면 총괄이 만든다: 소유자 승인 목록이 전과 같으면 다시 알리지 않고, 새로 승인 가능해진 건과 에이전트 조치만 움직인다. 비용은 한 번에 짧은 조회와 판단이므로, 간격은 3~4시간에서 시작해 변화가 없으면 늘린다(7장).
+
+2026-12-23 변경: 이 AI 하트비트(3시간 예약 작업)는 껐다. 대신 GitHub Actions `ops-watch.yml`이 AI 없이 ops-brief를 돌리고, 재확인·쿨다운 뒤 새 이상만 이슈로 알리며, AI 판단이 필요한 것만 대기열 라벨로 넘긴다. 예약이 빠지는 문제는 실패한 vercel 실행의 workflow_run 이벤트와 시간 기준 판정으로 보완한다. 상세: [OPS-WATCH.md](OPS-WATCH.md).
 
 ## 5. Preview 실제 화면 확인을 PC 밖으로 (소유자 병합 PR)
 

@@ -27,6 +27,9 @@
 //          decision --decision merge|hold|owner --owner none|<등급,…> --model <모델> --basis "<근거>"
 //   mju-run pr-create --title "<제목>" --body-file <파일> [--draft]
 //        현재 claude/* 브랜치가 원격과 같을 때 vercel 대상 PR 하나를 만들고 소유자를 지정한다(리뷰 요청은 가능하면). 본문 검사.
+//   mju-run prod-status <이름> [--approval-reference <참조>]
+//        소유자 PC 전용 읽기 전용 Production 상태 조회(목록: 가드의 PROD_STATUS). 실행기·스크립트와 저장소 안 import 전부가 원격
+//        production·vercel 브랜치의 같은 파일과 같을 때만 운영 자격 증명 실행기를 정해진 인자로 실행한다(다르면 종료 3).
 // 종료 코드: 실행한 명령의 종료 코드를 그대로 보존한다. 하네스 자체 오류: 2(사용법), 3(전제 조건), 4(비밀값 검사), 5(병합 충돌),
 // 6(판정 거부), 7(사후 검증 실패).
 import { spawnSync } from "node:child_process";
@@ -347,7 +350,7 @@ function causeOf(pre) {
   return `가드 ${pre.decision}`;
 }
 function cmdAudit(args) {
-  let since = 24 * 3600e3, json = false, verify = false, dir = guard.auditDir();
+  let since = 24 * 3600e3, json = false, verify = false, dir = guard.auditDir({ read: true });
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
     if (a === "--json") json = true;
@@ -385,6 +388,7 @@ function cmdAudit(args) {
   out(`이벤트: ${JSON.stringify(byEv)}  가드 판정: ${JSON.stringify(byDecision)}`);
   out(`사람에게 간 확인 창: ${promptList.reduce((s, p) => s + p.count, 0)}건`);
   for (const p of promptList) out(`  ${p.repeated ? "[반복] " : ""}${p.count}건  ${p.cause}${p.examples.length ? `  예: ${p.examples[0].slice(0, 120)}` : ""}`);
+  if (byEv.PermissionHold) out(`답이 없어 자동 보류한 확인 창: ${byEv.PermissionHold}건`);
   if (denied.size) { out("auto 분류기 거부:"); for (const d of report.classifier_denied) out(`  ${d.count}건  ${d.reason}`); }
   if (verify) out(`무결성: ${broken.length ? `문제 ${broken.length}건(--json으로 위치)` : "ok"}`);
 }
@@ -613,6 +617,66 @@ function cmdPrCreate(args) {
   out(`pr ok #${num} ${url}`);
 }
 
+// ── prod-status ──────────────────────────────────────────────────────────────────────────────────────────
+// 검증된 읽기 전용 Production 상태 조회(2026-12-23 출시 오탐). 소유자 PC에서 운영 자격 증명 실행기를 PROD_STATUS의 스크립트·인자
+// 하나로만 부른다. 실행 직전에 실행기·스크립트와 그 저장소 안 import(정적·동적·jiti·new URL 파일) 전부의 작업 트리 내용이 원격
+// production 또는 vercel 브랜치(ls-remote로 지금 원격 SHA를 읽고 로컬 참조는 믿지 않는다)의 같은 파일과 같은지 확인한다.
+// 하나라도 다르거나 확인할 수 없으면 실행하지 않는다(종료 3). node_modules와 Node 자체는 확인 대상이 아니다(PERMISSIONS 13장 한계).
+const LOCAL_SPEC = /(?:\bfrom\s*|\bimport\s*\(?\s*|\.import\(\s*|new URL\(\s*)["'](\.{1,2}\/[^"'\s]+)["']/g;
+export function localClosure(top, entries) {
+  const seen = new Set(), queue = [...entries];
+  while (queue.length) {
+    const rel = queue.shift().replace(/\\/g, "/");
+    if (seen.has(rel)) continue;
+    if (rel.startsWith("../") || rel.includes("/../") || rel.startsWith("/")) throw new Error(`저장소 밖 경로: ${rel}`);
+    seen.add(rel);
+    if (!/\.(m?js|ts)$/.test(rel)) continue;
+    const text = readFileSync(join(top, rel), "utf8");
+    for (const m of text.matchAll(LOCAL_SPEC)) queue.push(relative(top, resolve(top, dirname(rel), m[1])).split(sep).join("/"));
+  }
+  return [...seen].sort();
+}
+const blobIdOf = async (buf) => (await import("node:crypto")).createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${buf.length}\0`), buf])).digest("hex");
+async function cmdProdStatus(args) {
+  const [name, ...rest] = args;
+  const op = Object.hasOwn(guard.PROD_STATUS, name ?? "") ? guard.PROD_STATUS[name] : null;
+  if (!op) die(2, `사용법: mju-run prod-status <${Object.keys(guard.PROD_STATUS).join("|")}> [--approval-reference <참조>]`);
+  let ref = "READ-ONLY-STATUS";
+  if (rest.length) {
+    if (rest.length !== 2 || rest[0] !== "--approval-reference") die(2, "인자는 --approval-reference <참조> 하나만");
+    ref = rest[1];
+  }
+  const launch = ["--confirm-production", "--approval-reference", ref, "--", op.script, ...op.args];
+  if (!guard.prodStatusOf(launch)) die(2, "승인 참조 형식이 맞지 않는다(STANDING 금지)");
+  const top = repoTop(process.cwd());
+  let files;
+  try { files = localClosure(top, [guard.PROD_LAUNCHER, op.script]); } catch (e) { die(3, `확인할 파일 목록을 만들 수 없다: ${e.message}`); }
+  const heads = {};
+  for (const b of ["production", "vercel"]) {
+    const r = git(["ls-remote", "origin", `refs/heads/${b}`], top);
+    const sha = r.code === 0 ? r.out.split(/\s+/)[0] : "";
+    if (/^[0-9a-f]{40}$/.test(sha) && git(["cat-file", "-e", `${sha}^{commit}`], top).code === 0) heads[b] = sha;
+  }
+  if (!Object.keys(heads).length) die(3, "원격 production·vercel 브랜치를 확인할 수 없다(네트워크 또는 git fetch origin production vercel 필요)");
+  const bad = [];
+  for (const f of files) {
+    let id;
+    try { id = await blobIdOf(lfText(readFileSync(join(top, f)))); } catch { bad.push(`${f}(읽기 실패)`); continue; }
+    const ok = Object.values(heads).some((sha) => {
+      const r = git(["rev-parse", "--verify", "--quiet", `${sha}:${f}`], top);
+      return r.code === 0 && r.out.trim() === id;
+    });
+    if (!ok) bad.push(f);
+  }
+  if (bad.length) die(3, `검토된 커밋(${Object.entries(heads).map(([b, s]) => `${b}@${s.slice(0, 7)}`).join(", ")})과 다른 파일이 있어 실행하지 않는다: ${bad.join(", ")}`);
+  out(`prod-status: ${name} 확인 ${files.length}개 파일 = ${Object.entries(heads).map(([b, s]) => `${b}@${s.slice(0, 7)}`).join("|")}`);
+  // Node 실행 옵션으로 다른 코드를 끼워 넣지 못하게 한다.
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^NODE_(OPTIONS|PATH|REPL_EXTERNAL_MODULE)$/i.test(k)) delete env[k];
+  const r = spawnSync(process.execPath, [guard.PROD_LAUNCHER, ...launch], { cwd: top, env, stdio: "inherit", windowsHide: true });
+  process.exit(r.error ? 127 : r.status ?? 128);
+}
+
 const [sub, ...args] = process.argv.slice(2);
 const isMain = (() => { try { return resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /mju-run(\.mjs)?$/.test(process.argv[1] ?? ""); } catch { return false; } })();
 if (isMain) {
@@ -627,6 +691,7 @@ if (isMain) {
     case "ci-rerun": cmdCiRerun(args); break;
     case "record": cmdRecord(args); break;
     case "pr-create": cmdPrCreate(args); break;
-    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record | pr-create (파일 머리말 참고)");
+    case "prod-status": await cmdProdStatus(args); break;
+    default: die(2, "하위 명령: check | commit | push | steps | doctor | audit | migration-new | ci-rerun | record | pr-create | prod-status (파일 머리말 참고)");
   }
 }

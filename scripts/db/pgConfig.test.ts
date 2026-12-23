@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { libpqTlsEnv, pgConfig, SUPABASE_CA_FILE } from "./pgConfig.mjs";
+import { libpqConnection, libpqTlsEnv, pgConfig, SUPABASE_CA_FILE } from "./pgConfig.mjs";
 
 const ROOT = join(__dirname, "..", "..");
 // Scripts that only ever connect to a throwaway local PostgreSQL.
@@ -39,6 +39,39 @@ describe("pgConfig (operational scripts follow the app's TLS rule)", () => {
     expect(libpqTlsEnv("postgresql://postgres.abc@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres")).toEqual({ PGSSLMODE: "verify-full", PGSSLROOTCERT: SUPABASE_CA_FILE });
     expect(readFileSync(SUPABASE_CA_FILE, "utf8")).toContain("BEGIN CERTIFICATE");
     expect(libpqTlsEnv("postgresql://postgres@127.0.0.1:55439/verify")).toEqual({});
+  });
+
+  it("gives libpq tools a URL without the password, which goes into PGPASSWORD (decoded)", () => {
+    const host = "aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres";
+    const plain = `postgresql://postgres.abc@${host}?connect_timeout=20`;
+    const url = new URL(plain);
+    url.password = "p@/ :#w"; // stored percent-encoded in the URL
+    const { dsn, env } = libpqConnection(url.href);
+    expect(dsn).toBe(plain);
+    expect(env).toEqual({ PGSSLMODE: "verify-full", PGSSLROOTCERT: SUPABASE_CA_FILE, PGPASSWORD: "p@/ :#w" });
+    // no password: unchanged, and an inherited PGPASSWORD is not overwritten with an empty one
+    expect(libpqConnection("postgresql://postgres@127.0.0.1:55439/verify")).toEqual({ dsn: "postgresql://postgres@127.0.0.1:55439/verify", env: {} });
+  });
+
+  it("refuses a URL it cannot take the password out of, without repeating the URL", () => {
+    for (const bad of ["postgresql://u:pw@h:port/db", "postgresql://u:%z@h/db", "postgresql://u@h/db?password=pw", "postgresql://u@h/db?ssl%70assword=pw", "pw"]) {
+      let error: unknown;
+      try { libpqConnection(bad); } catch (e) { error = e; }
+      expect(error, bad).toBeInstanceOf(Error);
+      const { message, input, cause } = error as Error & { input?: string };
+      expect(JSON.stringify([message, input, cause])).not.toMatch(/pw|%z/);
+    }
+  });
+
+  it("no script passes a connection URL to a PostgreSQL client as an argument", () => {
+    const offenders: string[] = [];
+    for (const file of walk(join(ROOT, "scripts"))) {
+      const rel = relative(ROOT, file).replaceAll("\\", "/");
+      if (LOCAL_ONLY.has(rel) || rel.startsWith("scripts/cloud/")) continue; // cloud/: the permission guard names the tools, it never connects
+      const src = readFileSync(file, "utf8");
+      if (/\b(?:pg_dump|pg_dumpall|pg_restore|psql)\b/.test(src) && /\[\s*(?:"(?:-d|--dbname)",\s*)?(?:url|target|process\.env\.\w*URL)\b/.test(src)) offenders.push(rel);
+    }
+    expect(offenders).toEqual([]);
   });
 
   it("every remote pg connection in scripts/ goes through pgConfig", () => {

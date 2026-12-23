@@ -34,7 +34,7 @@ export function OrganizationLeadershipTransfer({
   async function handleTransfer() {
     if (targetUserId === "") return;
     const target = candidates.find((c) => c.user.id === targetUserId);
-    if (!window.confirm(`${target?.user.nickname ?? "선택한 구성원"}에게 대표 관리자 권한을 위임하시겠습니까? 본인은 일반 관리자가 됩니다.`)) {
+    if (!window.confirm(t("organization.transferConfirm", { name: target?.user.nickname ?? t("organization.selectedMember") }))) {
       return;
     }
     setPending(true);
@@ -49,12 +49,12 @@ export function OrganizationLeadershipTransfer({
   }
 
   if (candidates.length === 0) {
-    return <p className="text-sm text-muted-foreground">승계할 수 있는 다른 구성원이 없습니다.</p>;
+    return <p className="text-sm text-muted-foreground">{t("organization.noSuccessor")}</p>;
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">위임 후 본인은 일반 관리자가 되고, 선택한 구성원이 새 대표 관리자가 됩니다.</p>
+      <p className="text-xs text-muted-foreground">{t("organization.transferHint")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={targetUserId}
@@ -64,7 +64,7 @@ export function OrganizationLeadershipTransfer({
         >
           {candidates.map((c) => (
             <option key={c.user.id} value={c.user.id}>
-              {c.user.nickname ?? `사용자 #${c.user.id}`}
+              {c.user.nickname ?? t("organization.userNumber", { id: c.user.id })}
             </option>
           ))}
         </Select>

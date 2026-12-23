@@ -20,12 +20,7 @@ export function OrganizationDeactivateControl({ organizationId }: { organization
   const [error, setError] = useState<string | null>(null);
 
   async function handleDeactivate() {
-    if (
-      !window.confirm(
-        "단체를 폐쇄하시겠습니까?\n\n폐쇄 후 새로운 단체 활동(게시글/댓글 작성, 가입 신청 등)을 할 수 없습니다.\n기존 게시글과 기록은 유지됩니다.",
-      )
-    )
-      return;
+    if (!window.confirm(t("organization.deactivateConfirm"))) return;
     setPending(true);
     setError(null);
     const result = await deactivateOrganizationAction(organizationId);
@@ -39,9 +34,7 @@ export function OrganizationDeactivateControl({ organizationId }: { organization
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">
-        폐쇄된 단체는 목록에서 숨겨지고 새 게시글/댓글 귀속·가입 신청을 받을 수 없습니다. 기존 구성원/게시글/댓글/기록은 그대로 유지됩니다.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("organization.deactivateHint")}</p>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button variant="destructive" size="sm" disabled={pending} onClick={handleDeactivate} className="self-start">
         {pending ? t("organization.processing") : t("organization.deactivate")}

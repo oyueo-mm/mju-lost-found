@@ -85,6 +85,10 @@ export const RESERVED_PATHS = [
   [/^scripts\/deployments\//, "production", "배포 도구(Production 배포·롤백 포함)"],
   [/^src\/lib\/devstats\/vercelDeployment\.mjs$/, "production", "배포 도구가 토큰과 함께 실행하는 코드"],
   [/^scripts\/(db|backup)\//, "data", "DB·백업 도구"],
+  // 2026-12-23: the guard runs these without a prompt (post-deploy read-only checks) or through `mju-run prod-status`
+  // (release-stage5 status with the owner's Production credentials, after checking the files equal production/vercel).
+  [/^scripts\/operations\/(release-stage5(-policy)?|post-deploy-watch)\.mjs$/, "production", "운영 자격 증명·배포 뒤 점검 스크립트(확인 없이 실행)"],
+  [/^scripts\/regression\/security-headers-hosted\.mjs$/, "production", "배포 뒤 보안 헤더 점검(확인 없이 실행)"],
   [/^vercel\.(json|ts|mts|js|mjs|cjs|toml)$/, "cost", "Vercel 설정(크론·함수·지역)"],
 ];
 
@@ -423,7 +427,10 @@ export function evaluateDelegation({ records, shas, implementers, delegable, att
       security: security[0] ? { session: security[0].session, url: security[0].url } : null,
       implementers: [...impl] };
     const blocking = [...pending, ...disputes, ...hold];
-    return { ok: !blocking.length && !escalated.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis };
+    // an independent security review of the current head, whatever owner class it names (merge-guard: once escalated,
+    // only such a review makes ops:security-missing moot; PR 158 verification blocker 1)
+    const securityReviewed = live.some((r) => r.kind === "security" && clean(r) && independent(r.session) && r.session !== D);
+    return { ok: !blocking.length && !escalated.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis, securityReviewed };
   }
   return { ok: !disputes.length && !hold.length && !escalated.length && !pending.length, escalated, hold, pending: [...new Set([...pending, ...disputes])], basis: null };
 }

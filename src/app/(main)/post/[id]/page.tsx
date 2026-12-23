@@ -2,8 +2,6 @@ import { prisma } from "@/lib/db/prisma";
 import { guardPublicPage, publicPageAdmitted } from "@/lib/security/readGuardPage";
 import { managementScope, inManagementScope, managementHistory } from "@/lib/posts/management";
 import { PostManagement } from "@/components/post/PostManagement";
-import { OwnershipCheckCard } from "@/components/post/OwnershipCheckCard";
-import { ownershipCheckFor } from "@/lib/posts/ownershipCheck";
 import { notItCandidateIds } from "@/lib/recommendation/feedback";
 import { custodyView, MANAGEMENT_ACTION_LABELS } from "@/lib/posts/custodySchema";
 import { FallbackImage } from "@/components/ui/FallbackImage";
@@ -211,13 +209,13 @@ export default async function PostDetailPage({
   if (tempHidden && !isOwner && !viewerIsAdmin) {
     return (
       <StatusScreen
-        title="임시 숨김 처리된 게시글이에요"
-        description="권리침해 신고가 접수되어 검토가 끝날 때까지 게시글이 숨겨져 있어요."
+        title={t("postHidden.title")}
+        description={t("postHidden.body")}
         actions={
           <>
-            <LinkButton href="/lost">분실물 게시판</LinkButton>
+            <LinkButton href="/lost">{t("nav.lostBoard")}</LinkButton>
             <LinkButton href="/found" variant="secondary">
-              습득물 게시판
+              {t("nav.foundBoard")}
             </LinkButton>
           </>
         }
@@ -236,16 +234,6 @@ export default async function PostDetailPage({
     currentUser && (post.status === "완료" || post.status === "찾음")
       ? await thankComposerFor(currentUser.id, type, post.id).catch((error) => {
           console.error("Failed to load thank-note state", error);
-          return null;
-        })
-      : null;
-  // N-1 소유 확인 질문: the finder sees the question and their own memo, anyone
-  // else the question only. Not shown once the item is returned. A failure
-  // only hides the card.
-  const ownershipCheck =
-    post.type === "found" && post.status !== "완료"
-      ? await ownershipCheckFor(post.id, { isAuthor: isOwner }).catch((error) => {
-          console.error("Failed to load the ownership question", error);
           return null;
         })
       : null;
@@ -384,8 +372,7 @@ export default async function PostDetailPage({
     <div className="flex flex-col gap-6">
       {tempHidden && (
         <p className="rounded-card border border-warning/40 bg-warning-muted px-4 py-2.5 text-sm text-warning">
-          권리침해 신고로 임시 숨김 처리된 게시글입니다. 작성자와 관리자에게만 보이며, 다른 이용자에게는 보이지 않습니다.
-          이의가 있으면 &lsquo;서비스 개선 제안&rsquo;으로 알려주세요.
+          {t("postHidden.notice")}
         </p>
       )}
       <ViewTracker type={type} postId={post.id} />
@@ -531,10 +518,6 @@ export default async function PostDetailPage({
               sign-in and back. Phase 12-11: an organization post asks the
               organization -- hidden from its own managers, disabled once the
               organization is closed. The API re-checks all of it. */}
-          {post.type === "found" && post.status !== "완료" && (isOwner || ownershipCheck) && (
-            <OwnershipCheckCard postId={post.id} isAuthor={isOwner} value={ownershipCheck} />
-          )}
-
           {showChat && (
             <div className="flex flex-col gap-2">
               {organizationChat.disabled ? (

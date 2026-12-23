@@ -127,7 +127,7 @@ export default async function LoginPage({
             reading the same setting. */}
         {googleTestModeEnabled && (
           <p className="w-full whitespace-pre-line rounded-card border border-primary/30 bg-primary-muted px-4 py-2.5 text-sm text-primary">
-            {"🧪 현재 테스트 기간입니다\n\n테스트를 위해 명지대학교 계정이 아닌 일반 Google 계정도\n로그인할 수 있습니다."}
+            {t("login.testMode")}
           </p>
         )}
 
@@ -191,6 +191,16 @@ export default async function LoginPage({
             {t("auth.login.contactSupport")}
           </a>
         </p>
+
+        {/* The home footer isn't on this screen: the two documents that
+            govern signing up are reachable before doing it. */}
+        <nav aria-label={t("footer.section.guide")} className="-mt-6 flex flex-wrap justify-center gap-x-4 text-xs">
+          {([["/policy/terms", "footer.link.terms"], ["/policy/privacy", "footer.link.privacy"]] as const).map(([href, key]) => (
+            <Link key={href} href={href} prefetch={false} className="inline-flex min-h-6 items-center text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              {t(key)}
+            </Link>
+          ))}
+        </nav>
       </div>
     </div>
   );

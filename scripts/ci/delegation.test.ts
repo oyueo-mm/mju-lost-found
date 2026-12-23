@@ -6,6 +6,7 @@ import { evaluate } from "./merge-readiness.mjs";
 import { classifyRisk } from "./pr-risk.mjs";
 import { guardDecision } from "./merge-guard.mjs";
 import { mergedRecord, planActions } from "./merge-executor.mjs";
+import { awaitsOwnerOnly } from "./hardening.mjs";
 import {
   collectRecords, delegationOn, evaluateDelegation, formatDecision, formatSecurity, implementerSessions, lockfileIssues, manifestIssues,
   namesPersonalData, parseDecision, parseSecurity, parseVerifyRecord, privacyReviewReasons, reservedPath, reservedReasons, splitOwnerReasons,
@@ -202,6 +203,36 @@ describe("privacy documents and personal-data fields (owner guideline 10장: rou
   });
   it("a substantive expansion goes to the owner through the reviewer (owner=privacy), not through the path", () => {
     expect(judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]).owner).toEqual(["escalated:security:privacy"]);
+  });
+  it("regression #157: once escalated, missing delegation records no longer hide the PR from the owner's approval request", () => {
+    const g = judge(page, [verify(VER), security(SEC, { owner: "privacy", scope: "new purpose" })]);
+    expect(g).toMatchObject({ state: "pending", owner: ["escalated:security:privacy"], ops: [], delegated: null, autoEligible: false });
+    expect(awaitsOwnerOnly(g, { blockers: [], waiting: [] })).toBe(true);
+    // escalated by a decision: the decision's model and the attestation no longer matter, the security review still does
+    expect(judge(page, [verify(VER), security(SEC), decision(OPS, { decision: "owner", owner: "privacy", model: "claude-sonnet-5-6" })]).ops).toEqual([]);
+  });
+  it("regression PR 158 verification: an escalation never skips the independent security review of the current head", () => {
+    // A: the implementer escalates with a decision and no security review exists anywhere
+    const a = judge(page, [verify(VER), decision(IMPL, { decision: "owner", owner: "privacy" })]);
+    expect(a.owner).toEqual(["escalated:decision:privacy"]);
+    expect(a.ops).toEqual(["ops:security-missing"]);
+    expect(awaitsOwnerOnly(a, { blockers: [], waiting: [] })).toBe(false);
+    // B: only an older head was reviewed (the escalation stands across pushes, the review does not)
+    const old = c(formatSecurity({ sha: OLD, result: "pass", blockers: 0, owner: "privacy", session: SEC, scope: "x" }));
+    const b = judge(page, [old, verify(VER)]);
+    expect(b.owner).toEqual(["escalated:security:privacy"]);
+    expect(b.ops).toEqual(["ops:security-missing"]);
+    // a failing or implementer's own security review does not count either
+    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy" }), security(IMPL)]).ops).toEqual(expect.arrayContaining(["ops:security-missing"]));
+    expect(judge(page, [verify(VER), decision(OPS, { decision: "owner", owner: "privacy" }), security(SEC, { result: "fail", blockers: 1 })]).ops).toEqual(expect.arrayContaining(["ops:security-missing"]));
+  });
+  it("regression #157: holds, disputes and self-verification still keep an escalated PR from the owner", () => {
+    const esc = [verify(VER), security(SEC, { owner: "privacy" })];
+    expect(judge(page, [...esc, decision(OPS, { decision: "hold" })]).ops).toEqual([`ops:hold:${OPS}`]);
+    expect(judge(page, [...esc, verify(IMPL)]).ops).toEqual(expect.arrayContaining([`ops:self-verify:${IMPL}`]));
+    expect(judge(page, [...esc, verify(T1, { result: "fail", blockers: 1 })]).ops.join(",")).toMatch(/ops:disputed:verify/);
+    expect(judge(page, esc, { implementers: null }).ops).toEqual(["ops:implementers-unreadable"]);
+    for (const p of [[...esc, decision(OPS, { decision: "hold" })], [...esc, verify(IMPL)]]) expect(awaitsOwnerOnly(judge(page, p), { blockers: [], waiting: [] })).toBe(false);
   });
   it("with delegation off the old rule holds: the owner merges privacy documents", () => {
     const readiness = evaluate({ pr: pr(), files: page, checkRuns: green, comments: [] });

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FallbackImage } from "@/components/ui/FallbackImage";
+import { useI18n } from "@/lib/i18n/client";
 
 import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon } from "@/components/icons";
 
@@ -52,6 +53,7 @@ const NAV_BUTTON_CLASS =
 // the ←/→ keys (unless typing in a field); all wrap around, and the
 // thumbnail strip and the "n / total" badge follow the current photo.
 export function PostImageGallery({ images, title, frameClassName = "h-[45vh] md:h-[65vh]", sizes = "(min-width: 768px) 768px, 100vw" }: PostImageGalleryProps) {
+  const { t } = useI18n();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const count = images.length;
   const multiple = count > 1;
@@ -133,10 +135,10 @@ export function PostImageGallery({ images, title, frameClassName = "h-[45vh] md:
             >
               {selectedIndex + 1} / {count}
             </span>
-            <button type="button" aria-label="이전 이미지" onClick={() => go(-1)} className={`${NAV_BUTTON_CLASS} left-2.5`}>
+            <button type="button" aria-label={t("gallery.prev")} onClick={() => go(-1)} className={`${NAV_BUTTON_CLASS} left-2.5`}>
               <ChevronLeftIcon className="size-5" />
             </button>
-            <button type="button" aria-label="다음 이미지" onClick={() => go(1)} className={`${NAV_BUTTON_CLASS} right-2.5`}>
+            <button type="button" aria-label={t("gallery.next")} onClick={() => go(1)} className={`${NAV_BUTTON_CLASS} right-2.5`}>
               <ChevronRightIcon className="size-5" />
             </button>
           </>
@@ -150,7 +152,7 @@ export function PostImageGallery({ images, title, frameClassName = "h-[45vh] md:
           aria-label naming its position, and aria-current marks the one
           currently shown in the hero above. */}
       {multiple && (
-        <div ref={stripRef} role="tablist" aria-label="이미지 목록" className="flex gap-2 overflow-x-auto pb-1">
+        <div ref={stripRef} role="tablist" aria-label={t("gallery.list")} className="flex gap-2 overflow-x-auto pb-1">
           {images.map((image, index) => (
             <button
               key={image.id}
@@ -158,7 +160,7 @@ export function PostImageGallery({ images, title, frameClassName = "h-[45vh] md:
               role="tab"
               aria-selected={index === selectedIndex}
               aria-current={index === selectedIndex}
-              aria-label={`${index + 1}번째 이미지${image.isPrimary ? " (대표)" : ""} 보기`}
+              aria-label={t(image.isPrimary ? "gallery.thumbPrimary" : "gallery.thumb", { n: index + 1 })}
               onClick={() => setSelectedIndex(index)}
               className={`relative size-16 shrink-0 overflow-hidden rounded-lg border transition-colors ${
                 index === selectedIndex ? "border-primary" : "border-border hover:border-foreground/30"
@@ -174,7 +176,7 @@ export function PostImageGallery({ images, title, frameClassName = "h-[45vh] md:
               />
               {image.isPrimary && (
                 <span className="absolute right-0.5 bottom-0.5 rounded-full bg-card/90 px-1 text-[9px] font-medium text-foreground shadow-sm">
-                  대표
+                  {t("gallery.primary")}
                 </span>
               )}
             </button>

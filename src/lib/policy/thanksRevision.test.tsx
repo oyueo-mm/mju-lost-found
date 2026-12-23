@@ -22,11 +22,11 @@ const ChangesPage = (await import("@/app/(policy)/policy/changes/page")).default
 const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}:"${path}"`, { encoding: "utf8" }).trim();
 
 describe("감사 후기 개정 (이용약관·개인정보처리방침)", () => {
-  it("is a notice-only revision: no consent version moves, so nobody is sent back to a consent screen", () => {
+  it("keeps the terms notice-only; the privacy revision of 2026-12-23 is the one that asks members to agree again (backup notice)", () => {
     expect(TERMS_REVISIONS[0].consent).toBe("notice");
-    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("notice");
+    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("reconsent");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
-    expect(CURRENT_PRIVACY_VERSION).toBe("2026-10-16");
+    expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
   });
 
