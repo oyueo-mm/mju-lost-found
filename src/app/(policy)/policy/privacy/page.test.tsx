@@ -105,6 +105,18 @@ describe("개인정보처리방침: 이용 통계", () => {
     expect(html).toContain('href="mailto:privacy@supabase.io"');
   });
 
+  it("discloses the cloud backup copy and its overseas transfer: who, what, where, how long, on what basis, how to refuse", () => {
+    expect(section(3)).toContain("암호화한 백업 사본은 4항의 클라우드 저장소에도 보관");
+    expect(section(3)).toContain("사본을 여는 키는 운영자만 가집니다");
+    for (const item of ["Cloudflare, Inc.", "101 Townsend St., San Francisco, CA 94107, USA", "이전 국가는 미국", "암호화된 통신으로 전송", "보유기간도 3항과 같습니다", "개인정보 보호법 제28조의8제1항제3호", "회원탈퇴로 처리합니다"]) {
+      expect(section(4)).toContain(item);
+    }
+    expect(html).toContain('href="https://www.cloudflare.com/privacypolicy/"');
+    for (const item of ["서울 지역의 임시 서버", "복원 검증·암호화를 처리", "작업이 끝나면 삭제합니다"]) {
+      expect(section(4)).toContain(item);
+    }
+  });
+
   // 단계 5 N-7: the satisfaction analysis runs only on a separately consented
   // rating, joined to the return record, pseudonymous and aggregate-only.
   it("states the separate consent, linked analysis, pseudonymous aggregate access and withdrawal for the return rating", () => {

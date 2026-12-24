@@ -34,7 +34,7 @@ describe("운영 주체 안내 개정 (이용약관 9조·개인정보처리방�
     expect(TERMS_REVISIONS[0].summary).toContain("이용자의 권리·의무 변경 없음");
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
     expect(PRIVACY_POLICY_REVISIONS.indexOf(OPERATOR_REVISION)).toBeGreaterThan(0); // a later revision sits above it
-    expect(PRIVACY_POLICY_REVISIONS[0].consent).toBe("reconsent");
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.consent === "reconsent")?.date).toBe("2026-12-23"); // notice-only ones may sit above it
     expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
   });

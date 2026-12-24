@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ACCEPTED_PRIVACY_VERSIONS, CURRENT_PRIVACY_VERSION } from "@/lib/auth/terms";
 import { MAX_TERM_WORDS, MIN_TERM_COUNT, searchTermOf } from "@/lib/metrics/searchTerm";
 import archive from "@/lib/policy/archives/23498c4.json";
-import { LATEST_PRIVACY_POLICY_REVISION, PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
+import { PRIVACY_POLICY_REVISIONS } from "@/lib/policy/privacyPolicy";
 import { POLICY_REVISION_NOTICE } from "@/lib/policy/revisionNotice";
 import { SEARCH_TERM_RETENTION_DAYS } from "@/lib/retention/policy";
 import PrivacyPolicyPage from "@/app/(policy)/policy/privacy/page";
@@ -19,7 +19,7 @@ const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}
 
 describe("검색어 통계 개정 (개인정보처리방침)", () => {
   it("is a notice-only revision itself (the consent version moves only with the later 2026-12-23 backup revision)", () => {
-    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("reconsent");
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.consent === "reconsent")?.date).toBe("2026-12-23"); // notice-only ones may sit above it
     expect(SEARCH_STATS_REVISION.consent).toBe("notice");
     expect(SEARCH_STATS_REVISION.summary).toContain("검색어 통계");
     expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");

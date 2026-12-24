@@ -38,6 +38,20 @@ export type PrivacyPolicyRevision = {
 // Production -- set it at the release.
 export const PRIVACY_POLICY_REVISIONS: readonly PrivacyPolicyRevision[] = [
   {
+    // 게시할 때 확정: 시행일 = Production 게시일 + 7일(안내 기간). 그날까지 클라우드 백업을 켜지 않는다
+    // (docs/operations/PRODUCTION-OPS.md 5장). 직전 방침의 보존본도 게시 때 만든다.
+    date: "2027-01-06",
+    summary:
+      "3·4항에 복구용 백업의 클라우드 보관을 추가했습니다: 암호화한 백업 사본을 Cloudflare, Inc.의 미국 지정 저장소에도 보관하며(이전 항목은 백업에 포함된 기록·이미지, 매일과 서비스 변경 전 전송), 보유기간은 최장 약 3개월이고 여는 키는 운영자만 가집니다. 수집 항목·이용 목적·보관기간은 바뀌지 않습니다. 백업 작성·복원 검증·암호화는 Vercel Inc.의 서울 지역 임시 서버에서 처리합니다.",
+    consent: "notice",
+    history: {
+      summary: "복구용 백업의 클라우드(국외) 보관 안내",
+      before: "3·4항: 백업 사본을 두는 곳과 국외 보관 안내 없음",
+      after:
+        "3항: 암호화한 사본을 클라우드 저장소에도 보관(최장 약 3개월, 여는 키는 운영자만). 4항: 수탁자 Cloudflare, Inc. 추가(이전 항목·국가 미국·시기와 방법·근거·거부 방법), Vercel Inc.의 업무에 서울 지역 임시 서버의 백업 처리 추가",
+    },
+  },
+  {
     // Preview: set to the actual KST day it reaches Production (단계 5). If the
     // 2026-12-15 revision reached Production on an earlier day, add its archive
     // (history/<commit>) before this one is released.

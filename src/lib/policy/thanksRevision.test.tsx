@@ -24,7 +24,7 @@ const blob = (commit: string, path: string) => execSync(`git rev-parse ${commit}
 describe("감사 후기 개정 (이용약관·개인정보처리방침)", () => {
   it("keeps the terms notice-only; the privacy revision of 2026-12-23 is the one that asks members to agree again (backup notice)", () => {
     expect(TERMS_REVISIONS[0].consent).toBe("notice");
-    expect(LATEST_PRIVACY_POLICY_REVISION.consent).toBe("reconsent");
+    expect(PRIVACY_POLICY_REVISIONS.find((r) => r.consent === "reconsent")?.date).toBe("2026-12-23"); // notice-only ones may sit above it
     expect(CURRENT_TERMS_VERSION).toBe("2026-10-04");
     expect(CURRENT_PRIVACY_VERSION).toBe("2026-12-23");
     expect(ACCEPTED_PRIVACY_VERSIONS).toContain(CURRENT_PRIVACY_VERSION);
