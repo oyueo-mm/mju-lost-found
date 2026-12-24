@@ -170,6 +170,8 @@ const SECTIONS: Section[] = [
           <li>
             Vercel Inc. (<a href="mailto:privacy@vercel.com" className="text-primary hover:opacity-80">privacy@vercel.com</a>):
             서비스 요청 시 접속 정보와 서버가 처리하는 회원·콘텐츠 정보를 전송해 호스팅·서버 실행·정기 보유기간 정리·보안·오류 분석에 사용합니다.
+            매일, 그리고 서비스 변경 전에는 서울 지역의 임시 서버에서 3항의 백업을 만들고 복원 검증·암호화를 처리하며(처리 항목은 백업에 포함된
+            회원·작성·이용 기록과 이미지), 그 서버는 작업이 끝나면 삭제합니다.
             현재 Hobby 요금제의 서버 실행 로그 조회 보관기간은 1시간이며, 별도 플랫폼·보안 기록의 보관기간과 같지는 않습니다.
           </li>
           <li>

@@ -112,6 +112,9 @@ describe("개인정보처리방침: 이용 통계", () => {
       expect(section(4)).toContain(item);
     }
     expect(html).toContain('href="https://www.cloudflare.com/privacypolicy/"');
+    for (const item of ["서울 지역의 임시 서버", "복원 검증·암호화를 처리", "작업이 끝나면 삭제합니다"]) {
+      expect(section(4)).toContain(item);
+    }
   });
 
   // 단계 5 N-7: the satisfaction analysis runs only on a separately consented

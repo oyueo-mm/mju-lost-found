@@ -938,7 +938,7 @@ export const vi: Dictionary = {
   "chatPlaceholder.hidden": "[Tin nhắn đã bị quản trị viên ẩn.]",
   "chatPlaceholder.expired": "(Tin nhắn đã xóa do hết thời hạn lưu giữ)",
   "chatPlaceholder.withdrawnImage": "(Ảnh đã xóa do hủy tài khoản)",
-  "policyBar.summary.2027-01-06": "Chúng tôi đã bổ sung vào mục 3 và 4 việc lưu bản sao lưu khôi phục trên đám mây: bản sao lưu đã mã hóa cũng được lưu tại kho lưu trữ chỉ định ở Hoa Kỳ của Cloudflare, Inc. (các bản ghi và hình ảnh trong bản sao lưu được chuyển hằng ngày và trước khi thay đổi dịch vụ), tối đa khoảng 3 tháng, và chỉ đơn vị vận hành giữ khóa mở. Các mục thu thập, mục đích sử dụng và thời hạn lưu giữ không thay đổi.",
+  "policyBar.summary.2027-01-06": "Chúng tôi đã bổ sung vào mục 3 và 4 việc lưu bản sao lưu khôi phục trên đám mây: bản sao lưu đã mã hóa cũng được lưu tại kho lưu trữ chỉ định ở Hoa Kỳ của Cloudflare, Inc. (các bản ghi và hình ảnh trong bản sao lưu được chuyển hằng ngày và trước khi thay đổi dịch vụ), tối đa khoảng 3 tháng, và chỉ đơn vị vận hành giữ khóa mở. Các mục thu thập, mục đích sử dụng và thời hạn lưu giữ không thay đổi. Việc tạo, kiểm tra khôi phục và mã hóa bản sao lưu được xử lý trên máy chủ tạm thời của Vercel Inc. tại Seoul.",
   "withdraw.title": "Vô hiệu hóa · Xóa tài khoản",
   "withdraw.body": "Bạn cũng có thể rút lại đồng ý thu thập và sử dụng thông tin cá nhân tại đây. Không có đồng ý bắt buộc thì không dùng được dịch vụ, nên việc rút lại được xử lý như xóa tài khoản.",
   "withdraw.back": "Hủy và quay lại",

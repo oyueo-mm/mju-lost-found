@@ -974,7 +974,7 @@ export const en: Dictionary = {
   "chatPlaceholder.hidden": "[This message was hidden by an administrator.]",
   "chatPlaceholder.expired": "(Message deleted after the retention period)",
   "chatPlaceholder.withdrawnImage": "(Photo deleted because the account was closed)",
-  "policyBar.summary.2027-01-06": "We added cloud storage of recovery backups to sections 3 and 4: encrypted backup copies are also kept in Cloudflare, Inc.'s storage designated to the United States (the records and images in the backup are transferred daily and before service changes), for up to about 3 months; only the operator holds the key that opens them. The items collected, purposes of use and retention periods do not change.",
+  "policyBar.summary.2027-01-06": "We added cloud storage of recovery backups to sections 3 and 4: encrypted backup copies are also kept in Cloudflare, Inc.'s storage designated to the United States (the records and images in the backup are transferred daily and before service changes), for up to about 3 months; only the operator holds the key that opens them. The items collected, purposes of use and retention periods do not change. The backups are made, restore-checked and encrypted on a temporary Vercel Inc. server in Seoul.",
   "withdraw.title": "Deactivate or delete account",
   "withdraw.body": "You can also withdraw your consent to the collection and use of personal information here. The service cannot be used without the required consent, so withdrawing it deletes your account.",
   "withdraw.back": "Cancel and go back",

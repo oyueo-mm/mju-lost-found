@@ -969,7 +969,7 @@ export const zh: Dictionary = {
   "chatPlaceholder.hidden": "[该消息已被管理员隐藏。]",
   "chatPlaceholder.expired": "（超过保存期限而删除的消息）",
   "chatPlaceholder.withdrawnImage": "（因注销账号而删除的照片）",
-  "policyBar.summary.2027-01-06": "第3、4条新增了恢复用备份的云端保管：加密的备份副本同时保存在 Cloudflare, Inc. 指定于美国的存储中（备份所含记录和图片，每天及服务变更前传输），保管期最长约3个月，打开副本的密钥仅由运营者持有。收集项目、使用目的和保管期限不变。",
+  "policyBar.summary.2027-01-06": "第3、4条新增了恢复用备份的云端保管：加密的备份副本同时保存在 Cloudflare, Inc. 指定于美国的存储中（备份所含记录和图片，每天及服务变更前传输），保管期最长约3个月，打开副本的密钥仅由运营者持有。收集项目、使用目的和保管期限不变。备份的制作、恢复验证和加密在 Vercel Inc. 位于首尔地区的临时服务器上处理。",
   "withdraw.title": "停用账号 · 注销会员",
   "withdraw.body": "也可以在此撤回个人信息收集和使用同意。撤回必要同意后无法使用服务，因此按注销会员处理。",
   "withdraw.back": "取消并返回",
