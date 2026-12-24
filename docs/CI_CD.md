@@ -138,7 +138,7 @@ node .github/tools/secrets/register-preview-secrets.mjs --confirm=REGISTER-PREVI
 
 ## 7. 범위 밖(별도 설계·승인)
 
-- Production 마이그레이션 자동화(백업 → 적용 → 권한 검사 → 배포 순서를 Actions로).
+- ~~Production 마이그레이션 자동화~~: [PRODUCTION-OPS](operations/PRODUCTION-OPS.md)에 구현(2026-12-22, `MJU_PRODUCTION_OPS` 전까지 휴면). 활성화하면 2장 표의 Production 두 줄, "DB 마이그레이션을 워크플로에 넣지 않는다", 6장 4~6단계를 그 문서가 대체한다.
 - 로그인 상태 자동 스모크(전용 스모크 계정과 짧은 세션).
 - Preview DB keep-alive(주 1회 `SELECT 1`).
 - 두 번째 승인자 계정(에이전트 자기 승인의 완전 차단), Preview 전용 Vercel 프로젝트(토큰 범위 분리).

@@ -1,0 +1,72 @@
+{
+  "schema": "mju-find-task-v1",
+  "id": "PRODUCTION-OPS",
+  "goal": "소유자 PC가 꺼져 있어도 Production을 백업·복원 검증·릴리스·마이그레이션·배포·점검·롤백할 수 있게 한다. 기존 하네스와 소유자 승인 환경을 재사용하고 운영 자격증명을 개발 세션에 노출하지 않는다. 12-23 출시를 지연시키지 않으며 소유자 활성화 전까지 휴면이다.",
+  "status": "in_progress",
+  "priority": "P1",
+  "risk": "high",
+  "thread": "운영 환경의 완전한 클라우드 전환",
+  "branch": "claude/project-thread-23sb4p",
+  "prs": [156],
+  "head": null,
+  "scope": {
+    "files": [
+      ".github/actions/production-backup/",
+      ".github/tools/production-backup/",
+      ".github/workflows/deploy-production.yml",
+      ".github/workflows/rollback-production.yml",
+      ".github/workflows/production-backup.yml",
+      ".github/workflows/production-backup-selftest.yml",
+      ".github/workflows/production-watch.yml",
+      ".github/workflows/release-pr.yml",
+      "scripts/deployments/",
+      "scripts/backup/restore-check.sh",
+      "scripts/backup/productionBackup.test.ts",
+      "scripts/ci/workflow-audit.mjs",
+      "scripts/operations/post-deploy-watch.mjs",
+      "docs/operations/PRODUCTION-OPS.md",
+      "scripts/backup/sandboxBackup.test.ts"
+    ]
+  },
+  "depends_on": [],
+  "model_assignment": {
+    "role": "design",
+    "model": "claude-opus-5-6",
+    "effort": "high",
+    "rationale": "운영 자격증명·배포·DB의 신뢰 경계 설계라 총괄이 design 역할로 지정(시험 적용)",
+    "verified": "confirmed",
+    "escalations": [],
+    "outcome": { "result": "success", "source": "실측: PR #156의 CI·자체 시험과 독립 검증 기록", "rework_rounds": 2, "defects_found": 3, "minutes": null, "output_tokens": null }
+  },
+  "tests": [
+    { "name": "npx vitest run scripts/backup scripts/deployments scripts/ci", "result": "pass" },
+    { "name": "production-backup-selftest.yml (8ec11fa)", "result": "pass" }
+  ],
+  "verification": { "scope": "신뢰 경계(환경·브랜치·단계별 시크릿), 릴리스 판정(releasePolicy), 백업 도구, 롤백·자동 복귀, 공개 로그 노출. 다른 세션의 high 심층 검증과 보안 검토", "status": "pending" },
+  "approvals": [
+    { "item": "구현 PR 소유자 병합(12-23 출시 뒤)", "state": "pending" },
+    { "item": "운영 자격증명의 GitHub 환경 등록과 MJU_PRODUCTION_OPS=on(PRODUCTION-OPS 5장)", "state": "pending" }
+  ],
+  "merge": { "state": "waiting", "blocked_by": "소유자 결정 3가지(PRODUCTION-OPS 5장)와 소유자 병합. #170이 먼저" },
+  "deploy": { "target": "none", "state": "not_applicable" },
+  "wait": null,
+  "checkpoint": "백업 처리를 Vercel Sandbox(icn1)로 옮김: sandbox.mjs, 공용 action, 두 워크플로, 단위 시험, 운영 문서",
+  "remaining": [
+    "백업 처리를 Vercel Sandbox(서울)로 옮긴 변경의 독립 검증·보안 검토(검증 B1 해소 확인)",
+    "소유자 병합, 처리방침 개정(PR #178)과 함께 릴리스",
+    "소유자 설정(PRODUCTION-OPS 5장, 백업 전용 Vercel 프로젝트·토큰 포함)",
+    "활성화 직후 첫 백업(SDK 경로 첫 실측)·롤백 dry-run·복원 훈련"
+  ],
+  "next_steps": ["PR 구독, 실패만 확인"],
+  "metrics": { "owner_questions": 0, "manual_interventions": 0 },
+  "updated_at": "2026-12-23T06:05:00Z",
+  "decisions": [
+    { "what": "운영 워크플로는 공개 저장소의 production 전용 환경에서 돌리고 비공개 저장소는 암호문 보관소로만 쓴다", "why": "GitHub Free의 비공개 저장소에는 환경 보호·Ruleset이 없어 그곳의 시크릿은 Push 권한 세션에 노출된다" },
+    { "what": "보관소는 변수 하나로 R2 또는 비공개 저장소 Releases를 고르고, 권장은 R2로 바꿈", "why": "무료 개인 계정에 GitHub DPA가 적용되는지 확인되지 않아 위탁 근거가 약하고, R2는 DPA가 약관에 포함되며 다른 회사라 계정 상실에도 남는다" },
+    { "what": "토큰이 있는 환경의 롤백·승격은 Vercel REST API를 쓴다", "why": "프로젝트 한정 토큰은 CLI의 계정 조회(/v2/user)에서 거부된다" },
+    { "what": "추가형이고 이전 버전 앱과 호환되는 마이그레이션만 자동 경로를 통과한다", "why": "배포 뒤 점검 실패 때 앱만 되돌려도 안전해야 한다" },
+    { "what": "직전 배포는 배포 때 새 배포의 Vercel 메타데이터에 기록하고, 기록이 없으면 추측하지 않고 후보만 보여 준다", "why": "생성 시각 순서로 고르면 이미 되돌린 배포가 뽑힌다(독립 검증 B2). 롤백 작업에 GitHub 권한을 더 주지 않아도 된다" },
+    { "what": "Preview 증거는 GitHub 배포 기록이 아니라 deploy-preview.yml 실행에서 읽는다", "why": "배포 기록과 상태는 Push 권한만 있으면 만들 수 있다(독립 검증 N2)" },
+    { "what": "클라우드 백업 보관 규칙을 노트북 자동 백업과 같게(일 7·주 4·월 3, 최장 93일) 바꿈", "why": "복구 능력을 줄이지 말라는 소유자 지시(2026-12-22)와 처리방침 한 문구로 두 사본을 설명하기 위해" }
+  ]
+}

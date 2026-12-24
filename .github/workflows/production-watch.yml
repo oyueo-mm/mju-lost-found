@@ -1,0 +1,40 @@
+# Production watch without the owner's PC (scripts/deployments/production-watch.mjs, docs/operations/PRODUCTION-OPS.md 4장):
+# light public health check, backup freshness (starts production-backup.yml when due), merged-but-not-live releases,
+# one alert issue. No secret, no environment, vercel's copy of the scripts only, no npm.
+#
+# The cron asks for a run every 30 minutes; GitHub really starts 4 to 7 of them a day on this repository (measured
+# 2026-12), so the script decides by elapsed time, never by the clock. DORMANT until MJU_PRODUCTION_OPS=on.
+name: Production watch
+
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: production-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: vars.MJU_PRODUCTION_OPS == 'on' && github.ref == 'refs/heads/vercel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # the alert issue
+      actions: write # start the backup on `production`; keep this schedule enabled
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check, alert, start the backup when due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/deployments/production-watch.mjs --apply

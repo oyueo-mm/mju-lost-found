@@ -1,89 +1,67 @@
-# Production deployment -- PREPARED, NOT ACTIVE until the operator completes
-# docs/CI_CD.md "Production 전환 단계". It keeps every existing gate:
+# Production release without the owner's PC (docs/operations/PRODUCTION-OPS.md 2장).
 #
-# Preview isolation (docs/operations/PREVIEW-ISOLATION.md 5장): Production is
-# released from the owner-merged `production` branch, and by design the GitHub
-# `production` environment holds NO secret (Production credentials stay on the
-# owner's PC), so this workflow cannot deploy. Before it is ever activated it
-# needs a second approver account and a rework of the Preview check below (the
-# Preview now lives in another Vercel project and a release is a merge commit).
+#   merge into `production` (owner approval, then the owner merges)
+#     -> plan     no secrets: CI and quality gate of this commit, same tree as Preview, migrations additive and
+#                 rollback-safe, approval environments really protected; writes what the owner is about to approve
+#     -> backup   environment production-backup (read-only credentials): fresh backup, restore check, migration rehearsal
+#     -> migrate  environment production-db, OWNER APPROVAL; only when the release has migrations
+#     -> deploy   environment production, OWNER APPROVAL; deploy.mjs with all its gates, public check, automatic
+#                 return to the previous deployment when the check fails
 #
-#   * only the `production` branch, only by manual dispatch, only after the
-#     GitHub environment `production` reviewer approves the job;
-#   * a written approval reference (the same --approval-reference the CLI
-#     requires) and the exact Preview deployment verified for this commit;
-#   * scripts/deployments/deploy.mjs production: prisma generate, client
-#     gate, read-only Production schema compatibility gate through
-#     scripts/db/approved-operation.mjs, CSP header check, domain check.
+# DORMANT until the owner sets the repository variable MJU_PRODUCTION_OPS=on. Until then a release is made on the
+# owner's PC as before, and these environments hold no Production secret (PREVIEW-ISOLATION.md 5장).
 #
-# Secret isolation (docs/CI_CD.md, "시크릿 격리"): job `gate` has no secrets
-# (input check, trusted-commit check: vercel tip + CI passed, quality gate).
-# Job `deploy` installs with --ignore-scripts and a lockfile-pinned Vercel CLI
-# before any secret is in the environment, and each secret goes only to the
-# steps that use it. Actions are pinned to commit SHAs.
+# Secret isolation (docs/CI_CD.md, "시크릿 격리"): each credential exists only in its own environment (deployment branch
+# `production`, so only owner-approved code can ask for it), only in the job that needs it, only in the step that uses
+# it, after installs without install scripts from lockfiles. Actions are pinned to commit SHAs. The repository and this
+# log are public: scripts print names of migrations, ids and verdicts, never data or database messages.
 #
-# It never migrates the database. A release with a migration is applied first
-# by the operator under its own approval (docs/operations.md section 4); this
-# workflow then refuses to deploy until the schema matches.
-#
-# GitHub environment `production` (required reviewers, branch rule: vercel):
-#   secrets  VERCEL_TOKEN
-#            PRODUCTION_DB_GATE_URL  read-only role (backup_reader) URL used only
-#                                    for the schema metadata gate
-#            PREVIEW_DATABASE_URL, PREVIEW_DIRECT_URL  (DeploymentRecord)
-#   vars     VERCEL_ORG_ID, VERCEL_PROJECT_ID, PRODUCTION_SUPABASE_URL,
-#            PREVIEW_SUPABASE_URL
+# Environments:
+#   production-backup  secrets BACKUP_DATABASE_URL, SUPABASE_S3_ACCESS_KEY_ID, SUPABASE_S3_SECRET_ACCESS_KEY,
+#                      BACKUP_STORE_TOKEN, VERCEL_SANDBOX_TOKEN; vars AGE_RECIPIENTS, BACKUP_STORE, VERCEL_SANDBOX_TEAM_ID, VERCEL_SANDBOX_PROJECT_ID
+#   production-db      secret PRODUCTION_DIRECT_URL (reviewer: owner)
+#   production         secrets VERCEL_TOKEN (project-scoped), PRODUCTION_DB_GATE_URL (backup_reader; schema metadata
+#                      gate); vars VERCEL_ORG_ID, VERCEL_PROJECT_ID, PRODUCTION_SUPABASE_URL (reviewer: owner)
 name: Deploy Production
 
 on:
-  workflow_dispatch:
-    inputs:
-      approval_reference:
-        description: "Approval reference for this release (e.g. RELEASE-2026-12-10)"
-        required: true
-        type: string
-      preview_deployment:
-        description: "dpl_... of the Preview verified for this exact commit"
-        required: true
-        type: string
-      confirm:
-        description: "Type DEPLOY PRODUCTION"
-        required: true
-        type: string
+  push:
+    branches: [production]
+  workflow_dispatch: # again for the current tip, e.g. after a failed or expired run
 
 permissions: {}
 
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
 jobs:
-  gate:
-    if: github.ref == 'refs/heads/production'
+  plan:
+    if: vars.MJU_PRODUCTION_OPS == 'on' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     permissions:
       contents: read
-      actions: read # trusted-commit.sh reads ci.yml runs
+      actions: read # ci.yml and deploy-preview.yml runs, environment settings
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      migrations: ${{ steps.plan.outputs.migrations }}
+      rollback: ${{ steps.plan.outputs.rollback }}
+      reference: ${{ steps.plan.outputs.reference }}
     defaults:
       run:
         shell: bash
     steps:
-      - name: Inputs
-        env:
-          APPROVAL_REFERENCE: ${{ inputs.approval_reference }}
-          PREVIEW_DEPLOYMENT: ${{ inputs.preview_deployment }}
-          CONFIRM: ${{ inputs.confirm }}
-        run: |
-          test "$CONFIRM" = "DEPLOY PRODUCTION" || { echo "::error::confirm must be exactly DEPLOY PRODUCTION"; exit 1; }
-          [[ "$APPROVAL_REFERENCE" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/-]{2,159}$ ]] || { echo "::error::invalid approval reference"; exit 1; }
-          [[ "$PREVIEW_DEPLOYMENT" =~ ^dpl_[A-Za-z0-9]+$ ]] || { echo "::error::preview_deployment must be a dpl_ id"; exit 1; }
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # full history: policy archive tests read past revisions (git rev-parse <sha>:<path>)
-          fetch-depth: 0
+          fetch-depth: 0 # ancestry, diff from the live commit, policy archive tests
           persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Wait for the CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deployments/release-plan.mjs wait-ci
 
       - name: Trusted commit (production tip, CI passed)
         env:
@@ -91,19 +69,104 @@ jobs:
           TRUSTED_BRANCH: production
         run: bash scripts/ci/trusted-commit.sh
 
+      - name: Release plan (what the owner approves)
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deployments/release-plan.mjs plan
+
+      - name: Quality gate
+        if: steps.plan.outputs.deploy == 'true'
+        run: bash scripts/ci/verify.sh --skip-build
+
+  backup:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production-backup
+    concurrency:
+      group: production-backup
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false # a job that receives secrets restores nothing another run could have written
+      - name: Fresh backup, restore check, migration rehearsal
+        uses: ./.github/actions/production-backup
+        with:
+          sandbox-token: ${{ secrets.VERCEL_SANDBOX_TOKEN }}
+          sandbox-team-id: ${{ vars.VERCEL_SANDBOX_TEAM_ID }}
+          sandbox-project-id: ${{ vars.VERCEL_SANDBOX_PROJECT_ID }}
+          kind: release
+          migrations: ${{ needs.plan.outputs.migrations }}
+          database-url: ${{ secrets.BACKUP_DATABASE_URL }}
+          s3-access-key-id: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+          recipients: ${{ vars.AGE_RECIPIENTS }}
+          store: ${{ vars.BACKUP_STORE }}
+          store-token: ${{ secrets.BACKUP_STORE_TOKEN }}
 
-      - name: Quality gate
-        run: bash scripts/ci/verify.sh --skip-build
+  migrate:
+    needs: [plan, backup]
+    if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.migrations != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production-db
+    concurrency:
+      group: production-db
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      MIGRATIONS: ${{ needs.plan.outputs.migrations }}
+      REFERENCE: ${{ needs.plan.outputs.reference }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Still the production tip (the approval may have waited)
+        run: test "$(git ls-remote origin refs/heads/production | cut -f1)" = "$(git rev-parse HEAD)" || { echo "::error::production이 바뀌었습니다. 새 실행을 승인하세요"; exit 1; }
+      - name: Install (no secrets, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm rebuild @prisma/engines
+      - name: Apply exactly the approved migrations
+        env:
+          PRODUCTION_DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
+        run: |
+          [ -n "$PRODUCTION_DIRECT_URL" ] || { echo "::error::PRODUCTION_DIRECT_URL이 production-db 환경에 없습니다"; exit 1; }
+          umask 077
+          trap 'rm -f .env.operations-production' EXIT
+          printf 'DATABASE_URL=%s\nDIRECT_URL=%s\n' "$PRODUCTION_DIRECT_URL" "$PRODUCTION_DIRECT_URL" > .env.operations-production
+          unset PRODUCTION_DIRECT_URL
+          read -ra names <<< "$MIGRATIONS"
+          node scripts/db/approved-operation.mjs --confirm-production --approval-reference "$REFERENCE" -- \
+            scripts/deployments/release-migrate.mjs apply "${names[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: gate
+    needs: [plan, backup, migrate]
+    # a skipped migrate (no migrations) is fine; a failed, cancelled or rejected one is not
+    if: >-
+      !cancelled() && needs.plan.outputs.deploy == 'true' && needs.backup.result == 'success' &&
+      (needs.migrate.result == 'success' || (needs.migrate.result == 'skipped' && needs.plan.outputs.migrations == ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
     defaults:
@@ -112,21 +175,19 @@ jobs:
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      APPROVAL_REFERENCE: ${{ inputs.approval_reference }}
-      PREVIEW_DEPLOYMENT: ${{ inputs.preview_deployment }}
+      REFERENCE: ${{ needs.plan.outputs.reference }}
+      ROLLBACK_TO: ${{ needs.plan.outputs.rollback }}
     steps:
       - name: Settings present
         env:
           HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
           HAS_GATE: ${{ secrets.PRODUCTION_DB_GATE_URL != '' }}
-          HAS_PREVIEW_DB: ${{ secrets.PREVIEW_DIRECT_URL != '' && secrets.PREVIEW_DATABASE_URL != '' }}
         run: |
           for v in VERCEL_ORG_ID VERCEL_PROJECT_ID; do
             [ -n "${!v}" ] || { echo "::error::$v is not set in the 'production' environment"; exit 1; }
           done
           [ "$HAS_TOKEN" = "true" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
           [ "$HAS_GATE" = "true" ] || { echo "::error::PRODUCTION_DB_GATE_URL is not set"; exit 1; }
-          [ "$HAS_PREVIEW_DB" = "true" ] || { echo "::error::PREVIEW_DATABASE_URL / PREVIEW_DIRECT_URL are not set"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,13 +203,10 @@ jobs:
       - name: Install (no secrets, no install scripts, pinned Vercel CLI)
         run: bash scripts/ci/install-deploy-tools.sh --app
 
-      - name: Link the project and write credential files
+      - name: Link the project and write the gate credential file
         env:
           PRODUCTION_DB_GATE_URL: ${{ secrets.PRODUCTION_DB_GATE_URL }}
           PRODUCTION_SUPABASE_URL: ${{ vars.PRODUCTION_SUPABASE_URL }}
-          PREVIEW_DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
-          PREVIEW_DIRECT_URL: ${{ secrets.PREVIEW_DIRECT_URL }}
-          PREVIEW_SUPABASE_URL: ${{ vars.PREVIEW_SUPABASE_URL }}
         run: |
           umask 077
           mkdir -p .vercel
@@ -158,54 +216,46 @@ jobs:
             printf 'DIRECT_URL=%s\n' "$PRODUCTION_DB_GATE_URL"
             if [ -n "$PRODUCTION_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PRODUCTION_SUPABASE_URL"; fi
           } > .env.operations-production
-          {
-            printf 'DATABASE_URL=%s\n' "$PREVIEW_DATABASE_URL"
-            printf 'DIRECT_URL=%s\n' "$PREVIEW_DIRECT_URL"
-            if [ -n "$PREVIEW_SUPABASE_URL" ]; then printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$PREVIEW_SUPABASE_URL"; fi
-          } > .env.preview.local
 
-      - name: The Preview was verified for this exact commit
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          sha=$(npx --no-install vercel curl /api/version --deployment "$PREVIEW_DEPLOYMENT" -- --silent --max-time 30 | tail -1 | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(j.environment+" "+j.gitSha)}catch{console.log("")}})')
-          echo "preview: $sha, this run: preview $(git rev-parse HEAD)"
-          test "$sha" = "preview $(git rev-parse HEAD)"
+      - name: Still the planned live version (the approval may have waited)
+        run: node scripts/deployments/release-plan.mjs still-live "$ROLLBACK_TO"
 
-      - name: Record the rollback target (current Production)
-        run: |
-          curl -fsS --max-time 20 https://mju-find.vercel.app/api/version | tee "$RUNNER_TEMP/before.json"
-          {
-            echo "### Before"
-            echo "- Production before deploy (rollback target candidate): \`$(cat "$RUNNER_TEMP/before.json")\`"
-            echo "- approval reference: \`$APPROVAL_REFERENCE\`, Preview: \`$PREVIEW_DEPLOYMENT\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
+      # deploy.mjs refuses anything but the clean production tip, checks the schema first and never migrates. It exits 3
+      # when the domains did not move (after an earlier rollback): the next step promotes. The recorder only prints
+      # here: the app records its own deployment in its own database.
       - name: Deploy (scripts/deployments/deploy.mjs production)
+        id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          node scripts/deployments/deploy.mjs production --csp-mode=report-only \
-            --approval-reference "$APPROVAL_REFERENCE" | tee "$RUNNER_TEMP/deploy.log"
+          code=0
+          node scripts/deployments/deploy.mjs production --csp-mode=report-only --record-dry-run \
+            --previous-live="$ROLLBACK_TO" --approval-reference "$REFERENCE" | tee "$RUNNER_TEMP/deploy.log" || code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          [ "$code" = 0 ] || [ "$code" = 3 ] || exit "$code"
 
-      - name: Remove credential files
+      - name: Remove the credential file
         if: always()
-        run: rm -f .env.operations-production .env.preview.local
+        run: rm -f .env.operations-production
 
-      - name: After
-        run: |
-          after=$(curl -fsS --max-time 20 https://mju-find.vercel.app/api/version)
-          echo "### After" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Production now: \`$after\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Next: logged-in check by the operator within the hour (Hobby keeps logs ~1 h)." >> "$GITHUB_STEP_SUMMARY"
-          echo "- Rollback: Actions > Rollback Production with the 'Before' deployment (scripts/deployments/rollback.mjs)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Live, checked, or back to the previous deployment
+        if: "!cancelled() && steps.deploy.conclusion != 'skipped'"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DEPLOY_EXIT: ${{ steps.deploy.outputs.exit || '1' }}
+        run: node scripts/deployments/release-finish.mjs "$RUNNER_TEMP/deploy.log" --rollback "$ROLLBACK_TO" --deploy-exit "$DEPLOY_EXIT"
 
       # The 2026-11-22 stale-client incident showed up 17 minutes after the
       # deploy, only on logged-in requests: watch the logs for 40 minutes.
+      # A finding is reported, not rolled back: that is the owner's call (Rollback Production).
       - name: Post-deploy log watch (8 x 5 min, counts only)
         continue-on-error: true
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           dpl=$(grep -oE '"id":[[:space:]]*"dpl_[A-Za-z0-9]+"' "$RUNNER_TEMP/deploy.log" | head -1 | grep -oE 'dpl_[A-Za-z0-9]+')
-          node scripts/operations/post-deploy-watch.mjs "$dpl" --watch 8 5
+          node scripts/operations/post-deploy-watch.mjs "$dpl" --watch 8 5 --counts-only || {
+            echo "::warning::배포 뒤 로그에서 오류 또는 5xx가 보입니다. PRODUCTION-OPS.md 4장을 확인하세요"
+            echo "- 배포 뒤 40분 로그 관찰: 오류 있음(위 단계 로그의 건수 참고)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }

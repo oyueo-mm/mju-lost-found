@@ -42,6 +42,10 @@ export const PROTECTED_WORKFLOWS = new Set([
   // hardening (docs/operations/HARDENING.md): the owner's approval gate and the integrity watch
   ".github/workflows/owner-approval.yml",
   ".github/workflows/integrity-watch.yml",
+  // cloud operation of Production (docs/operations/PRODUCTION-OPS.md)
+  ".github/workflows/production-backup.yml",
+  ".github/workflows/production-watch.yml",
+  ".github/workflows/release-pr.yml",
 ]);
 
 /** Events a workflow change may add without the owner (they run without secrets and with the default read token). */

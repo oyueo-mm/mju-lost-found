@@ -1,0 +1,59 @@
+# Opens the release PR into `production` (scripts/deployments/release-pr.mjs, docs/operations/PRODUCTION-OPS.md 2장).
+#
+# A session (or the owner) pushes `claude/release-YYYY-MM-DD` at a commit of vercel; this workflow, by dispatch or on its
+# schedule, opens the PR with the auto-merge App so that CI and the owner-approval request start by themselves. The App
+# token here can write pull requests only: it cannot merge, push or approve. Merging stays the owner's approval.
+# Runs vercel's copy of the script only; the release branch is read as data (git objects), nothing of it is executed.
+# DORMANT until the owner sets MJU_PRODUCTION_OPS=on.
+name: Release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "claude/release-YYYY-MM-DD (empty: the newest one without a PR)"
+        required: false
+        type: string
+  schedule:
+    - cron: "19,49 * * * *"
+
+permissions: {}
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  open:
+    if: vars.MJU_PRODUCTION_OPS == 'on' && github.ref == 'refs/heads/vercel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: automerge
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # ancestry of the release branch, vercel and production
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: App token (pull requests only)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MJU_AUTOMERGE_CLIENT_ID }}
+          private-key: ${{ secrets.MJU_AUTOMERGE_APP_KEY }}
+          permission-pull-requests: write
+      - name: Open the release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MJU_RELEASE_PR_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          args=(--apply)
+          if [ -n "$BRANCH" ]; then args+=(--branch "$BRANCH"); fi
+          node scripts/deployments/release-pr.mjs "${args[@]}"
