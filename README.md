@@ -12,7 +12,11 @@
 
 <br>
 
-<img src="docs/assets/walkthrough.webp" alt="홈에서 습득물 게시판, 게시글, 1:1 채팅으로 이어지는 화면 흐름" width="330">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/showcase-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/showcase-dark.webp">
+<img src="docs/assets/showcase-light.webp" alt="휴대폰 다섯 대에 담은 분실물 센터. 가운데 화면은 홈에서 습득물 게시판, 게시글, 1:1 채팅으로 이어지고, 양옆에는 영어 화면, 통합 검색, 게시글, 다크 모드가 보입니다" width="100%">
+</picture>
 
 <sub>모든 화면은 실제 서비스 코드에 예시 데이터를 넣어 촬영했습니다. 게시글·닉네임·대화·통계 수치는 예시이고 사진은 합성 이미지입니다.</sub>
 
