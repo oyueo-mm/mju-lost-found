@@ -24,7 +24,8 @@
       "scripts/backup/productionBackup.test.ts",
       "scripts/ci/workflow-audit.mjs",
       "scripts/operations/post-deploy-watch.mjs",
-      "docs/operations/PRODUCTION-OPS.md"
+      "docs/operations/PRODUCTION-OPS.md",
+      "scripts/backup/sandboxBackup.test.ts"
     ]
   },
   "depends_on": [],
@@ -49,12 +50,12 @@
   "merge": { "state": "waiting", "blocked_by": "소유자 결정 3가지(PRODUCTION-OPS 5장)와 소유자 병합. #170이 먼저" },
   "deploy": { "target": "none", "state": "not_applicable" },
   "wait": null,
-  "checkpoint": "백업·릴리스·롤백·점검·릴리스 PR 워크플로와 스크립트, 단위 시험, 자체 시험 워크플로, 운영 문서 작성",
+  "checkpoint": "백업 처리를 Vercel Sandbox(icn1)로 옮김: sandbox.mjs, 공용 action, 두 워크플로, 단위 시험, 운영 문서",
   "remaining": [
-    "360f161 이후 변경(vercel 동기화, 저장된 백업 판정과 정리 실패 알림 분리, 문서)의 증분 재검증",
-    "소유자 결정 뒤 Draft 해제와 소유자 병합",
-    "개인정보처리방침 개정(백업 보관소·주기)과 소유자 활성화",
-    "활성화 직후 첫 백업·롤백 dry-run·복원 훈련"
+    "백업 처리를 Vercel Sandbox(서울)로 옮긴 변경의 독립 검증·보안 검토(검증 B1 해소 확인)",
+    "소유자 병합, 처리방침 개정(PR #178)과 함께 릴리스",
+    "소유자 설정(PRODUCTION-OPS 5장, 백업 전용 Vercel 프로젝트·토큰 포함)",
+    "활성화 직후 첫 백업(SDK 경로 첫 실측)·롤백 dry-run·복원 훈련"
   ],
   "next_steps": ["PR 구독, 실패만 확인"],
   "metrics": { "owner_questions": 0, "manual_interventions": 0 },

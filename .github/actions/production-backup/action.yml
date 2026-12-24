@@ -1,9 +1,11 @@
 # One encrypted, restore-verified backup of Production (docs/operations/PRODUCTION-OPS.md 3장).
 # Used by production-backup.yml (daily) and deploy-production.yml (before a release), in environment production-backup.
 #
-# Least privilege per step: the database and Storage keys exist only in `Read Production`, the store token only in
-# `Store`. Every install runs before any credential is in the environment, without install scripts, from lockfiles with
-# integrity hashes. Plaintext exists only on this runner and is removed in every case.
+# The work happens in a Vercel Sandbox in Seoul (sandbox.mjs): the GitHub runner only starts each step and reads fixed
+# words back, so no Production data reaches GitHub. Least privilege per step: each command in the sandbox receives only
+# its own credential (database and Storage keys in `Read Production`, the store token in `Store`). Every install runs
+# before any Production credential is passed, without install scripts, from lockfiles with integrity hashes. Plaintext
+# exists only in the sandbox, which is deleted in every case.
 name: Production backup
 description: Read-only snapshot, restore check, migration rehearsal, age encryption, private store
 inputs:
@@ -32,6 +34,15 @@ inputs:
   store-token:
     description: Credential for that bucket or repository only (store.mjs)
     required: true
+  sandbox-token:
+    description: VERCEL_SANDBOX_TOKEN, scoped to the backup project only
+    required: true
+  sandbox-team-id:
+    description: VERCEL_SANDBOX_TEAM_ID
+    required: true
+  sandbox-project-id:
+    description: VERCEL_SANDBOX_PROJECT_ID, an empty project that only runs backups
+    required: true
 outputs:
   tag:
     description: Name of the stored backup
@@ -46,57 +57,76 @@ runs:
       shell: bash
       env:
         KIND: ${{ inputs.kind }}
-        HAS: ${{ inputs.database-url != '' && inputs.s3-access-key-id != '' && inputs.s3-secret-access-key != '' && inputs.store-token != '' }}
+        HAS: ${{ inputs.database-url != '' && inputs.s3-access-key-id != '' && inputs.s3-secret-access-key != '' && inputs.store-token != '' && inputs.sandbox-token != '' }}
         RECIPIENTS: ${{ inputs.recipients }}
         STORE: ${{ inputs.store }}
+        SERVER: ${{ inputs.sandbox-team-id != '' && inputs.sandbox-project-id != '' }}
       run: |
         [ "$HAS" = "true" ] || { echo "::error::production-backup 환경의 시크릿이 비어 있습니다(PRODUCTION-OPS.md 5장)"; exit 1; }
-        [ -n "$RECIPIENTS" ] && [ -n "$STORE" ] || { echo "::error::변수 AGE_RECIPIENTS, BACKUP_STORE가 필요합니다"; exit 1; }
+        [ -n "$RECIPIENTS" ] && [ -n "$STORE" ] && [ "$SERVER" = "true" ] || { echo "::error::변수 AGE_RECIPIENTS, BACKUP_STORE, VERCEL_SANDBOX_TEAM_ID, VERCEL_SANDBOX_PROJECT_ID가 필요합니다"; exit 1; }
         [ "$KIND" = "daily" ] || [ "$KIND" = "release" ] || { echo "::error::kind"; exit 1; }
 
-    - name: PostgreSQL 18 and pgvector, tools from lockfiles (no secrets, no install scripts)
+    - name: Sandbox client from the lockfile (no secrets, no install scripts)
       shell: bash
-      run: bash .github/actions/production-backup/install.sh
+      run: cd .github/tools/production-backup && npm ci --ignore-scripts --no-audit --no-fund --silent
+
+    - name: Backup server in Seoul with PostgreSQL 18 (no Production credential yet)
+      id: server
+      shell: bash
+      env:
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
+      run: node .github/tools/production-backup/sandbox.mjs create
 
     - name: Read Production (backup_reader, one read-only snapshot)
       shell: bash
       env:
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
         BACKUP_DATABASE_URL: ${{ inputs.database-url }}
         SUPABASE_S3_ACCESS_KEY_ID: ${{ inputs.s3-access-key-id }}
         SUPABASE_S3_SECRET_ACCESS_KEY: ${{ inputs.s3-secret-access-key }}
-        PG_BIN: /usr/lib/postgresql/18/bin
-      run: umask 077; node .github/tools/production-backup/cli.mjs dump "$RUNNER_TEMP/mju-backup/plain"
+      run: node .github/tools/production-backup/sandbox.mjs run dump
 
     - name: Restore check on a throwaway database (and migration rehearsal)
       shell: bash
       env:
-        PG_BIN: /usr/lib/postgresql/18/bin
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
         MIGRATIONS: ${{ inputs.migrations }}
       run: |
-        dirs=()
-        for m in $MIGRATIONS; do
-          [[ "$m" =~ ^[0-9]{14}_[a-z0-9_]+$ ]] || { echo "::error::migration name"; exit 1; }
-          dirs+=("$PWD/prisma/migrations/$m")
-        done
-        bash scripts/backup/restore-check.sh "$RUNNER_TEMP/mju-backup/plain" ${dirs[@]+"${dirs[@]}"}
+        node .github/tools/production-backup/sandbox.mjs run check
         echo "- 복원 검증 통과${MIGRATIONS:+, 마이그레이션 리허설: $MIGRATIONS}" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Encrypt for the owner's keys, remove the plaintext
       shell: bash
       env:
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
         AGE_RECIPIENTS: ${{ inputs.recipients }}
         KIND: ${{ inputs.kind }}
-      run: umask 077; node .github/tools/production-backup/cli.mjs seal "$RUNNER_TEMP/mju-backup/plain" "$RUNNER_TEMP/mju-backup/sealed" "$KIND"
+      run: node .github/tools/production-backup/sandbox.mjs run seal
 
     - name: Store, read back, prune
       id: store
       shell: bash
       env:
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
         BACKUP_STORE: ${{ inputs.store }}
         BACKUP_STORE_TOKEN: ${{ inputs.store-token }}
-      run: node .github/tools/production-backup/cli.mjs publish "$RUNNER_TEMP/mju-backup/sealed"
+      run: node .github/tools/production-backup/sandbox.mjs run publish
 
-    - name: Remove everything
-      if: always()
+    - name: Delete the backup server and everything on it
+      if: always() && steps.server.outcome != 'skipped'
       shell: bash
-      run: rm -rf -- "${RUNNER_TEMP:?}/mju-backup"
+      env:
+        VERCEL_SANDBOX_TOKEN: ${{ inputs.sandbox-token }}
+        VERCEL_SANDBOX_TEAM_ID: ${{ inputs.sandbox-team-id }}
+        VERCEL_SANDBOX_PROJECT_ID: ${{ inputs.sandbox-project-id }}
+      run: node .github/tools/production-backup/sandbox.mjs remove

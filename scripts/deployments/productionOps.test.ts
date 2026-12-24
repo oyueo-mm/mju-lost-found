@@ -309,6 +309,10 @@ describe("workflow wiring", () => {
     expect(users("s3-secret-access-key")).toEqual(users("database-url"));
     expect(users("store-token")).toEqual(["Store, read back, prune"]);
     for (const s of a.runs.steps) expect(s.run ?? "").not.toMatch(/\$\{\{/);
-    expect(a.runs.steps.at(-1)?.run).toMatch(/rm -rf/);
+    // the sandbox holds the plaintext, and it is deleted whatever happened before
+    const last = a.runs.steps.at(-1) as { run?: string; if?: string };
+    expect(last.run).toMatch(/sandbox\.mjs remove$/);
+    expect(last.if).toMatch(/^always\(\)/);
+    for (const s of steps) expect(s.run ?? "").not.toMatch(/cli\.mjs|restore-check\.sh/); // no Production data on the runner
   });
 });

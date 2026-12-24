@@ -38,6 +38,9 @@ jobs:
         id: backup
         uses: ./.github/actions/production-backup
         with:
+          sandbox-token: ${{ secrets.VERCEL_SANDBOX_TOKEN }}
+          sandbox-team-id: ${{ vars.VERCEL_SANDBOX_TEAM_ID }}
+          sandbox-project-id: ${{ vars.VERCEL_SANDBOX_PROJECT_ID }}
           kind: daily
           database-url: ${{ secrets.BACKUP_DATABASE_URL }}
           s3-access-key-id: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}

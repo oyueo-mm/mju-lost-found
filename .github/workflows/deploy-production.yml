@@ -18,7 +18,7 @@
 #
 # Environments:
 #   production-backup  secrets BACKUP_DATABASE_URL, SUPABASE_S3_ACCESS_KEY_ID, SUPABASE_S3_SECRET_ACCESS_KEY,
-#                      BACKUP_STORE_TOKEN; vars AGE_RECIPIENTS, BACKUP_STORE
+#                      BACKUP_STORE_TOKEN, VERCEL_SANDBOX_TOKEN; vars AGE_RECIPIENTS, BACKUP_STORE, VERCEL_SANDBOX_TEAM_ID, VERCEL_SANDBOX_PROJECT_ID
 #   production-db      secret PRODUCTION_DIRECT_URL (reviewer: owner)
 #   production         secrets VERCEL_TOKEN (project-scoped), PRODUCTION_DB_GATE_URL (backup_reader; schema metadata
 #                      gate); vars VERCEL_ORG_ID, VERCEL_PROJECT_ID, PRODUCTION_SUPABASE_URL (reviewer: owner)
@@ -101,6 +101,9 @@ jobs:
       - name: Fresh backup, restore check, migration rehearsal
         uses: ./.github/actions/production-backup
         with:
+          sandbox-token: ${{ secrets.VERCEL_SANDBOX_TOKEN }}
+          sandbox-team-id: ${{ vars.VERCEL_SANDBOX_TEAM_ID }}
+          sandbox-project-id: ${{ vars.VERCEL_SANDBOX_PROJECT_ID }}
           kind: release
           migrations: ${{ needs.plan.outputs.migrations }}
           database-url: ${{ secrets.BACKUP_DATABASE_URL }}
